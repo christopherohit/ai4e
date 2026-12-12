@@ -26,6 +26,10 @@ export const nativeTools = {
   'classifier-metrics-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/classifier-metrics-explainer', article: 'danh-gia-bo-phan-loai' },
   'synctalk-pipeline': { category: 'du-an', source: 'tools/du-an/synctalk-pipeline', article: 'synctalk-tung-buoc' },
   'instag-pipeline': { category: 'du-an', source: 'tools/du-an/instag-pipeline', article: 'instag-tung-buoc' },
+  'kv-compression-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/kv-compression-explainer', article: 'nen-kv-cache-xuyen-lop-healing' },
+  'looped-llm-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/looped-llm-explainer', article: 'loopbit-nen-low-bit-tu-sua-loi' },
+  'latent-agent-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/latent-agent-explainer', article: 'suy-luan-tiem-an-va-activation-contexts' },
+  'alignment-verifier-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/alignment-verifier-explainer', article: 'pretraining-misalignment-va-verifiable-oracle' },
 };
 
 export function validToolName(category, slug) {

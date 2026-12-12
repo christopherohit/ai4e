@@ -12,36 +12,30 @@ date: 2026-10-26
 
 import Callout from '../../../../components/Callout.astro';
 
-## Huấn luyện mô hình là đi tìm đáy của một hàm số
+## Câu chuyện 30 giây từ Senior: "Dò đường xuống núi trong sương mù"
 
-Hầu hết mô hình học máy, từ hồi quy tuyến tính tới [CNN](/kien-thuc/cnn-explainer/) và [Transformer](/kien-thuc/transformer-explainer/), có chung một cách huấn luyện. Mô hình có các **tham số** $\theta$ (trọng số, hệ số chặn). Một **hàm mất mát** (loss) $L(\theta)$ đo mức sai của dự đoán trên dữ liệu huấn luyện. Huấn luyện nghĩa là tìm $\theta$ làm $L(\theta)$ nhỏ nhất.
+Nếu có một thuật toán mà dù bạn làm Linear Regression 2 tham số hay train LLM 70 tỷ tham số vẫn phải gặp mỗi ngày, thì đó chính là **Gradient Descent**.
 
-Bài này dùng dữ liệu thật: **Auto MPG**, 392 mẫu xe đời 1970–1982 (UCI Machine Learning Repository). Ta dự đoán mức tiêu hao nhiên liệu $y$ (số dặm đi được mỗi gallon, mpg) từ khối lượng xe $x$ (nghìn pound) bằng đường thẳng
+Hãy tưởng tượng bạn bị bịt mắt thả xuống một sườn núi phủ đầy sương mù. Mục tiêu của bạn là đi xuống **đáy thung lũng thấp nhất**, nhưng bạn không có bản đồ toàn cảnh. Thứ duy nhất bạn làm được là giẫm chân cảm nhận mặt đất nghiêng về hướng nào:
 
-$$
-\hat y = w\,x + b .
-$$
+- **Vị trí hiện tại của bạn** chính là bộ trọng số (parameters) $\theta$ của mô hình.
+- **Độ cao bạn đang đứng** chính là hàm mất mát (**loss**) $L(\theta)$ — đứng càng cao tức là mô hình đoán càng sai.
+- **Độ dốc dưới bàn chân** là **gradient** $\nabla L(\theta)$.
+- **Sải bước chân mỗi lần nhích** chính là **learning rate** $\eta$.
 
-Mô hình chỉ có hai tham số, $\theta = (w, b)$. Với $N$ mẫu dữ liệu, loss là **sai số bình phương trung bình** (MSE):
+<Callout type="note">
+
+**Góc nhìn Senior:** Đừng bao giờ học vẹt công thức $\theta \leftarrow \theta - \eta \nabla L(\theta)$ rồi mới code. Hãy nhớ đúng 2 câu: *"Gradient luôn chỉ hướng đi lên dốc nhất; nên muốn giảm sai số, ta đi ngược dấu nó. Còn $\eta$ quyết định ta bước rón rén hay nhảy cóc."* Phần lớn bug khi train model (loss vọt lên `NaN`, loss đứng im không giảm) 90% xuất phát từ hai biến này!
+
+</Callout>
+
+Để thấy tận mắt từng bước đi, bài này dùng dữ liệu thật **Auto MPG** (392 chiếc xe đời 1970–1982, UCI). Ta muốn dự đoán mức tiêu hao nhiên liệu $y$ (mpg) từ khối lượng xe $x$ (nghìn pound) bằng đường thẳng $\hat y = w\,x + b$ với sai số bình phương trung bình (MSE):
 
 $$
 L(w,b) = \frac{1}{N}\sum_{i=1}^{N}\bigl(w\,x_i + b - y_i\bigr)^2 .
 $$
 
-Bài toán này có công thức nghiệm đóng (bình phương tối thiểu), nhưng mạng nơ-ron với hàng triệu tham số thì không. Thứ ta luôn tính được là **gradient**: loss thay đổi thế nào khi nhích từng tham số một chút. Gradient Descent chỉ dùng thông tin đó.
-
-## Ẩn dụ: xuống núi trong sương mù
-
-Hãy hình dung bạn đứng trên sườn núi trong sương mù dày, không thấy thung lũng ở đâu. Bạn chỉ cảm nhận được mặt đất dưới chân dốc về phía nào. Chiến lược hợp lý: bước một bước theo hướng dốc xuống nhất, dừng lại, cảm nhận lại, rồi bước tiếp.
-
-Gradient Descent làm đúng như vậy:
-
-- **Vị trí** là giá trị hiện tại của tham số $\theta$.
-- **Độ cao** là loss $L(\theta)$.
-- **Độ dốc dưới chân** là gradient $\nabla L(\theta)$.
-- **Độ dài bước** do **learning rate** $\eta$ quyết định.
-
-Thuật toán không cần biết hình dạng toàn bộ ngọn núi. Đó vừa là sức mạnh (áp dụng được cho mọi hàm khả vi), vừa là giới hạn (chỉ nhìn thấy độ dốc tại chỗ).
+Với đường thẳng, bạn có thể giải thẳng bằng công thức toán, nhưng mạng nơ-ron hàng triệu tham số thì bó tay — ta bắt buộc phải dò từng bước bằng Gradient Descent.
 
 ## Một tham số: đạo hàm chỉ hướng đi
 
@@ -258,12 +252,12 @@ Hai khái niệm này hay bị gộp làm một nhưng làm hai việc khác nha
 
 Mỗi vòng huấn luyện gồm: forward tính loss, backward tính gradient, rồi optimizer cập nhật tham số. Ở ví dụ hồi quy tuyến tính, gradient có công thức trực tiếp nên không cần backpropagation.
 
-## Những hiểu lầm thường gặp
+## Checklist Senior khi debug Gradient Descent ngoài thực tế
 
-- **"Learning rate càng lớn càng học nhanh."** Chỉ đúng tới ngưỡng $2/\lambda_{\max}$. Vượt ngưỡng, loss tăng thay vì giảm.
-- **"Gradient chỉ thẳng về điểm tối ưu."** Gradient chỉ hướng dốc nhất *tại chỗ*, vuông góc với đường đồng mức. Trong thung lũng hẹp, hướng đó gần như vuông góc với hướng tới đáy.
-- **"Loss về 0 nghĩa là mô hình tốt."** Loss huấn luyện bằng 0 thường là dấu hiệu học thuộc. Với 392 xe, MSE nhỏ nhất là 18,68 vì khối lượng không giải thích hết mức tiêu hao nhiên liệu, và đó là kết quả đúng.
-- **"Hội tụ là tìm được nghiệm tốt nhất."** Với hàm không lồi, hội tụ chỉ có nghĩa là tới một điểm có gradient bằng 0.
+- **"Loss nhảy lên `NaN` hoặc dao động điên cuồng ngay những bước đầu":** Learning rate $\eta$ đã vượt ngưỡng ổn định $2/\lambda_{\max}$. Giảm $\eta$ xuống 3–10 lần, hoặc chuẩn hóa lại dữ liệu đầu vào (`StandardScaler`) để biến "thung lũng hẹp dài" thành "cái bát tròn".
+- **"Loss đi xuống chậm như rùa dù đã tăng epoch":** Bạn đang gặp thung lũng hẹp (chỉ số điều kiện cao — ví dụ như 1 cột tính bằng gam, cột kia tính bằng tấn) hoặc kẹt vùng dốc thoải. Bật Momentum / Adam và chuẩn hóa feature trước khi tìm thủ phạm phức tạp hơn.
+- **"Learning rate càng lớn càng học nhanh":** Sai! Vượt ngưỡng $2/\lambda_{\max}$, bạn nhảy qua luôn bên kia vách thung lũng cao hơn điểm xuất phát.
+- **"Loss huấn luyện về 0 là thành công":** Với dữ liệu thật như 392 chiếc xe trên, MSE tối thiểu là 18,68 vì trọng lượng không thể giải thích 100% độ tốn xăng. Ép loss về 0 đồng nghĩa mô hình đang học thuộc nhiễu.
 
 ## Ghi nhớ
 

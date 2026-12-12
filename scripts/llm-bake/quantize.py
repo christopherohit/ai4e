@@ -10,7 +10,7 @@ LM head stay in float32), simulated by quantize → dequantize so the maths of e
 Quality: perplexity on the first 16 384 tokens of WikiText-2 (raw, test split), 512-token windows, and a greedy
 continuation of a fixed Vietnamese prompt. Also stores one real weight row and per-layer weight statistics.
 """
-import io, json, math, urllib.request
+import io, json, math, os, urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -18,10 +18,12 @@ import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 ROOT = Path(__file__).resolve().parents[2]
-CACHE = ROOT / '.cache/llm-bake'
+CACHE = Path(os.environ.get('AI4E_CACHE_DIR', str(ROOT / '.cache/llm-bake')))
 MODEL = 'Qwen/Qwen2.5-0.5B-Instruct'
 WIKI = 'https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/test-00000-of-00001.parquet'
-torch.set_num_threads(4)
+DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
+if DEVICE == 'cpu':
+    torch.set_num_threads(4)
 
 CONFIGS = [
     ('fp32', None, None), ('int8 per-tensor', 8, 'tensor'), ('int8 per-channel', 8, 'channel'),
@@ -65,10 +67,10 @@ def wikitext(tok):
 def perplexity(model, ids, window=512):
     nll, count = 0.0, 0
     for i in range(0, len(ids) - 1, window):
-        x = ids[i:i + window + 1].unsqueeze(0)
+        x = ids[i:i + window + 1].unsqueeze(0).to(DEVICE)
         if x.shape[1] < 2: break
         out = model(x[:, :-1])
-        nll += torch.nn.functional.cross_entropy(out.logits[0], x[0, 1:], reduction='sum').item()
+        nll += torch.nn.functional.cross_entropy(out.logits[0].float(), x[0, 1:], reduction='sum').item()
         count += x.shape[1] - 1
     return math.exp(nll / count)
 
@@ -76,19 +78,19 @@ def perplexity(model, ids, window=512):
 @torch.no_grad()
 def continuation(model, tok):
     text = tok.apply_chat_template([{'role': 'user', 'content': PROMPT}], tokenize=False, add_generation_prompt=True)
-    ids = tok(text, return_tensors='pt').input_ids
+    ids = tok(text, return_tensors='pt').input_ids.to(DEVICE)
     out = model.generate(ids, max_new_tokens=28, do_sample=False)
     return tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True)
 
 
 def main():
     tok = AutoTokenizer.from_pretrained(MODEL)
-    model = AutoModelForCausalLM.from_pretrained(MODEL, dtype=torch.float32).eval()
+    model = AutoModelForCausalLM.from_pretrained(MODEL, dtype=torch.float32).to(DEVICE).eval()
     linears = {n: m for n, m in model.named_modules() if isinstance(m, torch.nn.Linear) and '.layers.' in n}
     original = {n: m.weight.data.clone() for n, m in linears.items()}
     ids = wikitext(tok)
     sample_name = 'model.layers.12.mlp.down_proj'
-    row = original[sample_name][7].numpy()
+    row = original[sample_name][7].detach().cpu().numpy()
     stats = []
     for n, w in original.items():
         a = w.abs()
@@ -109,13 +111,31 @@ def main():
         results.append(r)
     for n, m in linears.items():
         m.weight.data = original[n]
+    # Also sweep Qwen2.5-3B-Instruct on CUDA A100 if GPU has >= 16 GB VRAM
+    a100_scaling = []
+    if DEVICE == 'cuda' and torch.cuda.get_device_properties(0).total_memory >= 15e9:
+        for big_id in ('Qwen/Qwen2.5-3B-Instruct',):
+            btok = AutoTokenizer.from_pretrained(big_id)
+            bmod = AutoModelForCausalLM.from_pretrained(big_id, dtype=torch.bfloat16).to(DEVICE).eval()
+            bids = wikitext(btok)
+            blins = {n: m for n, m in bmod.named_modules() if isinstance(m, torch.nn.Linear) and '.layers.' in n}
+            borig = {n: m.weight.data.clone() for n, m in blins.items()}
+            for cname, bits, gran in [('bf16', None, None), ('int8 per-channel', 8, 'channel'), ('int4 group-128', 4, 128), ('int4 group-32', 4, 32), ('int3 group-128', 3, 128)]:
+                for n, m in blins.items():
+                    m.weight.data = borig[n] if bits is None else quantize(borig[n].float(), bits, gran).to(torch.bfloat16)
+                bppl = perplexity(bmod, bids)
+                a100_scaling.append({'model': big_id, 'name': cname, 'bitsPerWeight': 16 if bits is None else bits_per_weight(bits, gran), 'perplexity': round(bppl, 3)})
+                print('A100 scale:', a100_scaling[-1])
+            del bmod, borig
+            torch.cuda.empty_cache()
     # One real weight row quantized at several settings, for the lab's histogram chapter.
     w = torch.tensor(row).unsqueeze(0)
     rows = {f'{b}-{g}': quantize(w, b, g)[0, :512].numpy().round(5).tolist() for b in (8, 4, 3, 2) for g in ('tensor', 128, 32)}
+    dev_label = f"{torch.cuda.get_device_name(0)}, float32 (quantize -> dequantize)" if DEVICE == 'cuda' else 'CPU, float32 (quantize → dequantize)'
     data = {
-        'model': MODEL, 'device': 'CPU, float32 (quantize → dequantize)', 'quantizedParams': params, 'totalParams': sum(p.numel() for p in model.parameters()),
+        'model': MODEL, 'device': dev_label, 'quantizedParams': params, 'totalParams': sum(p.numel() for p in model.parameters()),
         'evalTokens': int(len(ids)), 'evalSource': 'WikiText-2 raw, test split (Merity et al. 2016, CC BY-SA 3.0)', 'prompt': PROMPT,
-        'results': results, 'layerStats': stats, 'sampleName': sample_name, 'sampleRowLength': int(len(row)), 'sampleRowAbsMax': round(float(abs(row).max()), 5), 'sampleRow': row[:512].round(5).tolist(), 'sampleQuantized': rows,
+        'results': results, 'a100Scaling': a100_scaling, 'layerStats': stats, 'sampleName': sample_name, 'sampleRowLength': int(len(row)), 'sampleRowAbsMax': round(float(abs(row).max()), 5), 'sampleRow': row[:512].round(5).tolist(), 'sampleQuantized': rows,
     }
     path = ROOT / 'tools/kien-thuc/quantization-explainer/data/quantization.json'
     path.parent.mkdir(parents=True, exist_ok=True)

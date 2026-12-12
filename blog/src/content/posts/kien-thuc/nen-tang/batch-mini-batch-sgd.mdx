@@ -12,33 +12,32 @@ date: 2026-10-26
 
 import Callout from '../../../../components/Callout.astro';
 
-## Gradient của cả tập dữ liệu là một trung bình
+## Trực giác cho Junior: Khảo sát cả thành phố hay hỏi nhanh 64 người?
 
-[Bài Gradient Descent](/kien-thuc/gradient-descent/) dùng quy tắc $\theta \leftarrow \theta - \eta\,\nabla L(\theta)$ mà chưa hỏi gradient được tính trên bao nhiêu dữ liệu. Câu hỏi đó quan trọng vì loss huấn luyện là **trung bình** loss của từng mẫu:
+Ở [bài Gradient Descent](/kien-thuc/gradient-descent/), ta biết cách đi xuống dốc bằng công thức $\theta \leftarrow \theta - \eta\,\nabla L(\theta)$. Nhưng ngoài đời thật, dữ liệu không chỉ có 392 chiếc xe: ImageNet có 1,28 triệu ảnh, còn dữ liệu pretrain LLM là hàng nghìn tỷ token!
+
+Hãy tưởng tượng bạn làm khảo sát giá nhà ở cả thành phố:
+- **Batch GD (Nhìn hết $N$ mẫu):** Đi hỏi *toàn bộ* 20.640 hộ dân mới dám sửa nhẹ giá dự đoán 1 lần. Đúng tuyệt đối, nhưng mỗi bước đi mất cả ngày.
+- **SGD ($B = 1$ mẫu):** Gặp đúng *1 ông hàng xóm*, nghe xong phán luôn rồi chạy bước tiếp theo. Rất nhanh, nhưng gặp trúng người hôm đó nói bừa thì bạn bước nhầm hướng ngay lập tức!
+- **Mini-batch ($B = 32 \text{–} 512$ mẫu):** Hỏi nhanh một nhóm ngẫu nhiên 64 người ở quán cà phê rồi bước. Đủ chính xác để hướng đi đáng tin cậy, lại vừa vặn cho một lệnh nhân ma trận song song trên GPU.
+
+Toán học đằng sau chính xác như vậy — thay trung bình trên cả tập $N$ bằng trung bình trên một lô $\mathcal{B}$ gồm $B$ mẫu:
 
 $$
 L(\theta) = \frac{1}{N}\sum_{i=1}^{N} \ell_i(\theta),
 \qquad
-\nabla L(\theta) = \frac{1}{N}\sum_{i=1}^{N} \nabla \ell_i(\theta).
-$$
-
-Với hồi quy tuyến tính, $\ell_i = (w\,x_i + b - y_i)^2$ là sai số bình phương của mẫu $i$. Gradient chính xác cần duyệt **toàn bộ** $N$ mẫu. Lab phía trên dùng dữ liệu thật **California Housing** (điều tra dân số Mỹ 1990): $N = 20\,640$ khu dân cư, dự đoán giá nhà trung vị (trăm nghìn đô la) từ thu nhập trung vị (chục nghìn đô la). Mỗi bước batch GD phải tính 20 640 gradient mẫu. ImageNet có khoảng 1,28 triệu ảnh, còn dữ liệu huấn luyện mô hình ngôn ngữ lên tới hàng nghìn tỉ token. Duyệt hết dữ liệu chỉ để đi một bước là quá đắt.
-
-Ý tưởng chung của cả ba phương pháp: thay trung bình trên $N$ mẫu bằng trung bình trên một **lô** (batch) $\mathcal{B}$ gồm $B$ mẫu:
-
-$$
 \hat g(\theta) = \frac{1}{B}\sum_{i \in \mathcal{B}} \nabla \ell_i(\theta),
 \qquad
 \theta \leftarrow \theta - \eta\, \hat g(\theta).
 $$
 
-Ba tên gọi chỉ khác nhau ở giá trị của $B$:
+Lab phía trên chạy thử trên bộ **California Housing** thật ($N = 20\,640$ khu dân cư) để bạn thấy rõ từng bước nhảy giữa ba lựa chọn:
 
-| Phương pháp | Kích thước lô $B$ | Số bước mỗi epoch |
-| --- | --- | --- |
-| Batch Gradient Descent | $N$ (toàn bộ dữ liệu) | 1 |
-| Mini-batch Gradient Descent | $1 < B < N$, thường 32–512 | $\lceil N/B \rceil$ |
-| Stochastic Gradient Descent (SGD) | 1 | $N$ |
+| Phương pháp | Kích thước lô $B$ | Số bước mỗi epoch | Tính cách ngoài đời thực |
+| --- | --- | --- | --- |
+| Batch Gradient Descent | $N$ (toàn bộ dữ liệu) | 1 | Cẩn thận quá mức, mượt nhưng ì ạch |
+| Mini-batch Gradient Descent | $1 < B < N$, thường 32–512 | $\lceil N/B \rceil$ | **Chuẩn công nghiệp** — vừa nhanh vừa hợp phần cứng GPU |
+| Stochastic Gradient Descent (SGD) | 1 | $N$ | Nhanh nhưng rung lắc mạnh theo từng mẫu lẻ |
 
 ## Ba thuật ngữ cần tách bạch
 

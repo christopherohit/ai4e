@@ -14,9 +14,13 @@ import Callout from '../../../../components/Callout.astro';
 import Figure from '../../../../components/Figure.astro';
 import Infographic from '../../../../assets/figures/paged-attention-infographic.webp';
 
-## Bộ nhớ, không phải tính toán, giới hạn số người dùng
+## Câu chuyện 3 AM từ Senior: Sao GPU báo tràn VRAM dù mới dùng có 30%?!
 
-Khi một LLM trả lời, mỗi token đã đọc hoặc đã sinh để lại một **key** và một **value** ở mỗi lớp attention. Lưu chúng lại (**KV cache**) giúp mỗi bước sau chỉ tính token mới thay vì tính lại cả đoạn hội thoại. Cái giá là bộ nhớ:
+Tình huống kinh điển trước thời đại vLLM: bạn thuê một GPU 80 GB để phục vụ chatbot nội bộ. Trọng số model chiếm 28 GB, còn dư hẳn 52 GB VRAM. Thế nhưng mới có vài chục người nhắn câu hỏi ngắn củn dài vài dòng, hệ thống đã báo **OOM (Out of Memory)** sập ngay lập tức!
+
+Thủ phạm chính là cách cấp phát **KV cache liền mạch (contiguous)** kiểu cũ: vì không biết trước người dùng sẽ bắt AI viết 20 chữ hay 2.000 chữ, server phải **giữ chỗ trước nguyên một dãy ghế dài 2.048 chỗ cho mỗi người**! Giống hệt chuyện một nhóm chỉ có 3 người vào quán nhưng đặt trước bàn dài 100 ghế và cấm không ai được ngồi ghép vào 97 ghế còn trống.
+
+**PagedAttention** mượn chính mẹo **bộ nhớ ảo phân trang** mà hệ điều hành Linux/Windows đã dùng 50 năm qua: chặt KV cache thành từng **"trang" (block) nhỏ 16 token**, nhét rải rác vào bất kỳ ngăn nào còn trống trong VRAM và quản lý qua một cuốn sổ mục lục (**Block Table**)! Nhờ vậy lãng phí bộ nhớ rơi thẳng từ 60–80% xuống còn dưới 4%.
 
 $$
 \text{byte/token} = 2 \times L \times H_{kv} \times d_{\text{head}} \times \text{byte mỗi số}
@@ -29,9 +33,7 @@ $$
 | Llama-2-13B | 40 | 40 | 128 | 819 KB | 1,68 GB |
 | Llama-3-70B | 80 | 8 | 128 | 328 KB | 671 MB |
 
-Công thức này được kiểm tra trên mô hình thật: với Qwen2.5-0.5B ở float32, tensor cache đo được đúng 24 576 byte mỗi token, bằng $2 \times 24 \times 2 \times 64 \times 4$. Llama-2-13B không dùng grouped-query attention nên mỗi token tốn gần 0,8 MB; một cuộc hội thoại 2 048 token chiếm 1,68 GB.
-
-Trên một GPU, sau khi nạp trọng số, phần bộ nhớ còn lại dành cho KV cache quyết định **có thể xử lý bao nhiêu yêu cầu cùng lúc**, và vì bước giải mã bị giới hạn bởi băng thông bộ nhớ (xem bài Inference Engineering), số yêu cầu chạy cùng lúc gần như tỷ lệ thuận với thông lượng.
+Công thức này đã kiểm tra đúng đến từng byte trên tensor cache thật của Qwen2.5-0.5B ở float32 (24 576 byte/token = $2 \times 24 \times 2 \times 64 \times 4$).
 
 <Figure src={Infographic} alt="Infographic: GPU memory với cấp phát liền mạch truyền thống bị phân mảnh, còn PagedAttention chia KV cache thành các trang nhỏ cố định nằm rải rác; phép so sánh giá sách và lợi ích trong sản xuất." caption="Vấn đề phân mảnh và lời giải phân trang, cùng phép so sánh giá sách – mục lục." credit="infographic do bạn đọc cung cấp" />
 

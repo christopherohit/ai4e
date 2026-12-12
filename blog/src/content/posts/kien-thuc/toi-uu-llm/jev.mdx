@@ -12,9 +12,9 @@ date: 2026-10-28
 
 import Callout from '../../../../components/Callout.astro';
 
-## Bài toán: trích xuất vài trường có tập giá trị cố định
+## Câu chuyện thực tế cho Junior: Trích xuất JSON 3 chữ mà sao phải gọi LLM chạy 22 vòng?!
 
-Rất nhiều ứng dụng LLM không cần viết văn. Chúng cần **điền một biểu mẫu**: đọc một tài liệu (đã OCR, một email, một báo cáo sự cố) rồi trả về JSON đúng schema, ví dụ
+Rất nhiều hệ thống AI doanh nghiệp không cần LLM làm thơ — chúng chỉ cần đọc email/ticket sự cố rồi **điền vào một cái form JSON cố định**:
 
 ```text
 {"risk_level": HIGH | MEDIUM | LOW | NONE,
@@ -22,11 +22,13 @@ Rất nhiều ứng dụng LLM không cần viết văn. Chúng cần **điền 
  "action_tier": TIER_1 | TIER_2 | TIER_3}
 ```
 
-Mỗi trường chỉ có vài giá trị hợp lệ. Cách thường gặp là đưa tài liệu và schema vào prompt rồi để mô hình **sinh câu trả lời từng token**. **Jev** (theo các bài giới thiệu, một phương pháp suy luận của Autoloops) làm khác: đọc thẳng xác suất của các giá trị hợp lệ từ đầu ra của Transformer, không sinh tự do. Bài này giải thích kỹ thuật đó, thường gọi là **giải mã ràng buộc song song** (parallel constrained decoding), và đo nó với một mô hình thật.
+Cách ngây thơ thông thường: bắt model sinh tuần tự từng ký tự `{`, `"`, `risk`, `_`, `level`, `": "`, `HIGH`... Tổng cộng mất **22 token = 22 lượt chạy qua cả 28 lớp Transformer** chỉ để lấy 3 đáp án vốn đã có sẵn danh sách lựa chọn! Tệ hơn, LLM thỉnh thoảng quên dấu ngoặc kép làm `json.loads()` crash sập pipeline!
+
+**Jev (Giải mã ràng buộc song song / Parallel Constrained Decoding)** làm thông minh hơn nhiều: chỉ cần đọc tài liệu **1 lượt duy nhất** (prefill vào KV cache), sau đó ghép sẵn phần khung của cả 3 trường + mọi đáp án ứng viên thành một batch nhỏ và **chấm điểm xác suất song song trong đúng 1 lượt forward nữa**! Không bao giờ sai cú pháp JSON, chỉ mất 2 lượt forward thay vì 22+ lượt!
 
 <Callout type="note">
 
-Mọi con số trong bài và trong lab là **đo thật** bằng Qwen2.5-1.5B-Instruct (28 lớp, hidden size 1 536, từ vựng 151 936 token), chạy float32 trên CPU 4 luồng, với ba báo cáo sự cố ngắn viết riêng cho lab. Thời gian chỉ dùng để so sánh hai cách trên cùng máy. Script: `scripts/llm-bake/jev.py`.
+Mọi con số trong bài và trong lab là **đo thật** bằng Qwen2.5-1.5B-Instruct (28 lớp, hidden size 1 536, từ vựng 151 936 token) với ba báo cáo sự cố ngắn viết riêng cho lab. Script tái lập: `scripts/llm-bake/jev.py`.
 
 </Callout>
 

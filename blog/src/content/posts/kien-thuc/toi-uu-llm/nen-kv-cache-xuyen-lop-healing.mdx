@@ -1,0 +1,57 @@
+---
+title: 'Healing: Nén KV cache xuyên lớp 47× bằng một latent vector dùng chung'
+description: 'Vì sao KV cache nuốt sạch VRAM ở 1M token, cách Healing gom 16 lớp vào một latent vector giữ 96,9% LongBench, và đánh đổi 1,6–2,3× tốc độ khi decode.'
+category: kien-thuc
+topic: toi-uu-llm
+tags: ['KV cache', 'Long-context', 'Healing', 'Nén mô hình', 'LLM serving']
+viz: kv-compression-explainer
+cover: ../../../../assets/covers/kv-compression-explainer.svg
+order: 6
+date: 2026-12-12
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+## Câu chuyện thực chiến: "Ở 1 triệu token, trọng số nhỏ xíu nhưng KV cache mới là con quái vật"
+
+Trong [bài PagedAttention](/kien-thuc/paged-attention/), ta biết cách chặt KV cache thành trang 16 token để khỏi lãng phí bộ nhớ trống. Nhưng tới lúc chạy thật bài toán đọc **1–2 triệu token** (ví dụ đọc trọn một kho mã nguồn hay hồ sơ pháp lý dài), một chuyện đau đầu khác ập tới: ngay cả khi **không lãng phí một byte nào**, tổng dung lượng Key và Value lưu cho 32–80 lớp Transformer vẫn phình to gấp **5–10 lần** chính bộ trọng số mô hình!
+
+Trên Llama-3.1-8B (32 lớp, FP16), trọng số chỉ tốn 16 GB, nhưng mỗi token tốn **128 KB** KV cache — riêng một phiên 1 triệu token đã ngốn **~131 GB VRAM**, vượt sạch một con GPU 80 GB!
+
+[Bài báo Healing (arXiv:2612.15818)](https://arxiv.org/abs/2612.15818) đưa ra một ý tưởng rất khéo: *thay vì vứt bớt token (eviction) hay chỉ nén từng số rời rạc (quantization), sao không lợi dụng việc **KV giữa các lớp liên tiếp giống nhau rất nhiều** để gom mỗi **16 lớp liên tiếp** vào đúng **1 compact latent vector duy nhất**?*
+
+<Callout type="try">
+
+Kéo thanh **Độ dài ngữ cảnh** và **Số lớp chung 1 block / Chiều Latent** trong công cụ tương tác phía trên để thấy mức giảm VRAM từ Full 1× xuống 27× và 47×, cùng đường rớt điểm LongBench và độ trễ giải mã.
+
+</Callout>
+
+## Trực giác Senior: Ghi tóm tắt 16 chương thành 1 thẻ mục lục nhỏ
+
+Nếu bạn phải mang theo 16 cuốn sổ tay ghi chú gần giống hệt nhau qua từng tầng của mô hình, đừng vác cả 16 cuốn trên vai (VRAM). Healing làm như sau:
+
+1. **Khi đọc token (Prefill):** Qua một **linear encoder** siêu nhẹ, Key và Value của cả block 16 lớp liên tiếp được ép lại thành đúng **một vector tiềm ẩn (latent vector)** nhỏ gọn để cất vào VRAM.
+2. **Khi dùng lại (Decode):** Tới lớp nào, một **linear decoder** nhỏ tính ngay tức thì (*on-the-fly*) ra cặp K/V riêng cho lớp đó rồi xài xong vứt bỏ — không bao giờ dựng lại toàn bộ full KV cache trên VRAM!
+3. **Train một lần ("Healing"):** Trọng số LLM gốc được **đóng băng hoàn toàn**. Chỉ hai ma trận Encoder/Decoder tuyến tính được train offline bằng cách distill theo logits và hidden states của exact cache.
+
+## Con số thật từ LongBench: Khi nào đáng đánh đổi?
+
+| Mức nén KV | LongBench (TB) | So với mặt bằng cũ | Tốc độ sinh (Decode) | Rủi ro Multi-document Search |
+| --- | --- | --- | --- | --- |
+| Full KV (1×) | 100,0% | Chuẩn gốc | 1,0× | Không mất |
+| Prior Best (20×) | ~95,8% | Trần trước đây | ~1,3–1,5× chậm | Nhẹ |
+| **Healing (27×)** | **97,7%** | Vượt chuẩn 20× cũ | **1,6–2,3× chậm hơn** | Ổn định |
+| **Healing (47×)** | **96,9%** | Llama-3.1-8B & Mistral-7B ngang 20× cũ | **1,6–2,3× chậm hơn** | **Tụt 3–14 điểm** (>30×) |
+
+<Callout type="note">
+
+**Kinh nghiệm Senior trước khi đưa lên Production:**
+- **Dùng Healing khi:** Hệ thống của bạn bị **nghẽn cứng VRAM (memory-capacity bound)** với retrieval 1–2 triệu token (nhất là kết hợp per-context correction giúp gần như không rớt độ chính xác).
+- **KHÔNG nên nén quá 30× khi:** Ứng dụng làm **multi-document search** (nơi thông tin nằm rải rác nhiều tài liệu dễ bị mờ ở 47×, mất 3–14 điểm) hoặc chatbot **decode-bound** cần độ trễ phản hồi từng chữ siêu nhanh (vì phải chạy thêm decoder tính K/V khiến decode chậm 1,6–2,3×).
+
+</Callout>
+
+## Nguồn tham khảo & Đọc tiếp
+
+- Bài báo gốc: [Healing: Cross-layer KV cache compression via shared block latents](https://arxiv.org/abs/2612.15818) (arXiv:2612.15818).
+- Đọc liên kết trong blog: [PagedAttention](/kien-thuc/paged-attention/), [Gated DeltaNet](/kien-thuc/gated-delta-net/), [Sparse Attention](/kien-thuc/sparse-attention/).

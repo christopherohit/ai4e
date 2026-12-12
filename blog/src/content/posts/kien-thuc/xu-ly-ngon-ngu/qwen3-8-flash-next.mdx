@@ -16,13 +16,17 @@ import Diagram from '../../../../assets/figures/qwen3-8-flash-next-architecture.
 import Callout from '../../../../components/Callout.astro';
 import QwenPipeline from '../../../../components/QwenPipeline.astro';
 
-## Từ Transformer đến một mô hình có nhiều loại bộ nhớ
+## Trực giác Senior: Không có một động cơ nào giỏi tất cả mọi việc trên context 1 triệu token
 
-Trong [bài Transformer trước](/kien-thuc/transformer-explainer/), ta theo một chuỗi token qua embedding, attention, MLP và đầu dự đoán token tiếp theo. **Qwen3.8-Flash-Next vẫn là mô hình sinh tự hồi quy**, nhưng thay đổi cách lưu ngữ cảnh, truy xuất thông tin và truyền đặc trưng giữa các layer.
+Nếu đọc một repository khổng lồ cả triệu dòng code, đầu óc một lập trình viên giỏi sẽ không bao giờ làm mọi việc bằng đúng một kỹ năng:
+1. **Nhớ ý tổng thể các file vừa lướt qua** → dùng sổ tay gọn nhẹ (**Gated DeltaNet** — trạng thái cố định 1,5 MB/lớp, đọc dài bao nhiêu cũng không tốn thêm RAM).
+2. **Tra lại chính xác chữ ký hàm ở dòng 412 đầu file** → dùng kính lúp chọn lọc (**Qwen Sparse Attention** — chỉ bốc 2.048 token đáng ngờ thay vì scan 1 triệu token).
+3. **Nhận phản xạ tức thì những cụm code hay gặp** (`return self.`, `if __name__`) → dùng bảng tra từ điển tốc độ cao (**N-gram embedding** nằm trên RAM).
+4. **Suy luận chuyên sâu** → gọi đúng **10 trong số 512 chuyên gia (MoE)** thay vì đánh thức cả mô hình 180B!
 
-Hãy hình dung bạn đang đọc một repository dài. Bạn cần nhớ ý chính của các file đã đọc, tìm lại chính xác một định nghĩa cách hàng chục nghìn token, nhận diện nhanh những cụm mã quen thuộc và chọn phép xử lý phù hợp cho đoạn hiện tại. Một cơ chế duy nhất khó tối ưu cả bốn việc. Qwen kết hợp **[bộ nhớ trạng thái của Gated DeltaNet](/kien-thuc/gated-delta-net/)**, **[truy xuất token bằng Sparse Attention](/kien-thuc/sparse-attention/)**, **bảng tra cứu n-gram** và **các expert của MoE**. Gated Residual điều phối thông tin giữa các phép xử lý này qua chiều sâu.
+Đó là lý do **Qwen3.8-Flash-Next** ghép cả bốn mảnh đó lại theo nhịp `3 GDN + 1 QSA` lặp 12 lần (= 48 layer), kết nối qua xa lộ nhiều làn **Gated Residual** và tăng tốc sinh chữ với **MTP (Multi-Token Prediction)**.
 
-Bài viết dựa trên [model card](https://huggingface.co/Qwen/Qwen3.8-Flash-Next), [config.json](https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/main/config.json) và [báo cáo kỹ thuật ngày 26/08/2026](https://github.com/QwenLM/Qwen3.8-Flash-Next/blob/main/tech_report.pdf), đối chiếu ngày 09/10/2026. Nhóm Qwen mô tả đây là bản xem trước kiến trúc dự kiến dùng cho Qwen4; tên lớp `Qwen4ExpForConditionalGeneration` trong config phù hợp với định hướng ấy. Không nên lấy thông số Qwen3-Next hay Qwen3.5 thay cho checkpoint này.
+Bài viết dựa trên [model card](https://huggingface.co/Qwen/Qwen3.8-Flash-Next), [config.json](https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/main/config.json) và [báo cáo kỹ thuật ngày 26/08/2026](https://github.com/QwenLM/Qwen3.8-Flash-Next/blob/main/tech_report.pdf), đối chiếu ngày 09/10/2026. Nhóm Qwen mô tả đây là bản xem trước kiến trúc dự kiến dùng cho Qwen4 (`Qwen4ExpForConditionalGeneration`).
 
 <Callout type="note">
 
