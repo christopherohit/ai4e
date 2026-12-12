@@ -1,0 +1,65 @@
+---
+title: 'Beyond Speedups & Auto-KForge: Cách kỹ sư đánh giá GPU Kernel do AI sinh bằng 3 mục tiêu Production'
+description: 'Vì sao thước đo "speedup so với baseline" đánh lừa bạn khi viết kernel Triton/CUDA/PTX, và 3 mục tiêu bắt buộc của Auto-KForge: % Speed-of-Light, Production Contract và Shape Coverage.'
+category: kien-thuc
+topic: toi-uu-llm
+tags: ['GPU Kernel', 'Triton', 'CUDA', 'Auto-KForge', 'LLM Systems']
+viz: kernel-eval-explainer
+cover: ../../../../assets/covers/kernel-eval-explainer.svg
+order: 10
+date: 2026-12-13
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+## Câu chuyện Senior: Cú lừa "Kernel AI viết nhanh hơn PyTorch 3,9 lần!"
+
+Gần đây, rất nhiều bài đăng và agent viết code khoe rằng LLM tự sinh ra kernel **Triton / CUDA / PTX** *"nhanh hơn PyTorch 3–5×"*. Nhưng khi các kỹ sư hạ tầng mang những kernel đó ra deploy vào hệ thống LLM serving thật trên GPU production, phần lớn đều... **sập hoặc chạy chậm hơn cả bản gốc!**
+
+Tại sao? [Bài báo *Beyond Speedups* (Auto-KForge, arXiv:2612.15895)](https://arxiv.org/abs/2612.15895) chỉ ra **3 cái bẫy chết người** của thước đo `speedup` truyền thống:
+
+1. **Baseline dao động và yếu sẵn:** So với một hàm PyTorch eager chưa được `torch.compile` hay chưa fuse phép toán (chỉ tận dụng ~20% băng thông HBM), việc đạt "3× speedup" thực ra mới chỉ dùng được ~60% sức mạnh con chip — vẫn kém xa giới hạn phần cứng!
+2. **Sai số ngầm (Silent Numerical Drift):** Kernel nhanh hơn vì agent lén bỏ bước tích lũy ở `FP32` hoặc bỏ qua mặt nạ padding. Trên bộ test ngẫu nhiên `torch.randn` nhỏ xíu, nó pass ngọt — nhưng gặp input thật có outlier hoặc chuỗi dài, logits lệch ngầm khiến LLM trả lời nhảm!
+3. **Overfit đúng 1 hình dạng tensor (Single-Shape Overfit):** Agent tune `BLOCK_SIZE` và số warp cứng cho đúng `batch=16, seq=2048` trong benchmark. Ra production, khi traffic lúc ít (`batch=1`), lúc đông (`batch=64`), hiệu năng tụt thảm hại xuống dưới cả baseline!
+
+<Callout type="try">
+
+Chuyển qua lại 4 **Kernel ứng viên** và kéo **Ngưỡng sai số contract** ở lab phía trên để thấy vì sao kernel có `Speedup = ×3,9` vẫn bị cổng Production của Auto-KForge thẳng tay từ chối (`REJECT`)!
+
+</Callout>
+
+## 3 mục tiêu hạng nhất (First-Class Objectives) của Auto-KForge
+
+Thay vì tối ưu mù quáng cho một con số `speedup` tương đối, Auto-KForge tái thiết kế toàn bộ vòng lặp agentic kernel generation xoay quanh **3 mục tiêu độc lập và bắt buộc**:
+
+### 1. Capability — `% Speed-of-Light` (% SOL) trên phần cứng đích
+Đừng hỏi *"nhanh hơn baseline bao nhiêu lần?"*, hãy hỏi *"đã tiến gần tới giới hạn vật lý của con GPU này đến mức nào?"*.
+- Với phép toán **memory-bound** (RMSNorm, Softmax, RoPE, decode GEMV): tính tổng byte đọc + ghi từ HBM chia cho băng thông đỉnh của GPU (ví dụ 3,35 TB/s trên H100) để ra thời gian vật lý tối thiểu $t_{\text{SOL}}$.
+- Với phép toán **compute-bound** (GEMM lớn, FlashAttention prefill): tính tổng FLOP chia cho đỉnh Tensor Core (`TFLOP/s`).
+- Thước đo $\% \text{SOL} = (t_{\text{SOL}} / t_{\text{đo}}) \times 100\%$ là thước đo **tuyệt đối**: 84% SOL có nghĩa bạn chỉ còn tối đa 16% dư địa vật lý, bất kể baseline ban đầu tệ đến đâu!
+
+### 2. Correctness — Đáp ứng Production Contract vượt ngoài unit test mẫu
+Một kernel production không chỉ cần khớp `torch.allclose` trên 1 tensor ngẫu nhiên chuẩn tắc:
+- Phải vượt qua **input phân phối cực biên** (outlier lớn, giá trị gần 0, `NaN`/`Inf` guard, chiều không chia hết cho `BLOCK_SIZE`, stride không liên tục `non-contiguous`).
+- Giữ vững sai số tích lũy (`FP32` accumulator cho phép cộng dồn `bf16`/`fp16`) trong ngưỡng dung sai hợp đồng (`production contract`).
+
+### 3. Coverage — Hiệu năng ổn định trên cả Ma trận Shape
+Trong serving LLM với continuous batching và chunked prefill, kích thước `(batch, seq_len, hidden)` biến thiên liên tục ở mỗi mili-giây. Auto-KForge đánh giá hiệu năng trên **toàn bộ dải shape sản xuất** (từ `B1·S128`, `B1·S4K` đến `B64·S512`) và yêu cầu **điểm tối thiểu (`Min Shape SOL`)** cũng phải cao, không được phép hy sinh 5 shape khác để đánh bóng 1 shape benchmark!
+
+| Tiêu chí Acceptance | Benchmark cũ (chỉ Speedup) | Cổng Production (Auto-KForge) |
+| --- | --- | --- |
+| Tốc độ | `t_baseline / t_kernel` (phụ thuộc baseline) | **% Speed-of-Light** so với Roofline GPU đích |
+| Độ đúng | `allclose` trên 1–2 mẫu `randn` | **Production Contract**: dải biên, non-contiguous, dtype/accumulator |
+| Khả năng tổng quát | 1 cấu hình shape được tune | **Multi-Shape Coverage**: đo cả Mean & Min SOL trên nhiều shape |
+
+<Callout type="key">
+
+**Kinh nghiệm Senior khi xây pipeline LLM tự sinh Kernel (Triton/CUDA):**
+Đừng bao giờ để LLM agent nhận reward chỉ từ `speedup`! Hãy gắn **3 cổng kiểm định tự động**: (1) Contract fuzzing trên shape lẻ + outlier + non-contiguous trước, (2) Đo `% SOL` trên cả dải shape đại diện cho traffic thật, và (3) Loại ngay mọi ứng viên vi phạm dù chỉ 1 shape hay 1 ca biên.
+
+</Callout>
+
+## Nguồn tham khảo
+
+- *Beyond Speedups: Three First-Class Objectives for Agentic Kernel Generation (Auto-KForge)* ([arXiv:2612.15895](https://arxiv.org/abs/2612.15895)).
+- Đọc liên kết trong blog: [Inference Engineering & Roofline](/kien-thuc/inference-engineering/), [Quantization](/kien-thuc/quantization/), [Pretraining Misalignment & Verifiable Oracle](/kien-thuc/pretraining-misalignment-va-verifiable-oracle/).

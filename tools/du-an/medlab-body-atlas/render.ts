@@ -103,19 +103,19 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
 
   // ---- per-part state -----------------------------------------------------------------------------------------------
   const visibleSex = () => (state.female > 0.5 ? 'female' : 'male') as Sex;
-  const organParts = (key: string) => organs[key].parts.filter(i => inAtlas(parts[i], state.sex));
-  const selectedParts = (): number[] => {
+  const organParts = (key: string, sex: Sex = state.sex) => organs[key].parts.filter(i => inAtlas(parts[i], sex));
+  const selectedParts = (sex: Sex = state.sex): number[] => {
     const s = state.selection;
     if (!s) return [];
-    return s.kind === 'organ' ? organParts(s.key) : [s.index];
+    return s.kind === 'organ' ? organParts(s.key, sex) : [s.index];
   };
   function updateParts() {
-    const sex = visibleSex(), selected = new Set(selectedParts());
+    const sex = visibleSex(), sel = selectedParts(state.sex), selected = new Set(sel);
     let count = 0;
     for (const p of parts) {
       const base = loaded[p.file] && inAtlas(p, sex) && state.systems.has(p.system);
       let mode: number = MODE.hidden;
-      if (selected.size) mode = selected.has(p.index) && loaded[p.file] && inAtlas(p, sex) ? MODE.focus : state.isolate || !base ? MODE.hidden : MODE.ghost;
+      if (selected.size) mode = selected.has(p.index) && loaded[p.file] && inAtlas(p, state.sex) ? MODE.focus : state.isolate || !base ? MODE.hidden : MODE.ghost;
       else if (state.region) mode = !base ? MODE.hidden : p.region === state.region ? MODE.solid : MODE.ghost;
       else mode = base ? MODE.solid : MODE.hidden;
       modes[p.index] = mode;
@@ -181,7 +181,10 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     if (state.female !== state.femaleGoal) {
       const before = visibleSex();
       state.female += Math.sign(state.femaleGoal - state.female) * Math.min(Math.abs(state.femaleGoal - state.female), dt / 0.7);
-      if (visibleSex() !== before) updateParts();
+      if (visibleSex() !== before) {
+        updateParts();
+        counts();
+      }
       moving = true;
     }
     const pulsing = now < pulseUntil;
@@ -219,12 +222,20 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
       else add(key, [Number(key.slice(2))], parts[Number(key.slice(2))].name, undefined, false);
     }
     if (state.labels && !s) for (const key of LABEL_ORGANS) if (inAtlasOrgan(key) && !items.some(it => it.key === `o:${key}`)) add(`o:${key}`, organParts(key), ORGANS[key].name, undefined, false);
-    // Lay labels out in two columns beside the body, sorted by height, with a minimum gap.
-    const cx = w / 2, gap = 30, left = items.filter(it => it.x < cx).sort((a, b) => a.y - b.y), right = items.filter(it => it.x >= cx).sort((a, b) => a.y - b.y);
+    // Lay labels out in two columns beside the body, sorted by height, clamped above the bottom control bar.
+    const cx = w / 2, gap = 28, bottomReserve = $('.ml-bottom').offsetHeight + 28, maxY = Math.max(80, h - bottomReserve);
+    const left = items.filter(it => it.x < cx).sort((a, b) => a.y - b.y), right = items.filter(it => it.x >= cx).sort((a, b) => a.y - b.y);
     const place = (list: typeof items, side: -1 | 1) => {
-      let y = 40;
+      if (!list.length) return [];
       const edge = side < 0 ? Math.min(...list.map(it => it.x - it.reach), cx) - 40 : Math.max(...list.map(it => it.x + it.reach), cx) + 40;
-      return list.map(it => { y = Math.max(y, Math.min(h - 90, it.y)); const out = { ...it, lx: Math.max(120, Math.min(w - 120, edge)), ly: y }; y += gap; return out; });
+      const lx = Math.max(115, Math.min(w - 115, edge));
+      const ys = list.map(it => Math.max(40, Math.min(maxY, it.y)));
+      for (let i = 1; i < ys.length; i++) if (ys[i] < ys[i - 1] + gap) ys[i] = ys[i - 1] + gap;
+      if (ys[ys.length - 1] > maxY) {
+        ys[ys.length - 1] = maxY;
+        for (let i = ys.length - 2; i >= 0; i--) if (ys[i] > ys[i + 1] - gap) ys[i] = Math.max(36, ys[i + 1] - gap);
+      }
+      return list.map((it, i) => ({ ...it, lx, ly: ys[i] }));
     };
     const laid = [...place(left, -1), ...place(right, 1)];
     leaders.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -344,6 +355,10 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     state.selection = sel;
     state.isolate = false;
     if (sel?.kind === 'organ' && ORGANS[sel.key].sex && ORGANS[sel.key].sex !== state.sex) setSex(ORGANS[sel.key].sex!);
+    else if (sel?.kind === 'part' && parts[sel.index].sex === 2 && state.sex !== 'female') setSex('female');
+    else if (sel?.kind === 'part' && parts[sel.index].sex === 1 && state.sex !== 'male') setSex('male');
+    const needExtra = selectedParts().some(i => parts[i].file === 1 && !loaded[1]);
+    if (needExtra) status('Đang tải cơ và mạch máu…');
     updateParts();
     renderDetail();
     if (sel) { pulseUntil = performance.now() + 900; if (reframe) frame(selectedParts(), undefined, 1.45); invalidate(); }
@@ -439,9 +454,16 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   for (const [k, o] of Object.entries(ORGANS)) bySystem.set(o.system, [...(bySystem.get(o.system) ?? []), k]);
   organList.innerHTML = [...bySystem].map(([sys, keys]) => `<li class="ml-group"><p style="--tone:${SYSTEM_INFO[sys].color}">${esc(SYSTEM_INFO[sys].label)}</p><ul>${keys.map(k => `<li><button type="button" data-organ="${k}"><span>${esc(ORGANS[k].name)}</span><small>${ORGANS[k].sex === 'female' ? 'Nữ · ' : ORGANS[k].sex === 'male' ? 'Nam · ' : ''}${organs[k].parts.length} cấu trúc</small></button></li>`).join('')}</ul></li>`).join('');
   function counts() {
-    const sex = visibleSex();
+    const sex = state.sex;
     for (const r of REGION_ORDER) $(`[data-region-count="${r}"]`).textContent = nf.format(parts.filter(p => p.region === r && inAtlas(p, sex) && state.systems.has(p.system)).length);
     for (const s of manifest.systems) $(`[data-system-count="${s}"]`).textContent = nf.format(parts.filter(p => p.system === s && inAtlas(p, sex)).length);
+    for (const [k, o] of Object.entries(ORGANS)) {
+      const btn = root.querySelector(`[data-organ-list] [data-organ="${k}"] small`);
+      if (btn) {
+        const n = o.sex ? organs[k].parts.length : organParts(k, sex).length;
+        btn.textContent = `${o.sex === 'female' ? 'Nữ · ' : o.sex === 'male' ? 'Nam · ' : ''}${n} cấu trúc`;
+      }
+    }
   }
 
   root.addEventListener('click', e => {
@@ -521,32 +543,69 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   });
   results.addEventListener('click', e => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-hit]'); if (t) choose(Number(t.dataset.hit)); });
   document.addEventListener('keydown', e => {
-    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-    if (e.key === '/' && !typing && root.getBoundingClientRect().bottom > 0 && root.getBoundingClientRect().top < innerHeight) { e.preventDefault(); search.focus(); }
-    else if (e.key === 'Escape' && !typing && root.contains(document.activeElement ?? null)) { if (!$('[data-credits-panel]').hidden) closeCredits(); else if (state.selection) back(); }
+    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable);
+    if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('dialog[open]') && root.getBoundingClientRect().bottom > 0 && root.getBoundingClientRect().top < innerHeight) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      search.focus();
+    } else if (e.key === 'Escape') {
+      if (!menu.hidden) { closeMenu(); return; }
+      if (!results.hidden) { results.hidden = true; return; }
+      if (!typing && root.contains(document.activeElement ?? null)) { if (!$('[data-credits-panel]').hidden) closeCredits(); else if (state.selection) back(); }
+    }
+  }, { capture: true });
+  document.addEventListener('pointerdown', e => {
+    const target = e.target as Node;
+    if (!results.hidden && !root.querySelector('.ml-search-wrap')?.contains(target)) results.hidden = true;
+    if (!menu.hidden && !root.querySelector('.ml-menu-wrap')?.contains(target)) closeMenu();
   });
 
   // ---- bottom bar: views, sex, explode; zoom ---------------------------------------------------------------------------
+  function setViewPressed(viewName: keyof typeof VIEWS | null) {
+    $$('[data-view]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.view === viewName)));
+  }
   $$('[data-view]').forEach(b => b.addEventListener('click', () => {
-    $$('[data-view]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-    const view = VIEWS[b.dataset.view as keyof typeof VIEWS];
+    const name = b.dataset.view as keyof typeof VIEWS;
+    setViewPressed(name);
+    const view = VIEWS[name];
     if (state.selection) frame(selectedParts(), view, 1.45); else if (state.region) frame(visibleList(), view); else frameBody(view);
   }));
+  let sexTimer = 0;
   function setSex(sex: Sex) {
     state.sex = sex;
     state.femaleGoal = sex === 'female' ? 1 : 0;
     $$('[data-sex]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.sex === sex)));
     root.dataset.sex = sex;
-    setTimeout(() => { counts(); if (state.selection?.kind === 'organ' && !organParts(state.selection.key).length) back(); }, 750);
+    counts();
+    if (sexTimer) clearTimeout(sexTimer);
+    if (state.selection && !selectedParts(sex).some(i => inAtlas(parts[i], sex))) {
+      back();
+    } else {
+      updateParts();
+      if (state.selection?.kind === 'organ') renderDetail();
+    }
+    sexTimer = window.setTimeout(() => { sexTimer = 0; counts(); updateParts(); }, 750);
     invalidate();
   }
   $$('[data-sex]').forEach(b => b.addEventListener('click', () => setSex(b.dataset.sex as Sex)));
   const explode = $<HTMLInputElement>('[data-explode]'), explodeValue = $('[data-explode-value]');
-  explode.addEventListener('input', () => { state.explode = Number(explode.value) / 100; explodeValue.textContent = `${explode.value}%`; updateParts(); });
+  explode.addEventListener('input', () => {
+    state.explode = Number(explode.value) / 100;
+    explodeValue.textContent = `${explode.value}%`;
+    updateParts();
+    if (state.selection) frame(selectedParts(), undefined, 1.45);
+    else if (state.region) frame(visibleList());
+    else frameBody();
+  });
   $('[data-explode-reset]').addEventListener('click', () => { explode.value = '0'; explode.dispatchEvent(new Event('input')); });
   $$('[data-zoom]').forEach(b => b.addEventListener('click', () => {
     const z = Number(b.dataset.zoom);
-    if (z === 0) { if (state.selection) frame(selectedParts(), undefined, 1.45); else frameBody(VIEWS.perspective); return; }
+    if (z === 0) {
+      if (state.selection) frame(selectedParts(), undefined, 1.45);
+      else if (state.region) frame(visibleList());
+      else { setViewPressed('perspective'); frameBody(VIEWS.perspective); }
+      return;
+    }
     camera.animateTo({ distance: Math.max(0.08, Math.min(8, camera.distance * (z > 0 ? 0.78 : 1.28))) });
     invalidate();
   }));
@@ -554,6 +613,9 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   // ---- footer buttons: guided tour, smart labels, credits; header: quiz, fullscreen ------------------------------------
   const tourPanel = $('[data-tour-panel]');
   function showTour(i: number) {
+    closeMenu();
+    if (state.explode > 0) { state.explode = 0; explode.value = '0'; explodeValue.textContent = '0%'; }
+    state.region = null;
     state.tour = i;
     tourPanel.hidden = false;
     const [key, text] = TOUR[i];
@@ -573,7 +635,12 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     else if (t.matches('[data-tour-close]')) stopTour();
   });
   const labelsButton = $('[data-labels]');
-  labelsButton.addEventListener('click', () => { state.labels = !state.labels; labelsButton.setAttribute('aria-pressed', String(state.labels)); invalidate(); });
+  labelsButton.addEventListener('click', () => {
+    state.labels = !state.labels;
+    labelsButton.setAttribute('aria-pressed', String(state.labels));
+    if (state.labels && state.selection) back();
+    else invalidate();
+  });
 
   const credits = $('[data-credits-panel]');
   const openCredits = () => { credits.hidden = false; credits.querySelector<HTMLElement>('[data-credits-close]')!.focus(); };
@@ -592,13 +659,18 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     quizPanel.querySelector<HTMLButtonElement>('[data-quiz-next]')!.hidden = true;
   }
   function startQuiz() {
+    closeMenu();
     stopTour();
     state.quiz = { i: 0, score: 0, answered: false };
     state.selection = null;
     state.region = null;
+    state.isolate = false;
+    state.systems = new Set(DEFAULT_SYSTEMS);
     state.explode = 0; explode.value = '0'; explodeValue.textContent = '0%';
+    syncSystems();
     renderDetail();
-    updateParts();
+    syncActive();
+    setViewPressed('front');
     frameBody(VIEWS.front);
     quizQuestion();
   }
@@ -648,16 +720,24 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   fullscreen.addEventListener('click', () => { if (document.fullscreenElement) void document.exitFullscreen(); else void root.requestFullscreen?.(); });
   document.addEventListener('fullscreenchange', () => { fullscreen.setAttribute('aria-pressed', String(document.fullscreenElement === root)); requestAnimationFrame(resize); });
   const menu = $('[data-menu-list]');
-  $('[data-menu]').addEventListener('click', () => { menu.hidden = !menu.hidden; $('[data-menu]').setAttribute('aria-expanded', String(!menu.hidden)); });
+  const closeMenu = () => { menu.hidden = true; $('[data-menu]').setAttribute('aria-expanded', 'false'); };
+  $('[data-menu]').addEventListener('click', () => {
+    const nextHidden = !menu.hidden;
+    menu.hidden = nextHidden;
+    $('[data-menu]').setAttribute('aria-expanded', String(!nextHidden));
+  });
   menu.addEventListener('click', e => {
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
     if (!t) return;
-    menu.hidden = true;
+    closeMenu();
     if (t.dataset.action === 'reset') {
       stopQuiz(); stopTour();
-      state.region = null; state.selection = null; state.isolate = false; state.pinned.clear(); state.systems = new Set(DEFAULT_SYSTEMS);
-      explode.value = '0'; explode.dispatchEvent(new Event('input'));
-      syncSystems(); renderDetail(); syncActive(); setSex('male'); frameBody(VIEWS.perspective);
+      state.region = null; state.selection = null; state.isolate = false; state.pinned.clear();
+      state.labels = false; labelsButton.setAttribute('aria-pressed', 'false');
+      search.value = ''; results.hidden = true;
+      state.systems = new Set(DEFAULT_SYSTEMS);
+      state.explode = 0; explode.value = '0'; explodeValue.textContent = '0%';
+      syncSystems(); renderDetail(); syncActive(); setSex('male'); setViewPressed('perspective'); frameBody(VIEWS.perspective);
     } else if (t.dataset.action === 'credits') openCredits();
   });
 
@@ -685,6 +765,7 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   loaded[1] = true;
   status('');
   updateParts();
+  if (state.selection && selectedParts().some(i => parts[i].file === 1)) frame(selectedParts(), undefined, 1.45);
 
   // Organ thumbnails for the cards, rendered one per frame with the organ alone in a three-quarter view.
   async function thumbnails() {
@@ -692,11 +773,18 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     const keys = [...new Set(canvases.map(c => (c.closest('[data-organ]') as HTMLElement).dataset.organ!))];
     for (const key of keys) {
       await new Promise(r => requestAnimationFrame(r));
-      const list = organParts(key);
+      const list = organParts(key, 'male');
       for (const p of parts) renderer.setPart(p.index, [0, 0, 0], MODE.hidden, baseColor[p.index]);
       for (const i of list) renderer.setPart(i, [0, 0, 0], MODE.solid, baseColor[i]);
       renderer.commit();
-      const { center, radius } = sphereOf(list);
+      // Compute unexploded male bounds directly so early user interactions never crop thumbnails.
+      const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+      for (const i of list) {
+        const c = parts[i].center, h = parts[i].half;
+        for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], c[a] - h[a]); max[a] = Math.max(max[a], c[a] + h[a]); }
+      }
+      const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+      const radius = Math.max(0.03, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2);
       const cam = new OrbitCamera();
       cam.yaw = key === 'kidneys' ? 0.4 : 0.35; cam.pitch = 0.12; cam.target = center; cam.distance = cam.fitDistance(radius * 0.92, 152 / 112);
       const image = renderer.snapshot(cam.matrix(152 / 112), cam.eye(), 0, 152, 112);

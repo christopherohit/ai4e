@@ -30,6 +30,9 @@ export const nativeTools = {
   'looped-llm-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/looped-llm-explainer', article: 'loopbit-nen-low-bit-tu-sua-loi' },
   'latent-agent-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/latent-agent-explainer', article: 'suy-luan-tiem-an-va-activation-contexts' },
   'alignment-verifier-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/alignment-verifier-explainer', article: 'pretraining-misalignment-va-verifiable-oracle' },
+  'lora-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/lora-explainer', article: 'lora-dora-pissa-vera-qlora' },
+  'speech-asr-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/speech-asr-explainer', article: 'llm-asr-speech-va-ctc-grpo' },
+  'kernel-eval-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/kernel-eval-explainer', article: 'agentic-kernel-generation-auto-kforge' },
 };
 
 export function validToolName(category, slug) {

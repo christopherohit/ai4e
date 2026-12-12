@@ -1,0 +1,79 @@
+---
+title: 'LoRA, DoRA, PiSSA, VeRA & QLoRA: Tinh chỉnh LLM tiết kiệm 99% tham số qua số đo thật trên GPU L4'
+description: 'Vì sao LoRA chỉ sửa 0,2% tham số vẫn đạt kết quả ngang full fine-tuning, và so sánh 10 biến thể PEFT (rsLoRA, DoRA, PiSSA, VeRA, LoHa, QLoRA) đo thật trên GPU NVIDIA L4.'
+category: kien-thuc
+topic: toi-uu-llm
+tags: ['LoRA', 'PEFT', 'QLoRA', 'DoRA', 'Fine-tuning']
+viz: lora-explainer
+cover: ../../../../assets/covers/lora-explainer.svg
+order: 9
+date: 2026-12-13
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+## Câu chuyện Senior: Đừng in lại cả cuốn từ điển 1.000 trang chỉ để thêm 50 từ chuyên ngành!
+
+Khi bạn muốn dạy một mô hình LLM sẵn có (như Qwen2.5 hay Llama-3) làm một việc chuyên biệt — ví dụ phân loại cảm xúc khách hàng, viết SQL theo schema công ty hay tóm tắt hồ sơ y tế — cách "ngây thơ" là **Full Fine-Tuning**: mở khóa toàn bộ hàng tỷ tham số để cập nhật bằng AdamW.
+
+Vấn đề là bộ optimizer AdamW cần lưu trọng số + gradient + 2 trạng thái momentum (`m`, `v`) ở FP32: chỉ riêng một mô hình 7B tham số đã ngốn **>100 GB VRAM** khi full fine-tuning! Chưa kể nếu bạn có 20 khách hàng khác nhau, bạn phải lưu 20 bản sao 14 GB trên ổ cứng!
+
+**LoRA (Low-Rank Adaptation)** nhìn bài toán như một kỹ sư thực dụng: *mô hình nền đã học gần hết tiếng Anh/tiếng Việt và tư duy logic rồi; phần kiến thức mới bạn dạy thực ra chỉ nằm trong một không gian con hạng rất thấp (**low-rank**).* Thay vì sửa trực tiếp ma trận gốc $W_0 \in \mathbb{R}^{d \times k}$, ta **đóng băng hoàn toàn $W_0$** và kẹp thêm hai thanh ma trận siêu mỏng $B \in \mathbb{R}^{d \times r}$ và $A \in \mathbb{R}^{r \times k}$ với $r \ll \min(d, k)$:
+
+$$
+W' = W_0 + \frac{\alpha}{r}\, B A
+$$
+
+- Khởi tạo $A$ ngẫu nhiên (Gaussian) và $B = 0$ để tại bước 0, $\Delta W = B A = 0$ — mô hình giữ nguyên 100% trí khôn ban đầu.
+- Khi train xong, bạn chỉ cần cộng thẳng $W' = W_0 + \frac{\alpha}{r} B A$ một lần rồi bỏ adapter đi → **0 ms độ trễ phụ trội lúc phục vụ (inference)!**
+
+<Callout type="try">
+
+Kéo thanh **Rank r** ở chương 1 để xem tỉ lệ tham số so với ma trận 4096×4096, rồi bấm chọn từng trong **10 cấu hình PEFT** ở chương 2–3 để soi đường loss, độ chính xác và thời gian chạy đo thật trên GPU **NVIDIA L4**!
+
+</Callout>
+
+## Kết quả đo thật 10 biến thể PEFT trên GPU NVIDIA L4
+
+Mọi con số trong bảng dưới đây đều được chạy thực nghiệm trực tiếp trên **GPU NVIDIA L4 (`bfloat16`, Google Colab)** bằng `scripts/llm-bake/lora.py`: tinh chỉnh `Qwen2.5-0.5B-Instruct` (`494M` tham số) trên đúng cùng **160 bước** (`batch = 8`, cùng thứ tự dữ liệu GLUE SST-2, 4 phép chiếu attention `q, k, v, o` ở cả 24 lớp) và chấm trên cùng **400 câu validation**:
+
+| Cấu hình PEFT | Tham số train | % tổng | Bước 0 | Đỉnh (40/80) | Bước 160 | Thời gian L4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| **LoRA r=1** | 135 168 | 0,027% | 86,8% | 94,3% | 93,0% | 28,5 s |
+| **LoRA r=8** | 1 081 344 | 0,219% | 86,8% | 94,5% | 93,0% | 28,7 s |
+| **LoRA r=64** | 8 650 752 | 1,751% | 86,8% | 91,8% | 88,3% | 28,8 s |
+| **rsLoRA r=64** | 8 650 752 | 1,751% | 86,8% | 91,8% | 88,3% | 28,9 s |
+| **LoRA r=64 α=16** | 8 650 752 | 1,751% | 86,8% | **95,3%** | 92,3% | 28,7 s |
+| **DoRA r=8** | 1 130 496 | 0,229% | 86,8% | 94,5% | 93,0% | 42,3 s |
+| **PiSSA r=8** | 1 081 344 | 0,219% | 86,5% | 94,0% | 92,8% | 28,8 s |
+| **VeRA r=256** | **73 728** | **0,015%** | 86,8% | 95,0% | **94,0%** | 30,3 s |
+| **LoHa r=8** | 2 162 688 | 0,438% | 86,8% | 94,3% | 93,5% | 35,0 s |
+| **QLoRA-style r=8** | 1 081 344 | 0,219% | **58,8%** | 93,0% | 92,0% | 28,8 s |
+
+## 4 bài học thực chiến rút ra ngay từ bảng đo thật
+
+1. **Rank cao (`r=64`) KHÔNG tự động tốt hơn nếu quên chỉnh `α` và `lr`:** Với `α` mặc định lớn (`LoRA r=64`), độ chính xác tụt xuống **88,3%** vì bước cập nhật hiệu dụng quá mạnh gây overfit sớm. Ngay khi giữ nguyên `r=64` nhưng hạ `α = 16`, độ chính xác đỉnh lập tức vọt lên **95,3%**!
+2. **VeRA siêu nhẹ cho bài toán Multi-Tenant:** VeRA đóng băng luôn hai ma trận ngẫu nhiên $A, B$ dùng chung giữa mọi lớp và chỉ học đúng các vector co giãn đường chéo (**73.728 tham số = 0,015%**, nhẹ hơn LoRA `r=8` gần **15 lần**), vậy mà vẫn đạt **94,0%** ở bước 160 (đỉnh **95,0%**)! Nếu bạn cần lưu 500 adapter riêng cho 500 khách hàng, VeRA chỉ tốn vài trăm KB mỗi adapter.
+3. **QLoRA "chữa lành" sai số lượng tử hóa 4-bit:** Ở bước 0, mô hình nền bị lượng tử hóa 4-bit RTN tụt độ chính xác thê thảm từ 86,8% xuống **58,8%** (loss mở màn `2,79`). Nhưng chỉ sau vài chục bước gradient, adapter LoRA `r=8` ở BF16 đã học cách bù lại sai số lượng tử hóa, kéo độ chính xác vọt về **93,0%** ở bước 80!
+4. **DoRA và PiSSA khác nhau ở bản chất hình học:**
+   - **DoRA** tách mỗi cột trọng số thành độ lớn (*magnitude*) $m$ và hướng (*direction*) $V / \|V\|_c$ để học sát động lực của Full Fine-Tuning hơn — nhưng phép chuẩn hóa theo cột làm thời gian chạy tăng thêm **+48%** (`42,3 s` so với `28,7 s` của LoRA `r=8`).
+   - **PiSSA** không khởi tạo từ 0 mà cắt thẳng **8 giá trị kỳ dị lớn nhất** (trục chính SVD) của $W_0$ ra để tinh chỉnh trực tiếp — đó là lý do phổ SVD đo thật ở chương 4 của PiSSA nằm ở mức **`2,01 → 2,39`**, trong khi LoRA & DoRA nằm ở mức phần dư **`0,016 → 0,135`**.
+
+<Callout type="key">
+
+**Checklist chọn PEFT cho Junior/Mid AI Engineer:**
+- **Mặc định khởi đầu:** `LoRA r=8..16`, `α = 2r`, gắn cả attention lẫn MLP (`q, k, v, o, gate, up, down`).
+- **Kẹt VRAM (GPU 16–24 GB muốn train 14B–32B):** dùng **QLoRA** (nền NF4 4-bit + paged AdamW + adapter BF16).
+- **Cần hàng trăm adapter siêu nhẹ:** thử **VeRA** (nhớ tăng `lr` cao hơn LoRA, ví dụ `4e-3` thay vì `2e-4`).
+- **Dư compute, bài toán khó cần tiệm cận Full FT:** bật **DoRA** hoặc **PiSSA**.
+
+</Callout>
+
+## Nguồn tham khảo
+
+- Hu, E. J. và cộng sự (2022). *LoRA: Low-Rank Adaptation of Large Language Models*. ICLR.
+- Dettmers, T. và cộng sự (2023). *QLoRA: Efficient Finetuning of Quantized LLMs*. NeurIPS.
+- Liu, S.-Y. và cộng sự (2024). *DoRA: Weight-Decomposed Low-Rank Adaptation*. ICML.
+- Meng, F. và cộng sự (2024). *PiSSA: Principal Singular Values and Singular Vectors Adaptation*. NeurIPS.
+- Kopiczko, D. J. và cộng sự (2024). *VeRA: Vector-based Random Matrix Adaptation*. ICLR.
+- Script tái lập số đo GPU L4: `scripts/llm-bake/lora.py`.
