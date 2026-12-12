@@ -28,7 +28,7 @@ Cách ngây thơ thông thường: bắt model sinh tuần tự từng ký tự 
 
 <Callout type="note">
 
-Mọi con số trong bài và trong lab là **đo thật** bằng Qwen2.5-1.5B-Instruct (28 lớp, hidden size 1 536, từ vựng 151 936 token) với ba báo cáo sự cố ngắn viết riêng cho lab. Script tái lập: `scripts/llm-bake/jev.py`.
+Mọi con số trong bài và trong lab là **đo thật** bằng Qwen2.5-1.5B-Instruct (`bfloat16`, GPU **NVIDIA L4** trên Google Colab) với ba báo cáo sự cố ngắn viết riêng cho lab. Script tái lập: `scripts/llm-bake/jev.py`.
 
 </Callout>
 
@@ -36,15 +36,13 @@ Mọi con số trong bài và trong lab là **đo thật** bằng Qwen2.5-1.5B-I
 
 Mô hình ngôn ngữ chỉ làm được một việc: cho một chuỗi token, dự đoán phân phối của **token tiếp theo**. Để viết `{"risk_level": "HIGH", ...}`, nó phải sinh dấu ngoặc, dấu nháy, tên trường, dấu hai chấm, giá trị… mỗi thứ một lượt forward qua cả 28 lớp, và lượt sau phải chờ lượt trước.
 
-Trên báo cáo “Rò rỉ dữ liệu”, mô hình sinh **22 token, tức 22 lượt forward**, mất 3,58 giây: 1,17 giây cho lượt đầu (xử lý prompt) và trung bình 114 ms cho mỗi token sau. Chỉ có ba giá trị thật sự mang thông tin; phần còn lại là cú pháp.
-
-Vấn đề thứ hai là độ tin cậy. Cả ba lần chạy đều cho ra:
+Trên báo cáo “Rò rỉ dữ liệu”, mô hình sinh **25 token, tức 25 lượt forward**, mất **0,82 giây**: 37 ms cho lượt đầu (TTFT) và trung bình 32,6 ms cho mỗi token sau. Ở hai báo cáo còn lại (“Máy in hỏng” và “Đăng nhập lạ”), chỉ có ba giá trị thật sự mang thông tin nhưng mô hình vẫn phải sinh 22–23 token cú pháp — và cả hai lần đều cho ra JSON **lỗi cú pháp**!
 
 ```text
-{ "risk_level": HIGH, "requires_review": true, "action_tier": TIER_3 }
+{ "risk_level": LOW, "requires_review": false, "action_tier": TIER_1 }
 ```
 
-Đây **không phải JSON hợp lệ**: `HIGH` thiếu dấu ngoặc kép. Mô hình chép lại cách viết enum không ngoặc của schema. Có thể sửa prompt, nhưng không có gì **bảo đảm** đầu ra luôn đúng cú pháp và luôn nằm trong tập giá trị cho phép.
+Đây **không phải JSON hợp lệ**: `LOW`, `TIER_1` thiếu dấu ngoặc kép. Mô hình chép lại cách viết enum không ngoặc của schema. Có thể sửa prompt, nhưng không có gì **bảo đảm** đầu ra luôn đúng cú pháp và luôn nằm trong tập giá trị cho phép.
 
 <Callout type="try">
 
@@ -56,7 +54,7 @@ Chương **Từng token** phát lại đúng chuỗi token mô hình đã sinh: 
 
 ### Prefill vào KV cache
 
-Khi xử lý prompt, Transformer tính **cùng lúc** cho mọi token (giai đoạn **prefill**). Ở mỗi lớp attention, nó lưu key và value của từng token vào **KV cache** để các bước sau dùng lại mà không tính lại. Với prompt 196 token của tài liệu đầu, prefill mất 1,05 giây trên CPU và KV cache có kích thước
+Khi xử lý prompt, Transformer tính **cùng lúc** cho mọi token (giai đoạn **prefill**). Ở mỗi lớp attention, nó lưu key và value của từng token vào **KV cache** để các bước sau dùng lại mà không tính lại. Với prompt 196 token của tài liệu đầu, prefill chỉ mất **36 ms** (`0,036 s`) trên GPU NVIDIA L4 và KV cache có kích thước
 
 $$
 2 \times 28 \text{ lớp} \times 2 \text{ đầu KV} \times 128 \text{ chiều} \times 196 \text{ token} \times 2 \text{ byte} \approx 5{,}6 \text{ MB (fp16)}
@@ -77,7 +75,7 @@ $$
 p(c) = \frac{\exp(s_c)}{\sum_{c' \in \text{hợp lệ}} \exp(s_{c'})}
 $$
 
-Với tài liệu “Rò rỉ dữ liệu”: HIGH 93,8%, MEDIUM 6,1%, LOW 0,1%, NONE dưới 0,01%. Logit lớn nhất trong cả từ vựng (31,3) chính là của token `HIGH`, trong khi trung bình các logit là −3,7.
+Với tài liệu “Rò rỉ dữ liệu”: HIGH 93,9%, MEDIUM 6,0%, LOW 0,05%, NONE dưới 0,01%. Logit lớn nhất trong cả từ vựng (31,25) chính là của token `HIGH`, trong khi trung bình các logit là −3,74.
 
 ### Giá trị nhiều token và ranh giới token
 
@@ -114,19 +112,19 @@ JSON cuối cùng được **ghép bằng code** từ các giá trị đã chọ
 {"risk_level": "HIGH", "requires_review": true, "action_tier": "TIER_3"}
 ```
 
-## Kết quả đo
+## Kết quả đo trên GPU NVIDIA L4 (bfloat16)
 
-| Tài liệu | Tự hồi quy | Song song | Nhanh hơn | JSON tự hồi quy |
+| Tài liệu | Tự hồi quy | Song song (Jev) | Nhanh hơn | JSON tự hồi quy |
 | --- | --- | --- | --- | --- |
-| Rò rỉ dữ liệu | 22 lượt, 3,58 s | 2 lượt, 1,79 s | ×2,0 | không hợp lệ |
-| Máy in hỏng | 22 lượt, 3,38 s | 2 lượt, 1,69 s | ×2,0 | không hợp lệ |
-| Đăng nhập lạ | 23 lượt, 3,62 s | 2 lượt, 1,69 s | ×2,15 | không hợp lệ |
+| Rò rỉ dữ liệu | 25 lượt, 0,82 s | 2 lượt, 0,11 s | ×7,7 | hợp lệ |
+| Máy in hỏng | 22 lượt, 0,75 s | 2 lượt, 0,08 s | ×9,5 | **không hợp lệ** |
+| Đăng nhập lạ | 23 lượt, 0,78 s | 2 lượt, 0,08 s | ×10,1 | **không hợp lệ** |
 
-Trên CPU, prefill chiếm phần lớn thời gian của cách song song (khoảng 1,05 s), và lượt chấm theo batch 9 hàng mất thêm 0,6 tới 0,7 s. Trên GPU, lượt chấm 9 hàng ngắn gần như miễn phí so với 20 lượt decode tuần tự, nên chênh lệch thường lớn hơn: MindStudio báo cáo nhanh hơn 5,6 tới 7 lần cho trích xuất có cấu trúc trên Apple Silicon.
+Trên GPU NVIDIA L4, prefill mất 36–37 ms và cả lượt chấm 9 hàng theo batch chỉ mất thêm 41–72 ms — tổng cộng dưới **0,11 giây** thay vì **0,75–0,82 giây** (nhanh hơn **×7,7 tới ×10,1 lần**), khớp sát với báo cáo tham khảo ~5,6–7× của MindStudio trên Apple Silicon và đảm bảo JSON hợp lệ 100%.
 
 ## Giới hạn: các trường được chấm độc lập
 
-Ở tài liệu “Đăng nhập lạ”, hai cách cho **khác nhau** ở `action_tier`: sinh tự hồi quy chọn `TIER_2`, cách song song chọn `TIER_1` (55,6% so với TIER_3 26,4% và TIER_2 18,0%). Lý do: khi sinh tuần tự, `action_tier` được dự đoán **sau khi** mô hình đã viết `"risk_level": MEDIUM, "requires_review": true`, và nó điều chỉnh theo. Cách song song chấm mỗi trường chỉ từ ngữ cảnh gốc, giả định các trường **độc lập có điều kiện**.
+Ở tài liệu “Đăng nhập lạ”, hai cách cho **khác nhau** ở `action_tier`: sinh tự hồi quy chọn `TIER_2`, cách song song chọn `TIER_1` (55,6% so với TIER_3 26,3% và TIER_2 18,1%). Lý do: khi sinh tuần tự, `action_tier` được dự đoán **sau khi** mô hình đã viết `"risk_level": MEDIUM, "requires_review": true`, và nó điều chỉnh theo. Cách song song chấm mỗi trường chỉ từ ngữ cảnh gốc, giả định các trường **độc lập có điều kiện**.
 
 Các hướng xử lý:
 
@@ -149,10 +147,10 @@ Những giới hạn khác:
 
 <Callout type="key">
 
-- Sinh JSON từng token tốn một lượt forward cho mỗi token, kể cả dấu ngoặc, và không bảo đảm hợp lệ (đo thật: 22 lượt, JSON lỗi cả 3 lần).
+- Sinh JSON từng token tốn một lượt forward cho mỗi token, kể cả dấu ngoặc, và không bảo đảm hợp lệ (đo thật trên NVIDIA L4: 22–25 lượt, hỏng cú pháp JSON 2/3 lần).
 - Jev: prefill ngữ cảnh + schema một lần vào KV cache, nối hậu tố từng trường, đọc logit của các giá trị hợp lệ, softmax trên riêng chúng.
 - Giá trị nhiều token phải chấm bằng tổng log-xác suất mọi token; chú ý ranh giới token (` true` có dấu cách).
-- Mọi trường chấm trong một lượt batch; JSON ghép bằng code nên luôn hợp lệ. Đo được nhanh hơn ×2 trên CPU.
+- Mọi trường chấm trong một lượt batch; JSON ghép bằng code nên luôn hợp lệ. Đo thật trên GPU NVIDIA L4 nhanh hơn **×7,7 tới ×10,1**.
 - Đánh đổi: các trường được chấm độc lập và chỉ áp dụng cho tập giá trị đóng.
 
 </Callout>

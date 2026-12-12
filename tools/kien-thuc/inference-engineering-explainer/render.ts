@@ -16,7 +16,7 @@ const chapter1: Scene = {
   title: 'Một lần gọi LLM: prefill rồi decode',
   duration: 12,
   beats: () => [
-    { at: 0, text: `Gửi một prompt 128 token cho ${M.model.split('/')[1]} (đo thật trên CPU). Giai đoạn 1 là prefill: cả 128 token đi qua mô hình cùng lúc và xây KV cache.` },
+    { at: 0, text: `Gửi một prompt 128 token cho ${M.model.split('/')[1]} (đo thật trên GPU NVIDIA L4, bf16). Giai đoạn 1 là prefill: cả 128 token đi qua mô hình cùng lúc và xây KV cache.` },
     { at: 3, text: `Token đầu tiên xuất hiện sau ${ms(TTFT_128)}: đó là TTFT (time to first token).` },
     { at: 5, text: `Giai đoạn 2 là decode: mỗi token mới cần một lượt forward riêng, trung bình ${ms(TPOT)} một token (ITL / TPOT).` },
     { at: 9, text: `Độ trễ cho ${N_OUT} token = TTFT + (n − 1) × TPOT ≈ ${vn(TTFT_128 + (N_OUT - 1) * TPOT, 2)} s. Người dùng cảm nhận TTFT; thông lượng do decode quyết định.` },
@@ -25,7 +25,7 @@ const chapter1: Scene = {
   render(f) {
     const { g, t, narrow } = f;
     const area = f.safe;
-    g.panel(area.x, area.y, area.w, area.h, 'Dòng thời gian của một yêu cầu (thời gian thật, CPU)', C.violet);
+    g.panel(area.x, area.y, area.w, area.h, 'Dòng thời gian của một yêu cầu (đo thật trên NVIDIA L4, bf16)', C.violet);
     const x0 = area.x + 20, w = area.w - 40, total = TTFT_128 + N_OUT * TPOT, px = (s: number) => x0 + s / total * w;
     const y = area.y + area.h * 0.42, h = 40, now = seg(t, 0.5, 10) * total;
     // prefill block
@@ -76,7 +76,8 @@ const chapter2: Scene = {
   render(f) {
     const { t, narrow } = f;
     const [left, right] = split(f.safe, [1, 1], narrow);
-    lossChart(f, left, [{ values: M.prefill.map(p => p.seconds), color: C.amber, x: M.prefill.map(p => p.tokens) }], M.prefill.at(-1)!.tokens * seg(t, 0.5, 3), 4.6, null, 'Thời gian prefill theo độ dài prompt (s)', 'token trong prompt', 2048, v => vn(v, 0));
+    const preMaxY = Number((Math.max(...M.prefill.map(p => p.seconds)) * 1.18).toFixed(3));
+    lossChart(f, left, [{ values: M.prefill.map(p => p.seconds), color: C.amber, x: M.prefill.map(p => p.tokens) }], M.prefill.at(-1)!.tokens * seg(t, 0.5, 3), preMaxY, null, 'Thời gian prefill theo độ dài prompt (s)', 'token trong prompt', 2048, v => vn(v, 0));
     barChart(f, right, 'Token xử lý mỗi giây (đo thật)', ['prefill', 'decode'], [PREFILL_RATE, 1 / TPOT], { colors: [C.amber, C.cyan], reveal: seg(t, 3, 5), format: v => `${vn(v, 0)} token/s`, accent: C.lime });
   },
   metrics: () => [{ label: 'Prefill', value: `${vn(PREFILL_RATE, 0)} token/s`, tone: 'amber' }, { label: 'Decode', value: `${vn(1 / TPOT, 1)} token/s`, tone: 'cyan' }, { label: 'Chênh lệch', value: `×${vn(PREFILL_RATE * TPOT, 0)}`, tone: 'lime' }],
@@ -96,7 +97,8 @@ const chapter3: Scene = {
   render(f) {
     const { t } = f;
     const cursor = Math.floor(seg(t, 0.5, 8) * 95);
-    lossChart(f, f.safe, [{ values: M.decodeWithoutCache.slice(0, cursor + 1), color: C.red }, { values: M.decodeWithCache.slice(0, cursor + 1), color: C.lime }], cursor, 0.42, null, 'Thời gian mỗi bước decode (s): đỏ không cache, xanh có cache', 'bước decode', 95);
+    const decMaxY = Number((Math.max(...M.decodeWithoutCache, ...M.decodeWithCache) * 1.15).toFixed(3));
+    lossChart(f, f.safe, [{ values: M.decodeWithoutCache.slice(0, cursor + 1), color: C.red }, { values: M.decodeWithCache.slice(0, cursor + 1), color: C.lime }], cursor, decMaxY, null, 'Thời gian mỗi bước decode (s): đỏ không cache, xanh có cache', 'bước decode', 95);
   },
   metrics: () => [{ label: 'Không cache, bước cuối', value: ms(M.decodeWithoutCache.at(-1)!), tone: 'red' }, { label: 'Có cache, trung bình', value: ms(TPOT), tone: 'lime' }, { label: 'Tổng 96 bước', value: `${vn(M.decodeWithoutCache.reduce((a, b) => a + b, 0), 1)} s so với ${vn(M.decodeWithCache.reduce((a, b) => a + b, 0), 1)} s`, tone: 'amber' }],
 };
@@ -111,7 +113,7 @@ const chapter4: Scene = {
     { at: 0, text: 'Roofline: tốc độ tối đa = min(đỉnh tính toán, băng thông × cường độ số học). Cường độ = số FLOP trên mỗi byte đọc từ bộ nhớ.' },
     { at: 3, text: `Decode một chuỗi với mô hình 7,6B tham số: mỗi trọng số 2 byte chỉ dùng cho 2 FLOP, cường độ ≈ 1. Rất xa điểm gãy của ${GPUS[state.gpu].name} (≈ ${vn(ridge(GPUS[state.gpu]), 0)} FLOP/byte): GPU chủ yếu chờ bộ nhớ.` },
     { at: 7, text: 'Gom B chuỗi vào một batch: trọng số đọc một lần dùng cho B token. Cường độ tăng gần B lần, thông lượng tăng theo, tới khi chạm trần tính toán.' },
-    { at: 10, text: `Đo thật trên CPU: batch 1 → ${vn(M.batch[0].tokensPerSecond, 0)} token/s, batch 64 → ${vn(M.batch.at(-1)!.tokensPerSecond, 0)} token/s, trong khi mỗi bước chỉ chậm hơn ${vn(M.batch.at(-1)!.stepSeconds / M.batch[0].stepSeconds, 1)} lần.` },
+    { at: 10, text: `Đo thật trên GPU NVIDIA L4: batch 1 → ${vn(M.batch[0].tokensPerSecond, 0)} token/s, batch 64 → ${vn(M.batch.at(-1)!.tokensPerSecond, 0)} token/s, trong khi mỗi bước chỉ chậm hơn ${vn(M.batch.at(-1)!.stepSeconds / M.batch[0].stepSeconds, 2)} lần.` },
   ],
   formula: () => { const g = GPUS[state.gpu], ai = decodeIntensity(P7B, state.batch, 1024, KV7B); return `FLOP/s đạt được = min(${g.tflops} TFLOP/s, ${g.tbps} TB/s × cường độ)\ndecode 7,6B, batch ${state.batch}, ngữ cảnh 1 024: cường độ ≈ ${vn(ai, 1)} FLOP/byte → ${vn(attainable(g, ai) / 1e12, 1)} TFLOP/s`; },
   render(f) {
@@ -139,10 +141,11 @@ const chapter4: Scene = {
     g.text('prefill 2 048 token', plot.px(Math.min(3.95, Math.log10(pre))) - 6, plot.py(Math.log10(attainable(gpu, pre))) + 18, { size: 11, color: C.lime, align: 'right' });
     g.text('memory-bound', plot.px(0.2), plot.py(12.2), { size: 12, color: C.red });
     g.text('compute-bound', plot.px(3), plot.py(15.1), { size: 12, color: C.lime });
-    categoryChart(f, right, 'Đo thật trên CPU: token/s theo batch', M.batch.map(b => String(b.batch)), [{ label: 'token/s', values: M.batch.map(b => b.tokensPerSecond), color: C.amber, format: v => vn(v, 0) }], [0, 360], M.batch.findIndex(b => b.batch >= state.batch), seg(t, 9.5, 11.5), v => vn(v, 0), 'batch');
+    const batchMaxY = Math.ceil(Math.max(...M.batch.map(b => b.tokensPerSecond)) * 1.15 / 100) * 100;
+    categoryChart(f, right, 'Đo thật trên NVIDIA L4: token/s theo batch', M.batch.map(b => String(b.batch)), [{ label: 'token/s', values: M.batch.map(b => b.tokensPerSecond), color: C.amber, format: v => vn(v, 0) }], [0, batchMaxY], M.batch.findIndex(b => b.batch >= state.batch), seg(t, 9.5, 11.5), v => vn(v, 0), 'batch');
   },
   metrics: () => { const g = GPUS[state.gpu], ai = decodeIntensity(P7B, state.batch, 1024, KV7B); return [{ label: 'Batch', value: String(state.batch), tone: 'amber' }, { label: 'Cường độ', value: `${vn(ai, 1)} FLOP/B`, tone: 'violet' }, { label: 'Tận dụng đỉnh', value: `${vn(attainable(g, ai) / (g.tflops * 1e12) * 100, 1)}%`, tone: ai < ridge(g) ? 'red' : 'lime' }]; },
-  table: () => ({ headers: ['Batch (CPU)', 'Thời gian mỗi bước', 'Token/s'], rows: M.batch.map(b => [b.batch, ms(b.stepSeconds), vn(b.tokensPerSecond, 1)]) }),
+  table: () => ({ headers: ['Batch (NVIDIA L4)', 'Thời gian mỗi bước', 'Token/s'], rows: M.batch.map(b => [b.batch, ms(b.stepSeconds), vn(b.tokensPerSecond, 1)]) }),
 };
 
 // ---------- Chapter 5: continuous batching ----------

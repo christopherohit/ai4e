@@ -191,7 +191,7 @@ const chapter4: Scene = {
     return [
       { at: 0, text: `Cache được nhân bản cho ${d.parallel.rows} hàng (mỗi trường × mỗi giá trị) và chấm điểm trong một lượt forward theo batch.` },
       { at: 3, text: 'JSON được ghép bằng code từ các giá trị đã chọn: luôn đúng cú pháp, luôn nằm trong schema.' },
-      { at: 6, text: `Tổng cộng 2 lượt forward thay vì ${d.autoregressive.forwardPasses}: ${vn(d.parallel.seconds, 2)} s so với ${vn(d.autoregressive.seconds, 2)} s trên CPU (×${vn(d.autoregressive.seconds / d.parallel.seconds, 1)}).` },
+      { at: 6, text: `Tổng cộng 2 lượt forward thay vì ${d.autoregressive.forwardPasses}: ${vn(d.parallel.seconds, 2)} s so với ${vn(d.autoregressive.seconds, 2)} s trên GPU NVIDIA L4 (×${vn(d.autoregressive.seconds / d.parallel.seconds, 1)}).` },
       { at: 9.5, text: same ? 'Ở tài liệu này hai cách cho cùng đáp án.' : 'Lưu ý: ở tài liệu này action_tier khác nhau. Cách song song chấm từng trường độc lập, không thấy các giá trị đã chọn của trường khác.' },
     ];
   },
@@ -219,7 +219,7 @@ const chapter4: Scene = {
     });
     if (t > 3) { g.text(parallelJson(d), top.x + top.w - 20, top.y + top.h - 18, { size: narrow ? 10.5 : 12, color: C.lime, align: 'right', mono: true }); }
     // bottom: comparison bars
-    g.panel(bottom.x, bottom.y, bottom.w, bottom.h, 'So sánh trên cùng máy (CPU, float32)', C.amber);
+    g.panel(bottom.x, bottom.y, bottom.w, bottom.h, 'So sánh trên cùng GPU (NVIDIA L4, bfloat16)', C.amber);
     const rows: [string, number, number, string, string][] = [
       ['Lượt forward', d.autoregressive.forwardPasses, d.parallel.forwardPasses, String(d.autoregressive.forwardPasses), '2'],
       ['Thời gian', d.autoregressive.seconds, d.parallel.seconds, `${vn(d.autoregressive.seconds, 2)} s`, `${vn(d.parallel.seconds, 2)} s`],
@@ -236,7 +236,7 @@ const chapter4: Scene = {
     const yy = bottom.y + 50 + 2 * 60;
     if (yy + 20 < bottom.y + bottom.h) g.text(`JSON hợp lệ: tự hồi quy ${d.autoregressive.valid ? 'có' : 'không'} · song song luôn có`, lx, yy + 6, { size: 12, color: d.autoregressive.valid ? C.ink : C.red });
   },
-  metrics: () => { const d = doc(); return [{ label: 'Lượt forward', value: `${d.parallel.forwardPasses} thay vì ${d.autoregressive.forwardPasses}`, tone: 'lime' }, { label: 'Nhanh hơn (CPU)', value: `×${vn(d.autoregressive.seconds / d.parallel.seconds, 1)}`, tone: 'amber' }, { label: 'JSON hợp lệ', value: '100%', tone: 'lime' }]; },
+  metrics: () => { const d = doc(); return [{ label: 'Lượt forward', value: `${d.parallel.forwardPasses} thay vì ${d.autoregressive.forwardPasses}`, tone: 'lime' }, { label: 'Nhanh hơn (GPU L4)', value: `×${vn(d.autoregressive.seconds / d.parallel.seconds, 1)}`, tone: 'amber' }, { label: 'JSON hợp lệ', value: '100%', tone: 'lime' }]; },
   table: () => ({ headers: ['Tài liệu', 'Tự hồi quy', 'Song song (Jev)', 'Thời gian TH / SS'], rows: JEV.docs.map(d => [d.title, d.autoregressive.text, parallelJson(d), `${vn(d.autoregressive.seconds, 2)} s / ${vn(d.parallel.seconds, 2)} s`]) }),
 };
 

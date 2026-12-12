@@ -45,6 +45,13 @@ Nếu bạn phải mang theo 16 cuốn sổ tay ghi chú gần giống hệt nha
 
 <Callout type="note">
 
+**Kiểm chứng thực nghiệm trên GPU NVIDIA L4 (Colab, `bfloat16`):** Chạy `scripts/llm-bake/kv_healing_bench.py` trực tiếp trên tensor KV cache thật của **Qwen2.5-1.5B-Instruct** (28 lớp, `seq_len = 1024`) bằng nén không gian con SVD xuyên lớp:
+- Gom **4 lớp/block (nén 8,0×)**: giữ độ tương đồng cosine $\cos K = 0{,}973$, $\cos V = 0{,}900$, độ trễ tái tạo SVD `0,147 ms`.
+- Gom **14 lớp/block, rank 256 (nén 28,0×)**: $\cos K = 0{,}961$, $\cos V = 0{,}877$.
+- Gom **14 lớp/block, rank 160 (nén 44,8×)**: $\cos K = 0{,}941$, $\cos V = 0{,}814$.
+
+Chính vì `V` mất độ chính xác nhanh hơn `K` ở mức nén >30× (ngay cả khi không huấn luyện), bài báo Healing mới phải dùng bước **distillation offline ("healing")** trên encoder/decoder để giữ 96,9% LongBench tại 47× — nhưng vẫn không xóa được hoàn toàn điểm yếu ở tác vụ multi-document search >30×.
+
 **Kinh nghiệm Senior trước khi đưa lên Production:**
 - **Dùng Healing khi:** Hệ thống của bạn bị **nghẽn cứng VRAM (memory-capacity bound)** với retrieval 1–2 triệu token (nhất là kết hợp per-context correction giúp gần như không rớt độ chính xác).
 - **KHÔNG nên nén quá 30× khi:** Ứng dụng làm **multi-document search** (nơi thông tin nằm rải rác nhiều tài liệu dễ bị mờ ở 47×, mất 3–14 điểm) hoặc chatbot **decode-bound** cần độ trễ phản hồi từng chữ siêu nhanh (vì phải chạy thêm decoder tính K/V khiến decode chậm 1,6–2,3×).
