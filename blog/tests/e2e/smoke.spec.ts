@@ -37,6 +37,10 @@ const vizSelectors: Record<string, string> = {
   'svm': '.glass-screen canvas',
   'bias-variance': '.glass-screen canvas',
   'l1-l2-regularization': '.glass-screen canvas',
+  'nen-kv-cache-xuyen-lop-healing': '.glass-screen canvas',
+  'loopbit-nen-low-bit-tu-sua-loi': '.glass-screen canvas',
+  'suy-luan-tiem-an-va-activation-contexts': '.glass-screen canvas',
+  'pretraining-misalignment-va-verifiable-oracle': '.glass-screen canvas',
   'sdvx-modeler': '.pipe',
   bswmd: '.bswmd-pipeline',
 };
@@ -52,7 +56,7 @@ async function noHorizontalScroll(page: Page) {
 }
 
 test('all built routes return 200, with a working 404 page', async ({ request }) => {
-  expect(postRoutes).toHaveLength(35);
+  expect(postRoutes).toHaveLength(40);
   expect(vizRoutes.map((route) => route.split('/')[2]).sort()).toEqual(Object.keys(vizSelectors).sort());
   for (const route of routes) {
     const response = await request.get(route);
@@ -61,7 +65,7 @@ test('all built routes return 200, with a working 404 page', async ({ request })
   }
   const index = await request.get('/search-index.json');
   expect(index.status()).toBe(200);
-  expect(await index.json()).toHaveLength(35);
+  expect(await index.json()).toHaveLength(40);
   expect((await request.get('/missing-smoke-route/')).status()).toBe(404);
 });
 
