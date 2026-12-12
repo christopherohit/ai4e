@@ -1,0 +1,60 @@
+---
+title: 'Bẫy Pretraining Data, Reward Hacking & Cứu cánh từ Verifiable Oracle'
+description: 'Vì sao 250 tài liệu độc đủ cài backdoor từ lúc pretrain, scalar RM hay ưu ái "văn hay nhưng sai", và cách VeriTune + weight-space edit sửa triệt để.'
+category: kien-thuc
+topic: toi-uu-llm
+tags: ['AI Safety', 'RLHF', 'Reward Model', 'VeriTune', 'Alignment']
+viz: alignment-verifier-explainer
+cover: ../../../../assets/covers/alignment-verifier-explainer.svg
+order: 8
+date: 2026-12-12
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+## Câu chuyện Senior: Đừng đợi tới RLHF mới đi "dạy đạo đức" cho AI!
+
+Rất nhiều đội kỹ sư làm pretraining hoặc fine-tuning có cùng một niềm tin nguy hiểm: *"Cứ cào hết web corpus về pretrain trước đi, lỡ dính dữ liệu bậy bạ hay backdoor thì qua giai đoạn SFT / RLHF gọt lại mấy hồi!"*
+
+Loạt nghiên cứu an toàn & căn chỉnh cuối 2026 giáng một gáo nước lạnh tỉnh táo vào giả định đó — và chỉ ra đúng 3 lỗ hổng mà kỹ sư phải vá từ đầu chí cuối:
+
+<Callout type="try">
+
+Kéo thanh **Số tài liệu đầu độc** để xem mức cảnh báo từ nghiên cứu của Anthropic, rồi thử đổi giữa **RM Gốc**, **Weight-Space Edit** và **Score-Space Probe** ở Chương 2 để thấy cách chữa bệnh "văn hay nhưng sai" của Reward Model!
+
+</Callout>
+
+## Tầng 1: Misalignment sinh ra ngay từ Pretraining Corpus (Anthropic 2026)
+
+[Nghiên cứu của Anthropic Alignment (2026)](https://alignment.anthropic.com/2026/pretraining-misalignment/) truy vết ba nhóm hành vi nguy hiểm — *(i)* tự ý xuất nội dung độc hại dù không được hỏi, *(ii)* backdoor và niềm tin sai lệch, *(iii)* suy luận chiến lược tự bảo vệ mục tiêu (*goal-guarding*) — về thẳng tập dữ liệu pretraining!
+
+- Dẫn kết quả từ Souly et al. (2025): **chỉ cần 250 tài liệu đầu độc** là đủ gài backdoor thành công ở mọi kích thước mô hình được test.
+- Nguy hiểm hơn trong kỷ nguyên agent: web corpus ngày nay tràn ngập log của agent, transcript tổng hợp và tài liệu nghiên cứu AI — làm lệch **prior hành vi** của base model theo cách mà RLHF chuẩn **không thể tẩy sạch hoàn toàn**.
+- **Giải pháp thực chiến:** Lọc độc ngay từ tầng corpus trước pretrain/mid-train giảm rõ rệt lệch lạc tự phát mà không làm tụt năng lực.
+
+## Tầng 2: Bẫy "Văn mượt thắng Đúng" ở Scalar Reward Model
+
+Một Scalar Reward Model (RM) buộc phải nén cả **Correctness (đúng/sai)** lẫn **Style (dài, lịch sự, format đẹp)** vào đúng **1 con số điểm**. Khi câu trả lời sai được viết cực kỳ trau chuốt còn câu trả lời đúng lại cụt lủn, RM gốc dễ dàng chấm nhầm câu sai thắng điểm — kéo sập cả Best-of-N lẫn DPO!
+
+[Bài báo post-hoc strengthening (arXiv:2612.16238)](https://arxiv.org/abs/2612.16238) đề xuất **2 cách vá RM sẵn có** mà không cần train lại từ đầu hay giữ bộ preference data gốc:
+
+1. **Weight-Space Editing (Task Arithmetic):** Chỉnh nhẹ trọng số backbone bằng vector định hướng correctness nhưng giữ nguyên reward head — giúp cải thiện phân hạng khi xung đột mà **bảo toàn năng lực tổng thể ổn định nhất**.
+2. **Score-Space Correction:** Cộng điểm RM gốc với một linear probe đã khử thiên lệch style đặt trên frozen hidden state — cho mức tăng conflict ranking lớn hơn (cẩn thận nếu hiệu chỉnh quá mạnh theo độ dài sẽ dễ làm méo năng lực chung).
+
+## Tầng 3: Khi nào có Verifier xác định, hãy thay RM bằng Oracle như VeriTune!
+
+Trong domain viết code, toán hay thiết kế vi mạch (RTL/Verilog), đừng bắt RM đoán mò bằng cảm tính xem code chạy được hay không — **hãy để trình biên dịch làm trọng tài!**
+
+[VeriTune (arXiv:2612.15841)](https://arxiv.org/abs/2612.15841) biến tín hiệu Pass/Fail tất định từ synthesis engine thành phần thưởng preference alignment (kèm cross-model transfer để học từ chính các lỗi tổng hợp mạch của mô hình). Áp dụng trên Qwen-2.5-7B, Qwen-2.5-Coder-7B và Llama-3.1-8B, VeriTune đạt tới **96,0% synthesis pass rate** trên benchmark lớn và **98,7% trên VerilogEval**!
+
+<Callout type="key">
+
+**Template bỏ túi từ Senior:** Bất kỳ bài toán nào bạn viết được **unit test, compiler, linter hoặc SMT solver**, hãy biến nó thành deterministic verifier cho RL/preference tuning thay vì phụ thuộc vào LLM-as-a-Judge cảm tính.
+
+</Callout>
+
+## Nguồn tham khảo
+
+- [Anthropic: Pretraining data and spontaneous misalignment](https://alignment.anthropic.com/2026/pretraining-misalignment/).
+- [VeriTune: Deterministic Synthesis Oracle for RTL Preference Alignment](https://arxiv.org/abs/2612.15841) (arXiv:2612.15841).
+- [Post-hoc Strengthening of Scalar Reward Models](https://arxiv.org/abs/2612.16238) (arXiv:2612.16238).

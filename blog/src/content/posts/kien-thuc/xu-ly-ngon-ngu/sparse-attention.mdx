@@ -14,9 +14,9 @@ import { Image } from 'astro:assets';
 import Diagram from '../../../../assets/figures/qwen-sparse-attention-diagram.png';
 import Callout from '../../../../components/Callout.astro';
 
-## Dense attention đọc quá nhiều
+## Trực giác Senior: Đọc 128K token có cần phải nhìn lại từng dấu phẩy từ trang 1 không?
 
-Trong attention thông thường, token ở vị trí $i$ so query của nó với key của **mọi** token trước nó, rồi lấy softmax:
+Trong Dense Attention chuẩn, cứ mỗi chữ mới được viết ra ở vị trí $i$, mô hình lại phải làm một cuộc điểm danh cực kỳ tốn kém: cầm câu hỏi của mình ($q_i$) đi đối chiếu với **tất cả** $i$ chữ trước đó ($k_j$):
 
 $$
 A_{ij} = \frac{\exp(q_i \cdot k_j / \sqrt{d})}{\sum_{j' \le i} \exp(q_i \cdot k_{j'} / \sqrt{d})},
@@ -24,16 +24,12 @@ A_{ij} = \frac{\exp(q_i \cdot k_j / \sqrt{d})}{\sum_{j' \le i} \exp(q_i \cdot k_
 y_i = \sum_{j \le i} A_{ij}\, v_j
 $$
 
-Một chuỗi $T$ token cần $T(T+1)/2$ tích vô hướng mỗi head, mỗi layer: 1 024 token là ~525 nghìn, 128K token là **8,6 tỷ**. Khi decode, mỗi token mới phải đọc lại toàn bộ KV cache. Ở ngữ cảnh dài, attention là phần đắt nhất.
+Với 1.024 token, đó chỉ là ~525 nghìn phép tính. Nhưng với context **128K token**, con số nhảy vọt thành **8,6 tỷ tích vô hướng** cho mỗi head mỗi lớp! Nghịch lý là khi soi ma trận attention thật của LLM, ta phát hiện hầu hết các ô đều xấp xỉ **số 0**: khi đọc trang 500 của một repo, bạn thực ra chỉ cần nhìn:
+1. Vài chữ **gần sát ngay trước mặt** (ngữ pháp, biến cục bộ).
+2. Vài **"mỏ neo" đầu văn bản** (Attention Sink — nơi softmax đổ trọng số dư vào).
+3. Vài **đoạn xa có liên quan trực tiếp theo nội dung** (như chỗ khai báo hàm `class Config` ở đầu file).
 
-**Sparse attention** chỉ cho mỗi query đọc một tập con $\mathcal{S}_i$ các token, kích thước cố định $B$ (ngân sách):
-
-$$
-y_i = \sum_{j \in \mathcal{S}_i} \tilde A_{ij}\, v_j,
-\qquad |\mathcal{S}_i| \le B
-$$
-
-với $\tilde A$ là softmax chỉ trên $\mathcal{S}_i$. Chi phí còn $O(T \cdot B)$. Câu hỏi duy nhất: **chọn $\mathcal{S}_i$ thế nào để không mất thông tin?** Bài này trả lời bằng số đo thật.
+**Sparse Attention** biến trực giác đó thành phần cứng: giới hạn mỗi query chỉ đọc tối đa ngân sách **$B$ token** ($|\mathcal{S}_i| \le B$), kéo chi phí từ $O(T^2)$ xuống tuyến tính $O(T \cdot B)$! Bí quyết duy nhất quyết định chất lượng là **làm sao chọn đúng $B$ token đó** — và bài này đo trực tiếp trên Qwen2.5-0.5B-Instruct thật để kiểm chứng!
 
 ## Attention thật đọc những đâu?
 

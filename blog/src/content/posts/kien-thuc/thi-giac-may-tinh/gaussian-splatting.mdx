@@ -10,13 +10,18 @@ order: 6
 date: 2026-10-06
 ---
 
-## Không phải mesh, cũng không phải những chấm phẳng
+## Trực giác Senior: Dựng cả thành phố 3D bằng "những hạt màu mờ bán trong suốt" chạy 100 FPS
 
-Hãy tưởng tượng dựng một tượng bằng rất nhiều đám màu mềm. Mỗi đám có vị trí, hướng, độ dài theo các trục, opacity và màu. Nhìn từ camera, đám 3D thành một ellipse mềm trên ảnh. Nhiều ellipse chồng lên nhau tạo thành cảnh.
+Nếu NeRF giống như việc hỏi thăm một mạng MLP hàng trăm lần cho mỗi tia nhìn (khiến tốc độ render chậm chạp), thì **3D Gaussian Splatting (3DGS)** lật ngược bàn cờ bằng tư duy cực kỳ thực tế:
 
-Đó là trực giác của **3D Gaussian Splatting**, thường gọi 3DGS. Khác NeRF cần truy vấn mạng tại nhiều điểm trên mỗi ray, 3DGS giữ một tập primitive tường minh và rasterize chúng lên màn hình. “Splatting” là chiếu các primitive này thành footprints rồi compositing, không phải ném ngẫu nhiên màu vào ảnh.
+*"Thay vì giấu cảnh vật trong trọng số mạng neural, sao không tung hàng triệu **'đám mây màu 3D mềm dẹt' (ellipsoid)** trực tiếp ra không gian thật?"* Mỗi đám mây có đúng 5 thông tin tường minh:
+1. Vị trí đứng ($\boldsymbol{\mu}$),
+2. Độ dẹt theo 3 trục ($\mathbf{s}$ — có thể dẹt như tờ giấy để ôm sát mặt tường!),
+3. Góc xoay ($\mathbf{q}$),
+4. Độ trong suốt ($o$),
+5. Màu sắc thay đổi theo góc nhìn (Spherical Harmonics $\mathbf{h}$).
 
-Demo là **một scene 3DGS đã train thật** trên cùng bộ ảnh drone với bài NeRF: 1,25 triệu Gaussian, SH bậc 3, PSNR 22,48 dB trên 25 ảnh không dùng khi train. Code train là bản gốc của Inria. Ngưỡng densify được nâng lên 0,0006 để model đủ nhẹ cho trình duyệt: bản đầy đủ có 6,1 triệu Gaussian, nặng 1,5 GB và đạt 22,85 dB. Trình duyệt render live bằng WebGL nên bạn có thể kéo để xoay và cuộn để zoom. Ở bước Footprint, hãy thu nhỏ σ để thấy từng Gaussian riêng lẻ. Khi chọn một test view, Pixel Inspector liệt kê các Gaussian phủ lên pixel theo thứ tự depth, kèm alpha, T và weight. Màu tính lại từ danh sách này khớp CUDA rasterizer với sai số dưới 0,001.
+Khi quay camera, GPU chỉ việc "chiếu bẹp" (**splat**) từng đám mây 3D đó xuống mặt phẳng 2D như phóng bóng đèn pin rồi xếp chồng theo độ sâu — đạt tốc độ **real-time hàng trăm FPS**! Demo phía trên chạy trực tiếp bằng WebGL trên một cảnh **1,25 triệu Gaussian** train thật từ ảnh drone (PSNR **22,48 dB** trên 25 ảnh test, sai số pixel với CUDA rasterizer gốc $< 0{,}001$). Hãy thu nhỏ `σ` trong mục Footprint để nhìn tận mắt từng hạt bầu dục tạo nên cả tòa nhà!
 
 ## Anatomy của một Gaussian
 

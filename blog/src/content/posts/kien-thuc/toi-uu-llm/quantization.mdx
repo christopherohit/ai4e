@@ -12,11 +12,13 @@ date: 2026-10-28
 
 import Callout from '../../../../components/Callout.astro';
 
-## Vì sao phải nén?
+## Trực giác Senior: Làm sao nhét con voi 140 GB vào tủ lạnh 80 GB?
 
-Một mô hình 70 tỷ tham số ở BF16 (16 bit mỗi trọng số) cần 140 GB chỉ để chứa trọng số, nhiều hơn một GPU 80 GB. Còn khi chạy, mỗi bước decode phải đọc toàn bộ số trọng số đó từ bộ nhớ (xem bài Inference Engineering), nên **số byte trên mỗi trọng số quyết định trực tiếp tốc độ**. **Lượng tử hóa** (quantization) lưu trọng số, và đôi khi cả activation và KV cache, bằng ít bit hơn: 8, 4, thậm chí 2 bit.
+Nếu có một câu hỏi phỏng vấn Backend/AI Engineer kinh điển nhất, thì đó là: *"Model 70B nặng 140 GB ở BF16, công ty chỉ có một con GPU 80 GB (hoặc Mac 24 GB) — làm sao deploy chạy được?"*
 
-Câu hỏi là mất bao nhiêu chất lượng. Bài này trả lời bằng số đo thật: lượng tử hóa mọi ma trận trong 24 lớp của **Qwen2.5-0.5B-Instruct** (358 triệu trên 494 triệu tham số) theo nhiều cách, rồi đo **perplexity** trên 16 384 token của WikiText-2 và hỏi mô hình một câu đơn giản.
+Câu trả lời là **Quantization (lượng tử hóa)**: thay vì bắt GPU lưu từng con số trọng số bằng 16 bit chi ly tới từng số lẻ sau dấu phẩy, ta làm tròn chúng xuống thước đo **8 bit, 4 bit, thậm chí 2 bit**! Hãy tưởng tượng bạn lưu chiều cao mọi người bằng **centimét** (`172 cm`) thay vì `172.3849102 cm` — tiết kiệm gấp 4 lần bộ nhớ mà người nhìn mắt thường vẫn giống hệt nhau!
+
+Và trên GPU hiện đại, giảm kích thước trọng số còn giúp **tăng tốc trực tiếp** vì lúc decode từng chữ, GPU hầu như chỉ tốn thời gian ngồi chờ chép trọng số từ bộ nhớ HBM lên chip tính toán (xem bài Inference Engineering). Nhưng nén mạnh tay quá có làm mô hình "nói sảng" không? Ta đo kiểm chứng trực tiếp qua 24 lớp của **Qwen2.5-0.5B-Instruct** trên WikiText-2 và một câu hỏi tiếng Việt cụ thể!
 
 ## Định dạng số
 
@@ -91,7 +93,7 @@ Chương **Ngoại lai** vẽ tỷ lệ max/σ của từng ma trận (attention
 
 - **INT8 theo kênh gần như miễn phí**: perplexity 17,48 so với 17,57 (dao động nhỏ quanh mức gốc).
 - **INT4 với một thang đo cho cả ma trận phá hủy mô hình** hoàn toàn, dù cùng 4 bit. Chỉ đổi độ mịn của thang đo: theo kênh 40,8, nhóm 128 là 24,5, nhóm 32 là 20,9.
-- **Dưới 4 bit, RTN không còn đủ**: INT3 nhóm 128 đã hỏng. Mô hình nhỏ như 0,5B cũng nhạy với lượng tử hóa hơn mô hình lớn; các mô hình 70B thường chịu 4 bit tốt hơn nhiều.
+- **Dưới 4 bit, RTN không còn đủ**: INT3 nhóm 128 đã hỏng. Mô hình càng nhỏ càng nhạy cảm hơn với lượng tử hóa: khi chạy kiểm chứng thực tế trên GPU **NVIDIA L4 (23 GB, bfloat16)** với mô hình lớn hơn là **Qwen2.5-3B-Instruct** (`scripts/llm-bake/quantize.py`), PPL chỉ đi từ **10,51** (BF16) → **10,55** (INT8 theo kênh) → **12,73** (INT4 nhóm 32) → **16,46** (INT4 nhóm 128), rồi mới sụp đổ ở INT3 nhóm 128 (**36 364**). Nói cách khác, từ 3B trở lên INT4 nhóm 32/128 giữ chất lượng tốt hơn rõ rệt so với 0,5B!
 
 <Callout type="try">
 

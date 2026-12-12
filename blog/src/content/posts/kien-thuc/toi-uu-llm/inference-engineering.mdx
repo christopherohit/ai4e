@@ -14,11 +14,11 @@ import Callout from '../../../../components/Callout.astro';
 import Figure from '../../../../components/Figure.astro';
 import Roadmap from '../../../../assets/figures/llm-inference-roadmap.webp';
 
-## Huấn luyện một lần, suy luận hàng tỷ lần
+## Góc nhìn Senior: Train một lần, nhưng trả tiền server suốt 365 ngày
 
-Huấn luyện một LLM tốn kém nhưng chỉ làm một lần. **Suy luận** (inference) thì diễn ra mỗi khi ai đó gửi một câu hỏi, và chiếm phần lớn chi phí vận hành. **Inference engineering** là nghề làm cho việc đó nhanh hơn, rẻ hơn và phục vụ được nhiều người hơn, mà không đổi mô hình.
+Khi mới học AI, 90% thời gian ta chỉ nghĩ chuyện *train* sao cho loss giảm. Nhưng bước vào công ty AI thật, câu chuyện hoàn toàn đảo ngược: bạn chỉ train model **một lần**, nhưng hệ thống **suy luận (inference)** thì chạy hàng triệu lượt gọi API mỗi ngày — chính nó mới là thứ ngốn sạch ngân sách GPU hàng tháng!
 
-Bài này đi theo lộ trình năm chặng trong hình dưới. Thay vì chỉ mô tả, lab đo thật trên một mô hình nhỏ: **Qwen2.5-0.5B-Instruct** (494 triệu tham số, 24 lớp), float32, CPU 4 luồng. Con số tuyệt đối chỉ đúng cho máy này, nhưng **hình dạng** của các đường cong là điều bạn sẽ gặp lại trên GPU.
+**Inference Engineering** là nghệ thuật ép con chip GPU làm việc hết công suất để phục vụ nhiều người nhất, độ trễ thấp nhất mà không làm giảm chất lượng câu trả lời. Đừng nhầm với việc chỉ viết Python gọi `model.generate()` — bên dưới mỗi chữ hiện ra trên ChatGPT là hai pha hoàn toàn trái ngược nhau về bản chất vật lý phần cứng: **Prefill** (đọc song song cả prompt như làm tính ma trận lớn) và **Decode** (sinh từng chữ một, GPU suốt ngày ngồi... chờ đọc bộ nhớ VRAM).
 
 <Figure src={Roadmap} alt="LLM Inference Learning roadmap gồm 5 chặng: nền tảng suy luận (prefill, decode, KV cache, TTFT, ITL/TPOT, thông lượng và độ trễ), khái niệm Transformer, phần cứng GPU (SM, SRAM, HBM, compute-bound và memory-bound), kỹ thuật tối ưu (KV cache, PagedAttention, FlashAttention, continuous batching, chunked prefill, prompt caching, speculative decoding, quantization) và các engine (vLLM, SGLang, TensorRT-LLM, llama.cpp)." caption="Lộ trình học LLM inference: người mới tập trung chặng 1–4, kỹ sư nhiều kinh nghiệm đi tiếp sang song song hóa và suy luận phân tán." credit="Lan Chu (LinkedIn), hình do bạn đọc cung cấp" />
 
@@ -38,7 +38,7 @@ $$
 \text{độ trễ} = \text{TTFT} + (n - 1) \times \text{TPOT}
 $$
 
-Đo thật với prompt 128 token: **TTFT 307 ms**, **TPOT trung bình 43 ms** (khoảng 23 token/giây). Câu trả lời 40 token mất khoảng 2 giây.
+Đo thật trên GPU Google Colab **NVIDIA L4 (bfloat16, CUDA 13.0)** với `Qwen2.5-0.5B-Instruct` và prompt 128 token: **TTFT ~29 ms**, **TPOT trung bình 27,8 ms** (khoảng 35,9 token/giây). Một câu trả lời 40 token mất khoảng 1,1 giây.
 
 <Callout type="try">
 
@@ -48,7 +48,7 @@ Chương **Prefill & decode** vẽ dòng thời gian thật: một khối prefil
 
 ### Vì sao prefill nhanh theo token còn decode thì không?
 
-Prefill 2 048 token mất 4,33 giây, tức khoảng **473 token mỗi giây**, gấp khoảng 20 lần tốc độ decode. Lý do nằm ở hình dạng phép tính:
+Prefill 2 048 token trên NVIDIA L4 chỉ mất **50,9 ms** (0,051 giây), đạt khoảng **40 252 token mỗi giây** — gấp hơn **1 120 lần** tốc độ decode 1 chuỗi! Lý do nằm ở hình dạng phép tính:
 
 - Prefill nhân ma trận trọng số với một **ma trận** token (nhiều token cùng lúc): mỗi trọng số đọc từ bộ nhớ được dùng cho rất nhiều phép nhân.
 - Decode nhân ma trận trọng số với một **vector** (một token): mỗi trọng số đọc lên chỉ được dùng cho 2 phép tính rồi bỏ. Thời gian chủ yếu là **chờ đọc trọng số từ bộ nhớ**.
@@ -61,7 +61,7 @@ Chương **Song song vs tuần tự** vẽ thời gian prefill theo độ dài p
 
 ### KV cache
 
-Nếu không có KV cache, mỗi bước decode phải chạy lại cả chuỗi từ đầu. Đo thật sau prompt 128 token: không cache, bước đầu 243 ms, bước thứ 96 đã 381 ms và còn tăng; có cache, mọi bước gần như bằng nhau, khoảng 43 ms. Tổng chi phí tính toán từ $O(n^2)$ xuống $O(n)$; cái giá là bộ nhớ (với mô hình này 24,6 KB mỗi token ở float32). Quản lý bộ nhớ ấy là chủ đề của bài PagedAttention.
+Nếu không có KV cache, mỗi bước decode phải chạy lại cả chuỗi từ đầu ($O(n^2)$). Đo thật trên NVIDIA L4 sau prompt 128 token qua 96 bước sinh: ở ngữ cảnh còn ngắn (< 224 token), một GPU L4 xử lý 224 token song song gần bằng thời gian launch kernel + đọc trọng số nên tổng thời gian chênh nhẹ (`2,85 s` không cache so với `2,67 s` có cache, bước 0 tốn `69 ms` và dần ổn định quanh `28,7 ms` vs `27,8 ms`); nhưng khi chuỗi dài lên vài nghìn–hàng trăm nghìn token, chi phí $O(n^2)$ không cache sẽ bùng nổ theo bình phương độ dài. Có cache, tổng phép tính chỉ là $O(n)$, đổi lại phải trả bằng bộ nhớ (`24,6 KB` mỗi token ở float32 hoặc `12,3 KB` ở bfloat16). Quản lý bộ nhớ ấy là chủ đề của bài PagedAttention.
 
 <Callout type="try">
 
@@ -102,20 +102,20 @@ Decode một chuỗi với mô hình dense 7,6B tham số ở 16 bit: mỗi bư�
 
 Gom $B$ chuỗi vào một batch: trọng số đọc **một lần** dùng cho $B$ token, cường độ tăng gần $B$ lần, thông lượng tăng theo cho tới khi chạm trần tính toán (hoặc khi phần đọc KV cache của từng chuỗi bắt đầu chiếm ưu thế).
 
-Đo thật trên CPU, mỗi bước decode với ngữ cảnh 256 token:
+Đo thật trên GPU **NVIDIA L4 (bfloat16)**, mỗi bước decode với ngữ cảnh 256 token:
 
 | Batch | Thời gian mỗi bước | Token/giây |
 | --- | --- | --- |
-| 1 | 43 ms | 23 |
-| 8 | 94 ms | 85 |
-| 32 | 124 ms | 258 |
-| 64 | 189 ms | 338 |
+| 1 | 27,5 ms | 36,4 |
+| 8 | 28,6 ms | 279,7 |
+| 32 | 28,8 ms | 1 111,0 |
+| 64 | 28,9 ms | 2 216,6 |
 
-Batch 64 cho thông lượng gấp **14,5 lần** trong khi mỗi bước chỉ chậm hơn 4,4 lần. Đây chính là lý do mọi engine phục vụ đều cố gom càng nhiều yêu cầu càng tốt, và cũng là lý do bộ nhớ KV cache (quyết định gom được bao nhiêu) quan trọng đến vậy.
+Batch 64 trên GPU L4 cho thông lượng gấp **60,9 lần** trong khi thời gian mỗi bước gần như đứng yên (chỉ chậm hơn **1,05 lần**, từ 27,5 ms lên 28,9 ms)! Lý do cực kỳ rõ ràng: ở batch nhỏ trên GPU, thời gian gần như hoàn toàn bị trói bởi việc đọc trọng số từ HBM/VRAM và điều phối kernel, nên tính thêm 63 chuỗi song song gần như miễn phí. Đây chính là lý do mọi engine phục vụ đều cố gom càng nhiều yêu cầu càng tốt, và cũng là lý do bộ nhớ KV cache (quyết định gom được bao nhiêu) quan trọng đến vậy.
 
 <Callout type="try">
 
-Chương **Roofline & batch** vẽ roofline của H100 hoặc A100 (chọn ở bảng điều khiển) với các điểm decode theo batch và điểm prefill 2 048 token. Kéo **Batch** từ 1 tới 512 để xem điểm trượt từ vùng memory-bound sang compute-bound. Bên phải là số đo thật trên CPU.
+Chương **Roofline & batch** vẽ roofline của H100 hoặc A100 (chọn ở bảng điều khiển) với các điểm decode theo batch và điểm prefill 2 048 token. Kéo **Batch** từ 1 tới 512 để xem điểm trượt từ vùng memory-bound sang compute-bound. Bên phải là số đo thật trên GPU NVIDIA L4.
 
 </Callout>
 

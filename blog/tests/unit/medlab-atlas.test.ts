@@ -90,12 +90,36 @@ describe('MedLab atlas helpers', () => {
     expect(widthAt(0)).toBe(1);
   });
 
-  it('explodes from group centres and collapses at zero', () => {
+  it('explodes from group centres, separates midline torso systems, and collapses at zero', () => {
     const groups = groupCenters(parts, manifest.organs);
     const heart = manifest.organs.heart.parts[0];
     expect(explodeOffset(parts[heart], groups[heart], 0)).toEqual([0, 0, 0]);
     const far = explodeOffset(parts[heart], groups[heart], 1);
-    expect(Math.hypot(...far)).toBeGreaterThan(0.01);
+    expect(Math.hypot(...far)).toBeGreaterThan(0.2);
+
+    const movedCenter = (idx: number) => {
+      const o = explodeOffset(parts[idx], groups[idx], 1);
+      return [parts[idx].center[0] + o[0], parts[idx].center[1] + o[1], parts[idx].center[2] + o[2]];
+    };
+    const organCentroid = (key: string) => {
+      const list = manifest.organs[key].parts;
+      const sum = [0, 0, 0];
+      for (const i of list) {
+        const c = movedCenter(i);
+        sum[0] += c[0]; sum[1] += c[1]; sum[2] += c[2];
+      }
+      return sum.map(v => v / list.length);
+    };
+    const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    // Heart steps forward-left away from lungs, ribcage, spine, and liver.
+    const h = organCentroid('heart');
+    for (const other of ['lungs', 'spine', 'liver', 'stomach', 'ribcage']) {
+      expect(dist(h, organCentroid(other))).toBeGreaterThan(0.22);
+    }
+    // Paired ribcage parts fan left/right strongly even though their group X is near zero.
+    const ribs = manifest.organs.ribcage.parts.map(movedCenter);
+    const minX = Math.min(...ribs.map(c => c[0])), maxX = Math.max(...ribs.map(c => c[0]));
+    expect(maxX - minX).toBeGreaterThan(0.75);
   });
 
   it('searches Vietnamese names without diacritics', () => {

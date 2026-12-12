@@ -109,11 +109,49 @@ export function groupCenters(parts: Part[], organs: Record<string, { parts: numb
   return keys.map(k => { const { s, n } = sums.get(k)!; return [s[0] / n, s[1] / n, s[2] / n] as Vec3; });
 }
 
-/** Offset for an explode amount in [0, 1]: parts spread from their group centre and groups spread from the body axis. */
+/** System-level anatomical layer vector (m at amount = 1) so overlapping torso systems peel into clear depth/lateral bands. */
+const SYSTEM_LAYER: Record<SystemId, Vec3> = {
+  skeletal: [0.0, 0.04, 0.16],
+  muscular: [0.18, 0.02, 0.12],
+  connective: [-0.16, 0.0, -0.14],
+  cardiac: [0.18, 0.14, 0.44],
+  respiratory: [0.0, 0.08, -0.06],
+  digestive: [-0.1, -0.12, 0.2],
+  urinary: [0.12, -0.08, -0.22],
+  arterial: [-0.22, 0.04, 0.14],
+  venous: [0.22, 0.04, -0.12],
+  nervous: [0.0, 0.12, -0.3],
+  lymphatic: [-0.24, 0.06, -0.04],
+  endocrine: [0.06, 0.08, 0.1],
+  sensory: [0.0, 0.16, 0.22],
+  reproductive: [0.0, -0.2, 0.24],
+};
+
+/** Offset for an explode amount in [0, 1]: parts spread from their group centre, paired/midline structures fan laterally, and systems peel into separate layers. */
 export function explodeOffset(part: Part, group: Vec3, amount: number): Vec3 {
-  const local = [0, 1, 2].map(a => (part.center[a] - group[a]) * 1.25 * amount);
-  const body: Vec3 = [group[0] * 1.1 * amount, (group[1] - 0.95) * 0.35 * amount, group[2] * 2.2 * amount];
-  return [local[0] + body[0], local[1] + body[1], local[2] + body[2]];
+  if (amount <= 0) return [0, 0, 0];
+  const local: Vec3 = [
+    (part.center[0] - group[0]) * 2.1,
+    (part.center[1] - group[1]) * 1.25,
+    (part.center[2] - group[2]) * 2.1,
+  ];
+  // Use part X when symmetric groups (lungs, ribs, kidneys, skull) collapse group[0] near zero.
+  const px = Math.abs(part.center[0]) > 0.008 ? part.center[0] : group[0];
+  const pz = Math.abs(part.center[2]) > 0.008 ? part.center[2] : group[2];
+  const radX = px === 0 ? 0 : Math.sign(px) * (0.18 + Math.min(Math.abs(px), 0.32) * 1.15);
+  // Posterior skeleton (spine/pelvis) pulls backward while anterior ribs open forward-outward like doors.
+  const layer = SYSTEM_LAYER[part.system] ?? [0, 0, 0];
+  const sysZ = part.system === 'skeletal' && pz < -0.005 ? -0.3 : layer[2];
+  const body: Vec3 = [
+    group[0] * 0.95 + radX + layer[0],
+    (part.center[1] - 1.02) * 0.24 + layer[1] * 0.65,
+    group[2] * 1.55 + pz * 0.8 + sysZ,
+  ];
+  return [
+    (local[0] + body[0]) * amount,
+    (local[1] + body[1]) * amount,
+    (local[2] + body[2]) * amount,
+  ];
 }
 
 // ---- search -------------------------------------------------------------------------------------------------------

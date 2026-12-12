@@ -1,0 +1,63 @@
+---
+title: 'Toàn cảnh Hệ thống AI 12/2026: MoE trên 3.072 TPU, Dữ liệu mở 25T & Qwen-SVG'
+description: 'Tổng hợp trực quan ba bước dịch chuyển lớn cuối 2026: Portability MoE PyTorch→TPU giảm 70% compute, NVIDIA mở 72 dataset Nemotron và Qwen-SVG hợp nhất đa phương thức.'
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ['MoE', 'TPU', 'Open Data', 'Nemotron', 'Qwen-SVG', 'Engineering']
+cover: ../../../../assets/covers/moe-tpu-open-data.svg
+order: 10
+date: 2026-12-12
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+## Bức tranh lớn cho Kỹ sư AI: Ba thay đổi hạ tầng đáng chú ý nhất dịp cuối năm
+
+Nếu các bài riêng về [Nén KV Cache](/kien-thuc/nen-kv-cache-xuyen-lop-healing/), [LoopBit](/kien-thuc/loopbit-nen-low-bit-tu-sua-loi/), [Latent Reasoning](/kien-thuc/suy-luan-tiem-an-va-activation-contexts/) và [An toàn Dữ liệu](/kien-thuc/pretraining-misalignment-va-verifiable-oracle/) đi sâu vào từng thuật toán đơn lẻ, thì bài tổng hợp này mở rộng ống kính ra toàn bộ **hệ thống huấn luyện, dữ liệu mở và định dạng biểu diễn đa phương thức** từ bản tin AI Engineering 11/12/2026.
+
+---
+
+## 1. Ai2 + Google Cloud: Pretrain MoE 72,6B / 4,1B Active trên 3.072 TPU v4 — Tiết kiệm ~70% Compute
+
+Một câu hỏi lớn của mọi nhóm làm pretraining là: *"Công thức model mình viết bằng PyTorch liệu có chuyển nguyên xi sang cụm TPU dùng JAX mà không bị lệch loss không?"*
+
+[Ai2 và Google Cloud vừa trả lời dứt khoát bằng thực nghiệm quy mô lớn](https://huggingface.co/blog/allenai/google-cloud-neurips):
+- **Cấu hình:** Mô hình MoE **72,6 tỷ tổng tham số** nhưng chỉ kích hoạt **4,1 tỷ tham số mỗi token**, với **hybrid attention tỷ lệ 7:1** được đồng thiết kế theo phần cứng (*hardware-aware co-design*).
+- **Hiệu năng cụm TPU:** Huấn luyện **14 nghìn tỷ (14T) tokens trong 17,8 ngày** trên một slice **3.072 Cloud TPU v4** (ngăn xếp JAX, MaxText, Cloud Pathways 768 host, Pallas custom kernels, GKE).
+- **Kết quả:** Evaluation sơ bộ ngang hoặc vượt **Olmo 3 32B**, trong khi dùng **ít hơn ~70% training compute**!
+- **Bí quyết porting không lệch:** Trước khi phóng lên 3.072 chip, nhóm đã chuyển checkpoint chéo giữa trainer PyTorch (`Olmo-core`) và `MaxText`, dùng chung data loader và cân chỉnh từng con số logging/loss.
+
+<Callout type="note">
+
+**Bài học Senior cho hạ tầng:** Sự kết hợp **MoE thưa (4,1B active / 72,6B total) + Hybrid Attention 7:1** không chỉ là chuyện kiến trúc — nó giúp giảm tới 70% ngân sách compute cho cùng chất lượng model, đồng thời chứng minh hệ sinh thái TPU/JAX đã thực sự tương thích chéo quy trình PyTorch.
+
+</Callout>
+
+---
+
+## 2. NVIDIA mở toàn bộ Training Data sau Nemotron 3 & 3.5: 72 Dataset Công khai
+
+Suốt nhiều năm, khái niệm *"open-source LLM"* thường chỉ đồng nghĩa với *"open-weights"* — bạn có file trọng số nhưng không bao giờ biết bên trong model đã ăn dữ liệu gì!
+
+[NVIDIA vừa mở công khai toàn bộ **72 Hugging Face datasets**](https://huggingface.co/blog/nvidia/open-data-behind-nemotron-models) dùng để train bảy model thuộc gia đình **Nemotron 3 & 3.5** (Nano, Super, Ultra, 3.5 Super VL — đạt **83/100** trên Artificial Analysis Openness Index, là dòng model duy nhất cung cấp trọn vẹn dữ liệu huấn luyện trong rà soát 16 model mở của Mozilla 09/2026):
+
+- **Quy mô:** ~25 nghìn tỷ tokens cho Nemotron 3 Nano/Super, ~20 nghìn tỷ tokens cho 3 Ultra (trong đó riêng `Nemotron-CC` lọc từ Common Crawl chiếm 9,1T tokens), cùng các tập chuyên sâu như `Nemotron-Pretraining-Code`, `Nemotron-CC-Math`, STEM, khoa học và luật.
+- **Lưu ý bản quyền thực tế:** Với dữ liệu hình ảnh, NVIDIA phát hành annotation + link nguồn chứ không phân phối lại file ảnh gốc vì rào cản bản quyền — rất quan trọng nếu team bạn định reproduce hoàn toàn pipeline VLM.
+
+---
+
+## 3. Qwen-SVG: Khi Hình ảnh, Chữ viết, Video và Âm thanh nằm gọn trong một file SVG!
+
+Thay vì ép cả ảnh, chữ và sóng âm vào những vector latent đen tối không đọc nổi bằng mắt, [Qwen-SVG (arXiv:2612.15631)](https://arxiv.org/abs/2612.15631) và [repo GitHub demo](https://github.com/QwenLM/Qwen-SVG) đề xuất **dùng mã nguồn thực thi (executable code) làm ngôn ngữ chung cho cả 3 modality**:
+
+- **Hình & Chuyển động:** dùng `<path>`, `<linearGradient>`, `<animateTransform>` (hoặc CSS `@keyframes`).
+- **Ngôn ngữ:** `<text>` cho văn bản đa ngôn ngữ và `<path>` mô tả thứ tự nét thư pháp.
+- **Âm thanh (CodeAudio):** Mã hóa hệ số lượng tử hóa **MDCT** (Modified Discrete Cosine Transform) vào thẻ `<cosine>` và năng lượng dải tần trong `<band>`, để một bộ giải mã JavaScript chạy ngay trên trình duyệt tổng hợp lại tiếng nói, hiệu ứng âm thanh và nhạc!
+
+Toàn bộ một cảnh đa phương thức giờ nằm trong **một file SVG thuần túy** mà trình duyệt mở được thẳng và con người **sửa được từng dòng code**! (Tuy vậy, âm thanh MDCT vẫn cần cân nhắc chất lượng so với neural audio codec chuyên dụng, và SVG không thay thế mô hình pixel cho ảnh chụp siêu thực.)
+
+## Đọc tiếp trong hệ thống AI4E
+
+- Thực hành đo hiệu năng MoE: [Mixture of Experts (MoE) Explorer](/kien-thuc/mixture-of-experts/)
+- Thực hành giảm dung lượng inference: [Quantization](/kien-thuc/quantization/) & [Inference Engineering](/kien-thuc/inference-engineering/)
+- Toàn bộ Digest gốc ngày 11/12/2026 liên kết tới các công trình trên Hugging Face Blog và arXiv (`2612.15631`, `2612.15697`, `2612.15818`, `2612.15841`, `2612.15895`, `2612.15928`, `2612.15931`, `2612.15943`, `2612.16238`).

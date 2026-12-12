@@ -14,7 +14,7 @@ For each document:
      candidate's tokens. Multi-token values (MEDIUM, TIER_1…) are scored on all their tokens.
 Wall-clock times are for this CPU (torch threads = 4) and only meant for comparison between A and B.
 """
-import json, time
+import json, os, time
 from pathlib import Path
 
 import torch
@@ -22,8 +22,16 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = 'Qwen/Qwen2.5-1.5B-Instruct'
-torch.set_num_threads(4)
+DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
+DTYPE = torch.bfloat16 if DEVICE == 'cuda' else torch.float32
+if DEVICE == 'cpu':
+    torch.set_num_threads(4)
 torch.manual_seed(0)
+
+
+def sync():
+    if DEVICE == 'cuda':
+        torch.cuda.synchronize()
 
 SCHEMA = {
     'risk_level': ['HIGH', 'MEDIUM', 'LOW', 'NONE'],
@@ -66,19 +74,19 @@ def candidate(field, value):
 
 @torch.no_grad()
 def autoregressive(model, tok, text):
-    ids = tok(text, return_tensors='pt').input_ids
-    start = time.perf_counter()
+    ids = tok(text, return_tensors='pt').input_ids.to(DEVICE)
+    sync(); start = time.perf_counter()
     out = model(ids, use_cache=True)
-    first = time.perf_counter() - start
+    sync(); first = time.perf_counter() - start
     cache, nxt, generated, steps = out.past_key_values, out.logits[0, -1].argmax(), [], [first]
     for _ in range(80):
         token = int(nxt)
         generated.append(token)
         if '}' in tok.decode([token]) or token == tok.eos_token_id:
             break
-        t0 = time.perf_counter()
-        out = model(torch.tensor([[token]]), past_key_values=cache, use_cache=True)
-        steps.append(time.perf_counter() - t0)
+        sync(); t0 = time.perf_counter()
+        out = model(torch.tensor([[token]], device=DEVICE), past_key_values=cache, use_cache=True)
+        sync(); steps.append(time.perf_counter() - t0)
         cache, nxt = out.past_key_values, out.logits[0, -1].argmax()
     total = time.perf_counter() - start
     body = '{' + tok.decode(generated)
@@ -87,16 +95,16 @@ def autoregressive(model, tok, text):
         valid = all(parsed.get(k) in v or str(parsed.get(k)).lower() in v for k, v in SCHEMA.items())
     except (ValueError, json.JSONDecodeError):
         parsed, valid = None, False
-    return {'tokens': [tok.decode([t]) for t in generated], 'text': body, 'forwardPasses': len(steps), 'seconds': round(total, 3),
-            'ttft': round(first, 3), 'perToken': round(sum(steps[1:]) / max(1, len(steps) - 1), 4), 'parsed': parsed, 'valid': valid}
+    return {'tokens': [tok.decode([t]) for t in generated], 'text': body, 'forwardPasses': len(steps), 'seconds': round(total, 4),
+            'ttft': round(first, 4), 'perToken': round(sum(steps[1:]) / max(1, len(steps) - 1), 5), 'parsed': parsed, 'valid': valid}
 
 
 @torch.no_grad()
 def parallel(model, tok, text):
-    ids = tok(text, return_tensors='pt').input_ids
-    t0 = time.perf_counter()
+    ids = tok(text, return_tensors='pt').input_ids.to(DEVICE)
+    sync(); t0 = time.perf_counter()
     pre = model(ids, use_cache=True)
-    prefill = time.perf_counter() - t0
+    sync(); prefill = time.perf_counter() - t0
     # Every (field, candidate) row: field suffix + candidate tokens; we need log P(candidate | prefix + suffix).
     rows, meta = [], []
     for i, (field, cands) in enumerate(SCHEMA.items()):
@@ -106,14 +114,14 @@ def parallel(model, tok, text):
             rows.append(s + ct)
             meta.append((field, c, len(s), ct))
     width = max(len(r) for r in rows)
-    batch = torch.full((len(rows), width), tok.pad_token_id or 0)
+    batch = torch.full((len(rows), width), tok.pad_token_id or 0, device=DEVICE)
     for r, row in enumerate(rows):
-        batch[r, : len(row)] = torch.tensor(row)
+        batch[r, : len(row)] = torch.tensor(row, device=DEVICE)
     cache = pre.past_key_values
     cache.batch_repeat_interleave(len(rows))
-    t1 = time.perf_counter()
+    sync(); t1 = time.perf_counter()
     out = model(batch, past_key_values=cache, use_cache=False, output_hidden_states=True)
-    score = time.perf_counter() - t1
+    sync(); score = time.perf_counter() - t1
     logp = torch.log_softmax(out.logits.float(), -1)
     last_prefix = torch.log_softmax(pre.logits[0, -1].float(), -1)
     fields = {}
@@ -148,10 +156,11 @@ def parallel(model, tok, text):
 
 def main():
     tok = AutoTokenizer.from_pretrained(MODEL)
-    model = AutoModelForCausalLM.from_pretrained(MODEL, torch_dtype=torch.float32).eval()
+    model = AutoModelForCausalLM.from_pretrained(MODEL, dtype=DTYPE).to(DEVICE).eval()
     c = model.config
     head = c.hidden_size // c.num_attention_heads
-    out = {'model': MODEL, 'device': 'CPU, 4 threads, float32', 'layers': c.num_hidden_layers, 'hidden': c.hidden_size, 'vocab': c.vocab_size,
+    dev_label = f"{torch.cuda.get_device_name(0)}, bfloat16" if DEVICE == 'cuda' else 'CPU, 4 threads, float32'
+    out = {'model': MODEL, 'device': dev_label, 'layers': c.num_hidden_layers, 'hidden': c.hidden_size, 'vocab': c.vocab_size,
            'kvHeads': c.num_key_value_heads, 'heads': c.num_attention_heads, 'headDim': head, 'schema': SCHEMA, 'schemaText': SCHEMA_TEXT, 'rules': RULES, 'docs': []}
     # Warm-up so the first timed run does not pay one-off costs.
     autoregressive(model, tok, prompt(tok, DOCS[1][1]))

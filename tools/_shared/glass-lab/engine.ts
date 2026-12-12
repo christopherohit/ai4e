@@ -56,7 +56,6 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   const canvas = $<HTMLCanvasElement>('[data-canvas]');
   const screen = $('[data-screen]');
   const ctx = canvas.getContext('2d')!;
-  const hudTop = $('.hud-top');
   const play = $<HTMLButtonElement>('[data-play]');
   const scrub = $<HTMLInputElement>('[data-scrub]');
   const time = $('[data-time]');
@@ -70,9 +69,10 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
 
   function resize() {
     const rect = screen.getBoundingClientRect();
+    const w = Math.round(rect.width);
+    if (!w || w === Math.round(state.width)) return;
     const narrow = rect.width < 720;
-    const height = narrow ? Math.min(Math.max(rect.width * 1.6, 600), 820) : Math.min(Math.max(rect.width * 0.5625, 440), 720);
-    screen.style.height = `${Math.round(height)}px`;
+    const height = narrow ? Math.min(Math.max(rect.width * 1.18, 420), 620) : Math.min(Math.max(rect.width * 0.46, 380), 580);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     state.width = rect.width; state.height = height;
     canvas.width = Math.round(rect.width * dpr); canvas.height = Math.round(height * dpr);
@@ -84,8 +84,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
 
   function frame(now = performance.now()): Frame {
     const narrow = state.width < 720;
-    const top = Math.max(52, (hudTop.getBoundingClientRect().bottom - screen.getBoundingClientRect().top) + 8), bottom = narrow ? 104 : 66;
-    return { g, w: state.width, h: state.height, t: state.t, time: now / 1000, narrow, progress: Math.min(1, state.t / scene().duration), safe: { x: 14, y: top, w: state.width - 28, h: state.height - top - bottom } };
+    return { g, w: state.width, h: state.height, t: state.t, time: now / 1000, narrow, progress: Math.min(1, state.t / scene().duration), safe: { x: 16, y: 14, w: state.width - 32, h: state.height - 28 } };
   }
 
   function draw(now: number) {

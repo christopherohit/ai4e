@@ -1,0 +1,60 @@
+---
+title: 'LoopBit, TranscribePsy2 & Auto-KForge: Nén cực thấp bit nhưng vẫn giữ sức mạnh suy luận'
+description: 'Từ lõi ternary 1,42 GB + 16-bit loop correction (LoopBit) đến ASR 17.000× real-time (TranscribePsy2) và thước đo kernel % speed-of-light (Auto-KForge).'
+category: kien-thuc
+topic: toi-uu-llm
+tags: ['Quantization', 'LoopBit', 'Ternary LLM', 'Edge AI', 'Kernel']
+viz: looped-llm-explainer
+cover: ../../../../assets/covers/looped-llm-explainer.svg
+order: 7
+date: 2026-12-12
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+## Câu chuyện Senior: Trước đây nén 2-bit là model "ngáo" — tại sao LoopBit lại giúp tăng điểm AIME?
+
+Ở [bài Quantization](/kien-thuc/quantization/), ta thấy một thực tế phũ phàng: ép Qwen2.5 xuống dưới 4-bit bằng cách làm tròn thông thường khiến perplexity nổ tung thành chuỗi vô nghĩa. Thế nhưng xu hướng AI cuối 2026 đang chuyển hẳn từ **"nén cho nhỏ rồi chấp nhận ngu đi"** sang **"lõi cực nhẹ nhưng bù lại bằng suy luận lặp"**.
+
+Hãy tưởng tượng bạn chỉ được phép mang theo một bộ từ điển bỏ túi siêu gọn (**lõi ternary 3 giá trị `{-1, 0, +1}`**, làm mô hình Qwen3.5-4B co từ ~8,4 GB xuống còn đúng **1,42 GB**). Nếu chỉ liếc qua 1 lần rồi trả lời ngay, chắc chắn bạn sai nhiều. Nhưng [LoopBit (arXiv:2612.15928)](https://arxiv.org/abs/2612.15928) cho mô hình đọc đi đọc lại qua **chính cái lõi 1,42 GB dùng chung đó**, và mỗi vòng lặp chỉ kẹp thêm một mảnh ghi chú 16-bit siêu nhỏ (**low-rank correction**) được khởi tạo từ **chính sai số lượng tử hóa mà vòng trước để lại**!
+
+<Callout type="try">
+
+Kéo thanh **Số vòng lặp** và **Rank adapter 16-bit** ở lab phía trên để xem sai số lượng tử hóa giảm theo từng pass ra sao, và mức tăng điểm AIME khi kết hợp Loop-Only RL!
+
+</Callout>
+
+## Cơ chế 3 bước của LoopBit (không cần pretrain lại từ đầu!)
+
+1. **Chưng cất từ checkpoint dense sẵn có:** Biến trọng số BF16 gốc thành một lõi ternary chia sẻ giúp file nặng chỉ **1,42 GB** (nhỏ hơn **5,9×** BF16 trên Qwen3.5-4B).
+2. **Low-rank correction khởi tạo từ Quantization Error:** Thay vì học mù từ đầu, adapter 16-bit của vòng kế tiếp lấy thẳng phần dư $W - \hat W_{\text{vòng trước}}$ làm tín hiệu khởi tạo — ép mỗi vòng lặp thật sự *sửa sai* thay vì nhai lại phép tính cũ.
+3. **Loop-Only RL + Giải mã LoopCD:** Toàn bộ phần tham số riêng của vòng lặp đều nằm ở 16-bit, nên có thể chạy **RL chỉ riêng trên các vòng lặp** mà **giữ nguyên hoàn toàn lõi ternary và dung lượng file 1,42 GB**! Khi suy luận, thuật toán **LoopCD** ngoại suy độ đổi của hidden state cho một vòng lặp với chi phí gần như bằng 0.
+
+| Bước trên Qwen3.5-4B | Dung lượng | So sánh vs Ternary Unlooped 1,30 GB |
+| --- | --- | --- |
+| Ternary Unlooped | 1,30 GB | Mốc chuẩn không lặp |
+| **LoopBit Distillation** | **1,42 GB** | **+1,9** Core · **+3,8** AIME |
+| **+ Loop-Only RL** | **1,42 GB** (không đổi!) | Cộng thêm **+2,1** Core · **+6,5** AIME 2025/26 · **+7,0** Agentic |
+
+<Callout type="note">
+
+**Kiểm chứng xấp xỉ dư SVD trên GPU NVIDIA L4 (`scripts/llm-bake/loopbit_quant_bench.py`, Qwen2.5-0.5B-Instruct):**
+Khi lượng tử hóa lõi về ternary 3 mức `{-1, 0, +1}`, sai số trọng số `weightRmse` đo thật là `0,01127`. Sau mỗi lượt bù low-rank `rank = 32` trích thẳng từ phần dư lượng tử hóa, `weightRmse` giảm đơn điệu qua từng vòng: **0,01127 (0 loop) → 0,01018 (1 loop) → 0,00961 (2 loop) → 0,00912 (3 loop)**. Tuy nhiên, nếu **chỉ SVD không train lại**, sự trôi activation tích lũy qua 24 lớp vẫn khiến perplexity tăng vọt (`> 96 000` so với `22,43` gốc) — minh chứng thực nghiệm rõ nhất vì sao LoopBit cần bước **distillation từ teacher dense + loop-only RL** chứ không thể chỉ cắt SVD thẳng như PTQ thuần túy.
+
+</Callout>
+
+## Triển khai Edge & Đánh giá Kernel đúng chuẩn kỹ sư (TranscribePsy2 + Auto-KForge)
+
+Khi nén mô hình xuống 4-bit hay ternary để chạy trên chip thật, hai bài học engineering song hành cùng Digest 11/12/2026 rất đáng ghi sổ tay:
+
+- **GGUF từ 16-bit → 4-bit cho Speech On-Device ([TranscribePsy2](https://huggingface.co/blog/qvac/transcribepsy2)):** Hai model open-weights `0.6B` (25 ngôn ngữ châu Âu) và `250M` giảm 19–27% lỗi tiếng Anh so với thế hệ trước / Parakeet-TDT-0.6B-v3. Khi đóng gói với `fast-gpu-asr`, bản `0.6B` nhanh hơn NeMo 2,5–3,3× và bản `250M` đạt hơn **17.000× real-time trên 1 GPU H100** (có GGUF đến 4-bit dưới Apache 2.0 cho nghiên cứu & giáo dục).
+- **Đừng bị "speedup giả" đánh lừa ([Beyond Speedups / Auto-KForge, arXiv:2612.15895](https://arxiv.org/abs/2612.15895)):** Junior viết kernel Triton/CUDA hay khoe *"nhanh hơn baseline 3×"*, nhưng baseline đó có thể chậm sẵn, kernel nhanh nhưng sai số lệch nhẹ, hoặc chỉ nhanh ở đúng `batch=16, seq=512`! Auto-KForge thay bằng **3 thước đo bắt buộc**:
+  1. **Capability:** `% speed-of-light` của chính phần cứng đích.
+  2. **Correctness:** vượt qua **production contract** (cả dải input & tolerance thực tế).
+  3. **Coverage:** nhanh đều trên nhiều shape khác nhau thay vì overfit 1 cấu hình.
+
+## Nguồn tham khảo
+
+- [LoopBit: Turning Dense Checkpoints into Low-Bit Looped LLMs](https://arxiv.org/abs/2612.15928) (arXiv:2612.15928).
+- [Beyond Speedups: Three Objectives for Agentic Kernel Generation (Auto-KForge)](https://arxiv.org/abs/2612.15895) (arXiv:2612.15895).
+- [TranscribePsy2 Open-Weights ASR](https://huggingface.co/blog/qvac/transcribepsy2) (Hugging Face).

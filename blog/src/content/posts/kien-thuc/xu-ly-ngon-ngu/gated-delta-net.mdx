@@ -14,13 +14,13 @@ import { Image } from 'astro:assets';
 import Diagram from '../../../../assets/figures/gated-delta-net-diagram.png';
 import Callout from '../../../../components/Callout.astro';
 
-## Khi attention phải nhớ quá nhiều
+## Trực giác Senior: Chép lại nguyên cuốn sách hay chỉ mang một cuốn sổ tay biết tự sửa sai?
 
-Trong [bài Transformer Explainer](/kien-thuc/transformer-explainer/), attention cho mỗi token đọc lại mọi token trước nó qua Query, Key và Value. Cách này rất linh hoạt: token mới có thể lấy chính xác bất kỳ chi tiết nào của phần trước. Cái giá là phải **giữ Key và Value của mọi token** (KV cache), và bộ nhớ này lớn dần theo độ dài ngữ cảnh.
+Trong [bài Transformer Explainer](/kien-thuc/transformer-explainer/), Standard Attention hoạt động như một người đọc cực kỳ cẩn thận nhưng hơi... cồng kềnh: đọc đến trang 200.000, mỗi lần viết thêm 1 chữ mới vẫn phải lôi toàn bộ 200.000 tờ giấy Key–Value trước đó ra soi lại! Với [Qwen3.8-Flash-Next](/kien-thuc/qwen3-8-flash-next/), 48 lớp toàn Attention cho 262.144 token sẽ ngốn **24 GB KV cache** chỉ cho **một người dùng** — 1 triệu token là 92 GB!
 
-Tính thử với cấu hình [Qwen3.8-Flash-Next](/kien-thuc/qwen3-8-flash-next/) (2 KV head, head 256 chiều, bf16): nếu cả 48 layer đều là attention, một chuỗi 262 144 token cần **24 GB** KV cache, một triệu token cần 92 GB. Đó là cho **một** người dùng, chưa tính trọng số.
+[Gated DeltaNet](https://arxiv.org/abs/2412.06464) (GDN) đi theo chiến lược hoàn toàn khác: *"Đừng giữ lại từng chữ cũ. Hãy dùng đúng **một cuốn sổ tay ma trận kích thước cố định 1,5 MB mỗi lớp**, hễ đọc chữ mới thì **kiểm tra xem sổ tay đang nhớ đúng hay sai** — nếu thông tin mâu thuẫn (như thủ đô đổi từ Huế sang Hà Nội), **gạch sửa ngay chỗ sai (Delta Rule)** và xóa nhẹ ký ức cũ bằng cổng quên (Gate)!"*
 
-[Gated DeltaNet](https://arxiv.org/abs/2412.06464) (GDN) đi hướng khác: thay vì giữ mọi Key–Value, nó nén lịch sử vào một **ma trận trạng thái kích thước cố định**, cập nhật mỗi khi có token mới. Mỗi layer GDN của Qwen3.8 có trạng thái **1,5 MB**, dù đã đọc một nghìn hay một triệu token. Lịch hybrid 36 GDN + 12 attention đưa con số 24 GB xuống **6,05 GB**.
+Kết quả là cuốn sổ tay 1,5 MB đó mãi mãi không phình ra dù đọc 1 nghìn hay 1 triệu token — giúp lịch hybrid **36 lớp GDN + 12 lớp Attention** ép 24 GB KV cache xuống còn **6,05 GB**!
 
 <Callout type="try">
 
