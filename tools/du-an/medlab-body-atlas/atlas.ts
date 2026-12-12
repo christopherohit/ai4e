@@ -132,7 +132,7 @@ export function explodeOffset(part: Part, group: Vec3, amount: number): Vec3 {
   if (amount <= 0) return [0, 0, 0];
   const local: Vec3 = [
     (part.center[0] - group[0]) * 2.1,
-    (part.center[1] - group[1]) * 1.75,
+    (part.center[1] - group[1]) * 1.25,
     (part.center[2] - group[2]) * 2.1,
   ];
   // Use part X when symmetric groups (lungs, ribs, kidneys, skull) collapse group[0] near zero.
@@ -144,7 +144,7 @@ export function explodeOffset(part: Part, group: Vec3, amount: number): Vec3 {
   const sysZ = part.system === 'skeletal' && pz < -0.005 ? -0.3 : layer[2];
   const body: Vec3 = [
     group[0] * 0.95 + radX + layer[0],
-    (part.center[1] - 1.02) * 0.46 + layer[1],
+    (part.center[1] - 1.02) * 0.24 + layer[1] * 0.65,
     group[2] * 1.55 + pz * 0.8 + sysZ,
   ];
   return [
