@@ -1,0 +1,178 @@
+---
+/**
+ * Interactive 10-second Intuition Check embedded mid-article.
+ * Turns passive Wikipedia reading into active learning with instant senior feedback.
+ */
+import Icon from './Icon.astro';
+
+interface QuizOption {
+  label: string;
+  correct?: boolean;
+  feedback: string;
+}
+
+interface Props {
+  question: string;
+  options: QuizOption[];
+  label?: string;
+}
+
+const { question, options, label = 'Kiểm tra trực giác 10 giây' } = Astro.props;
+---
+
+<aside class="quiz-check" data-quiz-check aria-label={label}>
+  <p class="quiz-check__eyebrow">
+    <Icon name="help-circle" size={14} />
+    {label}
+  </p>
+  <p class="quiz-check__q">{question}</p>
+  <div class="quiz-check__options" role="group" aria-label={question}>
+    {options.map((opt, idx) => (
+      <button
+        type="button"
+        class="quiz-check__opt"
+        data-quiz-opt
+        data-correct={opt.correct ? 'true' : 'false'}
+        data-feedback={opt.feedback}
+      >
+        <span class="quiz-check__letter">{String.fromCharCode(65 + idx)}</span>
+        <span class="quiz-check__label">{opt.label}</span>
+      </button>
+    ))}
+  </div>
+  <div class="quiz-check__feedback" data-quiz-feedback hidden aria-live="polite" />
+</aside>
+
+<style>
+  .quiz-check {
+    margin-block: 2rem;
+    padding: 1.25rem 1.4rem;
+    border-radius: var(--radius-xl);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-strong);
+    box-shadow: var(--shadow-sm);
+  }
+  .quiz-check__eyebrow {
+    margin: 0 0 0.5rem !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-link);
+  }
+  .quiz-check__q {
+    margin: 0 0 1rem !important;
+    font-family: var(--font-serif);
+    font-size: 1.18rem;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--color-text);
+  }
+  .quiz-check__options {
+    display: grid;
+    gap: 0.55rem;
+  }
+  .quiz-check__opt {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    align-items: center;
+    gap: 0.7rem;
+    width: 100%;
+    text-align: left;
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-2);
+    color: var(--color-text);
+    font-size: 0.92rem;
+    line-height: 1.45;
+    transition:
+      border-color var(--dur) var(--ease),
+      background-color var(--dur) var(--ease),
+      transform var(--dur) var(--ease);
+  }
+  .quiz-check__opt:hover {
+    border-color: var(--color-link);
+    background: color-mix(in srgb, var(--color-link) 7%, var(--color-surface));
+  }
+  .quiz-check__letter {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-strong);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--color-text-2);
+  }
+  .quiz-check__opt.is-correct {
+    border-color: var(--callout-key-border);
+    background: var(--callout-key-bg);
+  }
+  .quiz-check__opt.is-correct .quiz-check__letter {
+    background: var(--callout-key-border);
+    border-color: var(--callout-key-border);
+    color: #fff;
+  }
+  .quiz-check__opt.is-wrong {
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+  }
+  .quiz-check__opt.is-wrong .quiz-check__letter {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: #fff;
+  }
+  .quiz-check__feedback {
+    margin-top: 0.9rem;
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius-lg);
+    font-size: 0.9rem;
+    line-height: 1.6;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface-2);
+    color: var(--color-text-2);
+  }
+  .quiz-check__feedback.is-correct {
+    border-color: var(--callout-key-border);
+    background: var(--callout-key-bg);
+    color: var(--color-text);
+  }
+  .quiz-check__feedback.is-wrong {
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+    color: var(--color-text);
+  }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-quiz-check]').forEach((root) => {
+    if (root.dataset.quizBound === '1') return;
+    root.dataset.quizBound = '1';
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-quiz-opt]'));
+    const fb = root.querySelector<HTMLElement>('[data-quiz-feedback]');
+    if (!fb) return;
+
+    buttons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const isCorrect = btn.dataset.correct === 'true';
+        buttons.forEach((b) => b.classList.remove('is-correct', 'is-wrong'));
+        btn.classList.add(isCorrect ? 'is-correct' : 'is-wrong');
+        if (!isCorrect) {
+          const right = buttons.find((b) => b.dataset.correct === 'true');
+          right?.classList.add('is-correct');
+        }
+        fb.hidden = false;
+        fb.className = `quiz-check__feedback ${isCorrect ? 'is-correct' : 'is-wrong'}`;
+        fb.innerHTML = `<strong>${isCorrect ? 'Chính xác!' : 'Chưa đúng — xem gợi ý:'}</strong> ${btn.dataset.feedback ?? ''}`;
+      });
+    });
+  });
+</script>

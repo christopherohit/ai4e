@@ -10,33 +10,66 @@ order: 20
 date: 2026-12-13
 ---
 
+import StoryHook from '../../../../components/StoryHook.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import Figure from '../../../../components/Figure.astro';
 import Callout from '../../../../components/Callout.astro';
+import figHero from '../../../../assets/figures/editorial/flash-attention-3-hopper.jpg';
 
-## Nút thắt ít người để ý khi đưa FlashAttention-2 lên NVIDIA H100
+<StoryHook
+  level="Chuyên sâu"
+  question="Bỏ hàng chục nghìn USD nâng cấp cụm máy chủ lên NVIDIA H100, vì sao FlashAttention-2 vẫn để tới 65% sức mạnh Tensor Core ngồi chơi?"
+  takeaways={[
+    '<strong>Lệch nhịp phần cứng trên Hopper:</strong> Tensor Core H100 nhanh gấp 3 lần A100, nhưng khối tính mũ <code>exp2</code> (SFU) tăng chậm hơn — khiến kernel đồng bộ kiểu cũ cứ nhân xong một khối lại đứng chờ softmax.',
+    '<strong>Bất đồng bộ TMA + WGMMA và lịch Ping-Pong:</strong> FlashAttention-3 tách riêng nhóm warp nạp dữ liệu và cho hai nhóm tính toán đánh bóng bàn lệch pha giữa Tensor Core và SFU để xóa thời gian chết.',
+    '<strong>Xoay Hadamard cứu FP8 khỏi bẫy outlier:</strong> Dàn phẳng các gai biên độ lớn gấp 10–20 lần trước khi lượng tử hóa giúp giảm sai số FP8 thấp hơn 2,6× và chạm ngưỡng ~1,2 PFLOP/s.'
+  ]}
+  analogy="Thay vì để một đầu bếp hạng sao vừa chạy ra kho bê nguyên liệu vừa đứng chờ nước sôi, FlashAttention-3 lắp băng chuyền tự động (TMA) và cho hai đầu bếp đổi ca nhịp nhàng giữa chảo lửa (WGMMA) và nồi súp (SFU)."
+/>
 
-Nếu bạn từng mở `ncu` (Nsight Compute) để đo một lớp attention chạy FlashAttention-2 trên GPU NVIDIA H100 SXM5, con số hiệu suất Tensor Core thường khiến nhiều kỹ sư bất ngờ: dù FlashAttention-2 đã loại bỏ hoàn toàn ma trận $N \times N$ khỏi HBM và đạt tới 70% hiệu suất đỉnh trên thế hệ Ampere (A100), khi chuyển sang Hopper (H100) nó lại chững quanh **~350 TFLOP/s** — chỉ bằng khoảng **35%** mức đỉnh lý thuyết 989 TFLOP/s ở BF16/FP16.
+## Cú sốc trên màn hình Nsight Compute khi lên đời H100
 
-Nguyên nhân không nằm ở thuật toán toán học, mà ở sự lệch nhịp giữa cách viết kernel đồng bộ kiểu Ampere với cấu trúc phần cứng bất đồng bộ của Hopper. Trên H100, tốc độ nhân ma trận của Tensor Core đã nhảy vọt hơn gấp 3 lần so với A100, trong khi tốc độ của khối hàm đặc biệt (Special Function Unit — SFU, chịu trách nhiệm tính hàm mũ `exp2` cho softmax) tăng chậm hơn nhiều. Nói cách khác, khi Tensor Core tính xong một khối $Q_i K_j^T$ chỉ trong tích tắc, nó buộc phải đứng chờ SFU tính xong softmax và chờ các warp tự đi nạp địa chỉ khối $K_{j+1}, V_{j+1}$ tiếp theo từ HBM.
+Hãy tưởng tượng lúc 2 giờ sáng, bạn vừa chuyển xong cụm huấn luyện LLM từ NVIDIA A100 sang dàn H100 SXM5 mới tinh. Bạn mở `ncu` (Nsight Compute) để ngắm lớp FlashAttention-2 chạy ở độ chính xác BF16 — thứ vốn đạt tới **70% hiệu suất đỉnh** trên thế hệ Ampere cũ.
 
-Trong bài báo [FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision (arXiv:2407.08608)](https://arxiv.org/abs/2407.08608), nhóm tác giả Jay Shah và Tri Dao thiết kế lại hoàn toàn kernel attention xoay quanh ba trụ cột của kiến trúc Hopper: tính bất đồng bộ phần cứng (TMA và WGMMA), lập lịch warp-specialization dạng ping-pong, và kỹ thuật xử lý mất tương quan (*incoherent processing*) bằng biến đổi Hadamard cho FP8.
+Con số hiện lên màn hình khiến nhiều kỹ sư hạ tầng chững lại: tốc độ chỉ loanh quanh **~350 TFLOP/s**. Đặt cạnh mức đỉnh lý thuyết **989 TFLOP/s** của H100, gần hai phần ba sức mạnh tính toán đắt giá nhất trong trung tâm dữ liệu đang bị bỏ không.
+
+Thủ phạm không nằm ở thuật toán toán học, mà ở sự lệch nhịp giữa cách viết kernel đồng bộ kiểu Ampere với phần cứng bất đồng bộ của Hopper. Trên H100, Tensor Core nhân ma trận nhanh hơn gấp **3 lần** so với A100, trong khi khối hàm đặc biệt (Special Function Unit — **SFU**, chuyên tính hàm mũ `exp2` cho softmax) tăng tốc chậm hơn rất nhiều.
+
+Kết quả là một cảnh tượng tréo ngoe: Tensor Core nghiền xong khối tích $Q_i K_j^T$ chỉ trong chớp mắt, rồi buộc phải khoanh tay đứng chờ SFU xử lý xong softmax và chờ chính các warp tính toán tự đi tính địa chỉ nạp khối $K_{j+1}, V_{j+1}$ kế tiếp từ HBM.
+
+Trong bài báo [FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision (arXiv:2407.08608)](https://arxiv.org/abs/2407.08608), Jay Shah và Tri Dao viết lại hoàn toàn kernel attention xoay quanh ba trụ cột sinh ra cho Hopper: phần cứng bất đồng bộ (**TMA** và **WGMMA**), lập lịch **warp-specialization dạng ping-pong**, và kỹ thuật xử lý mất tương quan (*incoherent processing*) bằng biến đổi **Hadamard** cho FP8.
 
 <Callout type="try">
 
-Ở chương 1 của mô phỏng phía trên, hãy kéo thanh **Độ dài chuỗi $N$** và **Kích thước khối $B$** để theo dõi lưu lượng đọc/ghi HBM giảm theo hệ số bậc hai. Sau đó chuyển sang chương 2 để bật/tắt so sánh trực tiếp giữa lịch tuần tự của FA-2 và lịch Ping-Pong bất đồng bộ của FA-3.
+Ở **chương 1** của mô phỏng phía trên, hãy kéo thanh **Độ dài chuỗi $N$** và **Kích thước khối $B$** để quan sát lưu lượng đọc/ghi HBM co lại theo hệ số bậc hai. Sau đó chuyển sang **chương 2** để bật/tắt so sánh trực tiếp giữa lịch tuần tự của FlashAttention-2 và lịch Ping-Pong bất đồng bộ của FlashAttention-3.
 
 </Callout>
 
-## Nền tảng Tiling và Online Softmax: Giữ $S$ và $P$ ở lại SRAM
+## Nền tảng Tiling và Online Softmax: Giữ sạch ma trận ở lại SRAM
 
-Attention tiêu chuẩn cho đầu vào $Q, K, V \in \mathbb{R}^{N \times d}$ cần tính:
+Trước khi bước vào phép màu của Hopper, hãy ôn nhanh lý do dòng họ FlashAttention ra đời. Ở attention tiêu chuẩn, nếu chạy rời rạc từng toán tử, GPU phải ghi ma trận điểm số $S$ kích thước $N \times N$ ra bộ nhớ **HBM** (băng thông 3,35 TB/s trên H100), đọc lại để tính softmax, ghi tiếp ma trận $P$ ra HBM, rồi lại đọc vào để nhân với $V$.
+
+Khi chuỗi dài tới $N = 16\,384$, lưu lượng đọc/ghi HBM phình to theo $\Theta(N^2 + Nd)$ và nuốt trọn thời gian thực thi — Tensor Core hầu như chỉ ngồi đợi dữ liệu chạy qua đường ống bộ nhớ chậm chạp.
+
+FlashAttention cắt $Q$ thành các khối hàng $B_r \times d$ và $K, V$ thành các khối cột $B_c \times d$ sao cho nằm gọn trong **228 KB SRAM** trên mỗi SM của H100 (băng thông nội bộ tới **~19 TB/s**). Nhờ không bao giờ hiện thực hóa ma trận $N \times N$ ra HBM, lưu lượng bộ nhớ ngoài tụt mạnh về $\Theta(N^2 d^2 / M_{\text{SRAM}})$.
+
+Bài toán hóc búa nhất khi cắt khối là softmax cần biết giá trị lớn nhất của *cả hàng* trước khi chia mẫu số. **Online Softmax** hóa giải điều này trong đúng một lượt quét bằng cách mang theo hai trạng thái chạy: đỉnh cực đại tạm thời $m^{(j)}$ và tổng mẫu số tích lũy $\ell^{(j)}$. Mỗi khi gặp một khối mới có đỉnh lớn hơn, hệ số thu phóng $\alpha^{(j)} = e^{m^{(j-1)} - m^{(j)}}$ lập tức hiệu chỉnh lại toàn bộ tổng tích lũy cũ về đúng tỷ lệ mới.
+
+<MathFold
+  title="Mở góc toán học: Chuỗi phương trình Tiling và Online Softmax"
+  hint="Nhấn để xem công thức gốc và quy tắc cập nhật m^(j), α^(j), l^(j) theo từng khối"
+>
+
+Với đầu vào $Q, K, V \in \mathbb{R}^{N \times d}$, attention tiêu chuẩn tính tuần tự ba ma trận:
 
 $$
 S = \frac{Q K^T}{\sqrt{d}}, \qquad P = \text{softmax}(S), \qquad O = P V
 $$
 
-Nếu triển khai theo từng toán tử rời rạc, GPU phải ghi ma trận $S$ kích thước $N \times N$ ra bộ nhớ HBM (băng thông 3,35 TB/s trên H100), đọc lại để tính softmax, ghi ma trận $P$ ra HBM, rồi đọc lại một lần nữa để nhân với $V$. Với $N = 16\,384$, lưu lượng đọc/ghi HBM tỷ lệ $\Theta(N^2 + Nd)$ nhanh chóng áp đảo toàn bộ thời gian tính toán.
-
-FlashAttention cắt $Q$ thành các khối hàng kích thước $B_r \times d$ và $K, V$ thành các khối cột $B_c \times d$ sao cho vừa vặn trong **228 KB SRAM** trên mỗi SM của H100 (băng thông nội bộ ~19 TB/s). Bài toán khó nhất khi tách khối là softmax phụ thuộc vào giá trị lớn nhất toàn cục của cả hàng. Để giải quyết trong một lượt quét duy nhất mà không cần lưu $S$, thuật toán Online Softmax duy trì hai trạng thái chạy $m^{(j)}$ (max tích lũy) và $\ell^{(j)}$ (tổng mẫu số tích lũy) khi duyệt qua từng khối $K_j, V_j$:
+Khi duyệt lần lượt qua từng khối cột $K_j, V_j$ trong SRAM mà không lưu ma trận $S$, Online Softmax cập nhật trạng thái chạy tại bước $j$:
 
 $$
 m^{(j)} = \max\left(m^{(j-1)},\, \tilde{m}^{(j)}\right), \qquad \alpha^{(j)} = e^{m^{(j-1)} - m^{(j)}}
@@ -46,48 +79,131 @@ $$
 \ell^{(j)} = \alpha^{(j)} \ell^{(j-1)} + \sum_k e^{S_{ij, k} - m^{(j)}}, \qquad \tilde{O}^{(j)} = \text{diag}\left(\alpha^{(j)}\right)\tilde{O}^{(j-1)} + e^{S_{ij} - m^{(j)}} V_j
 $$
 
-Chỉ sau khi quét hết mọi khối $K_j, V_j$, đầu ra mới được chuẩn hóa một lần duy nhất $O_i = \text{diag}(\ell^{(T_c)})^{-1} \tilde{O}^{(T_c)}$ và ghi về HBM. Lưu lượng HBM thu gọn về $\Theta(N^2 d^2 / M_{\text{SRAM}})$, giúp bỏ qua hoàn toàn bước hiện thực hóa ma trận $N \times N$.
+Chỉ sau khi quét xong toàn bộ $T_c$ khối của $K$ và $V$, đầu ra mới được chuẩn hóa đúng một lần duy nhất rồi ghi ngược về HBM:
 
-Bạn có thể thử đẩy tham số **Logit đột biến tại khối 5** ở chương 3 lên mức `8,0`: khi khối thứ 5 bất ngờ xuất hiện một giá trị lớn hơn hẳn các khối trước, hệ số $\alpha^{(5)} = e^{m^{(4)} - m^{(5)}}$ lập tức thu nhỏ toàn bộ tích lũy cũ về đúng tỷ lệ mới, đảm bảo đầu ra ở khối cuối khớp tuyệt đối với nghiệm softmax toàn cục.
+$$
+O_i = \text{diag}\left(\ell^{(T_c)}\right)^{-1} \tilde{O}^{(T_c)}
+$$
 
-## Warp-Specialization và Lập lịch Ping-Pong trên Hopper
+</MathFold>
 
-Sự khác biệt lớn nhất của FlashAttention-3 nằm ở cách tận dụng hai đơn vị phần cứng mới xuất hiện từ kiến trúc NVIDIA Hopper:
+Bạn có thể kiểm chứng ngay sự lợi hại của $\alpha^{(j)}$ ở **chương 3** của mô phỏng phía trên: thử đẩy **Logit đột biến tại khối 5** lên `8,0`. Ngay khoảnh khắc khối 5 xuất hiện một giá trị vượt trội, hệ số $\alpha^{(5)} = e^{m^{(4)} - m^{(5)}}$ lập tức co lại toàn bộ tích lũy của 4 khối trước, giúp kết quả cuối cùng khớp tuyệt đối với softmax toàn cục.
 
-1. **Tensor Memory Accelerator (TMA):** Bộ chuyển mạch phần cứng chuyên xử lý sao chép tensor đa chiều bất đồng bộ từ HBM vào Shared Memory (SMEM), tự tính toán địa chỉ biên mà không chiếm dụng thanh ghi hay chu kỳ ALU của các thread tính toán.
-2. **Warpgroup Matrix Multiply-Accumulate (WGMMA):** Lệnh nhân ma trận bất đồng bộ hoạt động trên cấp độ *warpgroup* (4 warp = 128 thread), cho phép Tensor Core chạy nền trong khi các thread tiếp tục thực thi lệnh khác.
+## Dây chuyền bất đồng bộ trên Hopper: TMA, WGMMA và lịch Ping-Pong
 
-Thay vì để mọi warp làm cùng một công việc rồi dừng ở điểm đồng bộ (`__syncthreads`), FlashAttention-3 chia các warpgroup trong một CTA (*Cooperative Thread Array*) thành hai vai trò riêng biệt (*warp-specialization*):
+Tiling và Online Softmax giải quyết xong nút thắt HBM, nhưng chưa đủ để lấp đầy H100. Điểm đột phá thực sự của FlashAttention-3 nằm ở việc khai thác triệt để hai đơn vị phần cứng hoàn toàn mới trên kiến trúc Hopper:
 
-- **Producer Warpgroup:** Chỉ cần một số ít thanh ghi (`setmaxnreg.dec`), chuyên phát lệnh TMA nạp trước các khối $K_j, V_j$ vào một hàng đợi vòng (*circular SMEM buffer* gồm 2–4 tầng) và báo hiệu bằng hàng rào bất đồng bộ (`mbarrier`). Phần thanh ghi dư ra được nhường lại cho nhóm tính toán (`setmaxnreg.inc`).
-- **Hai Consumer Warpgroup chạy lệch pha (Ping-Pong Scheduling):** Khi Consumer WG1 đang dùng Tensor Core để chạy WGMMA ($Q_i K_j^T$ và $P_{ij} V_j$), thì Consumer WG2 cùng lúc sử dụng khối SFU để tính hàm mũ `exp2` và cập nhật trạng thái online softmax cho khối $Q$ của riêng nó. Ngay khi WG1 xong GEMM và chuyển sang softmax, WG2 bước vào chiếm lấy Tensor Core.
+- **Tensor Memory Accelerator (TMA):** Cỗ máy chuyển mạch chuyên sao chép tensor đa chiều bất đồng bộ từ HBM vào Shared Memory (SMEM). TMA tự lo toàn bộ phép tính địa chỉ biên mà không đốt thanh ghi hay chu kỳ ALU của các thread tính toán.
+- **Warpgroup Matrix Multiply-Accumulate (WGMMA):** Lệnh nhân ma trận bất đồng bộ ở cấp *warpgroup* (4 warp = 128 thread), cho phép Tensor Core chạy âm thầm phía sau trong khi luồng lệnh vẫn tiếp tục thực hiện việc khác.
 
-Cơ chế đan xen này giấu gần như hoàn toàn độ trễ của cả HBM lẫn SFU sau lưng Tensor Core. Trong phiên bản cải tiến nội bộ (*intra-warpgroup pipelining*), ngay cả trong cùng một warpgroup, vòng lặp cũng được tách để WGMMA của khối $P_{i, j-1} V_{j-1}$ chạy song song với bước softmax của khối $S_{i, j}$.
+<Figure
+  src={figHero}
+  alt="Sơ đồ kiến trúc dây chuyền bất đồng bộ FlashAttention-3 trên Hopper: băng chuyền TMA kéo khối ma trận từ kho HBM vào xưởng SRAM, nơi máy ép WGMMA xanh và trạm SFU đỏ đan xen ping-pong; góc dưới phải là sóng outlier đi qua lăng kính Hadamard xanh lục để làm phẳng trước khi vào FP8."
+  label="HÌNH 01 · Dây chuyền bất đồng bộ trên Hopper"
+  caption="Ba trụ cột của FlashAttention-3 nhìn từ xưởng phần cứng H100: băng chuyền TMA nạp liên tục các khối K, V từ HBM vào hàng đợi SRAM mà không làm phiền thread tính toán; bên trong SRAM, trạm nhân ma trận WGMMA (xanh lam) và trạm hàm mũ SFU (đỏ gạch) chạy đan xen kiểu Ping-Pong để xóa sạch thời gian chờ; ở góc phải dưới, lăng kính Hadamard (xanh lục) dàn phẳng các gai outlier nhọn hoắt thành sóng êm trước khi lượng tử hóa FP8."
+/>
 
-## Vượt qua bẫy Outlier của FP8 bằng phép xoay Hadamard
+Thay vì bắt mọi warp làm y hệt nhau rồi cùng phanh gấp ở rào cản `__syncthreads`, FlashAttention-3 chuyên môn hóa từng nhóm warpgroup trong một CTA (*Cooperative Thread Array*) thành hai vai trò rõ rệt (**warp-specialization**):
 
-Trên H100, thông lượng đỉnh lý thuyết của FP8 (định dạng `E4M3`: 1 bit dấu, 4 bit mũ, 3 bit phần định trị) lên tới **1.979 TFLOP/s** — đúng gấp đôi BF16. Nhưng nếu chỉ ép kiểu $Q, K, V$ sang FP8 theo từng tensor, chất lượng mô hình suy giảm rất mạnh. Thủ phạm là các **activation outlier**: trong LLM thực tế, một số chiều cố định trong vector $Q$ và $K$ thường xuyên đạt biên độ lớn gấp 10–20 lần các chiều còn lại. Vì hệ số tỷ lệ lượng tử hóa phải chọn theo giá trị cực đại $|x|_{\max}$, 3 bit phần định trị của E4M3 bị kéo giãn quá rộng, làm các thành phần nhỏ hơn bị làm tròn về 0.
+1. **Producer Warpgroup:** Tự cắt giảm ngân sách thanh ghi (`setmaxnreg.dec`) xuống mức tối thiểu, chỉ làm đúng một việc là ra lệnh cho TMA nạp trước các khối $K_j, V_j$ vào hàng đợi vòng (*circular SMEM buffer* 2–4 tầng) rồi gõ chuông báo hiệu qua `mbarrier`. Số thanh ghi dôi dư được nhường trọn cho phe tính toán (`setmaxnreg.inc`).
+2. **Hai Consumer Warpgroup đánh Ping-Pong lệch pha:** Trong khi Consumer WG1 đang chiếm dụng Tensor Core để chạy WGMMA ($Q_i K_j^T$ và $P_{ij} V_j$), Consumer WG2 đồng thời dùng khối SFU tính `exp2` và cập nhật Online Softmax cho khối $Q$ riêng của nó. Ngay khi WG1 kết thúc GEMM và chuyển sang softmax, WG2 lập tức bước vào giữ nóng Tensor Core.
 
-FlashAttention-3 kết hợp hai kỹ thuật để kéo sai số số học FP8 xuống thấp hơn **2,6 lần** so với cách lượng tử hóa FP8 cơ bản:
+<Callout type="analogy" title="Hình dung dây chuyền xưởng cơ khí bất đồng bộ">
 
-- **Block Quantization (Lượng tử hóa theo khối):** Mỗi khối tile $B_r \times d$ hoặc $B_c \times d$ có một hệ số scale riêng thay vì dùng chung một scale cho cả tensor, cô lập các token có biên độ dị biệt trong phạm vi cục bộ và tận dụng sẵn cấu trúc tiling của kernel.
-- **Incoherent Processing bằng Biến đổi Hadamard ngẫu nhiên:** Trước khi lượng tử hóa sang FP8, cả $Q$ và $K$ đều được nhân phải với ma trận trực giao $M = D H$, trong đó $H$ là ma trận Walsh-Hadamard chuẩn hóa và $D$ là ma trận đường chéo gồm các dấu $\pm 1$ ngẫu nhiên. Vì $M M^T = I$, tích vô hướng attention hoàn toàn bất biến:
+Ở FlashAttention-2, cả xưởng dùng chung một tiếng còi (`__syncthreads`): hễ một công đoạn chậm lại, cả dây chuyền đứng im. FlashAttention-3 thuê riêng một nhân viên kho chạy băng chuyền TMA đẩy nguyên liệu tới sẵn, còn hai tổ thợ chính thay phiên nhau giữ cho cỗ máy đắt tiền nhất trong xưởng (Tensor Core) chạy gần như không một giây ngơi nghỉ.
+
+Thậm chí ở chế độ *intra-warpgroup pipelining*, ngay bên trong **một warpgroup duy nhất**, vòng lặp cũng tách khéo để phép nhân $P_{i, j-1} V_{j-1}$ chạy song song ngay trong lúc SFU đang xử lý softmax của khối kế tiếp $S_{i, j}$.
+
+</Callout>
+
+<CompareGrid
+  leftTitle="FlashAttention-2 (Kiểu Ampere đồng bộ)"
+  rightTitle="FlashAttention-3 (Kiểu Hopper bất đồng bộ)"
+  leftBadge="Cách cũ · Kẹt nhịp trên H100"
+  rightBadge="Đột phá · Tận dụng phần cứng Hopper"
+  leftItems={[
+    '<strong>Nạp dữ liệu thủ công:</strong> Các thread tính toán phải tự tính địa chỉ biên và kéo khối từ HBM, tốn cả chu kỳ ALU lẫn thanh ghi.',
+    '<strong>Thực thi tuần tự theo rào cản:</strong> Tensor Core nhân xong phải đứng chờ SFU tính xong hàm mũ <code>exp2</code> của softmax.',
+    '<strong>Khai thác ~35–42% H100:</strong> Chỉ đạt ~350–420 TFLOP/s BF16 dù bộ nhớ HBM đã được giải phóng.'
+  ]}
+  rightItems={[
+    '<strong>Producer TMA chuyên trách:</strong> Nạp trước vào hàng đợi vòng SMEM 2–4 tầng bằng <code>mbarrier</code>, nhường thanh ghi qua <code>setmaxnreg</code>.',
+    '<strong>Ping-Pong WGMMA ⇄ SFU:</strong> Hai Consumer Warpgroup chạy lệch pha giấu gần như hoàn toàn độ trễ HBM và SFU sau lưng Tensor Core.',
+    '<strong>Khai thác 75–85% H100:</strong> Chạm <strong>740–840 TFLOP/s</strong> BF16 (nhanh hơn 1,5–2,0×) và <strong>~1.200 TFLOP/s</strong> ở FP8.'
+  ]}
+  verdict="Cùng một công thức Online Softmax, nhưng đổi từ đồng bộ sang bất đồng bộ TMA + WGMMA giúp nhân đôi thông lượng thực tế trên chính chiếc GPU H100 đó."
+/>
+
+## Vượt qua bẫy Outlier của FP8 bằng lăng kính Hadamard
+
+Trên H100, sức mạnh đỉnh lý thuyết của FP8 (định dạng `E4M3`: 1 bit dấu, 4 bit mũ, 3 bit phần định trị) lên tới **1.979 TFLOP/s** — đúng gấp đôi BF16. Nhưng nếu kỹ sư ngây thơ ép kiểu toàn bộ tensor $Q, K, V$ sang FP8, chất lượng mô hình lập tức lao dốc.
+
+Thủ phạm quen mặt trong các LLM thực tế là **activation outlier**: một vài chiều cố định trong vector $Q$ và $K$ luôn có biên độ lớn gấp **10–20 lần** những chiều còn lại. Khi bạn chọn một hệ số scale lượng tử hóa dựa trên cực đại $|x|_{\max}$, 3 bit phần định trị ít ỏi của `E4M3` bị kéo giãn quá rộng để ôm lấy vài gai nhọn đó — khiến vô số thành phần nhỏ mang thông tin tinh tế bị làm tròn thẳng về 0.
+
+Hãy nhìn xuống góc phải dưới của **Hình 01**: FlashAttention-3 giải bài toán này bằng hai đòn phối hợp, kéo sai số số học FP8 xuống thấp hơn **2,6 lần** so với lượng tử hóa FP8 cơ bản:
+
+- **Block Quantization (Lượng tử hóa theo khối):** Thay vì một scale chung cho cả tensor, mỗi khối tile $B_r \times d$ hoặc $B_c \times d$ giữ hệ số scale riêng. Các token mang gai dị biệt bị cô lập ngay trong ô gạch của nó mà không làm hỏng phần còn lại của chuỗi.
+- **Incoherent Processing bằng Biến đổi Hadamard ngẫu nhiên:** Trước khi ép xuống FP8, cả $Q$ và $K$ đều đi qua cùng một "lăng kính xoay" trực giao $M = DH$. Phép xoay này dàn trải năng lượng tập trung ở vài chiều outlier ra đều khắp toàn bộ $d$ chiều của head, biến đường sóng gai góc thành phân bố gần chuẩn êm dịu với $|x|_{\max}$ nhỏ hơn nhiều lần.
+
+Điều đẹp nhất về mặt kỹ thuật là phép biến đổi Walsh-Hadamard nhanh chỉ tốn $O(d \log d)$ phép cộng và trừ, nên kernel gộp thẳng nó vào đoạn *epilogue* ngay trước khi ghi vào SRAM mà gần như không tạo gánh nặng đáng kể.
+
+<MathFold
+  title="Mở góc toán học: Vì sao xoay Hadamard hoàn toàn bất biến với điểm Attention?"
+  hint="Nhấn để xem tính chất trực giao M M^T = I của ma trận Walsh-Hadamard ngẫu nhiên"
+>
+
+Gọi $H$ là ma trận Walsh-Hadamard chuẩn hóa và $D$ là ma trận đường chéo gồm các dấu $\pm 1$ chọn ngẫu nhiên. Ma trận biến đổi $M = DH$ là một ma trận trực giao, tức $M M^T = I$.
+
+Khi nhân phải cả $Q$ lẫn $K$ với $M$ trước khi lượng tử hóa sang FP8, tích vô hướng attention giữa chúng được bảo toàn tuyệt đối:
 
 $$
 (Q M)(K M)^T = Q (M M^T) K^T = Q K^T
 $$
 
-Về mặt hình học, phép xoay Hadamard dàn trải năng lượng tập trung ở vài chiều outlier ra đều khắp toàn bộ $d$ chiều của head, biến phân bố đuôi nặng thành phân bố gần chuẩn có $|x|_{\max}$ nhỏ hơn nhiều lần — và quan trọng hơn, phép biến đổi Walsh-Hadamard nhanh chỉ tốn $O(d \log d)$ phép cộng/trừ nên có thể gộp thẳng vào epilogue trước khi ghi ra SRAM.
+Nói cách khác, phép xoay làm phẳng hoàn toàn biên độ các chiều riêng lẻ để 3 bit mantissa của `E4M3` ghi lại chính xác hơn gấp nhiều lần, nhưng lại không làm sai lệch hình học góc giữa mọi cặp vector truy vấn và khóa.
 
-<Callout type="note" title="Lưu ý về layout ma trận V ở FP8">
+</MathFold>
 
-Lệnh `wgmma` cho FP8 trên Hopper yêu cầu toán hạng thứ hai ở định dạng K-major, buộc ma trận $V$ trong phép nhân $P V$ phải được chuyển vị nội bộ trong SRAM. FlashAttention-3 sử dụng lệnh phần cứng `LDSM` kết hợp chuyển vị thanh ghi ngay trong vòng lặp nạp dữ liệu để tránh phát sinh thêm một kernel transpose tốn HBM bên ngoài.
+<Callout type="note" title="Chi tiết phần cứng: Xoay chuyển vị ma trận V ngay trong thanh ghi ở FP8">
+
+Lệnh `wgmma` ở chế độ FP8 trên Hopper yêu cầu toán hạng thứ hai có bố cục bộ nhớ K-major, buộc ma trận $V$ trong phép nhân $P V$ phải được chuyển vị trước khi nhân. Để tránh phát sinh thêm một kernel transpose riêng tốn băng thông HBM bên ngoài, FlashAttention-3 dùng lệnh phần cứng `LDSM` kết hợp chuyển vị thanh ghi trực tiếp ngay trong vòng lặp nạp dữ liệu vào SRAM.
 
 </Callout>
 
 ## Số liệu thực nghiệm trên NVIDIA H100 SXM5
 
-Bảng dưới tổng hợp các mốc thông lượng forward pass đo trên H100 SXM5 (80 GB) công bố trong bài báo gốc ([arXiv:2407.08608](https://arxiv.org/abs/2407.08608), `head_dim = 128`, chuỗi dài $4\text{K}$–$16\text{K}$):
+Khi đặt tất cả các mảnh ghép trên lại với nhau trên GPU H100 SXM5 (80 GB) với cấu hình chuẩn `head_dim = 128` và độ dài chuỗi $4\text{K}$–$16\text{K}$, khoảng cách hiệu năng ở chiều forward hiện ra rõ ràng:
+
+<MetricStrip
+  title="Mốc thông lượng đo thực tế trên NVIDIA H100 SXM5 (80 GB)"
+  items={[
+    {
+      value: '740–840',
+      label: 'TFLOP/s ở BF16 / FP16',
+      detail: 'Đạt 75–85% hiệu suất đỉnh lý thuyết H100',
+      accent: 'primary'
+    },
+    {
+      value: '1,5–2,0×',
+      label: 'Nhanh hơn FlashAttention-2',
+      detail: 'Đo trên cả causal và non-causal attention',
+      accent: 'sage'
+    },
+    {
+      value: '~1.200',
+      label: 'TFLOP/s ở FP8 (E4M3)',
+      detail: 'Chạm ~61% đỉnh FP8, lý tưởng cho prefill',
+      accent: 'slate'
+    },
+    {
+      value: '2,6×',
+      label: 'Giảm sai số lượng tử FP8',
+      detail: 'Nhờ Block Quantization + xoay Hadamard',
+      accent: 'sage'
+    }
+  ]}
+  source="Shah et al., FlashAttention-3 (NeurIPS 2024, arXiv:2407.08608), head_dim = 128, chuỗi 4K–16K"
+/>
 
 | Triển khai | Độ chính xác | Thông lượng H100 | Mức khai thác đỉnh | Ghi chú kỹ thuật |
 | --- | --- | --- | --- | --- |
@@ -96,14 +212,41 @@ Bảng dưới tổng hợp các mốc thông lượng forward pass đo trên H1
 | **FlashAttention-3** | **BF16 / FP16** | **740–840 TFLOP/s** | **75–85%** | Nhanh hơn FA-2 từ **1,5–2,0×** (causal & non-causal) |
 | **FlashAttention-3** | **FP8 (E4M3)** | **~1.200 TFLOP/s** | **~61%** | Block quant + Hadamard, sai số thấp hơn **2,6×** |
 
-## Đánh đổi và giới hạn khi đưa vào vận hành thực tế
+<QuizCheck
+  question="Bạn vừa nâng cấp hệ thống chat LLM trên H100 từ FlashAttention-2 lên FlashAttention-3. Thời gian đọc prompt dài (Prefill / TTFT) giảm gần một nửa, nhưng tốc độ nhả từng chữ (Decode / TPOT với q_len = 1) lại gần như không đổi. Nguyên nhân cốt lõi là gì?"
+  options={[
+    {
+      label: 'TMA trên Hopper chỉ hỗ trợ đọc ma trận vuông nên tự động tắt khi q_len = 1.',
+      feedback: 'Chưa đúng. TMA hỗ trợ sao chép tensor nhiều kích thước linh hoạt; lý do không nằm ở giới hạn phần cứng của TMA.'
+    },
+    {
+      label: 'Ở pha Decode (q_len = 1), cường độ tính toán rất thấp nên nút thắt chuyển sang băng thông đọc toàn bộ KV Cache từ HBM, không còn nằm ở việc lấp đầy Tensor Core.',
+      correct: true,
+      feedback: 'Chuẩn xác! Ping-Pong WGMMA/SFU giúp cứu những pha compute-bound như Prefill hay huấn luyện ngữ cảnh dài. Khi Decode từng token, GPU chỉ đọc KV Cache khổng lồ để nhân với đúng 1 hàng Query — lúc này bạn cần kỹ thuật nén KV ở tầng kiến trúc như MLA hoặc song song hóa theo chiều seqlen_k như FlashDecoding.'
+    },
+    {
+      label: 'Online Softmax buộc phải quay về chế độ đồng bộ khi độ dài chuỗi vượt quá 4.096 token.',
+      feedback: 'Không phải vậy — Online Softmax chạy độc lập theo từng khối và giữ lịch bất đồng bộ mượt mà ở cả chuỗi 16K–128K.'
+    }
+  ]}
+/>
 
-Dù FlashAttention-3 giúp tăng tốc prefill và huấn luyện ngữ cảnh dài rất rõ rệt, một kỹ sư triển khai hệ thống cần tính trước bốn đánh đổi thực tế:
+## Bốn đánh đổi kỹ sư phải tính trước khi đưa vào vận hành
 
-1. **Ràng buộc chặt với phần cứng Hopper (`sm_90a`):** Toàn bộ cơ chế TMA, `wgmma` và `setmaxnreg` không tồn tại trên A100 (`sm_80`) hay L4/RTX 4090 (`sm_89`). Nếu cụm máy chủ hỗn hợp nhiều thế hệ GPU, hệ thống phục vụ vẫn phải duy trì đường nhánh dự phòng về FlashAttention-2 cho máy cũ.
-2. **Chi phí backward pass và tích lũy FP8:** Tốc độ 1,2 PFLOP/s đạt được ở chiều forward (rất lợi cho serving prefill). Khi huấn luyện end-to-end bằng FP8, chiều backward đòi hỏi tích lũy chính xác hơn (thường giữ gradient trọng số và một phần tích lũy ở FP32/BF16) để tránh lệch đường loss sau hàng chục nghìn bước.
-3. **Áp lực thanh ghi và kích thước `head_dim`:** Các cấu hình `head_dim` không phải lũy thừa của 2 chuẩn (ví dụ `head_dim = 192` kết hợp trong một số biến thể MLA trước khi gộp ma trận) dễ làm tràn ngân sách thanh ghi trên mỗi SM, buộc trình biên dịch phải giảm số tầng SMEM ring buffer hoặc tràn thanh ghi ra local memory — làm mất lợi thế ping-pong.
-4. **Không giải quyết nút thắt băng thông KV Cache ở giai đoạn Decode:** Ở pha sinh từng token (*autoregressive decode* với `q_len = 1`), độ cường độ tính toán (*arithmetic intensity*) rất thấp; nút thắt chuyển từ Tensor Core sang việc đọc toàn bộ KV cache từ HBM. Đó là lý do các mô hình thế hệ mới phải kết hợp FlashAttention-3 với các kỹ thuật nén KV cache ở cấp kiến trúc như **Multi-Head Latent Attention (MLA)** hoặc **FlashDecoding** (chia song song theo chiều `seqlen_k`).
+FlashAttention-3 là cú hích khổng lồ cho pha prefill và huấn luyện ngữ cảnh dài, nhưng mang nó ra cụm máy chủ thực tế không bao giờ chỉ là chuyện đổi một dòng `import`.
+
+<Callout type="warstory" title="Chuyện thực chiến: Khi head_dim lệch chuẩn làm mất trắng lịch Ping-Pong">
+
+Một bẫy rất dễ gặp khi thử nghiệm kiến trúc mới (chẳng hạn các biến thể MLA có `head_dim = 192` trước khi gộp ma trận) là **tràn ngân sách thanh ghi trên SM**. Lịch Ping-Pong chỉ phát huy hết uy lực khi thanh ghi vừa vặn cho hai Consumer Warpgroup cùng lúc. Khi `head_dim` không phải lũy thừa của 2 chuẩn, trình biên dịch buộc phải cắt bớt số tầng hàng đợi vòng SMEM hoặc đổ tràn thanh ghi ra bộ nhớ cục bộ (*register spilling*), khiến tốc độ tụt nhanh đến bất ngờ.
+
+</Callout>
+
+Dưới đây là bốn giới hạn thực tế bạn cần đưa thẳng vào tài liệu thiết kế hệ thống:
+
+1. **Khóa chặt theo kiến trúc Hopper (`sm_90a`):** Toàn bộ bộ lệnh TMA, `wgmma` và `setmaxnreg` không tồn tại trên A100 (`sm_80`) hay L4 / RTX 4090 (`sm_89`). Với các cụm GPU hỗn hợp nhiều thế hệ, tầng serving bắt buộc vẫn phải duy trì đường nhánh dự phòng về FlashAttention-2 cho dàn máy cũ.
+2. **Độ chính xác backward pass ở FP8:** Con số **~1,2 PFLOP/s** đo ở chiều forward — cực kỳ lý tưởng cho serving prefill. Khi huấn luyện end-to-end bằng FP8, chiều backward nhạy cảm hơn nhiều và thường cần giữ tích lũy gradient ở FP32/BF16 để tránh trượt đường loss sau hàng chục nghìn bước.
+3. **Áp lực thanh ghi với `head_dim` khác chuẩn:** Những cấu hình lệch khỏi bội số kinh điển (như 64 hay 128) rất dễ gây tràn thanh ghi và làm hụt số tầng buffer trong SMEM, triệt tiêu lợi thế đan xen của Producer/Consumer.
+4. **Không giải quyết bài toán băng thông KV Cache ở pha Decode:** Ở giai đoạn sinh tự hồi quy (`q_len = 1`), nút thắt nằm ở dung lượng KV Cache phải kéo qua HBM ở mỗi bước sinh. Đó chính là mảnh đất để FlashAttention-3 bắt tay cùng **FlashDecoding** và kiến trúc nén KV như **Multi-Head Latent Attention (MLA)**.
 
 ## Tài liệu tham khảo
 

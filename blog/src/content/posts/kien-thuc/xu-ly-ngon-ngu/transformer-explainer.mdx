@@ -13,157 +13,305 @@ date: 2026-10-03
 
 import Callout from '../../../../components/Callout.astro';
 import KeyTerm from '../../../../components/KeyTerm.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import Figure from '../../../../components/Figure.astro';
+import figHero from '../../../../assets/figures/editorial/transformer-anatomy.jpg';
 
-## Trực giác Senior: ChatGPT thực chất chỉ làm một việc — "Đoán chữ tiếp theo khéo đến đáng sợ"
+<StoryHook
+  level="Cơ bản"
+  question="ChatGPT viết code, tóm tắt báo cáo, làm thơ — nhưng bên trong lõi, toàn bộ phép màu đó có thật sự chỉ là trò đoán chữ tiếp theo?"
+  takeaways={[
+    'GPT-2 đi từ câu văn đến chữ tiếp theo qua <strong>4 trạm liên tiếp</strong>: tách token &amp; nhúng vị trí, trộn ngữ cảnh bằng Self-Attention, biến đổi tri thức qua MLP, rồi lấy mẫu trên bảng xác suất.',
+    '<strong>Mặt nạ nhân quả (causal mask)</strong> ép mỗi token chỉ được ngoái nhìn quá khứ — tuyệt đối không bao giờ lén đọc chữ đứng sau.',
+    '<strong>Temperature, Top-k và Top-p</strong> không giúp mô hình thông minh hay chính xác hơn; chúng chỉ chỉnh cách tung xúc xắc trên bảng điểm logit đã tính sẵn.',
+  ]}
+  analogy="Hãy hình dung một dây chuyền 12 tầng: mỗi token là một tập hồ sơ đi qua phòng họp <strong>Attention</strong> để hỏi thăm các từ đi trước, giữ lại bản gốc nhờ cầu vượt <strong>Residual</strong>, rồi ghé kho thư viện <strong>FFN</strong> tra cứu trước khi bầu chọn chữ kế tiếp."
+/>
 
-Nghe có vẻ khó tin, nhưng toàn bộ phép màu viết code, tóm tắt báo cáo hay giải toán của GPT đều xuất phát từ một bài toán duy nhất: cho chuỗi dở dang `Data visualization empowers users to`, **chữ tiếp theo hợp lý nhất là chữ gì?**
+## 1. Mở nắp capo cỗ máy "đoán chữ khéo đến đáng sợ"
 
-Transformer Explainer cho phép bạn mở nắp capo một mô hình GPT-2 thật ngay trong trình duyệt theo 4 trạm kiểm soát từ trái qua phải:
-1. **Embedding:** Biến chữ viết thành vector số kèm số thứ tự vị trí đứng.
-2. **Multi-head Self-Attention:** Cho các từ trong câu *"nhìn mặt, hỏi chuyện"* lẫn nhau xem chữ `to` phía cuối câu đang phụ thuộc vào động từ `empowers` hay danh từ `visualization`.
-3. **MLP:** Nơ-ron suy nghĩ và lục lại trí nhớ đã học trong trọng số.
-4. **Probabilities (Softmax + Temperature):** Xếp hạng 50.257 từ trong từ điển và tung xúc xắc chọn từ tiếp theo.
+Hai giờ sáng, bạn gõ dở một câu trong bản báo cáo: `Data visualization empowers users to` rồi khựng lại một nhịp. Trong tích tắc, não bạn tự bật ra vài ứng viên hợp lý nhất: `understand`, `explore`, `see`.
+
+Nghe khó tin, nhưng toàn bộ khả năng viết code, dịch thuật hay giải thích khái niệm của họ mô hình GPT đều sinh ra từ đúng một bài toán ấy. Chỉ khác là GPT-2 làm việc đó ở quy mô công nghiệp: cân nhắc cùng lúc **50.257 ứng viên** trong từ điển qua **12 tầng** biến đổi toán học.
+
+Công cụ **Transformer Explainer** ngay phía trên cho bạn mở nắp capo một mô hình GPT-2 thật chạy thẳng trong trình duyệt. Bạn có thể lần theo từng dòng số liệu chảy từ trái sang phải qua 4 trạm kiểm soát: **Embedding**, **Multi-head Self-Attention**, **MLP** và **Probabilities**.
 
 <Callout type="note">
 
-Trên máy tính, ứng dụng tải mô hình GPT-2 về trình duyệt (khoảng 600 MB). Trong lúc chờ, **Examples** dùng dữ liệu tính sẵn; khi **Generate** sáng lên, bạn có thể gõ bất kỳ câu nào của riêng mình.
+Trên máy tính, ứng dụng tải mô hình GPT-2 về trình duyệt (khoảng 600 MB). Trong lúc chờ tải xong, mục **Examples** dùng dữ liệu tính sẵn; ngay khi nút **Generate** sáng lên, bạn có thể gõ bất kỳ câu ngắn nào của riêng mình để mô hình chạy thật.
 
 </Callout>
 
-## Khái niệm cốt lõi
+<MetricStrip
+  title="Thông số thực tế của bộ máy GPT-2 small trong công cụ"
+  items={[
+    {
+      value: '50.257',
+      label: 'Kích thước từ vựng',
+      detail: 'Mỗi lượt dự đoán đều chấm điểm và xếp hạng toàn bộ 50.257 token.',
+      accent: 'primary',
+    },
+    {
+      value: '768 chiều',
+      label: 'Vector nhúng ẩn',
+      detail: 'Mỗi token được mã hóa thành một vector 768 số đi xuyên suốt mạng.',
+      accent: 'slate',
+    },
+    {
+      value: '12 × 12',
+      label: '12 khối · 12 đầu Attention',
+      detail: 'Mỗi khối tách thành 12 đầu song song, mỗi đầu nhìn lát cắt d_k = 64 chiều.',
+      accent: 'sage',
+    },
+    {
+      value: '3.072',
+      label: 'Chiều mở rộng của MLP',
+      detail: 'Phóng to gấp 4× (768 → 3.072) qua hàm GELU rồi nén ngược về 768.',
+      accent: 'primary',
+    },
+  ]}
+  source="Cấu hình GPT-2 small chạy trực tiếp trong Transformer Explainer (CHI 2026)"
+/>
 
-Token không nhất thiết là một từ hoàn chỉnh. Dữ liệu của ví dụ mặc định chứa sáu token: `Data`, ` visualization`, ` em`, `powers`, ` users`, ` to`. Khoảng trắng đầu token cũng thuộc văn bản được giải mã; `empowers` được chia thành hai phần. Vì vậy, số từ và số token không đồng nhất.
+## 2. Hành trình của một token bên trong khối Transformer
 
-### Từ token đến biểu diễn số
+### Từ mặt chữ thành tọa độ số và vị trí đứng
 
-<KeyTerm vi="Biểu diễn nhúng" en="embedding" /> biến mỗi mã token thành một véc-tơ đã được học. GPT-2 nhỏ trong công cụ có từ vựng gồm 50.257 token và véc-tơ nhúng 768 chiều. Những hình chữ nhật ở cột **Embedding** minh họa cấu trúc véc-tơ, không phải các ô chứa nghĩa của từ theo một bảng từ điển. Một tọa độ riêng lẻ không nhất thiết mang nghĩa dễ gọi tên.
+Cú bất ngờ đầu tiên cho người mới: **một token không đồng nhất với một từ**. Câu mặc định trong công cụ có 5 từ tiếng Anh nhưng lại tách thành 6 token: `Data`, ` visualization`, ` em`, `powers`, ` users`, ` to`.
 
-GPT-2 còn thêm <KeyTerm vi="Biểu diễn vị trí" en="positional embedding" /> để phân biệt thứ tự. Cùng token nhưng ở vị trí khác sẽ đi vào mạng với biểu diễn khác. Với token thứ $i$, ta có thể viết:
+Khoảng trắng đứng đầu cũng nằm trong mã token, còn từ `empowers` bị chẻ đôi thành ` em` và `powers`. Nhờ cơ chế tách mảnh nhỏ này, mô hình không cần nhớ hàng triệu biến thể từ vựng mà vẫn xử lý được cả từ hiếm lẫn từ mới.
+
+Sau khi tách mã, <KeyTerm vi="biểu diễn nhúng" en="embedding" /> biến mỗi mã token thành một vector 768 chiều đã học sẵn. Những thanh chữ nhật ở cột **Embedding** chỉ minh họa hình dáng vector, không phải ô lưu nghĩa từng từ như mục lục từ điển — một tọa độ đơn lẻ hiếm khi mang nghĩa dễ gọi tên.
+
+Để phân biệt *"chó cắn người"* với *"người cắn chó"*, GPT-2 cộng thêm <KeyTerm vi="biểu diễn vị trí" en="positional embedding" /> vào từng vector. Điểm kỹ thuật dễ nhầm: trong GPT-2, các vector vị trí này **được học trực tiếp như tham số**, không phải công thức lượng giác `sin`/`cos` cố định của bài báo Transformer gốc năm 2017.
+
+<MathFold
+  title="Công thức đầu vào: cộng nhúng token và nhúng vị trí"
+  hint="Xem cách biểu diễn vector x_i tại vị trí thứ i trước khi vào khối đầu tiên"
+>
+
+Với token thứ $i$ có mã từ vựng là $t_i$, biểu diễn đầu vào của chuỗi được tạo bằng phép cộng hai bảng tra cứu đã học:
 
 $$
 x_i = E[t_i] + P[i]
 $$
 
-$E[t_i]$ là véc-tơ của token, còn $P[i]$ là véc-tơ vị trí. Trong GPT-2, các véc-tơ vị trí này được học; đừng mặc định chúng là công thức sin và cos của kiến trúc Transformer gốc.
+Trong đó $E[t_i] \in \mathbb{R}^{768}$ là vector nhúng của token $t_i$, còn $P[i] \in \mathbb{R}^{768}$ là vector vị trí thứ $i$. Cùng một token nhưng đứng ở vị trí khác nhau sẽ bước vào mạng với tọa độ hoàn toàn khác nhau.
 
-### Attention: mỗi vị trí lấy thông tin từ đâu?
+</MathFold>
 
-<KeyTerm vi="Cơ chế tự chú ý" en="self-attention" /> cho phép một vị trí kết hợp thông tin từ các vị trí trong chính chuỗi đầu vào. Mỗi biểu diễn được chiếu qua ba bộ trọng số để tạo **Query**, **Key**, **Value**, ký hiệu $Q$, $K$, $V$. Có thể hình dung Query là điều vị trí đang tìm, Key là tín hiệu để so khớp, còn Value là thông tin được chuyển đi. Đây là phép ví von, không phải ba câu hỏi bằng ngôn ngữ nằm bên trong mô hình.
+### Bức tranh toàn cảnh một khối GPT-2
+
+Trước khi chẻ nhỏ từng phép nhân ma trận, hãy dừng 10 giây nhìn toàn bộ dây chuyền của một khối Transformer. Đây chính là mô-đun cốt lõi được xếp chồng 12 tầng liên tiếp bên trong GPT-2.
+
+<Figure
+  src={figHero}
+  alt="Sơ đồ giải phẫu đẳng cự một khối Transformer gồm phòng họp Attention màu xanh lam có các cung liên kết ngữ cảnh, cầu vượt Residual chạy phía trên, tòa nhà thư viện FFN màu xanh lá và biểu đồ cột xác suất token đầu ra."
+  label="HÌNH 01 · GIẢI PHẪU MỘT KHỐI TRANSFORMER"
+  caption="Từng thẻ token chạy trên băng chuyền vào phòng xanh Attention — nơi các cung đỏ cho phép token sau ngoái lại trao đổi ngữ cảnh với token trước. Phía trên là cầu vượt Residual giữ nguyên tín hiệu gốc cộng nhập lại vào dòng chính, trước khi token đi vào tòa nhà xanh lá FFN (MLP) để xử lý tri thức theo từng vị trí và cuối cùng hội tụ ra bảng xếp hạng xác suất chọn chữ kế tiếp."
+/>
+
+### Self-Attention: mỗi vị trí ngoái lại hỏi ai?
+
+Sau khi có tọa độ số, bài toán khó nhất bắt đầu: chữ `to` ở cuối câu cần biết nó đang đi sau động từ `empowers` và chủ ngữ `Data visualization`. Nhiệm vụ nối mạch ngữ cảnh đó thuộc về <KeyTerm vi="cơ chế tự chú ý" en="self-attention" />.
+
+Tại mỗi khối, biểu diễn đầu vào được chuẩn hóa lớp trước (Pre-LN), rồi chiếu qua ba ma trận trọng số để tạo bộ ba **Query ($Q$)**, **Key ($K$)** và **Value ($V$)**. Bạn hãy nhớ đây là một phép ví von giúp hình dung phép chiếu tuyến tính, chứ không có ba câu hỏi ngôn ngữ tự nhiên nào nằm trong mạng.
+
+<Callout type="analogy" title="Hình dung đời thường: Phòng họp có rèm che bên phải">
+
+Hãy tưởng tượng 6 token ngồi quanh một bàn tròn theo đúng thứ tự xuất hiện. Token `to` vừa đến giơ tờ yêu cầu (**Query**) xem ai trong phòng có liên quan đến mình, so khớp với bảng tên chuyên môn (**Key**) của những người đến trước, rồi chép lại ghi chú (**Value**) của người ăn khớp nhất.
+
+Điểm đặc biệt của GPT-2 là tấm rèm <KeyTerm vi="mặt nạ nhân quả" en="causal mask" />: mỗi người chỉ được quay sang trái hỏi người đến trước và chính mình, tuyệt đối không nhìn sang phải để "chép bài" tương lai.
+
+</Callout>
+
+Một góc nhìn duy nhất là chưa đủ — đôi khi ta cần một đầu theo dõi quan hệ động từ–tân ngữ, đầu khác lại bám sát cụm danh từ ghép. Vì thế <KeyTerm vi="tự chú ý nhiều đầu" en="multi-head self-attention" /> chạy song song **12 đầu độc lập** (mỗi đầu $d_k = 768 / 12 = 64$ chiều), nối tất cả kết quả lại rồi chiếu về 768 chiều. Khi bạn bấm chuyển đầu trong công cụ, 11 đầu còn lại không hề bị tắt — bạn chỉ đang đổi ống kính quan sát.
+
+<MathFold
+  title="Mở phương trình Scaled Dot-Product Self-Attention trong GPT-2"
+  hint="Xem Pre-LN, phép chiếu Q/K/V, chia tỷ lệ căn d_k và mặt nạ nhân quả M"
+>
+
+GPT-2 áp dụng <KeyTerm vi="chuẩn hóa lớp" en="layer normalization" /> trước nhánh attention, đặt $H = \operatorname{LN}(X)$. Từ đó ba phép chiếu tuyến tính tạo ra $Q$, $K$, $V$:
 
 $$
 Q = HW_Q + b_Q,\qquad K = HW_K + b_K,\qquad V = HW_V + b_V
 $$
 
-Ở đây, $H = \operatorname{LN}(X)$ là đầu vào đã qua <KeyTerm vi="chuẩn hóa lớp" en="layer normalization" />; $W$ và $b$ là trọng số và độ lệch được học. GPT-2 dùng chuẩn hóa trước nhánh attention, không chiếu trực tiếp biểu diễn chưa chuẩn hóa. Độ tương hợp giữa Query và Key được chuẩn hóa thành trọng số, rồi dùng để cộng có trọng số các Value:
+Độ tương hợp giữa Query và Key được chia cho $\sqrt{d_k}$ (với $d_k = 768/12 = 64$) để tránh tích vô hướng phình quá lớn, cộng mặt nạ nhân quả $M$, đưa qua softmax theo từng hàng rồi nhân với $V$:
 
 $$
 \operatorname{Attention}(Q,K,V)
 = \operatorname{softmax}\left(\frac{QK^\top}{\sqrt{d_k}} + M\right)V
 $$
 
-$d_k$ là số chiều của Key trong một đầu, bằng $768/12=64$ ở đây. Hàm softmax được áp dụng theo từng hàng. <KeyTerm vi="Mặt nạ nhân quả" en="causal mask" /> $M$ có giá trị $0$ tại các vị trí được phép đọc và $-\infty$ tại các vị trí tương lai. Sau softmax, những vị trí bị chặn có trọng số bằng $0$. Token hiện tại đọc được chính nó và các token trước nó, không đọc được token phía sau.
+Trong ma trận mặt nạ $M$, vị trí hợp lệ (hiện tại và quá khứ) mang giá trị $0$, còn vị trí tương lai mang giá trị $-\infty$. Sau hàm softmax, mọi ô tương lai rơi đúng về trọng số $0$.
 
-<KeyTerm vi="Tự chú ý nhiều đầu" en="multi-head self-attention" /> chạy nhiều phép chú ý với các phép chiếu khác nhau. Mỗi đầu có thể tạo một mẫu kết nối khác; mô hình nối đầu ra của các đầu rồi chiếu về 768 chiều bằng một phép biến đổi có độ lệch. GPT-2 nhỏ trong công cụ có 12 đầu ở mỗi khối. Chuyển đầu chỉ đổi phần bạn đang quan sát, không tắt những đầu còn lại.
+</MathFold>
 
-### MLP, kết nối tắt và nhiều khối liên tiếp
+### MLP và cầu vượt Residual: xử lý tri thức qua 12 tầng
 
-<KeyTerm vi="Mạng perceptron nhiều lớp" en="multilayer perceptron" /> xuất hiện dưới nhãn **MLP**. Nếu attention trộn thông tin giữa các vị trí, MLP biến đổi biểu diễn tại từng vị trí bằng cùng một mạng truyền thẳng. Sau attention, biểu diễn của token đã chứa ngữ cảnh; vì vậy xử lý từng vị trí không đồng nghĩa bỏ qua ngữ cảnh.
+Nếu phòng họp Attention làm nhiệm vụ **trộn thông tin giữa các token**, thì tòa nhà xanh lá <KeyTerm vi="mạng perceptron nhiều lớp" en="multilayer perceptron" /> (**MLP** / FFN) lại đứng xử lý riêng từng vị trí bằng chung một mạng truyền thẳng. Vì đầu ra sau Attention đã thấm đẫm ngữ cảnh từ cả câu, việc MLP biến đổi từng token độc lập hoàn toàn không có nghĩa là nó bỏ qua ngữ cảnh.
 
-MLP gồm hai phép biến đổi tuyến tính có độ lệch, với hàm kích hoạt GELU ở giữa. Số chiều tăng từ 768 lên 3.072 rồi trở về 768. Nhánh này có thể viết:
+Bên trong MLP, vector 768 chiều được phóng to gấp 4 lần lên **3.072 chiều**, đi qua hàm kích hoạt phi tuyến **GELU**, rồi chiếu ngược về 768 chiều. Xung quanh cả nhánh Attention lẫn MLP là hai đường cao tốc <KeyTerm vi="kết nối tắt" en="residual connection" /> — cộng thẳng đầu vào với phần vừa tính được để thông tin gốc không bị thất lạc khi đi sâu qua 12 khối Transformer có bộ trọng số riêng biệt.
+
+<MathFold
+  title="Công thức nhánh MLP và một khối GPT-2 hoàn chỉnh (Pre-LN Residual)"
+  hint="Xem cách hai phép chuẩn hóa lớp và hai kết nối tắt bọc quanh MHA và MLP"
+>
+
+Nhánh MLP biến đổi biểu diễn đã chuẩn hóa $h$ qua hai lớp tuyến tính có độ lệch và hàm GELU ở giữa:
 
 $$
-\operatorname{MLP}(h) = \operatorname{GELU}(hW_1+b_1)W_2+b_2
+\operatorname{MLP}(h) = \operatorname{GELU}(hW_1 + b_1)W_2 + b_2
 $$
 
-Các đường **Residual** minh họa <KeyTerm vi="Kết nối tắt" en="residual connection" />: cộng đầu ra của một nhánh biến đổi vào biểu diễn đầu vào của nhánh đó. Một khối GPT-2 khi suy luận được tóm tắt như sau, với $\operatorname{MHA}$ bao gồm cả phép chiếu đầu ra của attention:
+Gọi $\operatorname{MHA}$ là toàn bộ khối tự chú ý nhiều đầu (đã bao gồm phép chiếu đầu ra cuối cùng), một khối GPT-2 khi suy luận có cấu trúc Pre-LN gọn gàng như sau:
 
 $$
 U = X + \operatorname{MHA}(\operatorname{LN}_1(X)),\qquad
 Y = U + \operatorname{MLP}(\operatorname{LN}_2(U))
 $$
 
-Hai phép chuẩn hóa lớp nằm trước hai nhánh biến đổi, không thay thế các phép cộng tắt. Công cụ xếp 12 khối Transformer; khối sau nhận biểu diễn đã được khối trước biến đổi. Các khối có cùng cấu trúc, nhưng không dùng chung toàn bộ trọng số.
+Hai phép chuẩn hóa lớp $\operatorname{LN}_1$, $\operatorname{LN}_2$ chỉ đặt trước nhánh biến đổi, không cắt ngang dòng cộng tắt chính. Đầu ra $Y$ của khối này trở thành đầu vào $X$ của khối kế tiếp xuyên suốt 12 tầng.
 
-### Từ điểm số đến token được chọn
+</MathFold>
 
-Sau khối cuối và một bước chuẩn hóa lớp cuối cùng, biểu diễn ở vị trí cuối được ánh xạ thành <KeyTerm vi="điểm số chưa chuẩn hóa" en="logit" /> cho các token trong từ vựng. Hàm softmax chuyển các điểm $z_j$ thành xác suất. Với <KeyTerm vi="nhiệt độ lấy mẫu" en="temperature" /> $T$ dương, phân phối trên toàn bộ từ vựng có dạng:
+## 3. Từ điểm số đến nghệ thuật tung xúc xắc (Temperature, Top-k, Top-p)
+
+Đi hết khối thứ 12 và một bước chuẩn hóa lớp cuối cùng, mô hình lấy duy nhất vector của **token cuối cùng** rồi chiếu lên 50.257 chiều. Kết quả là 50.257 con số thô gọi là <KeyTerm vi="điểm số chưa chuẩn hóa" en="logit" /> — ứng viên nào điểm càng cao thì càng được mô hình ưu ái.
+
+Để biến bảng điểm thành xác suất chọn từ, hàm softmax đi kèm tham số <KeyTerm vi="nhiệt độ lấy mẫu" en="temperature" /> $T$ dương. Hạ $T$ xuống gần 0 sẽ làm chênh lệch phóng đại, dồn gần hết xác suất vào vài từ đứng đầu; tăng $T$ lên cao lại kéo phẳng bảng xác suất để các từ lạ có cơ hội lên tiếng.
+
+Điều quan trọng nhiều người hay hiểu nhầm: chia mọi logit cho cùng một số dương $T$ **không bao giờ đảo ngược thứ hạng**. Temperature không thêm kiến thức mới hay sửa một câu trả lời sai — nó chỉ chỉnh độ "liều lĩnh" khi tung xúc xắc.
+
+<MathFold
+  title="Công thức Softmax điều chỉnh theo nhiệt độ T"
+  hint="Xem lý do Temperature chỉ thay đổi độ nhọn của phân phối xác suất"
+>
+
+Từ các điểm số logit $z_j$ trên toàn bộ từ vựng và nhiệt độ $T > 0$, xác suất của token thứ $j$ là:
 
 $$
-p_j = \frac{\exp(z_j/T)}{\sum_r \exp(z_r/T)}
+p_j = \frac{\exp(z_j / T)}{\sum_r \exp(z_r / T)}
 $$
 
-Giảm $T$ khiến phân phối tập trung hơn vào token điểm cao; tăng $T$ làm nó phẳng hơn. Việc chia cùng một số dương không đổi thứ hạng logit. Temperature không bổ sung kiến thức hay sửa một phát biểu sai, mà thay đổi mức độ ngẫu nhiên khi chọn token.
+Khi $T \to 0^+$, phân phối hội tụ về token có logit lớn nhất; khi $T$ tăng lớn, tỷ số $z_j / T$ co lại gần nhau nên các xác suất tiến dần về phân phối đều.
 
-<KeyTerm vi="Lấy mẫu" en="sampling" /> quyết định chọn token từ phân phối ấy. Về nguyên tắc, **Top-k** giữ $k$ ứng viên đứng đầu; **Top-p** giữ nhóm nhỏ nhất gồm các ứng viên đứng đầu có xác suất tích lũy đạt hoặc vượt ngưỡng $p$. Xác suất được chuẩn hóa lại trong nhóm được giữ. Token được chọn không nhất thiết đứng đầu, trừ trường hợp chỉ giữ một ứng viên.
+</MathFold>
 
-Tuy nhiên, cách triển khai trong công cụ có một giới hạn quan trọng: cả hai chế độ chỉ xét 50 logit cao nhất. **Top-k** lọc trước rồi tính softmax; **Top-p** tính softmax trên 50 ứng viên ấy, tìm điểm cắt theo tổng tích lũy rồi chuẩn hóa lại. Vì vậy, ngưỡng $p$ ở đây không được tính trên toàn bộ 50.257 token. Các phần trăm hiển thị là xác suất sau lọc, không phải xác suất nguyên gốc trên toàn bộ từ vựng.
+Sau bước chia nhiệt độ là bước <KeyTerm vi="lấy mẫu" en="sampling" />: cắt bớt cái đuôi hàng chục nghìn từ vô nghĩa trước khi gieo xúc xắc. Hai chiến lược phổ biến nhất — **Top-k** và **Top-p** — xử lý chiếc đuôi này theo hai triết lý rất khác nhau:
 
-## Khám phá Transformer Explainer từng bước
+<CompareGrid
+  leftBadge="Top-k · Cắt theo số lượng cứng"
+  leftTitle="Giữ cố định đúng k ứng viên"
+  leftItems={[
+    'Luôn giữ đúng <strong>k</strong> token điểm cao nhất rồi chuẩn hóa lại xác suất, bất kể ngữ cảnh chắc chắn hay mập mờ.',
+    'Khi mô hình cực kỳ chắc chắn (ví dụ chỉ 1 từ hợp lý), <code>k = 50</code> vẫn kéo theo 49 từ đuôi lạc quẻ vào vòng bốc thăm.',
+    'Đặt <code>k = 1</code> biến bước chọn thành tất định: ứng viên số 1 chiếm đúng <strong>100%</strong> bất kể nhiệt độ.',
+  ]}
+  rightBadge="Top-p (Nucleus) · Cắt thích nghi theo xác suất"
+  rightTitle="Giữ nhóm nhỏ nhất đạt tổng xác suất p"
+  rightItems={[
+    'Cộng dồn xác suất từ cao xuống thấp và dừng lại ngay khi tổng tích lũy đạt hoặc vượt ngưỡng <strong>p</strong>.',
+    'Ngữ cảnh hẹp thì nhóm ứng viên tự co lại chỉ còn 1–3 từ; ngữ cảnh mở thì nhóm tự nới rộng cho câu văn tự nhiên.',
+    'Tránh tốt cả hai thái cực: không quá lặp lại nhàm chán mà cũng hạn chế bốc trúng từ rác ở phần đuôi.',
+  ]}
+  verdict="Lưu ý cài đặt thực tế trong Transformer Explainer: cả hai chế độ đều chỉ xét <strong>50 logit cao nhất</strong> (Top-k lọc trước rồi mới softmax; Top-p tính softmax trên 50 từ đó, cắt theo tổng tích lũy rồi chuẩn hóa lại). Vì vậy các con số % hiển thị là xác suất sau lọc, không phải xác suất gốc trên đủ 50.257 token."
+/>
 
-### Bước 1: Nhìn rõ token và vị trí
+## 4. Thực hành 4 thí nghiệm trên Transformer Explainer
 
-Hãy bắt đầu bằng câu có sẵn thay vì nhập một đoạn dài. Bạn sẽ dễ theo dõi từng hàng và xác định đâu là token cuối, nơi mô hình lấy biểu diễn để dự đoán phần tiếp theo. Một từ bị chia nhỏ không phải lỗi hiển thị: đó là cách bộ tách token đã mã hóa văn bản.
+Thay vì đọc lý thuyết suông, bạn hãy kéo lên khu vực mô phỏng phía trên và chạy lần lượt 4 thí nghiệm nhỏ dưới đây. Mỗi bước chỉ mất khoảng 30 giây nhưng sẽ khóa chặt trực giác của bạn về cách LLM vận hành.
 
-<Callout type="try">
+### Thí nghiệm 1: Soi kỹ đường tách token và mã vị trí
 
-Mở **Examples**, chọn `Data visualization empowers users to`, rồi nhấp tiêu đề **Embedding**. Quan sát các cột **Token Embedding** và **Positional Encoding**: token ` em` và `powers` có mã riêng, còn mỗi hàng có vị trí riêng. Nhấp lại **Embedding** để thu gọn trước bước tiếp theo.
-
-</Callout>
-
-### Bước 2: So sánh các đầu attention
-
-Đợi hoạt ảnh kết thúc rồi xem nhãn **Head 1 of 12** trong vùng **Multi-head Self Attention**. Hai nút mũi tên bên cạnh đổi đầu đang hiển thị. Chúng không chạy một mô hình khác: đầu vào và toàn bộ các đầu vẫn cùng tham gia phép tính. Điều thay đổi là lát cắt bạn đang xem.
-
-<Callout type="try">
-
-Dùng mũi tên phải cạnh **Head 1 of 12** để chuyển sang **Head 2 of 12**. So sánh các ô sáng tối trong ma trận attention, rồi nhấp ma trận để mở chi tiết. Quan sát phần bị mặt nạ chặn và phần trọng số sau softmax. Nhấp bên ngoài vùng chi tiết để đóng trước khi đổi đầu tiếp.
-
-</Callout>
-
-Ở ma trận sau softmax, màu biểu diễn trọng số chú ý, không phải mức độ đúng của câu. Trong mô hình, mỗi hàng ứng với một Query; các cột ứng với những Key mà vị trí ấy được phép đọc. Tổng trọng số của các vị trí được phép đọc trên một hàng bằng một. Một ô đậm cho biết đóng góp lớn hơn trong phép cộng Value của đầu đó, chưa đủ để kết luận mô hình hiểu một quan hệ ngôn ngữ cụ thể.
-
-### Bước 3: Tách ảnh hưởng của nhiệt độ khỏi cách lọc
-
-Giữ nguyên câu đầu vào khi thử tham số. Nếu đồng thời sửa câu và đổi nhiệt độ, bạn sẽ không biết thay đổi quan sát được đến từ ngữ cảnh hay từ cách lấy mẫu. Thanh **Temperature** có các mức từ 0,2 đến 10; không có mức bằng không.
+Hãy bắt đầu bằng câu mẫu sẵn thay vì gõ đoạn văn dài để mắt dễ bám theo từng hàng. Bạn sẽ thấy rõ vì sao một từ bị chẻ làm hai hoàn toàn không phải lỗi hiển thị, mà là ngôn ngữ riêng của bộ tách token.
 
 <Callout type="try">
 
-Trong **Sampling**, chọn **Top-k** và kéo thanh tới `k=5`. Đổi **Temperature** từ 0,8 sang 0,2 rồi sang 2. Quan sát các thanh trong **Probabilities**: nhiệt độ thấp làm xác suất tập trung hơn, nhiệt độ cao làm chúng đều hơn. Sau đó đặt `k=1`: ứng viên được giữ có xác suất 100% bất kể nhiệt độ.
+Mở **Examples**, chọn `Data visualization empowers users to`, rồi nhấp tiêu đề **Embedding**. Quan sát hai cột **Token Embedding** và **Positional Encoding**: token ` em` và `powers` có mã tách biệt, còn mỗi hàng có một vector vị trí riêng. Nhấp lại **Embedding** để thu gọn trước khi sang bước 2.
 
 </Callout>
 
-Khi chỉnh các tham số này, ứng dụng tính lại xác suất và lấy mẫu từ logit đã có; không cần chạy lại các khối Transformer. Token được đề xuất có thể thay đổi ngay. Với `k=1`, con số 100% chỉ nói rằng nhóm lấy mẫu còn một phần tử, không có nghĩa mô hình chắc chắn câu tiếp theo là đúng.
+### Thí nghiệm 2: Lật qua các đầu Attention khác nhau
+
+Đợi hoạt ảnh chạy xong rồi nhìn nhãn **Head 1 of 12** trong khung **Multi-head Self Attention**. Hai mũi tên cạnh bên cho bạn đổi lát cắt quan sát giữa 12 đầu đang chạy song song.
 
 <Callout type="try">
 
-Giữ nguyên câu, đặt **Temperature** về 0,8, rồi chọn **Top-p** trong **Sampling**. So sánh `p=0.5` với `p=0.9`. Nhấp **Probabilities** để xem các cột **Softmax & Top-p** và **Normalization** cùng tổng tích lũy. Quan sát nhóm ứng viên được giữ; số lượng có thể tăng hoặc giữ nguyên khi tăng ngưỡng.
+Bấm mũi tên phải cạnh **Head 1 of 12** để chuyển sang **Head 2 of 12**. So sánh các ô sáng tối trong ma trận attention rồi nhấp vào ma trận để mở chi tiết: chú ý nửa tam giác bị mặt nạ nhân quả chặn trắng và phần trọng số sau softmax có tổng từng hàng luôn bằng 1. Nhấp ra ngoài vùng chi tiết để đóng lại.
 
 </Callout>
 
-### Bước 4: Viết tiếp bằng câu riêng
+Trên ma trận sau softmax, mỗi hàng ứng với một **Query** và các cột ứng với những **Key** mà nó được phép nhìn. Một ô tô màu đậm chỉ nói rằng vị trí đó đóng góp tỷ trọng lớn vào phép cộng **Value** trong *riêng đầu attention này* — chưa đủ cơ sở để kết luận mô hình đã "hiểu" một quan hệ ngữ pháp nhất định.
 
-Sau khi mô hình tải xong trên máy tính, nhấp ô nhập văn bản bên cạnh **Examples** và thay câu bằng `The cat sat on the`. Thu gọn các vùng chi tiết nếu **Generate** đang bị khóa, rồi nhấp **Generate**. Mỗi lần sinh tiếp, token dự đoán trước đó được nối vào đầu vào; mô hình dùng chuỗi mới để dự đoán token kế tiếp. Đây là quá trình <KeyTerm vi="tự hồi quy" en="autoregression" />, không phải tạo toàn bộ câu trong một phép chọn.
+### Thí nghiệm 3: Cô lập tác động của Temperature khỏi Top-k và Top-p
 
-Hãy dùng câu ngắn. Giao diện thông báo giới hạn 12 từ, nhưng mã kiểm tra khóa thao tác khi số phần tách bằng dấu cách đạt 12. Để tránh ngưỡng này, bắt đầu dưới 12 phần, không thêm nhiều khoảng trắng liên tiếp. Đây là giới hạn của giao diện, không phải độ dài ngữ cảnh tối đa của GPT-2.
+Nguyên tắc vàng khi gỡ lỗi hành vi LLM: **chỉ đổi một biến mỗi lần**. Nếu vừa sửa câu đầu vào vừa kéo thanh nhiệt độ, bạn sẽ không bao giờ phân biệt được sự thay đổi đến từ ngữ cảnh hay từ bộ lấy mẫu. Thanh **Temperature** trong công cụ chạy từ `0,2` đến `10` (không có mức `0`).
 
-## Góc nhìn sâu hơn
+<Callout type="try">
 
-Bản trực quan hóa này dùng GPT-2 để giải thích cơ chế dự đoán token. Nó không phải chatbot đã được tối ưu để làm theo chỉ dẫn, cũng không phải công cụ kiểm chứng độ đúng của câu trả lời.
+Trong **Sampling**, chọn **Top-k** và kéo về `k=5`. Đổi **Temperature** lần lượt từ `0,8` sang `0,2` rồi sang `2` và nhìn cột **Probabilities** co nhọn hay dàn phẳng ra. Sau đó đặt `k=1`: bạn sẽ thấy ứng viên đứng đầu chốt cứng **100%** bất kể bạn kéo nhiệt độ đi đâu.
 
-Một giới hạn dễ bỏ qua là không phải mọi mảng màu đều thể hiện dữ liệu thật của lần suy luận. Mã xuất mô hình cung cấp các ma trận attention và logit cuối; một số véc-tơ minh họa cùng ma trận trong cửa sổ phép chiếu dùng dữ liệu ngẫu nhiên. Vì vậy, nên dùng chúng để hiểu hình dạng và luồng phép toán, không suy diễn ý nghĩa từ một vạch màu hay một giá trị minh họa. Các ví dụ tính sẵn cũng cần được phân biệt với việc chạy mô hình trên câu riêng.
+</Callout>
 
-Tương tự, một đầu attention chú ý mạnh tới token trước không tự chứng minh quan hệ nhân quả giữa token ấy và đáp án. Đầu ra còn phụ thuộc Value, phép chiếu đầu ra, MLP, kết nối tắt và các khối sau. Nếu muốn so sánh, hãy đổi một yếu tố mỗi lần và ghi lại câu đầu vào cùng thiết lập lấy mẫu, thay vì chỉ nhớ token cuối được chọn.
+Khi chỉnh Temperature, Top-k hay Top-p, ứng dụng chỉ tính lại bước lấy mẫu từ bảng logit sẵn có mà không cần chạy lại 12 khối Transformer. Với `k=1`, con số `100%` chỉ nói rằng túi bốc thăm còn đúng một lá phiếu — hoàn toàn không có nghĩa là mô hình chắc chắn đáp án đó đúng sự thật!
 
-## Tóm tắt
+<Callout type="try">
+
+Giữ nguyên câu đầu vào, đưa **Temperature** về `0,8`, rồi chuyển sang **Top-p** trong **Sampling**. So sánh `p=0.5` với `p=0.9`, sau đó nhấp tiêu đề **Probabilities** để soi hai cột **Softmax & Top-p** và **Normalization** cùng tổng tích lũy: xem tập ứng viên được giữ co giãn ra sao khi đổi ngưỡng `p`.
+
+</Callout>
+
+### Thí nghiệm 4: Tự chạy vòng lặp sinh chữ tự hồi quy
+
+Khi mô hình 600 MB tải xong trên máy tính, hãy bấm vào ô nhập văn bản cạnh **Examples** và gõ câu `The cat sat on the`. Thu gọn các bảng chi tiết nếu nút **Generate** đang khóa, rồi bấm **Generate** nhiều lần liên tiếp.
+
+Mỗi cú bấm sẽ nối token vừa đoán được vào cuối câu rồi chạy lại toàn bộ mạng từ đầu để đoán tiếp chữ kế tiếp — đó chính là vòng lặp <KeyTerm vi="tự hồi quy" en="autoregression" />. Lưu ý nhỏ: giao diện khóa nhập liệu khi số phần tách bằng dấu cách chạm mức 12 (hãy bắt đầu ít hơn 12 từ và tránh gõ nhiều dấu cách liên tiếp); đây chỉ là giới hạn của giao diện minh họa, không phải cửa sổ ngữ cảnh tối đa của GPT-2.
+
+<QuizCheck
+  question="Bạn giữ nguyên câu đầu vào, đặt Top-k = 1 trong Transformer Explainer và thấy ứng viên số 1 đạt 100%. Nếu kéo Temperature từ 0,2 lên 2,0, điều gì sẽ xảy ra?"
+  options={[
+    {
+      label: 'Xác suất của token đứng đầu giảm mạnh vì Temperature cao luôn làm phẳng phân phối.',
+      feedback: 'Nhiệt độ cao làm phẳng phân phối khi có từ 2 ứng viên trở lên. Nhưng Top-k = 1 đã loại bỏ sạch mọi ứng viên khác trước khi chuẩn hóa nên xác suất duy nhất còn lại vẫn phải bằng 100%.',
+    },
+    {
+      label: 'Token đứng đầu giữ nguyên và xác suất vẫn là 100%, vì Temperature không đổi thứ hạng logit còn Top-k = 1 chỉ giữ đúng 1 ứng viên.',
+      correct: true,
+      feedback: 'Chuẩn xác! Chia mọi logit cho số dương T không bao giờ đảo thứ hạng dẫn đầu, và khi Top-k = 1 giữ lại đúng 1 phần tử rồi chuẩn hóa lại, xác suất luôn là 100% — và con số 100% đó chỉ phản ánh kích thước túi lọc, không đo độ đúng của câu.',
+    },
+    {
+      label: 'Công cụ phải chạy lại cả 12 khối Transformer để tìm một chữ sáng tạo hơn.',
+      feedback: 'Không hề! Chỉnh Temperature, Top-k hay Top-p chỉ tính lại trên bảng logit đã xuất ra ở bước cuối mà không cần chạy lại mạng Transformer.',
+    },
+  ]}
+/>
+
+## 5. Hai cái bẫy cần tỉnh táo khi đọc trực quan hóa
+
+<Callout type="warstory" title="Chuyện thực chiến: Đừng nhầm minh họa hình dạng với dữ liệu suy luận thật">
+
+**Bẫy 1 — Không phải mọi vạch màu trong Transformer Explainer đều là số thật của lần chạy đó.** Bản xuất mô hình cung cấp dữ liệu thật cho các ma trận attention và logit đầu ra; nhưng một số vector minh họa và ma trận trong cửa sổ phép chiếu được điền số ngẫu nhiên. Hãy dùng chúng để nắm hình dạng và luồng dữ liệu, tuyệt đối không suy diễn ý nghĩa từ từng vạch màu đơn lẻ — và luôn phân biệt rạch ròi ví dụ tính sẵn với câu bạn tự gõ.
+
+**Bẫy 2 — Attention đậm không chứng minh quan hệ nhân quả.** Đầu ra cuối cùng còn đi qua vector Value, phép chiếu đầu ra, nhánh MLP, đường cộng tắt Residual và toàn bộ các khối phía sau. Ngoài ra, GPT-2 là mô hình nền tảng chuyên đoán chữ tiếp theo — không phải chatbot đã tinh chỉnh theo chỉ dẫn và càng không phải công cụ kiểm chứng sự thật.
+
+</Callout>
+
+## Tóm tắt nhanh
 
 <Callout type="key">
 
-- Token có thể nhỏ hơn một từ.
-- Attention có mặt nạ chỉ đọc vị trí hiện tại và các vị trí trước đó.
-- MLP dùng GELU; chuẩn hóa lớp và kết nối tắt nằm trong mỗi khối GPT-2.
-- Nhiệt độ đổi độ tập trung của phân phối; Top-k và Top-p quyết định nhóm ứng viên.
-- Công cụ chỉ xét 50 logit cao nhất khi lấy mẫu; phần trăm sau lọc không đo độ đúng của câu.
-- Một số véc-tơ và ma trận là minh họa, không phải toàn bộ trạng thái thật của mô hình.
+- Một token có thể nhỏ hơn một từ và mang theo cả khoảng trắng đứng trước.
+- Attention có mặt nạ nhân quả chỉ đọc vị trí hiện tại và quá khứ; GPT-2 dùng Pre-LN và học trực tiếp vector vị trí.
+- MLP phóng to 768 → 3.072 qua GELU rồi nén lại 768; các đường Residual giữ dòng thông tin xuyên suốt 12 khối.
+- Temperature đổi độ tập trung của phân phối mà không đổi thứ hạng logit; Top-k và Top-p kiểm soát tập ứng viên được giữ lại.
+- Transformer Explainer chỉ xét 50 logit cao nhất khi lấy mẫu, và một số vector/ma trận chỉ mang tính minh họa luồng phép tính.
 
 </Callout>
 

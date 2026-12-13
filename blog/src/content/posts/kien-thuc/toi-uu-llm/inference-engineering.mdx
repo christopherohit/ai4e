@@ -11,34 +11,63 @@ date: 2026-10-28
 ---
 
 import Callout from '../../../../components/Callout.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
 import Figure from '../../../../components/Figure.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
 import Roadmap from '../../../../assets/figures/llm-inference-roadmap.webp';
 
-## Góc nhìn Senior: Train một lần, nhưng trả tiền server suốt 365 ngày
+<StoryHook
+  level="Trung cấp"
+  question="Vì sao cùng một chiếc GPU NVIDIA L4 đọc 2.048 token prompt nhanh gấp 1.120 lần lúc viết câu trả lời — và vì sao gom 64 người dùng lại chỉ làm chậm mỗi bước đúng 1,05 lần?"
+  takeaways={[
+    '<strong>Hai pha trái ngược về vật lý:</strong> <strong>Prefill</strong> đọc song song cả prompt (compute-bound), còn <strong>Decode</strong> sinh từng chữ một nên GPU dành gần hết thời gian ngồi chờ đọc VRAM (memory-bound).',
+    '<strong>Sức mạnh phi lý của Batching:</strong> Đo thật trên <strong>NVIDIA L4 (bfloat16)</strong> với Qwen2.5-0.5B-Instruct, nâng batch từ 1 lên 64 nhân thông lượng gấp <strong>60,9×</strong> trong khi độ trễ mỗi bước chỉ nhích từ <strong>27,5 ms</strong> lên <strong>28,9 ms</strong>.',
+    '<strong>Lộ trình 5 chặng thực chiến:</strong> Từ KV cache, PagedAttention, FlashAttention tới Continuous Batching và Speculative Decoding — tất cả đều quy về một mục tiêu: ép nhiều việc hữu ích hơn vào mỗi lần đọc bộ nhớ.',
+  ]}
+  analogy="Trọng số LLM giống cuốn từ điển nặng 15 GB cất trong kho HBM: decode 1 người dùng là bê cả cuốn sách ra bàn chỉ để tra đúng 1 chữ rồi cất vào — còn batching là gom 64 khách lại cùng tra trọn trong một lượt bê sách."
+/>
 
-Khi mới học AI, 90% thời gian ta chỉ nghĩ chuyện *train* sao cho loss giảm. Nhưng bước vào công ty AI thật, câu chuyện hoàn toàn đảo ngược: bạn chỉ train model **một lần**, nhưng hệ thống **suy luận (inference)** thì chạy hàng triệu lượt gọi API mỗi ngày — chính nó mới là thứ ngốn sạch ngân sách GPU hàng tháng!
+## 1. Train một lần, nhưng trả tiền server suốt 365 ngày
 
-**Inference Engineering** là nghệ thuật ép con chip GPU làm việc hết công suất để phục vụ nhiều người nhất, độ trễ thấp nhất mà không làm giảm chất lượng câu trả lời. Đừng nhầm với việc chỉ viết Python gọi `model.generate()` — bên dưới mỗi chữ hiện ra trên ChatGPT là hai pha hoàn toàn trái ngược nhau về bản chất vật lý phần cứng: **Prefill** (đọc song song cả prompt như làm tính ma trận lớn) và **Decode** (sinh từng chữ một, GPU suốt ngày ngồi... chờ đọc bộ nhớ VRAM).
+Lúc mới học AI, 90% thời gian ta chỉ dán mắt vào chuyện *train* sao cho đường loss tụt đẹp. Nhưng bước vào một công ty AI vận hành thật, câu chuyện lập tức đảo ngược.
 
-<Figure src={Roadmap} alt="LLM Inference Learning roadmap gồm 5 chặng: nền tảng suy luận (prefill, decode, KV cache, TTFT, ITL/TPOT, thông lượng và độ trễ), khái niệm Transformer, phần cứng GPU (SM, SRAM, HBM, compute-bound và memory-bound), kỹ thuật tối ưu (KV cache, PagedAttention, FlashAttention, continuous batching, chunked prefill, prompt caching, speculative decoding, quantization) và các engine (vLLM, SGLang, TensorRT-LLM, llama.cpp)." caption="Lộ trình học LLM inference: người mới tập trung chặng 1–4, kỹ sư nhiều kinh nghiệm đi tiếp sang song song hóa và suy luận phân tán." credit="Lan Chu (LinkedIn), hình do bạn đọc cung cấp" />
+Bạn chỉ train một mô hình **đúng một lần**, còn hệ thống **suy luận (inference)** thì chạy hàng triệu lượt gọi API mỗi ngày suốt cả năm trời. Chính cụm server inference mới là cỗ máy đốt sạch ngân sách GPU hàng tháng!
 
-## Chặng 1: một lần gọi LLM gồm prefill và decode
+<Callout type="warstory" title="Đừng nhầm Inference Engineering với model.generate()">
 
-Khi bạn gửi prompt, mô hình làm hai giai đoạn rất khác nhau:
+Chạy được đoạn Python gọi `model.generate()` trên laptop mới chỉ là bước khởi động. **Inference Engineering** là nghệ thuật vắt kiệt từng watt của con chip GPU — phục vụ nhiều người dùng nhất với độ trễ thấp nhất mà không đánh rơi chất lượng câu trả lời.
 
-1. **Prefill**: toàn bộ token của prompt đi qua mô hình **cùng lúc**. Mỗi lớp attention ghi key và value của mọi token vào **KV cache**. Kết thúc prefill, mô hình có phân phối cho token đầu tiên của câu trả lời.
-2. **Decode**: sinh **từng token một**. Mỗi token mới cần một lượt forward riêng, đọc lại KV cache của mọi token trước, và ghi thêm K, V của chính nó.
+Đằng sau từng chữ hiện mượt trên màn hình chat là một cuộc đấu trí liên tục với băng thông bộ nhớ, kiến trúc SRAM/HBM và cách xếp lịch từng miligiây.
 
-Hai chỉ số độ trễ quan trọng:
+</Callout>
 
-- **TTFT** (time to first token): thời gian từ lúc gửi tới khi token đầu tiên xuất hiện, chủ yếu là prefill.
-- **TPOT** hay **ITL** (time per output token, inter-token latency): khoảng cách giữa hai token liên tiếp khi decode.
+Trước khi mổ xẻ từng số đo thật, hãy nhìn trọn bức tranh 5 chặng học để biết mỗi kỹ thuật nằm ở đâu trên bản đồ.
+
+<Figure
+  src={Roadmap}
+  label="HÌNH 01 · BẢN ĐỒ 5 CHẶNG HỌC LLM INFERENCE ENGINEERING"
+  alt="Lộ trình học LLM Inference gồm 5 chặng: 1) Nền tảng Prefill, Decode, KV Cache, TTFT, ITL/TPOT; 2) Khái niệm Transformer và Self-Attention Q, K, V; 3) Kiến trúc phần cứng GPU với phân cấp SM, SRAM, HBM và compute-bound vs memory-bound; 4) Các kỹ thuật tối ưu như PagedAttention, FlashAttention, Continuous batching, Chunked prefill, Prompt caching, Speculative decoding, Quantization; 5) Các engine vLLM, SGLang, TensorRT-LLM, llama.cpp."
+  caption="5 chặng cốt lõi của LLM Inference: Chặng 1–2 giải thích luồng dữ liệu qua Transformer, Chặng 3 bóc tách nút thắt phần cứng SM–SRAM–HBM, Chặng 4–5 là bộ công cụ tối ưu và engine sản xuất. Gợi ý ở chân hình: người mới tập trung chặng 1–4, kỹ sư nhiều kinh nghiệm đi tiếp sang song song hóa và suy luận phân tán."
+  credit="Lan Chu (LinkedIn), hình do bạn đọc cung cấp"
+/>
+
+## 2. Chặng 1 & 2: Một lần gọi LLM bị xé đôi thành Prefill và Decode
+
+Khi bạn bấm gửi một prompt, mô hình không chạy một mạch đều tăm tắp từ đầu tới cuối. Nó thực hiện hai giai đoạn mang bản chất hoàn toàn đối lập:
+
+1. **Prefill:** Toàn bộ token của prompt đi qua mô hình **cùng một lúc**. Mỗi lớp attention tính và cất sẵn Key, Value của mọi token vào **KV cache**, rồi cho ra token trả lời đầu tiên.
+2. **Decode:** Sinh **từng token một**. Mỗi chữ mới đòi một lượt forward riêng, phải đọc lại toàn bộ trọng số cùng KV cache quá khứ, rồi nối thêm K, V của chính nó vào cuối cache.
+
+Hai pha này đẻ ra hai chỉ số độ trễ mà người dùng cảm nhận trực tiếp nhất: **TTFT** (*Time to First Token* — độ nhạy ban đầu, chủ yếu là prefill) và **TPOT / ITL** (*Time Per Output Token* — tốc độ chữ chạy từng nhịp khi decode):
 
 $$
-\text{độ trễ} = \text{TTFT} + (n - 1) \times \text{TPOT}
+\text{độ trễ} = \text{TTFT} + (n - 1) \times \text{TPOT} .
 $$
 
-Đo thật trên GPU Google Colab **NVIDIA L4 (bfloat16, CUDA 13.0)** với `Qwen2.5-0.5B-Instruct` và prompt 128 token: **TTFT ~29 ms**, **TPOT trung bình 27,8 ms** (khoảng 35,9 token/giây). Một câu trả lời 40 token mất khoảng 1,1 giây.
+Đo thật trên GPU Google Colab **NVIDIA L4 (`bfloat16`, CUDA 13.0)** với `Qwen2.5-0.5B-Instruct` và prompt 128 token: **TTFT ~29 ms**, **TPOT trung bình 27,8 ms** (khoảng **35,9 token/giây**). Một câu trả lời 40 token hoàn tất trong khoảng **1,1 giây**.
 
 <Callout type="try">
 
@@ -46,12 +75,31 @@ Chương **Prefill & decode** vẽ dòng thời gian thật: một khối prefil
 
 </Callout>
 
-### Vì sao prefill nhanh theo token còn decode thì không?
+### Vì sao Prefill nhanh hơn Decode tới hơn 1.120 lần?
 
-Prefill 2 048 token trên NVIDIA L4 chỉ mất **50,9 ms** (0,051 giây), đạt khoảng **40 252 token mỗi giây** — gấp hơn **1 120 lần** tốc độ decode 1 chuỗi! Lý do nằm ở hình dạng phép tính:
+Trên chính chiếc GPU NVIDIA L4 đó, prefill trọn **2 048 token** chỉ tốn vỏn vẹn **50,9 ms** (0,051 giây) — tức tốc độ lên tới **40 252 token/giây**, nhanh gấp **1 120 lần** lúc decode 1 chuỗi!
 
-- Prefill nhân ma trận trọng số với một **ma trận** token (nhiều token cùng lúc): mỗi trọng số đọc từ bộ nhớ được dùng cho rất nhiều phép nhân.
-- Decode nhân ma trận trọng số với một **vector** (một token): mỗi trọng số đọc lên chỉ được dùng cho 2 phép tính rồi bỏ. Thời gian chủ yếu là **chờ đọc trọng số từ bộ nhớ**.
+Bí mật nằm trọn ở hình dạng phép nhân ma trận:
+
+<CompareGrid
+  leftBadge="Pha 1 · Đọc toàn bộ prompt"
+  leftTitle="Prefill (Song song · Compute-bound)"
+  leftItems={[
+    'Nhân ma trận trọng số với cả một <strong>ma trận</strong> chứa hàng nghìn token cùng lúc.',
+    'Mỗi trọng số đọc từ bộ nhớ được tái sử dụng cho hàng nghìn phép nhân — cực kỳ kinh tế.',
+    'Đo thật trên NVIDIA L4: <strong>40 252 token/giây</strong> (2 048 token chỉ mất 50,9 ms).',
+    'Quyết định trực tiếp độ trễ <strong>TTFT</strong> (thời gian chờ chữ đầu tiên).',
+  ]}
+  rightBadge="Pha 2 · Sinh từng token một"
+  rightTitle="Decode (Tuần tự · Memory-bound)"
+  rightItems={[
+    'Nhân ma trận trọng số với đúng một <strong>vector</strong> của duy nhất 1 token mới.',
+    'Mỗi trọng số đọc từ VRAM lên chỉ làm đúng 2 phép tính (1 nhân, 1 cộng) rồi vứt bỏ.',
+    'Đo thật batch 1 trên NVIDIA L4: chỉ đạt <strong>35,9–36,4 token/giây</strong> (chậm hơn 1 120×).',
+    'Quyết định trực tiếp độ mượt chữ chạy <strong>TPOT / ITL</strong>.',
+  ]}
+  verdict="Cùng một model, cùng một con chip, nhưng ở pha Decode GPU dành gần như toàn bộ thời gian để... ngồi chờ chuyển trọng số từ bộ nhớ lên lõi tính toán."
+/>
 
 <Callout type="try">
 
@@ -59,9 +107,13 @@ Chương **Song song vs tuần tự** vẽ thời gian prefill theo độ dài p
 
 </Callout>
 
-### KV cache
+### KV cache và bức tranh gọn về khối Transformer
 
-Nếu không có KV cache, mỗi bước decode phải chạy lại cả chuỗi từ đầu ($O(n^2)$). Đo thật trên NVIDIA L4 sau prompt 128 token qua 96 bước sinh: ở ngữ cảnh còn ngắn (< 224 token), một GPU L4 xử lý 224 token song song gần bằng thời gian launch kernel + đọc trọng số nên tổng thời gian chênh nhẹ (`2,85 s` không cache so với `2,67 s` có cache, bước 0 tốn `69 ms` và dần ổn định quanh `28,7 ms` vs `27,8 ms`); nhưng khi chuỗi dài lên vài nghìn–hàng trăm nghìn token, chi phí $O(n^2)$ không cache sẽ bùng nổ theo bình phương độ dài. Có cache, tổng phép tính chỉ là $O(n)$, đổi lại phải trả bằng bộ nhớ (`24,6 KB` mỗi token ở float32 hoặc `12,3 KB` ở bfloat16). Quản lý bộ nhớ ấy là chủ đề của bài PagedAttention.
+Nếu không giữ **KV cache**, mỗi bước decode buộc phải chạy lại cả lịch sử chuỗi từ đầu với chi phí $O(n^2)$.
+
+Đo thật trên NVIDIA L4 sau prompt 128 token qua 96 bước sinh: ở ngữ cảnh còn ngắn (dưới 224 token), GPU L4 xử lý 224 token song song nhanh ngang thời gian launch kernel cộng đọc trọng số nên tổng thời gian mới chỉ chênh nhẹ (`2,85 s` không cache so với `2,67 s` có cache; bước 0 tốn `69 ms` rồi ổn định quanh `28,7 ms` vs `27,8 ms`).
+
+Nhưng khi ngữ cảnh kéo dài lên vài nghìn hay hàng trăm nghìn token, chi phí $O(n^2)$ không cache lập tức bùng nổ không phanh. Có KV cache, tổng phép tính rút gọn xuống tuyến tính $O(n)$ — đổi lại bằng chi phí VRAM (`24,6 KB/token` ở `float32` hay `12,3 KB/token` ở `bfloat16`), thứ mà bài [PagedAttention](/kien-thuc/paged-attention/) giải quyết triệt để.
 
 <Callout type="try">
 
@@ -69,49 +121,81 @@ Chương **KV cache** vẽ 96 bước decode thật: đường đỏ (không cac
 
 </Callout>
 
-## Chặng 2: khái niệm Transformer cần nắm
+<MathFold
+  title="Chặng 2 rút gọn: Chi phí tính toán bên trong một khối Transformer"
+  hint="Embedding, Self-Attention (Q, K, V), FFN/MLP và quy tắc ước lượng 2P FLOP"
+>
 
-Để hiểu chi phí suy luận, chỉ cần một bức tranh gọn về khối Transformer:
+Để ước lượng nhanh tải tính toán suy luận, bạn chỉ cần nhớ ba chặng dữ liệu của khối Transformer:
 
-- **Embedding**: token thành vector $d$ chiều.
-- **Self-attention**: mỗi token tạo query $\mathbf{q}$, key $\mathbf{k}$, value $\mathbf{v}$; trọng số attention là $\text{softmax}(\mathbf{q}K^\top/\sqrt{d})$. Ở decode, $K$ và $V$ của quá khứ lấy từ cache.
-- **FFN / MLP**: hai hoặc ba phép nhân ma trận lớn, chiếm phần lớn tham số.
+- **Embedding:** biến mỗi ID token thành một vector $d$ chiều.
+- **Self-attention:** mỗi token chiếu ra bộ ba query $\mathbf{q}$, key $\mathbf{k}$, value $\mathbf{v}$, sau đó tính trọng số chú ý bằng $\operatorname{softmax}(\mathbf{q}K^\top / \sqrt{d})$. Ở pha decode, $K$ và $V$ của toàn bộ quá khứ được rút trực tiếp từ KV cache.
+- **FFN / MLP:** hai hoặc ba phép nhân ma trận lớn nối tiếp nhau — đây là nơi chứa phần lớn tham số của mô hình.
 
-Số phép tính mỗi token xấp xỉ $2P$ FLOP với $P$ là số tham số (mỗi tham số một phép nhân và một phép cộng), cộng phần attention tăng theo độ dài ngữ cảnh.
+Quy tắc bỏ túi của kỹ sư suy luận: xử lý mỗi token qua một mô hình dense có $P$ tham số tốn xấp xỉ $2P$ FLOP (mỗi tham số chịu một phép nhân và một phép cộng), cộng thêm phần attention phình dần theo độ dài ngữ cảnh.
 
-## Chặng 3: GPU, băng thông và roofline
+</MathFold>
 
-GPU có hàng nghìn lõi tính toán (nhóm thành các **SM**), bộ nhớ trên chip rất nhanh nhưng nhỏ (**SRAM**, vài chục MB), và bộ nhớ chính lớn nhưng chậm hơn nhiều (**HBM**, hàng chục GB). Hai con số định nghĩa một GPU:
+## 3. Chặng 3: Vật lý GPU, đường Roofline và phép màu của Batching
+
+Bên trong một chiếc GPU hiện đại có ba thành phần quyết định mọi nút thắt: hàng nghìn lõi tính toán gom thành các **SM**, bộ nhớ trên chip siêu tốc nhưng bé xíu (**SRAM**, chỉ vài chục MB), và kho bộ nhớ chính rộng lớn nhưng chậm hơn rất nhiều (**HBM**, hàng chục GB).
+
+Hai thông số định nghĩa trọn vẹn năng lực một chiếc GPU là đỉnh tính toán và băng thông HBM:
 
 | GPU (BF16 dense, theo datasheet NVIDIA) | Đỉnh tính toán | Băng thông HBM | Điểm gãy |
 | --- | --- | --- | --- |
 | A100 SXM 80GB | 312 TFLOP/s | 2,0 TB/s | ≈ 153 FLOP/byte |
 | H100 SXM | 989 TFLOP/s | 3,35 TB/s | ≈ 295 FLOP/byte |
 
-Mô hình **roofline**:
+<Callout type="analogy" title="Đầu bếp siêu tốc đứng khoanh tay chờ phụ bếp đi lấy đồ">
+
+Hãy hình dung lõi tính toán SM của H100 như một siêu đầu bếp thái được **295 lát rau** trong thời gian phụ bếp HBM bê tới **1 củ cà rốt**.
+
+Khi decode cho đúng 1 người dùng trên mô hình dense 7,6B (16-bit), mỗi bước phụ bếp phải bê trọn $2P$ byte trọng số ra bàn chỉ để đầu bếp thực hiện $2P$ FLOP — đạt vỏn vẹn **1 FLOP/byte**, thấp hơn điểm gãy của H100 gần **300 lần**! Hơn 99% sức mạnh tính toán của chiếc GPU đắt giá đang ngồi... chơi không.
+
+</Callout>
+
+<MathFold
+  title="Công thức Roofline và cường độ số học (Arithmetic Intensity)"
+  hint="Xác định ranh giới giữa vùng memory-bound và compute-bound"
+>
+
+Mô hình **Roofline** (Williams et al., 2009) cho biết tốc độ thực tế mà con chip đạt được:
 
 $$
-\text{FLOP/s đạt được} = \min\big(\text{đỉnh tính toán},\ \text{băng thông} \times \text{cường độ số học}\big)
+\text{FLOP/s đạt được} = \min\Big(\text{đỉnh tính toán},\ \text{băng thông} \times \text{cường độ số học}\Big),
 $$
 
-với **cường độ số học** = số FLOP trên mỗi byte đọc từ bộ nhớ. Dưới điểm gãy là vùng **memory-bound** (chờ bộ nhớ), trên điểm gãy là **compute-bound** (chờ tính toán).
+trong đó **cường độ số học** là số phép tính FLOP thực hiện được trên mỗi byte dữ liệu đọc từ bộ nhớ.
 
-Decode một chuỗi với mô hình dense 7,6B tham số ở 16 bit: mỗi bước đọc toàn bộ $2P$ byte trọng số để làm $2P$ FLOP, cường độ khoảng **1 FLOP/byte**, nhỏ hơn điểm gãy của H100 khoảng 300 lần. GPU dùng chưa tới 1% sức tính toán.
+- **Dưới điểm gãy:** vùng **memory-bound** (tốc độ bị ghì chặt bởi băng thông đọc HBM).
+- **Trên điểm gãy:** vùng **compute-bound** (lõi tính toán đã chạy hết công suất).
 
-### Batching: dùng một lần đọc cho nhiều token
+</MathFold>
 
-Gom $B$ chuỗi vào một batch: trọng số đọc **một lần** dùng cho $B$ token, cường độ tăng gần $B$ lần, thông lượng tăng theo cho tới khi chạm trần tính toán (hoặc khi phần đọc KV cache của từng chuỗi bắt đầu chiếm ưu thế).
+Làm sao đánh thức 99% lõi tính toán đang ngủ gật kia? Câu trả lời kinh điển nhất của ngành suy luận là **Batching**: gom $B$ chuỗi của nhiều người dùng vào cùng một nhịp. Trọng số chỉ đọc từ HBM **đúng một lần** nhưng dùng chung cho cả $B$ token, đẩy cường độ số học tăng gần $B$ lần!
 
-Đo thật trên GPU **NVIDIA L4 (bfloat16)**, mỗi bước decode với ngữ cảnh 256 token:
+Hãy xem số đo trực tiếp trên **NVIDIA L4 (`bfloat16`)**, mỗi bước decode ở ngữ cảnh 256 token — kết quả trông gần như phép màu:
+
+<MetricStrip
+  title="Con số thực nghiệm trên GPU NVIDIA L4 (Qwen2.5-0.5B-Instruct, BF16)"
+  items={[
+    { value: '40 252 tok/s', label: 'Tốc độ Prefill 2 048 token', detail: 'Hoàn thành trong 50,9 ms — nhanh gấp 1 120× decode batch 1', accent: 'slate' },
+    { value: '27,5 → 28,9 ms', label: 'Độ trễ mỗi bước (Batch 1 → 64)', detail: 'Nhân 64 khách chỉ chậm thêm đúng 1,05×!', accent: 'sage' },
+    { value: '60,9×', label: 'Bước nhảy thông lượng ở Batch 64', detail: 'Tăng vọt từ 36,4 lên 2 216,6 token/giây', accent: 'primary' },
+    { value: '~1 FLOP/byte', label: 'Cường độ số học Decode batch 1', detail: 'Dùng chưa tới 1% năng lực tính toán của H100', accent: 'slate' },
+  ]}
+  source="Đo trực tiếp trên NVIDIA L4 (CUDA 13.0, scripts/llm-bake/inference.py) và datasheet NVIDIA A100/H100"
+/>
 
 | Batch | Thời gian mỗi bước | Token/giây |
 | --- | --- | --- |
 | 1 | 27,5 ms | 36,4 |
 | 8 | 28,6 ms | 279,7 |
 | 32 | 28,8 ms | 1 111,0 |
-| 64 | 28,9 ms | 2 216,6 |
+| **64** | **28,9 ms** | **2 216,6** |
 
-Batch 64 trên GPU L4 cho thông lượng gấp **60,9 lần** trong khi thời gian mỗi bước gần như đứng yên (chỉ chậm hơn **1,05 lần**, từ 27,5 ms lên 28,9 ms)! Lý do cực kỳ rõ ràng: ở batch nhỏ trên GPU, thời gian gần như hoàn toàn bị trói bởi việc đọc trọng số từ HBM/VRAM và điều phối kernel, nên tính thêm 63 chuỗi song song gần như miễn phí. Đây chính là lý do mọi engine phục vụ đều cố gom càng nhiều yêu cầu càng tốt, và cũng là lý do bộ nhớ KV cache (quyết định gom được bao nhiêu) quan trọng đến vậy.
+Phục vụ thêm **63 người dùng song song** gần như hoàn toàn miễn phí về thời gian (27,5 ms lên 28,9 ms), kéo thông lượng tăng gấp **60,9 lần**! Chính vì lẽ đó, mọi engine phục vụ đều tìm cách gom batch càng lớn càng tốt — và cũng vì thế dung lượng KV cache (thứ quyết định bạn nhét nổi bao nhiêu người vào 1 batch) mới sống còn đến vậy.
 
 <Callout type="try">
 
@@ -119,7 +203,9 @@ Chương **Roofline & batch** vẽ roofline của H100 hoặc A100 (chọn ở b
 
 </Callout>
 
-## Chặng 4: các kỹ thuật tối ưu
+## 4. Chặng 4 & 5: Bộ 8 kỹ thuật tối ưu, Continuous Batching và 4 Serving Engine
+
+Nếu bạn từng thấy choáng ngợp trước hàng loạt thuật ngữ tối ưu LLM, hãy hít sâu một hơi. Tất cả **8 kỹ thuật nổi tiếng nhất** đều chỉ phục vụ đúng hai hướng: *đọc ít byte HBM hơn* hoặc *nhét nhiều token hơn vào mỗi lần đọc*:
 
 | Kỹ thuật | Giải quyết | Ý tưởng |
 | --- | --- | --- |
@@ -132,11 +218,11 @@ Chương **Roofline & batch** vẽ roofline của H100 hoặc A100 (chọn ở b
 | **Speculative decoding** | decode tuần tự | mô hình nhỏ đoán vài token, mô hình lớn kiểm tra một lượt |
 | **Quantization** | trọng số và cache quá nặng | lưu bằng 8 hoặc 4 bit, đọc ít byte hơn mỗi bước |
 
-### Continuous batching
+### Continuous batching: Chấm dứt cảnh cả chuyến xe chờ một người đi chậm
 
-Với **static batching**, một batch chỉ nhận yêu cầu mới khi mọi yêu cầu trong nó đã xong, nên các chỗ đã xong ngồi chờ câu trả lời dài nhất. **Continuous batching** (Orca, OSDI 2022; vLLM) lên lịch ở mức từng bước decode: chỗ nào xong được lấp ngay.
+Với **static batching** kiểu cũ, một batch chỉ được đón khách mới sau khi *mọi người* trong batch đã sinh xong câu trả lời. Ai hỏi câu ngắn 10 chữ xong trước vẫn phải ngồi mốc meo chờ người hỏi bài luận 1.000 chữ!
 
-Với 48 độ dài câu trả lời thật từ Dolly-15k và batch 6 chỗ, mô phỏng đếm bước cho thấy continuous batching hoàn thành cùng khối công việc nhanh hơn đáng kể và giữ các chỗ bận gần như liên tục.
+**Continuous batching** (Orca, OSDI 2022; vLLM) đổi sang lên lịch ở mức **từng bước decode**: bất kỳ ghế nào vừa kết thúc liền được nhường ngay cho yêu cầu kế tiếp ở ngay nhịp tiếp theo. Mô phỏng trên **48 độ dài câu trả lời thật từ Dolly-15k** với batch 6 chỗ cho thấy toàn bộ làn xử lý luôn kín chỗ và hoàn thành khối lượng công việc nhanh hơn hẳn.
 
 <Callout type="try">
 
@@ -144,31 +230,49 @@ Chương **Continuous batching** vẽ hai biểu đồ Gantt: mỗi hàng là m�
 
 </Callout>
 
-## Chặng 5: engine phục vụ
+### Chọn Serving Engine nào ở Chặng 5 — và đo gì để tối ưu?
 
-- **vLLM**: đa dụng, được kiểm chứng rộng rãi, xây trên PagedAttention và continuous batching, hợp cho phục vụ thông lượng cao.
-- **SGLang**: mạnh khi các yêu cầu chia sẻ ngữ cảnh (hội thoại nhiều lượt, agent gọi công cụ, RAG) nhờ RadixAttention cache tiền tố; giải mã JSON có ràng buộc nhanh.
-- **TensorRT-LLM**: tối ưu sâu cho GPU NVIDIA, kernel và lượng tử hóa chuyên biệt.
-- **llama.cpp**: chạy trên CPU, Apple Silicon và thiết bị biên, định dạng GGUF với nhiều mức lượng tử hóa.
+Tất cả các mảnh ghép trên được đóng gói sẵn trong bốn họ engine chủ lực của thị trường hiện nay:
 
-## Đo gì khi tối ưu?
+- **vLLM:** đa dụng, dày dạn thực chiến nhất, dựng trên PagedAttention và continuous batching, rất mạnh cho phục vụ thông lượng cao.
+- **SGLang:** tỏa sáng khi nhiều yêu cầu chia sẻ chung ngữ cảnh (chat nhiều lượt, agent gọi tool, RAG) nhờ **RadixAttention** cache tiền tố dạng cây và giải mã JSON có ràng buộc siêu nhanh.
+- **TensorRT-LLM:** tối ưu sâu sát phần cứng GPU NVIDIA với kernel và bộ lượng tử hóa chuyên biệt.
+- **llama.cpp:** lựa chọn số một cho CPU, Apple Silicon và thiết bị biên nhờ định dạng GGUF gọn nhẹ.
 
-- **TTFT** (người dùng cảm nhận độ nhạy), **TPOT/ITL** (tốc độ chữ chạy), **độ trễ đầu-cuối**.
-- **Thông lượng**: token/giây của cả hệ thống, yêu cầu/giây.
-- **Goodput**: thông lượng của các yêu cầu đạt mục tiêu độ trễ (SLO).
-- **Chi phí trên một triệu token**.
+Khi tinh chỉnh hệ thống thật, đừng chỉ nhìn một con số đơn lẻ. Hãy theo dõi trọn bộ 4 nhóm thước đo: **độ trễ cảm nhận** (TTFT, TPOT/ITL, độ trễ đầu-cuối), **thông lượng tổng** (token/giây, yêu cầu/giây), **Goodput** (thông lượng của riêng những yêu cầu đạt chuẩn cam kết SLO), và **chi phí trên mỗi triệu token**.
 
-Hai mục tiêu thường kéo ngược nhau: batch lớn tăng thông lượng nhưng tăng độ trễ mỗi token; prefill dài chen vào làm giật TPOT của người khác. Inference engineering là nghệ thuật cân bằng chúng.
+Hai mục tiêu lớn luôn giằng co nhau: tăng batch giúp đẩy thông lượng nhưng làm nhích TPOT; prefill quá dài chen ngang sẽ làm giật nhịp đọc chữ của các khách khác. Inference Engineering chính là nghệ thuật giữ thăng bằng trên sợi dây đó.
+
+<QuizCheck
+  question="Bạn chạy một mô hình 7B ở batch = 1 trên H100 và thấy tốc độ chữ chạy khá chậm. Nếu bạn nâng cấp sang một chiếc GPU mới có sức tính toán (TFLOP/s) gấp đôi nhưng băng thông bộ nhớ HBM giữ nguyên, tốc độ decode batch = 1 sẽ thay đổi thế nào?"
+  options={[
+    {
+      label: 'Tăng nhanh gần gấp đôi vì số lõi tính toán nhân đôi giúp chạy các lớp Transformer nhanh gấp đôi.',
+      correct: false,
+      feedback: 'Coi chừng bẫy Roofline! Ở batch = 1, cường độ số học chỉ đạt khoảng 1 FLOP/byte — nằm sâu trong vùng memory-bound. Lõi tính toán vốn đã ngồi chờ HBM nên tăng TFLOP/s không tạo ra khác biệt.',
+    },
+    {
+      label: 'Gần như không đổi, vì decode batch = 1 bị nghẽn cứng ở tốc độ đọc trọng số từ HBM chứ không thiếu sức tính toán.',
+      correct: true,
+      feedback: 'Hoàn toàn chính xác! Để đẩy tốc độ decode batch = 1, bạn cần tăng băng thông HBM, dùng Quantization (INT8/INT4) để giảm lượng byte phải đọc mỗi bước, hoặc áp dụng Speculative Decoding.',
+    },
+    {
+      label: 'Chậm đi một nửa vì phải phân chia ma trận trọng số ra quá nhiều SM.',
+      correct: false,
+      feedback: 'Thêm SM không làm chậm băng thông đọc HBM; nút thắt vẫn nằm nguyên ở tốc độ vận chuyển dữ liệu từ bộ nhớ chính lên chip.',
+    },
+  ]}
+/>
 
 ## Ghi nhớ
 
 <Callout type="key">
 
-- Prefill xử lý prompt song song (tính toán nặng); decode sinh từng token (bị giới hạn bởi băng thông bộ nhớ).
-- Độ trễ = TTFT + (n − 1) × TPOT. Đo thật: TTFT 307 ms cho 128 token, TPOT 43 ms.
-- KV cache biến chi phí decode từ tăng dần thành gần như hằng số, đổi lại bằng bộ nhớ.
-- Decode batch 1 có cường độ khoảng 1 FLOP/byte, rất xa điểm gãy roofline; batching là đòn bẩy lớn nhất (đo: ×14,5 thông lượng ở batch 64).
-- PagedAttention, continuous batching, prefix caching, speculative decoding và quantization đều nhằm gom nhiều việc hơn vào mỗi lần đọc bộ nhớ.
+- **Prefill** xử lý toàn bộ prompt song song (compute-bound); **Decode** sinh từng token một (memory-bound vì ngồi chờ đọc VRAM).
+- Công thức độ trễ: $\text{độ trễ} = \text{TTFT} + (n - 1) \times \text{TPOT}$. Đo thật trên NVIDIA L4 với `Qwen2.5-0.5B-Instruct` (prompt 128 token): **TTFT ~29 ms**, **TPOT 27,8 ms** (~35,9 token/giây).
+- **KV cache** cắt chi phí decode từ tăng bậc hai $O(n^2)$ xuống tuyến tính $O(n)$, đổi lại bằng dung lượng VRAM.
+- Decode batch 1 có cường độ số học chỉ ~**1 FLOP/byte**, cách rất xa điểm gãy roofline; **batching** là đòn bẩy lớn nhất (đo thật trên L4: thông lượng gấp **60,9×** ở batch 64 trong khi bước decode chỉ chậm hơn 1,05×).
+- PagedAttention, continuous batching, prefix caching, speculative decoding và quantization đều phục vụ cùng một mục tiêu: làm nhiều việc hữu ích hơn trên mỗi byte đọc từ bộ nhớ.
 
 </Callout>
 

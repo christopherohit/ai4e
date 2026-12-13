@@ -1,15 +1,17 @@
 ---
 /**
- * Figure with caption. `src` may be an imported image (optimized via astro:assets)
- * or a string URL (e.g. "/viz/cnn-explainer/assets/…").
- * `credit` is appended to the caption in muted text.
+ * Editorial Figure with archival matting, optional figure badge, caption,
+ * and click-to-zoom lightbox for effortless diagram inspection.
+ * `src` may be an imported image (optimized via astro:assets) or a string URL.
  */
 import { Image } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
+import Icon from './Icon.astro';
 
 interface Props {
   src: ImageMetadata | string;
   alt: string;
+  label?: string;
   caption?: string;
   credit?: string;
   width?: number;
@@ -18,25 +20,33 @@ interface Props {
   wide?: boolean;
 }
 
-const { src, alt, caption, credit, width, height, wide = false } = Astro.props;
+const { src, alt, label, caption, credit, width, height, wide = false } = Astro.props;
 const isRemote = typeof src === 'string';
-const hasCaption = Boolean(caption || credit || Astro.slots.has('default'));
+const hasCaption = Boolean(label || caption || credit || Astro.slots.has('default'));
 ---
 
-<figure class:list={['figure', { 'figure--wide': wide }]}>
-  {
-    isRemote ? (
-      <img src={src} alt={alt} width={width} height={height} loading="lazy" decoding="async" />
-    ) : (
-      <Image src={src} alt={alt} widths={[480, 800, 1200]} sizes="(min-width: 900px) 760px, 100vw" />
-    )
-  }
+<figure class:list={['figure', { 'figure--wide': wide }]} data-zoom-figure>
+  <button type="button" class="figure__stage" data-zoom-trigger aria-label={`Phóng to hình minh họa: ${alt}`}>
+    {
+      isRemote ? (
+        <img src={src} alt={alt} width={width} height={height} loading="lazy" decoding="async" />
+      ) : (
+        <Image src={src} alt={alt} widths={[640, 960, 1440]} sizes="(min-width: 900px) 820px, 100vw" />
+      )
+    }
+    <span class="figure__zoom-pill" aria-hidden="true">
+      <Icon name="zoom-in" size={13} /> Phóng to
+    </span>
+  </button>
   {
     hasCaption && (
-      <figcaption>
-        {caption}
-        <slot />
-        {credit && <span class="figure__credit"> Nguồn: {credit}</span>}
+      <figcaption class="figure__cap">
+        {label && <span class="figure__label">{label}</span>}
+        <span class="figure__text">
+          {caption}
+          <slot />
+          {credit && <span class="figure__credit"> Nguồn: {credit}</span>}
+        </span>
       </figcaption>
     )
   }
@@ -44,22 +54,80 @@ const hasCaption = Boolean(caption || credit || Astro.slots.has('default'));
 
 <style>
   .figure {
-    margin: 1.75em 0;
+    margin: 2.15rem 0;
+    padding: 0.85rem;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-sm);
   }
-  .figure img {
+  .figure__stage {
+    position: relative;
     display: block;
-    margin-inline: auto;
-    max-width: 100%;
-    height: auto;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: #FAF8F5;
     border-radius: var(--radius-lg);
-    border: 1px solid var(--color-border);
-    background: #fff; /* diagrams are drawn for light backgrounds */
+    overflow: hidden;
+    cursor: zoom-in;
   }
-  .figure figcaption {
-    margin-top: var(--space-2);
-    font-size: var(--text-sm);
-    color: var(--color-muted);
-    text-align: center;
+  :global(:root[data-theme='dark']) .figure__stage {
+    background: #F4EFE6;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+  .figure__stage img {
+    display: block;
+    width: 100%;
+    height: auto;
+    transition: transform 240ms var(--ease);
+  }
+  .figure__stage:hover img {
+    transform: scale(1.012);
+  }
+  .figure__zoom-pill {
+    position: absolute;
+    right: 0.65rem;
+    bottom: 0.65rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.28rem 0.6rem;
+    border-radius: var(--radius-full);
+    background: rgba(22, 22, 21, 0.78);
+    color: #FAF8F5;
+    font-family: var(--font-sans);
+    font-size: 0.72rem;
+    font-weight: 600;
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+    pointer-events: none;
+  }
+  .figure__stage:hover .figure__zoom-pill,
+  .figure__stage:focus-visible .figure__zoom-pill {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .figure__cap {
+    margin-top: 0.85rem;
+    padding: 0.7rem 0.25rem 0.1rem;
+    border-top: 1px solid var(--color-border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.86rem;
+    line-height: 1.58;
+    color: var(--color-text-2);
+    text-align: left;
+  }
+  .figure__label {
+    font-family: var(--font-mono);
+    font-size: 0.69rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-primary);
   }
   .figure__credit {
     opacity: 0.85;
@@ -69,3 +137,52 @@ const hasCaption = Boolean(caption || credit || Astro.slots.has('default'));
     max-width: none;
   }
 </style>
+
+<script>
+  function initFigureLightbox() {
+    const triggers = document.querySelectorAll<HTMLButtonElement>('[data-zoom-trigger]');
+    if (triggers.length === 0) return;
+
+    let dialog = document.getElementById('ai4e-fig-lightbox') as HTMLDialogElement | null;
+    if (!dialog) {
+      dialog = document.createElement('dialog');
+      dialog.id = 'ai4e-fig-lightbox';
+      dialog.className = 'fig-lightbox';
+      dialog.innerHTML = `
+        <div class="fig-lightbox__frame">
+          <button type="button" class="fig-lightbox__close" aria-label="Đóng hình phóng to">Đóng ✕</button>
+          <img class="fig-lightbox__img" alt="" />
+          <p class="fig-lightbox__cap"></p>
+        </div>
+      `;
+      document.body.appendChild(dialog);
+
+      dialog.addEventListener('click', (e) => {
+        if (e.target === dialog) dialog?.close();
+      });
+      dialog.querySelector('.fig-lightbox__close')?.addEventListener('click', () => dialog?.close());
+    }
+
+    const lbImg = dialog.querySelector<HTMLImageElement>('.fig-lightbox__img');
+    const lbCap = dialog.querySelector<HTMLElement>('.fig-lightbox__cap');
+
+    triggers.forEach((btn) => {
+      if (btn.dataset.lbBound === '1') return;
+      btn.dataset.lbBound = '1';
+      btn.addEventListener('click', () => {
+        const img = btn.querySelector<HTMLImageElement>('img');
+        const cap = btn.closest('figure')?.querySelector('figcaption')?.textContent?.trim() ?? '';
+        if (!img || !lbImg || !dialog) return;
+        lbImg.src = img.currentSrc || img.src;
+        lbImg.alt = img.alt;
+        if (lbCap) {
+          lbCap.textContent = cap;
+          lbCap.hidden = !cap;
+        }
+        dialog.showModal();
+      });
+    });
+  }
+
+  initFigureLightbox();
+</script>
