@@ -11,33 +11,51 @@ date: 2026-10-28
 ---
 
 import Callout from '../../../../components/Callout.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import Figure from '../../../../components/Figure.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import figHero from '../../../../assets/figures/editorial/pca-projection.jpg';
 
-## Trực giác Senior: Chụp ảnh đám mây điểm từ góc "rộng" nhất để khỏi mất thông tin
+<StoryHook
+  level="Cơ bản"
+  question="Khi bảng dữ liệu phình lên 64 hay 1.000 cột chứa đầy thông tin trùng lặp, làm sao ép phẳng chúng xuống vài trục cốt lõi mà vẫn giữ trọn linh hồn dữ liệu?"
+  takeaways={[
+    '<strong>Ý tưởng hình học cực gọn:</strong> PCA không xóa bừa cột cũ mà <strong>xoay hệ trục tọa độ</strong> sao cho trục mới thứ nhất (<code>PC1</code>) ôm trọn hướng trải rộng nhất của đám mây dữ liệu.',
+    '<strong>Cầu nối đại số bất ngờ:</strong> Hướng giữ lại nhiều phương sai nhất hóa ra trùng khít với <strong>vector riêng</strong> của ma trận hiệp phương sai S — và lượng thông tin giữ được đúng bằng <strong>giá trị riêng λ</strong>.',
+    '<strong>Hiệu quả nén trên hai bộ dữ liệu thật:</strong> Trên 392 xe Auto MPG, chỉ <strong>1 trục PC1 giữ 93,2%</strong> phương sai; trên 1.797 ảnh chữ số 64 chiều, chỉ <strong>29 thành phần đã giữ trên 95%</strong> thông tin gốc.',
+  ]}
+  analogy="Chụp một bức ảnh 2D cho chiếc ấm trà 3D: đừng chụp từ trên nắp xuống để chỉ thấy mỗi hình tròn — hãy xoay góc máy sang mặt nghiêng rộng nhất để giữ trọn cả thân, vòi lẫn tay cầm."
+/>
 
-Hãy tưởng tượng bạn cần chụp một bức ảnh 2D làm kỷ niệm cho một ấm trà 3D sao cho người xem vẫn nhận ra ngay đó là cái ấm trà. Bạn sẽ chọn góc chụp từ trên nắp nhìn xuống (thấy mỗi hình tròn!) hay nhìn từ **mặt nghiêng** (thấy trọn cả vòi, tay cầm lẫn thân ấm)?
+## 1. Bức ảnh chiếc ấm trà và căn bệnh "nói lắp" của bảng dữ liệu
 
-Chắc chắn là **góc nhìn mà hình dáng biến thiên nhiều nhất**. **PCA (Principal Component Analysis)** làm y hệt như vậy với bảng dữ liệu hàng trăm cột của bạn: nhiều cột thực chất đang đo cùng một thứ (như *cân nặng xe* và *công suất động cơ* — xe nặng gần như luôn có máy khỏe). Thay vì giữ hai cột thừa thông tin, PCA xoay nhẹ hệ trục tọa độ để trục mới thứ nhất (`PC1`) hứng trọn hướng trải dài nhất của đám mây dữ liệu, và thẳng tay cắt bỏ những trục lép xẹp chỉ chứa nhiễu!
+Hãy tưởng tượng bạn cần chụp duy nhất một bức ảnh 2D để người xem nhận ra ngay đó là chiếc ấm trà 3D. Bạn sẽ giơ máy chụp thẳng từ trên nắp xuống (chỉ thấy một vòng tròn phẳng lì) hay xoay sang **mặt nghiêng** (thấy rõ cả vòi, quai cầm lẫn bầu ấm)?
 
-Bài này đi trực tiếp theo mạch trực quan trên kênh [GlassBox AI](https://www.youtube.com/watch?v=7nlTBzwyy0g) qua hai bộ dữ liệu thật:
-- **Auto MPG** (392 xe): nhìn trên mặt phẳng 2D khối lượng × mã lực.
-- **Chữ số viết tay 8×8** (1 797 ảnh, mỗi ảnh 64 chiều): xem PCA nén 64 số xuống vài trục mà mắt vẫn đọc được chữ số.
+Chắc chắn bạn sẽ chọn góc chụp mà hình dáng của ấm trà **trải rộng và biến thiên nhiều nhất**.
 
-## Bước 1: đưa về tâm và cùng thang đo
+<Callout type="analogy" title="Góc máy rộng nhất = hướng có phương sai lớn nhất">
 
-Khối lượng xe tính bằng nghìn pound (khoảng 1,6 tới 5,1), công suất tính bằng mã lực (46 tới 230). Nếu để nguyên, cột có con số lớn sẽ chiếm gần hết phương sai chỉ vì đơn vị. Vì vậy ta **chuẩn hóa** từng cột:
+Bảng dữ liệu nhiều cột ngoài thực tế thường mắc bệnh "nói lắp": nhiều cột thực chất đang kể lại cùng một câu chuyện — như *khối lượng xe* và *công suất động cơ* (xe càng nặng thì máy gần như luôn càng khỏe).
 
-$$
-z_{ij} = \frac{x_{ij} - \mu_j}{\sigma_j}
-$$
+**PCA (Principal Component Analysis)** cầm đúng chiếc máy ảnh đó xoay quanh đám mây dữ liệu: đặt trục mới `PC1` dọc theo hướng đám mây kéo dài nhất, đặt `PC2` vuông góc theo hướng rộng thứ hai, rồi thẳng tay bỏ qua những trục lép xẹp chỉ chứa nhiễu!
 
-Sau bước này mỗi cột có trung bình 0, phương sai 1. Mức độ hai cột đi cùng nhau được tóm trong **ma trận hiệp phương sai**:
+</Callout>
 
-$$
-S = \frac{1}{n}\sum_{i=1}^{n} \mathbf{z}_i\mathbf{z}_i^\top =
-\begin{bmatrix} 1 & 0{,}8645 \\ 0{,}8645 & 1 \end{bmatrix}
-$$
+Bài viết và lab tương tác phía trên đi theo mạch trực quan của kênh [GlassBox AI](https://www.youtube.com/watch?v=7nlTBzwyy0g) trên đúng **hai bộ dữ liệu thật**:
 
-Phần tử ngoài đường chéo 0,8645 chính là hệ số tương quan giữa khối lượng và công suất: rất mạnh.
+- **Auto MPG (392 xe):** đám mây 2D dễ nhìn bằng mắt thường giữa *khối lượng* và *mã lực*.
+- **Chữ số viết tay 8×8 (1 797 ảnh, 64 chiều):** xem PCA nén 64 con số điểm ảnh xuống chỉ vài chục trục mà mắt người vẫn đọc vanh vách từng chữ số.
+
+## 2. Bước 1 & 2: Đưa về cùng thước đo, rồi xoay trục săn phương sai cực đại
+
+Trên 392 chiếc xe Auto MPG, khối lượng tính bằng nghìn pound (từ **1,6 tới 5,1**), còn công suất tính bằng mã lực (từ **46 tới 230**). Nếu chạy PCA ngay lập tức, cột mã lực có con số lớn hơn gần 50 lần sẽ "nuốt trọn" gần hết phương sai chỉ vì đơn vị đo!
+
+Vì vậy, bước bắt buộc đầu tiên là **chuẩn hóa** từng cột về trung bình 0 và phương sai 1. Sau khi chuẩn hóa, mức độ hai cột đi sóng đôi cùng nhau nằm gọn trong **ma trận hiệp phương sai $S$** — với hệ số tương quan ngoài đường chéo lên tới **0,8645**: khối lượng và công suất gắn chặt như hình với bóng.
+
+Không phải lúc nào ta cũng cần chia cho độ lệch chuẩn $\sigma_j$: nếu mọi cột đã dùng chung một đơn vị và độ lớn tự nó mang ý nghĩa (ví dụ các điểm ảnh chữ số cùng nằm trên thang 0–16), ta chỉ cần trừ giá trị trung bình. Lab xử lý đúng theo nguyên tắc đó với bộ ảnh chữ số.
 
 <Callout type="try">
 
@@ -45,21 +63,43 @@ Chương **Chuẩn hóa** cho đám mây 392 xe trượt về tâm rồi co giã
 
 </Callout>
 
-Không phải lúc nào cũng cần chia cho $\sigma_j$: nếu các cột cùng đơn vị và độ lớn có ý nghĩa (ví dụ các điểm ảnh cùng thang 0–16), chỉ cần trừ trung bình. Lab làm đúng như vậy với ảnh chữ số.
+Đã có đám mây chuẩn hóa, ta bắt đầu xoay một đường thẳng theo hướng đơn vị $\mathbf{u}$ ($\|\mathbf{u}\| = 1$) đi qua gốc tọa độ. Chiếu vuông góc từng chiếc xe xuống đường thẳng đó, mỗi xe biến thành đúng một con số $t_i = \mathbf{u}^\top\mathbf{z}_i$.
 
-## Bước 2: hướng nào giữ nhiều thông tin nhất?
+Nếu chỉ được giữ một con số duy nhất để phân biệt 392 chiếc xe, ta muốn các chấm hình chiếu **trải rộng ra càng xa nhau càng tốt** — nghĩa là phương sai của chúng đạt cực đại. Khi quét góc trên Auto MPG, phương sai chạm đúng một đỉnh duy nhất ở góc **45°** với giá trị **1,8645**, ứng với $\text{PC1} = (0{,}7071;\ 0{,}7071) = (1/\sqrt{2};\ 1/\sqrt{2})$: tổng hòa đều giữa khối lượng và mã lực chuẩn hóa.
 
-Chọn một hướng bất kỳ, biểu diễn bằng vector đơn vị $\mathbf{u}$ ($\|\mathbf{u}\| = 1$). Chiếu vuông góc mỗi điểm lên đường thẳng theo hướng đó, ta được một con số $t_i = \mathbf{u}^\top\mathbf{z}_i$. Nếu chỉ được giữ một con số cho mỗi xe, ta muốn các con số này **khác nhau càng nhiều càng tốt**, tức là phương sai của chúng lớn nhất:
+Trái lại, xoay vuông góc sang **−45°**, cả đám mây ép bẹp lại thành một nhúm nhỏ với phương sai chỉ còn **0,1355**. Với hai biến đã chuẩn hóa có tương quan dương, PC1 luôn nằm đúng ở góc 45°; độ lớn hệ số tương quan chỉ quyết định PC1 ôm được bao nhiêu phần trăm phương sai.
+
+<MathFold
+  title="Mở công thức chuẩn hóa, ma trận hiệp phương sai S và bài toán tối ưu PC1"
+  hint="Xem z_ij, ma trận S trên 392 xe Auto MPG và hàm mục tiêu uᵀSu"
+>
+
+Chuẩn hóa từng cột $j$ về trung bình $0$, phương sai $1$:
 
 $$
-\text{Var}(\mathbf{u}^\top\mathbf{z}) = \frac{1}{n}\sum_i (\mathbf{u}^\top\mathbf{z}_i)^2 = \mathbf{u}^\top S\,\mathbf{u}
+z_{ij} = \frac{x_{ij} - \mu_j}{\sigma_j} .
 $$
 
-Thành phần chính thứ nhất là nghiệm của bài toán tối ưu:
+Ma trận hiệp phương sai trên $n = 392$ xe (khối lượng và mã lực đã chuẩn hóa):
 
 $$
-\text{PC1} = \arg\max_{\|\mathbf{u}\| = 1} \mathbf{u}^\top S\,\mathbf{u}
+S = \frac{1}{n}\sum_{i=1}^{n} \mathbf{z}_i\mathbf{z}_i^\top =
+\begin{bmatrix} 1 & 0{,}8645 \\ 0{,}8645 & 1 \end{bmatrix}.
 $$
+
+Chiếu dữ liệu lên vector đơn vị $\mathbf{u}$ ($\|\mathbf{u}\| = 1$) cho phương sai hình chiếu:
+
+$$
+\text{Var}(\mathbf{u}^\top\mathbf{z}) = \frac{1}{n}\sum_i (\mathbf{u}^\top\mathbf{z}_i)^2 = \mathbf{u}^\top S\,\mathbf{u} .
+$$
+
+Thành phần chính thứ nhất là nghiệm của bài toán tối ưu có ràng buộc:
+
+$$
+\text{PC1} = \arg\max_{\|\mathbf{u}\| = 1} \mathbf{u}^\top S\,\mathbf{u} .
+$$
+
+</MathFold>
 
 <Callout type="try">
 
@@ -67,27 +107,13 @@ Chương **Xoay trục** quét $\mathbf{u}$ qua mọi góc từ −90° tới 90
 
 </Callout>
 
-Hướng 45° có nghĩa PC1 = $(0{,}7071;\ 0{,}7071) = (1/\sqrt2;\ 1/\sqrt2)$: cộng khối lượng chuẩn hóa với công suất chuẩn hóa. Với hai biến đã chuẩn hóa và tương quan dương, PC1 luôn nằm ở 45°; độ lớn tương quan chỉ quyết định PC1 giữ được bao nhiêu phương sai.
+## 3. Bước 3 & 4: Phép màu Vector riêng và nhát chiếu ép phẳng không gian
 
-## Bước 3: lời giải là vector riêng
+Ở 2 chiều ta còn xoay góc thủ công để dò đỉnh được, nhưng sang 64 chiều hay 1.000 chiều thì không thể quét góc bằng tay. Đây là lúc đại số tuyến tính tặng ta một lối tắt ngoạn mục: giải bài toán tối ưu bằng nhân tử Lagrange cho ngay phương trình **$S\,\mathbf{u} = \lambda\,\mathbf{u}$**.
 
-Giải bài toán tối ưu có ràng buộc bằng nhân tử Lagrange:
+Nói cách khác, hướng tối ưu bắt buộc phải là một **vector riêng (eigenvector)** của ma trận hiệp phương sai $S$, còn phương sai giữ được theo hướng đó đúng bằng **giá trị riêng (eigenvalue)** $\lambda$! Vì vậy, **PC1 chính là vector riêng ứng với giá trị riêng lớn nhất**.
 
-$$
-\mathcal{L}(\mathbf{u}, \lambda) = \mathbf{u}^\top S\,\mathbf{u} - \lambda(\mathbf{u}^\top\mathbf{u} - 1)
-\quad\Rightarrow\quad
-\frac{\partial\mathcal{L}}{\partial\mathbf{u}} = 2S\mathbf{u} - 2\lambda\mathbf{u} = 0
-$$
-
-tức là
-
-$$
-S\,\mathbf{u} = \lambda\,\mathbf{u}
-$$
-
-Điểm tối ưu phải là một **vector riêng** của $S$. Thay lại vào hàm mục tiêu: $\mathbf{u}^\top S\mathbf{u} = \lambda\,\mathbf{u}^\top\mathbf{u} = \lambda$. Vậy phương sai theo một vector riêng bằng đúng giá trị riêng của nó, và PC1 là vector riêng có **giá trị riêng lớn nhất**.
-
-Về hình học, vector riêng là hướng mà ma trận $S$ **không xoay**, chỉ kéo dài hay co lại. Nhân $S$ với vòng tròn đơn vị cho một elip; hai trục của elip chính là hai vector riêng.
+Về mặt hình học, vector riêng là hướng đặc biệt mà phép biến đổi $S$ **không hề làm xoay lệch**, chỉ kéo dãn hoặc nén lại. Nếu áp ma trận $S$ lên một vòng tròn đơn vị, vòng tròn sẽ kéo dãn thành một hình elip — và hai trục đối xứng của elip đó chính là `PC1` và `PC2`!
 
 <Callout type="try">
 
@@ -95,23 +121,49 @@ Chương **Vector riêng** quay vector trắng $\mathbf{u}$ và vẽ $S\mathbf{u
 
 </Callout>
 
-Với Auto MPG: $\lambda_1 = 1{,}8645$, $\lambda_2 = 0{,}1355$. Tổng hai giá trị riêng bằng tổng phương sai ($1 + 1 = 2$), đúng như tính chất vết của ma trận. Thành phần chính thứ hai là vector riêng thứ hai, vuông góc với PC1 (ma trận đối xứng luôn có các vector riêng trực giao).
+Trên Auto MPG, hai giá trị riêng là $\lambda_1 = 1{,}8645$ và $\lambda_2 = 0{,}1355$ — tổng của chúng đúng bằng tổng phương sai ban đầu ($1 + 1 = 2$, theo tính chất vết của ma trận), và `PC2` luôn vuông góc tuyệt đối với `PC1` vì $S$ là ma trận đối xứng.
 
-Ở $d$ chiều, ta lấy $k$ vector riêng ứng với $k$ giá trị riêng lớn nhất. Trong thực tế thư viện thường tính bằng **SVD** của ma trận dữ liệu đã trừ trung bình $Z = U\Sigma V^\top$: các cột của $V$ là thành phần chính và $\lambda_j = \sigma_j^2 / n$. SVD ổn định số học hơn việc lập $S$ rồi phân rã.
+Khi đã có $k$ trục chính đầu tiên, giảm chiều chỉ còn là **một phép chiếu vuông góc**: thả rơi toàn bộ đám mây dữ liệu xuống mặt phẳng (hoặc đường thẳng) sinh bởi $k$ trục mạnh nhất đó.
 
-## Bước 4: giảm chiều bằng phép chiếu
+<Figure
+  src={figHero}
+  label="HÌNH 01 · TÌM MẶT PHẲNG PC1–PC2 TRONG KHÔNG GIAN 3D VÀ CHIẾU PHẲNG SANG HỆ TRỤC 2D"
+  alt="Sơ đồ hình học của PCA: bên trái là khối lập phương 3D chứa đám mây điểm xanh và kem nghiêng chéo, được cắt qua bởi một mặt phẳng màu be xác định bởi hai mũi tên trực giao là trục đỏ PC1 (dọc theo chiều dài nhất của đám mây) và trục xanh lá PC2; các đường nét đứt ngang chiếu phẳng đám mây đó sang khung tọa độ vuông vức 2D bên phải với PC1 nằm ngang và PC2 thẳng đứng."
+  caption="Bên trái: giữa không gian 3D ban đầu, PCA xoay tìm mặt phẳng nghiêng hứng trọn độ trải rộng lớn nhất của đám mây qua hai trục trực giao PC1 (đỏ) và PC2 (xanh lá). Bên phải: chiếu phẳng lên hai trục mới tạo ra biểu diễn 2D gọn ghẽ mà gần như bảo toàn nguyên vẹn hình thái dữ liệu."
+/>
 
-Giữ $k$ thành phần đầu, mỗi mẫu được mô tả bằng $k$ tọa độ mới:
+Cái đẹp sâu nhất của PCA nằm ở tính hai mặt hoàn hảo: không gian con $k$ chiều sinh bởi $k$ thành phần chính không chỉ **giữ nhiều phương sai nhất**, mà đồng thời cũng cho **tổng bình phương khoảng cách chiếu (lỗi tái tạo) nhỏ nhất**. Giữ lại nhiều thông tin nhất và làm rơi rớt ít nhất hóa ra là cùng một lời giải!
+
+<MathFold
+  title="Mở phép chứng minh Lagrange, SVD thực tế và công thức chiếu – tái tạo"
+  hint="Xem đạo hàm L(u,λ), mối liên hệ với SVD (Z = UΣVᵀ) và tỷ lệ phương sai giữ lại"
+>
+
+Lập hàm Lagrange với ràng buộc đơn vị $\mathbf{u}^\top\mathbf{u} = 1$:
 
 $$
-\mathbf{t}_i = V_k^\top \mathbf{z}_i, \qquad \hat{\mathbf{z}}_i = V_k\,\mathbf{t}_i
+\mathcal{L}(\mathbf{u}, \lambda) = \mathbf{u}^\top S\,\mathbf{u} - \lambda(\mathbf{u}^\top\mathbf{u} - 1)
+\quad\Rightarrow\quad
+\frac{\partial\mathcal{L}}{\partial\mathbf{u}} = 2S\mathbf{u} - 2\lambda\mathbf{u} = 0
+\quad\Longleftrightarrow\quad
+S\,\mathbf{u} = \lambda\,\mathbf{u}.
 $$
 
-trong đó $V_k$ gồm $k$ vector riêng đầu. Tỷ lệ phương sai giữ lại:
+Thay $S\mathbf{u} = \lambda\mathbf{u}$ ngược vào hàm mục tiêu ta có $\mathbf{u}^\top S\mathbf{u} = \lambda\,\mathbf{u}^\top\mathbf{u} = \lambda$: phương sai theo mỗi vector riêng đúng bằng giá trị riêng của nó.
+
+Ở $d$ chiều, các thư viện thực tế (như `scikit-learn`) không lập trực tiếp ma trận $S$ rồi phân rã, mà dùng **SVD** trên ma trận dữ liệu đã trừ trung bình $Z = U\Sigma V^\top$: các cột của $V$ là thành phần chính và $\lambda_j = \sigma_j^2 / n$. Cách này tránh bình phương sai số làm tròn nên ổn định số học hơn nhiều.
+
+Giữ $k$ cột đầu tạo thành $V_k$, phép chiếu sang tọa độ mới $\mathbf{t}_i$ và phép tái tạo ngược $\hat{\mathbf{z}}_i$ lần lượt là:
 
 $$
-\frac{\lambda_1 + \dots + \lambda_k}{\lambda_1 + \dots + \lambda_d}
+\mathbf{t}_i = V_k^\top \mathbf{z}_i,
+\qquad
+\hat{\mathbf{z}}_i = V_k\,\mathbf{t}_i,
+\qquad
+\text{Tỷ lệ phương sai giữ lại} = \frac{\lambda_1 + \dots + \lambda_k}{\lambda_1 + \dots + \lambda_d}.
 $$
+
+</MathFold>
 
 <Callout type="try">
 
@@ -119,13 +171,24 @@ Chương **Giảm chiều** cho mọi xe trượt vuông góc xuống trục PC1
 
 </Callout>
 
-PCA cũng là lời giải của một bài toán thứ hai, tương đương: trong mọi không gian con $k$ chiều, không gian sinh bởi $k$ thành phần chính cho **tổng bình phương khoảng cách chiếu nhỏ nhất**. “Giữ nhiều phương sai nhất” và “làm mất ít thông tin nhất khi tái tạo” là cùng một việc.
+## 4. Nhảy vọt lên 64 chiều: Nén 1.797 ảnh chữ số viết tay
 
-## 64 chiều: ảnh chữ số viết tay
+Đưa PCA từ bài toán đồ chơi 2 cột sang một bài toán thật có **64 chiều**: bộ dữ liệu **1 797 ảnh chữ số viết tay 8×8**, trong đó mỗi bức ảnh là một vector 64 con số điểm ảnh.
 
-Mỗi ảnh chữ số 8×8 là một vector 64 số. PCA trên 1 797 ảnh cho:
+<MetricStrip
+  title="Hiệu quả nén dữ liệu đo thực tế bằng PCA"
+  items={[
+    { value: '93,2%', label: 'Phương sai trên 1 trục PC1', detail: 'Auto MPG: nén 2 cột (khối lượng, mã lực) xuống 1 trục', accent: 'sage' },
+    { value: '28,5%', label: 'Phương sai trên 2 trục đầu', detail: 'Ảnh chữ số 64D: đủ để các chữ số tự tụ cụm trên 2D', accent: 'slate' },
+    { value: '29 / 64', label: 'Số chiều để giữ từ 95% trở lên', detail: 'Cắt hơn một nửa số chiều mà ảnh vẫn rõ nét', accent: 'primary' },
+    { value: '0 nhãn', label: 'Hoàn toàn không giám sát', detail: 'Chỉ dựa vào cấu trúc phương sai của dữ liệu đầu vào', accent: 'slate' },
+  ]}
+  source="Thực nghiệm trên Auto MPG (392 xe, UCI) và Optical Handwritten Digits (1 797 ảnh 8×8, UCI)"
+/>
 
-| | Tỷ lệ phương sai |
+Nhìn bảng phân bổ phương sai trên 1 797 ảnh chữ số 64 chiều:
+
+| Thành phần | Tỷ lệ phương sai |
 | --- | --- |
 | PC1 | 14,9% |
 | PC2 | 13,6% |
@@ -133,12 +196,12 @@ Mỗi ảnh chữ số 8×8 là một vector 64 số. PCA trên 1 797 ảnh cho:
 | 2 thành phần đầu | 28,5% |
 | 29 thành phần đầu | ≥ 95% |
 
-Chỉ hai thành phần giữ 28,5% phương sai, nhưng như vậy đã đủ để các chữ số tự tụ thành cụm trên mặt phẳng, dù PCA **không hề biết nhãn**: nó là phương pháp không giám sát.
+Điều đáng kinh ngạc là dù hai thành phần đầu chỉ giữ **28,5%** phương sai và PCA **không hề được xem nhãn đáp án**, các chữ số viết tay vẫn tự động phân cụm khá rõ trên mặt phẳng `PC1 × PC2`.
 
-Mỗi thành phần chính cũng là một vector 64 số, nên vẽ được thành một ảnh 8×8, gọi là **eigen-digit** (tương tự “eigenface” trong nhận dạng khuôn mặt). Một ảnh bất kỳ là ảnh trung bình cộng với tổ hợp các eigen-digit:
+Vì mỗi thành phần chính cũng là một vector 64 số, ta hoàn toàn có thể vẽ ngược nó thành một bức ảnh 8×8 gọi là **eigen-digit** (cùng họ với khái niệm nổi tiếng *eigenface* trong nhận dạng khuôn mặt). Khi đó, bất kỳ ảnh chữ số nào cũng chỉ là **ảnh trung bình** cộng thêm tổ hợp tuyến tính của các eigen-digit cơ sở:
 
 $$
-\mathbf{x} \approx \boldsymbol{\mu} + c_1\,\text{PC}_1 + c_2\,\text{PC}_2 + \dots + c_k\,\text{PC}_k, \qquad c_j = \text{PC}_j^\top(\mathbf{x} - \boldsymbol{\mu})
+\mathbf{x} \approx \boldsymbol{\mu} + c_1\,\text{PC}_1 + c_2\,\text{PC}_2 + \dots + c_k\,\text{PC}_k, \qquad c_j = \text{PC}_j^\top(\mathbf{x} - \boldsymbol{\mu}).
 $$
 
 <Callout type="try">
@@ -147,20 +210,57 @@ Chương **Ảnh chữ số** vẽ cả 1 797 ảnh trên mặt phẳng PC1 × P
 
 </Callout>
 
-## PCA dùng để làm gì, và khi nào không nên dùng
+## 5. Khi nào PCA tỏa sáng — và khi nào nó là cái bẫy nguy hiểm?
 
-**Dùng tốt cho:**
+PCA là con dao Thụy Sĩ tiện lợi trong túi mọi kỹ sư dữ liệu, nhưng dùng sai chỗ sẽ âm thầm phá hỏng độ chính xác của cả pipeline.
 
-- Trực quan hóa dữ liệu nhiều chiều trên 2D/3D.
-- Nén và khử nhiễu: các thành phần nhỏ thường chủ yếu là nhiễu.
-- Tiền xử lý trước mô hình khác khi các cột tương quan mạnh (giảm đa cộng tuyến, tăng tốc huấn luyện).
+<CompareGrid
+  leftBadge="Nên tránh · Điểm mù của PCA"
+  leftTitle="Khi PCA thất bại hoặc gây hại"
+  leftItems={[
+    '<strong>Dữ liệu cong phi tuyến</strong> (như hai mặt trăng, vòng xoắn): PCA chỉ xoay phẳng tuyến tính, cần <strong>kernel PCA, t-SNE hoặc UMAP</strong>.',
+    '<strong>Hướng tách lớp có phương sai nhỏ:</strong> PCA không nhìn nhãn nên có thể ném đúng chiều chứa tín hiệu phân loại — khi có nhãn hãy cân nhắc <strong>LDA</strong>.',
+    '<strong>Quên cân nhắc thang đo:</strong> Để cột nghìn tỷ đứng cạnh cột 0–1 sẽ biến PC1 thành bản sao của mỗi cột lớn nhất.',
+    '<strong>Cần giải thích nghiệp vụ:</strong> Mỗi PC là tổ hợp của mọi cột gốc nên rất khó giải trình cho đội kinh doanh.',
+  ]}
+  rightBadge="Nên dùng · Sân nhà của PCA"
+  rightTitle="Khi PCA phát huy sức mạnh tối đa"
+  rightItems={[
+    '<strong>Trực quan hóa nhanh</strong> bảng dữ liệu hàng chục, hàng trăm chiều xuống 2D/3D để soi cụm và ngoại lai.',
+    '<strong>Nén dữ liệu và khử nhiễu:</strong> Các trục đuôi có giá trị riêng bé thường chứa chủ yếu nhiễu ngẫu nhiên.',
+    '<strong>Khử đa cộng tuyến trước mô hình khác:</strong> Đổi các cột tương quan mạnh thành hệ trục trực giao, giúp huấn luyện nhanh và ổn định hơn.',
+    '<strong>Nhanh, tất định, toán học tường minh:</strong> Không kẹt đáy cục bộ và có thể chiếu mẫu mới chỉ bằng một phép nhân ma trận.',
+  ]}
+  verdict="PCA tối ưu cho <strong>bảo toàn phương sai tuyến tính</strong>, không tự động tối ưu cho <strong>độ chính xác phân loại</strong> — hãy luôn kiểm chứng bằng validation trước và sau khi nén chiều."
+/>
 
-**Giới hạn:**
+<Callout type="warstory" title="Hai cú trượt chân kinh điển của kỹ sư khi đưa PCA vào pipeline">
 
-- PCA chỉ bắt **quan hệ tuyến tính**. Dữ liệu nằm trên một mặt cong (như hai mặt trăng) cần phương pháp phi tuyến như kernel PCA, t-SNE hay UMAP.
-- Phương sai lớn không đồng nghĩa với hữu ích cho bài toán dự đoán: hướng tách lớp có thể có phương sai nhỏ. Khi có nhãn, LDA tối ưu trực tiếp khả năng tách lớp.
-- Kết quả phụ thuộc thang đo: luôn cân nhắc có chuẩn hóa hay không.
-- Thành phần chính là tổ hợp của mọi cột, nên khó diễn giải hơn cột gốc.
+- **Cú trượt 1 — Quên chuẩn hóa trước PCA:** Bạn đưa bảng hồ sơ tín dụng gồm *tuổi* (`18–70`) và *thu nhập VND* (`5.000.000–200.000.000`) thẳng vào `PCA()`. Kết quả: `PC1` báo giữ tới **99,99% phương sai**, nhưng thực ra nó chỉ là cột thu nhập đổi tên, còn thông tin tuổi bị xóa sạch!
+- **Cú trượt 2 — Rò rỉ dữ liệu (Data Leakage):** Gọi `pca.fit_transform(X_all)` trên toàn bộ tập dữ liệu trước khi chia train/test khiến các trục `PC` đã nhìn lén phân phối của tập kiểm tra. Quy tắc thép: luôn gói `StandardScaler()` và `PCA()` vào trong `Pipeline`, chỉ `.fit()` trên tập train rồi `.transform()` sang validation/test.
+
+</Callout>
+
+<QuizCheck
+  question="Giả sử tập dữ liệu phân loại 2 lớp (Xanh và Đỏ) có dạng hai thanh song song rất dài nằm ngang (biến thiên cực lớn dọc trục X nhưng hai lớp trộn chồng lên nhau theo trục X, còn theo trục Y thì cách nhau một khe hẹp rõ rệt nhưng độ biến thiên tổng rất nhỏ). Nếu bạn chạy PCA và chỉ giữ lại 1 thành phần chính (PC1), điều gì sẽ xảy ra?"
+  options={[
+    {
+      label: 'PC1 sẽ tự động chọn trục Y vì đó là hướng tách sạch hai lớp Xanh và Đỏ.',
+      correct: false,
+      feedback: 'PCA là thuật toán không giám sát — nó không hề biết đâu là Xanh, đâu là Đỏ! Nó chỉ săn duy nhất hướng có phương sai lớn nhất.',
+    },
+    {
+      label: 'PC1 sẽ nằm dọc theo trục X (phương sai lớn nhất) và ép bẹp trục Y, làm hai lớp Xanh – Đỏ trộn lẫn vào nhau không tách nổi nữa.',
+      correct: true,
+      feedback: 'Chính xác! Đây là điểm mù nổi tiếng nhất của PCA: phương sai lớn nhất không đồng nghĩa với hướng phân tách lớp tốt nhất. Trong trường hợp có nhãn như vậy, hãy dùng LDA hoặc giữ đủ nhiều thành phần.',
+    },
+    {
+      label: 'PCA sẽ báo lỗi không hội tụ vì hai lớp không có tương quan tuyến tính.',
+      correct: false,
+      feedback: 'Ma trận hiệp phương sai đối xứng nửa xác định dương luôn phân rã được bình thường — PCA vẫn chạy ngon lành nhưng trả về đúng chiều tệ nhất cho bài toán phân loại!',
+    },
+  ]}
+/>
 
 ## Ghi nhớ
 

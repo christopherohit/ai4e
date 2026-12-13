@@ -11,54 +11,78 @@ date: 2026-10-28
 ---
 
 import Callout from '../../../../components/Callout.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import Figure from '../../../../components/Figure.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import figHero from '../../../../assets/figures/editorial/classifier-metrics-roc.svg';
 
-## Câu chuyện thực chiến: "Accuracy 99%" vẫn có thể là một con số vô dụng!
+<StoryHook
+  level="Cơ bản"
+  question="Vì sao một mô hình đạt 99,9% accuracy có thể hoàn toàn vô dụng ngoài thực tế — và tại sao một xét nghiệm đạt Precision 98,4% trong phòng thí nghiệm lại báo nhầm tới một nửa số ca khi đem ra sàng lọc cộng đồng?"
+  takeaways={[
+    '<strong>Accuracy che giấu cái giá của từng loại lỗi:</strong> Với dữ liệu mất cân bằng (gian lận 0,1% hay bệnh hiếm 1%), mô hình nhắm mắt đoán toàn "Không" vẫn đạt <strong>99%–99,9% accuracy</strong> mà không bắt nổi một ca thật nào.',
+    '<strong>Ngưỡng quyết định điều khiển đánh đổi Precision ⇄ Recall:</strong> Trên 171 ca kiểm tra <strong>Breast Cancer Wisconsin</strong>, hạ ngưỡng từ <code>0,8</code> xuống <code>0,2</code> đẩy Recall từ <strong>87,5% → 96,9%</strong> nhưng kéo Precision từ <strong>100% → 79,5%</strong>.',
+    '<strong>Cú sốc tỷ lệ bệnh (Base-Rate Trap):</strong> Giữ nguyên độ nhạy <strong>93,8%</strong> và độ đặc hiệu <strong>99,1%</strong>, nhưng đưa ra nhóm sàng lọc chỉ có <strong>1%</strong> người bệnh, Precision sụt thẳng từ <strong>98,4%</strong> xuống còn khoảng <strong>50%</strong>.',
+  ]}
+  analogy="Precision hỏi: <em>'Trong những người còi báo động réo lên, bao nhiêu người là kẻ trộm thật?'</em> Còn Recall hỏi: <em>'Trong số kẻ trộm thực sự đột nhập tối nay, hệ thống tóm được bao nhiêu tên?'</em>"
+/>
 
-Hãy nghe tình huống thực tế nhất khi review model: Junior khoe *"Anh ơi, model lọc gian lận giao dịch em vừa train đạt 99,9% accuracy rồi!"* — nghe tưởng xịn, đến lúc Senior mở log ra xem thì té ngửa: vì chỉ có **0,1% giao dịch là lừa đảo**, model chỉ cần nhắm mắt trả lời *"An toàn"* cho 100% khách hàng là nghiễm nhiên đạt **99,9% accuracy**... trong khi không bắt nổi 1 tên lừa đảo nào!
+## 1. Buổi review model lúc 4 giờ chiều: Cái bẫy mang tên "99,9% Accuracy"
 
-Cũng giống như chẩn đoán ung thư vú: chẩn đoán nhầm một ca lành tính thành ác tính (bệnh nhân lo lắng, đi sinh thiết lại) hoàn toàn khác với việc **bỏ sót** một ca ác tính nguy hiểm! Bởi vậy Senior không bao giờ chỉ nhìn một con số Accuracy. Ta tách hẳn thành **4 ô của Ma trận nhầm lẫn**, phân biệt Precision vs Recall, rồi dùng đường ROC và PR để chọn ngưỡng cân bằng.
+Đó là một trong những màn review kinh điển nhất trong nghề làm AI. Một kỹ sư trẻ hào hứng mở slide: *"Anh ơi, model lọc gian lận giao dịch em vừa train đạt 99,9% accuracy rồi!"*
 
-Lab bên trên chạy trên dữ liệu thật **Breast Cancer Wisconsin** (569 ca): logistic regression học trên 398 ca và chấm điểm toàn bộ trên **171 ca kiểm tra chưa từng thấy** (64 ác tính, 107 lành tính).
+Senior chỉ hỏi đúng một câu rồi mở bảng log lên: trong tập dữ liệu, **chỉ có 0,1% giao dịch là lừa đảo**. Một hàm `return "An toàn"` vỏn vẹn một dòng code, nhắm mắt cho qua 100% khách hàng, cũng nghiễm nhiên đạt **99,9% accuracy** — trong khi để lọt toàn bộ kẻ gian!
 
-## Ngưỡng biến điểm thành quyết định
+Trong y khoa, cái giá của hai kiểu sai còn cách nhau một trời một vực. Báo nhầm một ca lành tính thành ác tính khiến bệnh nhân lo lắng và phải đi sinh thiết xác nhận; nhưng **bỏ sót** một ca ác tính thật có thể cướp đi cơ hội chữa trị kịp thời.
 
-Bộ phân loại hiếm khi trả lời thẳng “có/không”. Nó cho mỗi ca một **điểm** (ở đây là xác suất ác tính). Ta chọn **ngưỡng**: điểm ≥ ngưỡng thì dự đoán dương tính. Mỗi ngưỡng cho một **ma trận nhầm lẫn**:
+Để thấy tận mắt từng con số chuyển động ra sao, cả bài viết và lab phía trên chạy hồi quy logistic trên dữ liệu thật **Breast Cancer Wisconsin** (569 ca): huấn luyện trên 398 ca và chấm điểm trọn vẹn trên **171 ca kiểm tra chưa từng thấy** (64 ác tính, 107 lành tính).
+
+<MetricStrip
+  title="Hồ sơ đánh giá trên 171 ca kiểm tra Breast Cancer Wisconsin (ngưỡng 0,5)"
+  items={[
+    {
+      value: '97,1%',
+      label: 'Accuracy (vs 62,6% đoán bừa)',
+      detail: 'Đoán toàn "lành tính" cũng đạt 62,6% mà bỏ sót cả 64 ca ác tính.',
+      accent: 'slate',
+    },
+    {
+      value: '93,8%',
+      label: 'Recall (Độ nhạy / TPR)',
+      detail: 'Bắt được 60/64 ca ác tính thật; còn bỏ sót 4 ca (FN = 4).',
+      accent: 'primary',
+    },
+    {
+      value: '98,4%',
+      label: 'Precision (PPV ở π = 37%)',
+      detail: '60/61 ca bị báo ác tính là thật; chỉ có đúng 1 báo động giả (FP = 1).',
+      accent: 'sage',
+    },
+    {
+      value: '0,991',
+      label: 'ROC-AUC (PR-AUC = 0,988)',
+      detail: 'Đo chất lượng xếp hạng trên mọi ngưỡng, khớp tuyệt đối với scikit-learn.',
+      accent: 'sage',
+    },
+  ]}
+  source="UCI Breast Cancer Wisconsin (Diagnostic) — 398 ca train / 171 ca test (64 ác tính, 107 lành tính)"
+/>
+
+## 2. Từ điểm xác suất tới Ma trận nhầm lẫn và bài toán chọn Ngưỡng
+
+Một bộ phân loại hiện đại hiếm khi trả lời cụt ngủn "có" hay "không". Thứ nó xuất ra cho mỗi bệnh nhân là một **điểm xác suất** (khả năng khối u là ác tính).
+
+Chính **ta** chọn một **ngưỡng quyết định (threshold)**: điểm lớn hơn hoặc bằng ngưỡng thì xếp vào dương tính (ác tính). Chỉ cần kéo thanh ngưỡng ấy qua trái hoặc phải, toàn bộ 171 ca lập tức phân bổ lại vào **4 ô của ma trận nhầm lẫn**:
 
 | | Dự đoán ác tính | Dự đoán lành tính |
 | --- | --- | --- |
 | **Thật: ác tính** | TP (dương tính thật) | FN (bỏ sót) |
 | **Thật: lành tính** | FP (báo động giả) | TN (âm tính thật) |
 
-Ở ngưỡng 0,5: TP = 60, FN = 4, FP = 1, TN = 106.
-
-<Callout type="try">
-
-Chương **Ngưỡng** vẽ phân bố điểm của hai lớp (lành tính ở trên, ác tính ở dưới) và ma trận nhầm lẫn. Kéo **Ngưỡng** để thấy các ca chuyển giữa bốn ô.
-
-</Callout>
-
-## Accuracy có thể đánh lừa
-
-$$
-\text{accuracy} = \frac{TP + TN}{TP + FP + TN + FN}
-$$
-
-Ở ngưỡng 0,5, accuracy là 97,1%. Nhưng một “mô hình” luôn trả lời lành tính cũng đạt 62,6% trên tập này mà không phát hiện được ca ác tính nào. Khi lớp quan tâm hiếm (gian lận thẻ 0,1%, một bệnh hiếm 1%), đoán toàn “không” đạt 99% accuracy và hoàn toàn vô dụng. Cần các chỉ số tách riêng từng loại lỗi.
-
-## Precision, recall, specificity, F1
-
-$$
-\text{recall} = \frac{TP}{TP + FN} \qquad \text{precision} = \frac{TP}{TP + FP} \qquad \text{specificity} = \frac{TN}{TN + FP}
-$$
-
-$$
-F_1 = \frac{2 \cdot \text{precision} \cdot \text{recall}}{\text{precision} + \text{recall}}
-$$
-
-- **Recall** (độ nhạy, sensitivity, TPR): trong các ca ác tính thật, bắt được bao nhiêu.
-- **Precision** (giá trị dự đoán dương, PPV): trong các ca bị báo ác tính, bao nhiêu thật sự ác tính.
-- **Specificity** (độ đặc hiệu): trong các ca lành tính, bao nhiêu được báo đúng là lành tính.
-- **F1**: trung bình điều hòa của precision và recall, thấp nếu một trong hai thấp.
+Ở ngưỡng mặc định **0,5**, mô hình trên Breast Cancer cho ra **TP = 60, FN = 4, FP = 1, TN = 106** (accuracy đạt 97,1%). Nhưng đừng dừng ở 0,5 — hãy nhìn cách ba ngưỡng khác nhau xoay chuyển cuộc chơi giữa **Precision**, **Recall** và **F1**:
 
 | Ngưỡng | TP | FN | FP | Precision | Recall | F1 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -66,7 +90,50 @@ $$
 | 0,5 | 60 | 4 | 1 | 98,4% | 93,8% | 96,0% |
 | 0,8 | 56 | 8 | 0 | 100% | 87,5% | 93,3% |
 
-Hạ ngưỡng, recall tăng còn precision giảm; nâng ngưỡng thì ngược lại. Chọn ngưỡng là một **quyết định nghiệp vụ**: sàng lọc ung thư ưu tiên recall (bỏ sót rất đắt), bộ lọc thư rác ưu tiên precision (xóa nhầm thư quan trọng rất đắt).
+<Figure
+  src={figHero}
+  label="HÌNH 01 · MA TRẬN NHẦM LẪN, ĐÁNH ĐỔI NGƯỠNG VÀ ĐƯỜNG CONG ROC–AUC"
+  alt="Sơ đồ hai cột trên dữ liệu Breast Cancer 171 ca kiểm tra: bên trái là ma trận nhầm lẫn ở ngưỡng 0,5 (TP=60, FN=4, FP=1, TN=106) cùng ba mốc ngưỡng 0,2 / 0,5 / 0,8 đổi Precision lấy Recall; bên phải là đường cong ROC đạt AUC = 0,991 và thanh so sánh Precision tụt từ 98,4% (ở tỷ lệ bệnh 37%) xuống khoảng 50% (ở tỷ lệ bệnh 1%)."
+  caption="Bên trái: bốn ô TP/FN/FP/TN ở ngưỡng 0,5 và hiệu ứng bập bênh khi kéo ngưỡng từ 0,2 sang 0,8. Bên phải: đường ROC gom mọi ngưỡng vào một bức tranh duy nhất (AUC = 0,991), kèm cảnh báo thực chiến — cùng mô hình đó, khi đưa ra cộng đồng có tỷ lệ bệnh 1%, Precision sụt một nửa xuống còn ~50%."
+/>
+
+Hạ ngưỡng xuống 0,2, bạn cứu thêm được 2 ca ác tính (FN giảm từ 4 xuống 2, Recall vọt lên 96,9%) nhưng phải chấp nhận 16 báo động giả (Precision tụt xuống 79,5%). Nâng ngưỡng lên 0,8, Precision chạm mức hoàn hảo **100%** (không một báo động giả nào), nhưng bạn bỏ sót tới 8 ca ác tính!
+
+Vì vậy, **chọn ngưỡng không phải bài toán toán học thuần túy — đó là quyết định nghiệp vụ**. Sàng lọc ung thư ưu tiên Recall vì bỏ sót cực đắt; còn bộ lọc thư rác lại ưu tiên Precision vì xóa nhầm hợp đồng quan trọng của khách hàng là thảm họa.
+
+<MathFold
+  title="Mở bộ 5 công thức chuẩn: Accuracy, Recall, Precision, Specificity và F1"
+  hint="Xem ý nghĩa từng tử số, mẫu số và vì sao F1 dùng trung bình điều hòa"
+>
+
+Từ bốn ô của ma trận nhầm lẫn, ta tách bạch từng khía cạnh chất lượng của bộ phân loại:
+
+$$
+\text{accuracy} = \frac{TP + TN}{TP + FP + TN + FN}
+$$
+
+$$
+\text{recall} = \frac{TP}{TP + FN}, \qquad
+\text{precision} = \frac{TP}{TP + FP}, \qquad
+\text{specificity} = \frac{TN}{TN + FP}
+$$
+
+$$
+F_1 = \frac{2 \cdot \text{precision} \cdot \text{recall}}{\text{precision} + \text{recall}}
+$$
+
+- **Recall** (độ nhạy, sensitivity, TPR): trong các ca ác tính thật, bắt được bao nhiêu phần trăm.
+- **Precision** (giá trị dự đoán dương, PPV): trong các ca bị máy báo ác tính, bao nhiêu phần trăm thực sự ác tính.
+- **Specificity** (độ đặc hiệu): trong các ca lành tính thật, bao nhiêu phần trăm được báo đúng là lành tính.
+- **F1**: trung bình điều hòa của precision và recall — nó rất khắt khe, chỉ cần một trong hai chỉ số thấp là F1 tụt sâu theo ngay.
+
+</MathFold>
+
+<Callout type="try">
+
+Chương **Ngưỡng** vẽ phân bố điểm của hai lớp (lành tính ở trên, ác tính ở dưới) và ma trận nhầm lẫn. Kéo **Ngưỡng** để thấy các ca chuyển giữa bốn ô.
+
+</Callout>
 
 <Callout type="try">
 
@@ -74,11 +141,19 @@ Chương **Precision & recall** vẽ ba đường theo ngưỡng. Tìm ngưỡng
 
 </Callout>
 
-## ROC và AUC: mọi ngưỡng cùng lúc
+## 3. Đường cong ROC và AUC: Nhìn toàn bộ mọi ngưỡng trong một cái liếc mắt
 
-Mỗi ngưỡng cho một điểm (FPR, TPR) với FPR = FP/(FP + TN) = 1 − specificity. Nối mọi ngưỡng được **đường ROC**. Đường chéo là đoán ngẫu nhiên; góc trên trái là hoàn hảo.
+Nếu muốn so sánh hai mô hình A và B *trước khi* chốt ngưỡng triển khai, ta không thể ngồi liệt kê từng bảng ở ngưỡng 0,1, 0,2, ..., 0,9 mãi được. Ta cần một bản đồ vẽ trọn mọi ngưỡng cùng lúc: **đường cong ROC**.
 
-**AUC** (diện tích dưới đường ROC) có một nghĩa rất trực quan: xác suất một ca dương tính chọn ngẫu nhiên được chấm điểm cao hơn một ca âm tính chọn ngẫu nhiên. Mô hình ở đây đạt **AUC = 0,991** (lab tính lại, khớp scikit-learn). AUC không phụ thuộc ngưỡng và không phụ thuộc tỷ lệ hai lớp, nên hợp để so sánh mô hình, nhưng không nói gì về việc nên dùng ngưỡng nào.
+Ứng với mỗi ngưỡng, ta tính đúng một cặp tọa độ $(\text{FPR}, \text{TPR})$, trong đó $\text{FPR} = \frac{FP}{FP + TN} = 1 - \text{specificity}$ là tỷ lệ báo động giả trên nhóm lành tính. Nối tất cả các ngưỡng từ cao xuống thấp, ta nhận được đường ROC: đường chéo là đoán ngẫu nhiên, còn góc trên bên trái `(0, 1)` là mô hình hoàn hảo tuyệt đối.
+
+**AUC** (diện tích dưới đường ROC) mang một diễn giải xác suất cực kỳ dễ nhớ: *chọn ngẫu nhiên 1 ca ác tính và 1 ca lành tính, AUC chính là xác suất mô hình chấm điểm ca ác tính cao hơn ca lành tính.* Mô hình trên tập Breast Cancer đạt **AUC = 0,991** (khớp hoàn toàn với `scikit-learn`).
+
+<Callout type="analogy" title="Hình dung đời thường: Máy soi hành lý sân bay và thang điểm xếp hạng">
+
+Hãy coi bộ phân loại như một máy soi hành lý chấm "điểm nghi vấn" từ 0 đến 100 cho từng vali. **ROC-AUC** đo xem nhân viên an ninh có xếp được hầu hết vali chứa hàng cấm lên trên vali bình thường hay không. Còn **Ngưỡng quyết định** là câu hỏi vận hành: *"Từ bao nhiêu điểm trở lên thì ta bắt hành khách mở vali ra kiểm tra?"* — AUC rất cao chứng tỏ máy soi giỏi, nhưng không hề tự quyết giúp bạn nên đặt vạch chặn ở 30 hay 80 điểm!
+
+</Callout>
 
 <Callout type="try">
 
@@ -86,17 +161,50 @@ Chương **ROC & AUC** vẽ đường ROC từng bước và chấm vị trí c�
 
 </Callout>
 
-## Precision phụ thuộc tỷ lệ bệnh
+## 4. Cú sốc Tỷ lệ bệnh (Base-Rate Trap): Khi mô hình "xịn" báo nhầm một nửa số ca!
 
-Recall và specificity là tính chất của bộ phân loại. **Precision thì phụ thuộc thêm tỷ lệ dương tính $\pi$ của quần thể**, theo công thức Bayes:
+Đây là điều khiến rất nhiều kỹ sư và cả bác sĩ mới vào nghề giật mình. **Recall (TPR)** và **Specificity** là đặc tính nội tại của mô hình — chúng không đổi dù bạn đem đi test ở đâu.
+
+Ngược lại, **Precision lại phụ thuộc cực mạnh vào tỷ lệ dương tính $\pi$ của quần thể** (tỷ lệ mắc bệnh, hay tỷ lệ gian lận thực tế). Trên tập kiểm tra Breast Cancer, tỷ lệ ác tính là **37%**, nên ở ngưỡng 0,5 ta có Precision rực rỡ **98,4%**.
+
+Bây giờ, giữ nguyên đúng mô hình đó (độ nhạy **93,8%**, độ đặc hiệu **99,1%**, tức FPR chỉ 0,9%), nhưng đem đi sàng lọc đại trà trong cộng đồng nơi chỉ có **1%** người mắc bệnh ($\pi = 0{,}01$). Hãy nhẩm nhanh trên 10.000 người:
+- Có 100 người bệnh thật $\rightarrow$ máy bắt đúng khoảng **94 ca** (TP).
+- Có 9.900 người khỏe mạnh $\rightarrow$ với tỷ lệ báo nhầm dù chỉ 0,9%, máy vẫn báo nhầm khoảng **89 ca** (FP)!
+
+Kết quả gây choáng: Precision rơi thẳng từ **98,4%** xuống chỉ còn khoảng **50%** — **một nửa số người bị báo dương tính thực ra hoàn toàn khỏe mạnh!** Đó chính là lý do mọi xét nghiệm sàng lọc nhanh ngoài đời thực luôn bắt buộc có một bước xét nghiệm khẳng định thứ hai.
+
+<MathFold
+  title="Công thức Bayes lý giải vì sao Precision sụp đổ khi lớp dương hiếm"
+  hint="Biểu diễn Precision theo TPR, FPR và tỷ lệ dương tính nền π"
+>
+
+Áp dụng trực tiếp định lý Bayes cho xác suất $P(\text{bệnh thật} \mid \text{máy báo dương tính})$:
 
 $$
 \text{precision} = \frac{\text{TPR} \cdot \pi}{\text{TPR} \cdot \pi + \text{FPR} \cdot (1 - \pi)}
 $$
 
-Tập kiểm tra có 37% ca ác tính, nên ở ngưỡng 0,5 precision là 98,4%. Giữ nguyên độ nhạy 93,8% và độ đặc hiệu 99,1%, nhưng áp vào một nhóm sàng lọc chỉ có **1%** người bệnh: precision còn khoảng **50%**. Một nửa số người bị báo dương tính thật ra không bệnh. Đây là lý do xét nghiệm sàng lọc luôn cần một bước xác nhận.
+Khi $\pi$ rất nhỏ (ví dụ $0{,}01$ hay $0{,}001$), thừa số $(1 - \pi) \approx 1$ nhân với $\text{FPR}$ trở thành con số khổng lồ ngang ngửa — thậm chí áp đảo — tử số $\text{TPR} \cdot \pi$. Dù $\text{FPR}$ nhỏ tới dưới 1%, mẫu số vẫn phình to làm Precision sụt mạnh.
 
-Với lớp hiếm, **đường precision–recall** (và average precision) phản ánh thực tế tốt hơn ROC, vì ROC có thể trông rất đẹp trong khi precision thì tệ.
+</MathFold>
+
+<CompareGrid
+  leftBadge="Đường cong ROC · TPR vs FPR"
+  leftTitle="Bất biến theo tỷ lệ lớp — dễ tạo ảo giác đẹp với lớp hiếm"
+  leftItems={[
+    'Không phụ thuộc tỷ lệ dương tính <code>π</code>: tuyệt vời để so sánh năng lực xếp hạng giữa các mô hình.',
+    'Khi lớp dương rất hiếm (ví dụ gian lận 0,1%), hàng nghìn báo động giả (FP) vẫn bị chia cho mẫu số âm tính khổng lồ (TN), khiến <strong>FPR nhìn vẫn rất nhỏ</strong>.',
+    'Có thể khoe <strong>ROC-AUC = 0,99</strong> rực rỡ trong khi đội vận hành đang ngộp thở trong bão báo động giả!',
+  ]}
+  rightBadge="Đường cong Precision–Recall · PR-AUC"
+  rightTitle="Phản ánh trực diện nỗi đau thực tế khi lớp dương hiếm"
+  rightItems={[
+    'So sánh trực tiếp <strong>TP với FP</strong>, hoàn toàn không để số lượng TN khổng lồ làm loãng bức tranh.',
+    'Khi tỷ lệ bệnh <code>π</code> tụt xuống, đường PR và <strong>Average Precision</strong> (trên tập test là <strong>0,988</strong>) lập tức phản ánh trung thực mức độ báo nhầm.',
+    'Là tiêu chuẩn vàng (theo Saito &amp; Rehmsmeier, 2015) cho phát hiện gian lận, an ninh mạng và sàng lọc bệnh hiếm.',
+  ]}
+  verdict="Nếu hai lớp khá cân bằng, ROC-AUC là người bạn tuyệt vời. Ngay khi lớp dương hiếm (dưới vài phần trăm), hãy luôn đặt đường Precision–Recall lên màn hình đầu tiên!"
+/>
 
 <Callout type="try">
 
@@ -104,7 +212,9 @@ Chương **Tỷ lệ bệnh** vẽ đường precision–recall (average precisi
 
 </Callout>
 
-## Chọn chỉ số nào?
+## 5. Bản đồ chọn chỉ số khi đưa mô hình ra Production
+
+Không có một con số duy nhất thống trị mọi bài toán phân loại. Trước khi viết hàm đánh giá (evaluation script), Senior luôn đối chiếu mục tiêu nghiệp vụ với bảng chọn nhanh dưới đây:
 
 | Tình huống | Chỉ số nên xem |
 | --- | --- |
@@ -114,6 +224,33 @@ Chương **Tỷ lệ bệnh** vẽ đường precision–recall (average precisi
 | So sánh mô hình, chưa chọn ngưỡng | ROC-AUC; PR-AUC nếu lớp dương hiếm |
 | Cần xác suất đáng tin (định giá rủi ro) | thêm độ hiệu chỉnh (calibration), log loss, Brier score |
 | Nhiều lớp | precision/recall theo từng lớp, macro hoặc weighted F1, ma trận nhầm lẫn đầy đủ |
+
+<Callout type="warstory" title="Chuyện thực chiến: Đừng bao giờ chốt model chỉ bằng F1 mặc định ở ngưỡng 0,5!">
+
+Một lỗi rất phổ biến khi làm bài toán mất cân bằng (như dự đoán khách hàng rời bỏ hay phát hiện giao dịch lừa đảo): team train xong model, chạy `classification_report` với ngưỡng cứng `0.5`, thấy Recall chỉ đạt 20% rồi kết luận vội *"model không học được, cần đổi sang kiến trúc nặng hơn"*.
+
+Thực ra rất nhiều lần model có **ROC-AUC = 0,92** (xếp hạng cực tốt!), chỉ là vì lớp dương hiếm nên xác suất đầu ra phân bố quanh `0,05–0,25`! Chỉ cần kiểm tra phân bố điểm và hạ ngưỡng xuống mức khớp chi phí kinh doanh (hoặc kiểm tra PR-AUC trước), hiệu năng hệ thống tăng vọt ngay mà không tốn thêm đồng GPU nào.
+
+</Callout>
+
+<QuizCheck
+  question="Bạn triển khai một bộ lọc gian lận thẻ tín dụng có Recall = 95% và Specificity = 99% (FPR = 1%). Trong dữ liệu test cân bằng 50/50, mô hình trông gần như hoàn hảo. Khi đưa ra thực tế nơi tỷ lệ giao dịch gian lận chỉ là 0,1% (1 trong 1.000 giao dịch), điều gì sẽ xảy ra với Precision?"
+  options={[
+    {
+      label: 'Precision vẫn giữ nguyên khoảng 99%, vì Recall và Specificity của mô hình không hề thay đổi.',
+      feedback: 'Cạm bẫy kinh điển! Recall và Specificity không phụ thuộc tỷ lệ nền π, nhưng Precision thì có. Hãy tính số báo động giả trên 999 giao dịch sạch mỗi 1.000 lượt!',
+    },
+    {
+      label: 'Precision sụt xuống dưới 10% (khoảng 8,7%): cứ 10 giao dịch bị chặn thì hơn 9 giao dịch là khách hàng thật bị khóa thẻ oan.',
+      correct: true,
+      feedback: 'Chuẩn xác tuyệt đối! Trong 10.000 giao dịch có 10 ca gian lận (bắt đúng ~9,5 ca) và 9.990 ca sạch (báo nhầm 1% ≈ 100 ca). Precision = 9,5 / (9,5 + 100) ≈ 8,7% — đây là lý do hệ thống gian lận luôn cần FPR siêu nhỏ và tầng xác minh OTP!',
+    },
+    {
+      label: 'ROC-AUC của mô hình cũng sẽ tự tụt từ 0,99 xuống dưới 0,50 khi đưa ra thực tế.',
+      feedback: 'Không đâu! Đường ROC và ROC-AUC chỉ dựa trên TPR và FPR nên bất biến với tỷ lệ nền π. Chính vì ROC-AUC vẫn đẹp long lanh mà người mới hay bị đánh lừa khi lớp dương quá hiếm.',
+    },
+  ]}
+/>
 
 ## Ghi nhớ
 

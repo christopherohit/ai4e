@@ -11,40 +11,92 @@ date: 2026-10-28
 ---
 
 import Callout from '../../../../components/Callout.astro';
+import KeyTerm from '../../../../components/KeyTerm.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import Figure from '../../../../components/Figure.astro';
+import figHero from '../../../../assets/figures/editorial/instag-fewshot-adaptation.svg';
 
-[Bài InsTaG phần 1](/du-an/instag/) cho xem mô hình đã huấn luyện thật: render, alpha của từng nhánh, vector chuyển động của từng Gaussian. Bài này giải thích **vì sao** InsTaG được thiết kế như vậy, từng bước một, mỗi bước kèm một chương hoạt cảnh. Nên đọc [SyncTalk từng bước](/du-an/synctalk-tung-buoc/) trước: hai hệ thống giải cùng một bài toán, và InsTaG được hiểu rõ nhất khi so với SyncTalk.
+<StoryHook
+  level="Trung cấp"
+  question="Vì sao chỉ thêm dữ liệu cho một mô hình học từ đầu trong 10 giây vẫn không giúp nó đọc được âm mới, còn InsTaG lại rút dữ liệu xuống ít hơn SyncTalk tới 29 lần?"
+  takeaways={[
+    'Một đoạn clip 10 giây không chỉ ít ảnh mà còn <strong>thiếu dải âm vị</strong> — mô hình học từ đầu ngoại suy cực tệ ngoài vùng đã thấy (sai số 0,41–0,66), trong khi <strong>Motion Prior + căn chỉnh</strong> giảm sai số xuống chỉ <strong>0,026–0,056</strong>.',
+    'InsTaG kết hợp <strong>3D Gaussian Splatting</strong> (10 546 hạt mặt + 858 hạt khoang miệng) với <strong>Face–Mouth Hook</strong> kéo độ lệch giữa môi và khoang miệng từ <strong>0,168</strong> xuống <strong>0,015</strong>.',
+    'Đối chiếu thật trên cùng người (Obama): với chỉ <strong>250 frame (10 giây)</strong> thay vì 7 272 frame của SyncTalk, InsTaG vẫn đạt <strong>PSNR 33,63 dB</strong> và <strong>LMD 2,93</strong> (chỉ chênh 1,9 dB PSNR và 0,2 LMD).',
+  ]}
+  analogy="Học một nhân vật từ đầu trên 10 giây video giống như cố đoán cả bảng chữ cái tiếng Việt khi chỉ được nghe đúng một câu chào; InsTaG mượn sẵn bộ phát âm chung của 5 người khác rồi dùng 10 giây đó để đo đúng cỡ miệng và giọng điệu của nhân vật mới."
+/>
 
-## Câu hỏi InsTaG trả lời
+> [Bài InsTaG phần 1](/du-an/instag/) trưng bày mô hình huấn luyện thật (render, alpha từng nhánh, vector chuyển động từng hạt Gaussian). Bài này bóc tách **vì sao** InsTaG được thiết kế theo 5 bước như vậy, kèm hoạt cảnh tương tác cho từng chương — bạn nên đọc [SyncTalk từng bước](/du-an/synctalk-tung-buoc/) trước để thấy rõ cú nhảy vọt giữa hai thế hệ.
 
-SyncTalk cần **vài phút** video của người cần dựng (mô hình ở phần 1 học từ 7 272 frame, gần 5 phút) và học từ đầu cho mỗi người. Muốn dựng nhân vật cho một người mới chỉ có **vài giây** video thì sao?
+## 1. Câu hỏi cốt lõi: Khi bạn chỉ có 10 giây thay vì 5 phút video
 
-Vấn đề không chỉ là ít ảnh. Một video 10 giây **không chứa mọi âm**: có thể không có âm “o” tròn môi, không có lúc cười to, chỉ vài góc đầu. Học từ đầu, mô hình khớp được những gì nó thấy nhưng đoán bừa với âm thanh mới.
+SyncTalk huấn luyện trên video Obama cần tới **7 272 frame** — gần **5 phút** nói liên tục — và phải bắt đầu lại từ trang giấy trắng cho mỗi nhân vật mới. Giờ hãy thu hẹp dữ liệu của người mới xuống đúng **10 giây** (hay thậm chí **5 giây** như trong thiết lập cực ngắn của paper CVPR 2025).
 
-Ý tưởng của InsTaG: **cách miệng chuyển động khi nói phần lớn giống nhau giữa người với người**. Học phần chung đó một lần trên video của nhiều người (huấn luyện trước), rồi với người mới chỉ cần học **ngoại hình** và **căn chỉnh** phần chung cho khớp khuôn mặt mới.
+Điểm nghẽn ở đây **không chỉ là thiếu số lượng ảnh**. Một đoạn video 10 giây đơn giản là *không kịp chứa đủ mọi âm vị*: có thể nhân vật chưa từng đọc âm `"o"` tròn môi, chưa một lần cười rộng hay chỉ quay đầu trong một góc hẹp. Một mô hình học từ đầu sẽ uốn lượn vừa khít vài điểm đã thấy rồi đoán bừa hoàn toàn trên các âm thanh mới.
 
-| | SyncTalk | InsTaG |
-| --- | --- | --- |
-| Biểu diễn 3D | NeRF, tri-plane hash | 3D Gaussian Splatting |
-| Render | lấy mẫu dọc tia | xếp lớp các vết Gaussian đã chiếu |
-| Dữ liệu của người cần dựng | vài phút | vài giây (thêm prior từ người khác) |
-| Chuyển động | field có điều kiện audio cho từng người | Universal Motion Field dùng chung + căn chỉnh |
-| Vùng miệng | một field | hai nhánh mặt / khoang miệng nối bằng hook |
+Ý tưởng xoay chuyển cục diện của **InsTaG** gói gọn trong một quan sát sinh học: **cách miệng con người chuyển động khi nói phần lớn giống nhau giữa người với người**. Vì thế ta học phần chuyển động chung đó đúng một lần trên video của nhiều người khác, rồi với người mới chỉ cần học **ngoại hình** và **hai thông số căn chỉnh**!
 
-## Bước 1: Gaussian splatting tô một pixel thế nào
+<MetricStrip
+  title="Các con số kiểm chứng xuyên suốt 5 bước của InsTaG"
+  items={[
+    {
+      value: '29× ít hơn',
+      label: 'Dữ liệu nhân vật mới',
+      detail: '250 frame (10s) so với 7 272 frame (~5 phút) của SyncTalk; paper hỗ trợ từ 5 giây.',
+      accent: 'primary',
+    },
+    {
+      value: '0,66 → 0,056',
+      label: 'Sai số toàn dải ở 10 frame',
+      detail: 'Trung vị qua 101 clip ngắn: Prior + căn chỉnh vượt trội hơn 11× so với học từ đầu.',
+      accent: 'sage',
+    },
+    {
+      value: '0,168 → 0,015',
+      label: 'Sai lệch môi – khoang miệng',
+      detail: 'Face–Mouth Hook cắt hơn 11× lỗi răng lộ qua môi trong mô phỏng theo AU25 thật.',
+      accent: 'slate',
+    },
+    {
+      value: '33,63 dB',
+      label: 'PSNR thật · LMD 2,93',
+      detail: 'Trên 727 frame test Obama (LPIPS 0,027); paper 3DGS đạt tốc độ render ~82,5 FPS.',
+      accent: 'primary',
+    },
+  ]}
+  source="Mô phỏng cơ chế lab InsTaG Pipeline, số đo checkpoint Obama thật & Li và cộng sự (CVPR 2025)"
+/>
 
-Thay vì một hàm liên tục như NeRF, InsTaG biểu diễn khuôn mặt bằng **hàng nghìn Gaussian 3D**: mô hình đã huấn luyện có **10 546** Gaussian cho mặt và **858** cho khoang miệng. Mỗi Gaussian là một “đốm” có:
+<Figure
+  src={figHero}
+  alt="Sơ đồ 5 bước của InsTaG từ Giai đoạn 1 Pretraining trên 5 người (tách Universal Motion Field U và Personalized Residuals bằng cổng phạt Negative Contrast L_C) sang Giai đoạn 2 Few-Second Adaptation trên 5 đến 10 giây video (Motion Aligner chỉnh offset và scaler, Face-Mouth Hook khóa nhịp 10.546 Gaussian mặt với 858 Gaussian khoang miệng, Geometry Prior ràng buộc depth và normal, đạt PSNR 33,63 dB và LMD 2,93 trên 727 frame test)."
+  label="HÌNH 01 · BẢN ĐỒ TỪNG BƯỚC CỦA INSTAG TỪ HỌC PRIOR ĐẾN THÍCH NGHI 10 GIÂY"
+  caption="Theo dõi từng khối trên sơ đồ tương ứng các chương bên dưới: (Bước 1) Biểu diễn khuôn mặt bằng 10.546 Gaussian mặt + 858 Gaussian khoang miệng thay cho lưới tia NeRF; (Bước 2 — khung trái) Huấn luyện trước trên 5 người và dùng Negative Contrast đẩy chuyển động chung vào trường U, rồi chuyển sang khung phải để Motion Aligner chỉnh vị trí (Δμ_A) và biên độ (τ_A); (Bước 3–4 — hộp xanh lá giữa) Face-Mouth Hook truyền biên độ mở môi φ từ nhánh mặt sang kéo nhánh miệng; (Bước 5 — hàng dưới) Geometry Prior (Depth + Normal) giữ hình khối 3D vững vàng, mang lại PSNR 33,63 dB và LMD 2,93 chỉ với 250 frame."
+/>
+
+## 2. Bước 1: Gaussian Splatting tô pixel như thế nào — và làm sao mặt cử động?
+
+Thay vì bắn tia và hỏi mạng neural hàng chục lần dọc mỗi pixel như NeRF, InsTaG đắp khuôn mặt từ **hàng nghìn đốm màu 3D (Gaussian)**: mô hình huấn luyện thật trên Obama gồm đúng **10 546 Gaussian cho mặt** và **858 Gaussian cho khoang miệng**. Mỗi đốm lưu 5 thuộc tính gọn gàng: tâm $\boldsymbol{\mu}$, kích thước ba trục $\mathbf{s}$, góc xoay $\mathbf{q}$ (quaternion), độ đục $\alpha$ và hệ số màu $\mathbf{f}$ (spherical harmonics đổi sắc nhẹ theo góc nhìn).
+
+Để render một khung hình mới, bộ rasterizer chỉ làm đúng ba thao tác cực nhanh trên GPU: (1) **chiếu** từng đốm 3D thành một vết elip mờ 2D trên màn hình, (2) **sắp xếp** các vết theo chiều sâu từ gần tới xa, và (3) **tô xếp lớp** từng pixel sao cho vết gần che bớt phần ánh sáng lọt tới các vết phía sau (xem chi tiết ở [bài 3DGS](/kien-thuc/gaussian-splatting/)). Công thức cộng màu giống hệt NeRF, nhưng bỏ hoàn toàn bước hỏi mạng dọc tia nên đạt tốc độ thời gian thực mượt mà.
+
+Để khuôn mặt biết nói thay vì đứng yên như tượng sáp, InsTaG gắn thêm một **Motion Field**: với từng hạt Gaussian, một MLP nhỏ đọc mã hóa Tri-plane Hash tại vị trí của hạt nối với âm thanh $\mathbf{a}$ và biểu cảm mắt–mày $\mathbf{e}$, rồi trả về lượng dịch chuyển tâm, kích thước và góc xoay ($\Delta\boldsymbol{\mu}, \Delta\mathbf{s}, \Delta\mathbf{q}$) cho từng frame (còn màu sắc và độ đục giữ nguyên).
+
+<MathFold
+  title="Mở công thức Bước 1: Chiếu Gaussian 2D, tô xếp lớp pixel & Motion Field"
+  hint="Xem phép chiếu hiệp phương sai Σ', công thức cộng màu α-blending giống hệt NeRF và mạng biến dạng δ"
+>
+
+**1. Chiếu và tô xếp lớp 3D Gaussian Splatting:** Hiệp phương sai 3D $\Sigma = R S S^\top R^\top$ chiếu lên mặt phẳng ảnh thành $\Sigma' = J W \Sigma W^\top J^\top$. Với $\mathbf{d}$ là khoảng cách từ pixel đến tâm vết elip:
 
 $$
 \theta = \{\boldsymbol{\mu}, \mathbf{s}, \mathbf{q}, \alpha, \mathbf{f}\}
 $$
-
-tâm $\boldsymbol{\mu}$, kích thước theo ba trục $\mathbf{s}$, hướng $\mathbf{q}$ (quaternion), độ đục $\alpha$ và hệ số màu $\mathbf{f}$ (spherical harmonics, màu đổi theo hướng nhìn).
-
-Render một khung hình:
-
-1. **Chiếu** mỗi Gaussian lên ảnh: hiệp phương sai 3D $\Sigma = R S S^\top R^\top$ thành hiệp phương sai 2D $\Sigma' = J W \Sigma W^\top J^\top$, tức một vết elip mờ.
-2. **Xếp** các vết theo độ sâu, gần trước xa sau.
-3. **Tô** mỗi pixel bằng cách xếp lớp: vết thứ $i$ che một phần $\alpha_i$, phần còn lại $T_i$ để lộ các vết phía sau:
 
 $$
 \alpha_i = o_i \exp\!\big(-\tfrac{1}{2}\mathbf{d}^\top \Sigma_i'^{-1}\mathbf{d}\big),
@@ -54,7 +106,14 @@ $$
 T_i = \prod_{j<i}(1-\alpha_j)
 $$
 
-với $\mathbf{d}$ là khoảng cách từ pixel tới tâm vết. Công thức cộng màu **giống hệt** volume rendering của NeRF; khác biệt là không cần đi dọc tia và hỏi mạng ở từng mẫu, chỉ cần cộng các vết đã chiếu, nên nhanh hơn nhiều (xem [bài 3DGS](/kien-thuc/gaussian-splatting/)).
+**2. Biến dạng hạt theo khung hình:**
+
+$$
+\delta = \text{MLP}\big(\mathcal{H}(\boldsymbol{\mu}) \oplus \mathbf{C}\big) = \{\Delta\boldsymbol{\mu}, \Delta\mathbf{s}, \Delta\mathbf{q}\},
+\qquad \mathbf{C} = \{\mathbf{a}, \mathbf{e}\}
+$$
+
+</MathFold>
 
 <Callout type="try">
 
@@ -62,40 +121,49 @@ Chương **Splatting** vẽ sáu Gaussian đã chiếu và một pixel di chuy�
 
 </Callout>
 
-### Làm khuôn mặt chuyển động
+## 3. Bước 2: Motion Prior — bí mật giúp 10 giây video đánh bại đường cong học từ đầu
 
-Gaussian đứng yên chỉ cho một khuôn mặt tĩnh. InsTaG thêm một **motion field**: với mỗi Gaussian, một mạng nhỏ nhận vị trí của nó cùng đặc trưng âm thanh $\mathbf{a}$ và biểu cảm vùng trên $\mathbf{e}$, rồi trả về độ biến dạng:
+Đây là trái tim thiết kế của InsTaG. Để nhìn thấy trực quan mà không bị rối bởi hàng triệu chiều, chương 2 thu bài toán về một trục 1 chiều: trục ngang là mức độ mở miệng của âm thanh, trục dọc là độ mở môi thật sự.
 
-$$
-\delta = \text{MLP}\big(\mathcal{H}(\boldsymbol{\mu}) \oplus \mathbf{C}\big) = \{\Delta\boldsymbol{\mu}, \Delta\mathbf{s}, \Delta\mathbf{q}\},
-\qquad \mathbf{C} = \{\mathbf{a}, \mathbf{e}\}
-$$
+1. **Huấn luyện trước không định danh (Identity-Free Pre-training):** Năm người khác nhau có cùng dáng đường cong chuyển động miệng nhưng lệch nhau đôi chút về vị trí và biên độ. InsTaG chia thành **Universal Motion Field** $\mathcal{U}$ dùng chung cộng một **Personalized Field** nhỏ cho từng người, đồng thời đặt **Loss tương phản âm** ($\mathcal{L}_C$) phạt khi phần riêng của hai người chỉ cùng hướng — ép toàn bộ quy luật chung chạy vào $\mathcal{U}$.
+2. **Thích nghi có căn chỉnh (Motion-Aligned Adaptation):** Khi gặp nhân vật mới chỉ có vài giây clip, **Motion Aligner** không học lại hình dáng đường cong mà chỉ tinh chỉnh hai thứ: **độ lệch tọa độ** $\Delta\boldsymbol{\mu}_A$ (*hỏi prior ở đâu*) và **hệ số từng trục** $\boldsymbol{\tau}_A$ (*chuyển động lớn bao nhiêu*). Ví dụ prior trả $(0;\ 0{,}02;\ 0)$ nhân hệ số $(1;\ 1{,}5;\ 1)$ sẽ thành $(0;\ 0{,}03;\ 0)$ — chuyển động dọc mạnh thêm 50%.
 
-$\mathcal{H}$ là tri-plane hash encoding (giống SyncTalk). Gaussian dời tâm, đổi kích thước và hướng theo từng frame; opacity và màu giữ nguyên.
+Chạy thí nghiệm trên **101 đoạn clip ngắn ngẫu nhiên** trong lab — đặt **Prior + căn chỉnh (chỉ 2 tham số $\delta, \tau$)** cạnh **học từ đầu (đa thức bậc 5)** — bảng trung vị sai số trên toàn dải âm thanh nói lên tất cả:
 
-## Bước 2: Prior chuyển động, vì sao 10 giây là đủ
+| Số frame của người mới | Học từ đầu (đa thức bậc 5) | Prior + căn chỉnh (2 tham số) |
+| --- | --- | --- |
+| **3 frame** | 0,59 | **0,16** |
+| **10 frame** | 0,66 | **0,056** |
+| **40 frame** | 0,49 | **0,026** |
+| **80 frame** | 0,41 | **0,029** |
 
-Đây là ý quan trọng nhất của InsTaG. Chương 2 mô phỏng nó bằng một bài toán một chiều dễ nhìn: trục ngang là một đặc trưng âm thanh (âm mở miệng tới đâu), trục dọc là độ mở miệng.
+Hãy chú ý một phát hiện cực kỳ sắc bén ở cột giữa: **học từ đầu gần như không khá lên bao nhiêu dù bạn tăng từ 10 lên 80 frame!** Lý do là vì 80 frame trong một clip ngắn vẫn chỉ tụm quanh một khoanh âm thanh chật hẹp — thêm frame trong cùng khoanh đó không dạy được gì về những âm chưa từng xuất hiện. Ngược lại, **Prior** đã mang sẵn bản đồ của toàn bộ dải âm từ 5 người khác, nên đoạn clip ngắn chỉ cần dạy *ngoại hình* và *độ lệch căn chỉnh*.
 
-**Huấn luyện trước không định danh (identity-free pre-training).** Năm người khác nhau có cùng dáng đường cong nhưng biên độ và độ lệch khác nhau. InsTaG học trên video của nhiều người cùng lúc với hai phần:
+<Callout type="analogy" title="Hình dung đời thường: Khớp lại thước đo thay vì vẽ lại bản đồ">
 
-- **Universal Motion Field** $\mathcal{U}$ dùng chung cho mọi người: học phần chuyển động chung.
-- **Personalized Field** nhỏ cho từng người $i$: học phần riêng.
+Nếu bạn đã có sẵn bản đồ địa hình chuẩn của một ngọn núi (Universal Motion Prior), bạn chỉ cần cắm 3 mốc GPS của người mới để dịch đúng tọa độ ($\Delta\boldsymbol{\mu}_A$) và chỉnh đúng tỷ lệ bản đồ ($\boldsymbol{\tau}_A$). Còn học từ đầu giống như chỉ đi bộ quanh 10 mét chân núi rồi cố tự suy đoán hình dạng đỉnh núi ở tít phía xa!
+
+</Callout>
+
+<MathFold
+  title="Mở công thức Bước 2: Negative Contrast Loss & Motion Aligner"
+  hint="Xem cách đẩy chuyển động chung sang U và cách căn chỉnh vị trí + biên độ cho người mới"
+>
+
+**1. Tách trường chung và phạt tương phản âm khi pretraining:**
 
 $$
 \tilde{\theta}^i = \theta^i + \delta_U + \delta_P^i,
 \qquad \delta_U = \mathcal{U}(\boldsymbol{\mu}, \mathbf{C})
 $$
 
-Nguy cơ: phần riêng của mỗi người có thể học luôn cả phần chung, khiến $\mathcal{U}$ học được rất ít. **Loss tương phản âm** (negative contrast) phạt khi phần riêng của hai người cùng hướng:
-
 $$
 \mathcal{L}_C = \max\big(0,\ \Delta\boldsymbol{\mu}_P^i \cdot \Delta\boldsymbol{\mu}_P^j\big),\quad i \ne j
 $$
 
-Phần nào giống nhau giữa mọi người bị đẩy sang $\mathcal{U}$. Ví dụ: $\Delta\mu^i = (1, 0, 0)$, $\Delta\mu^j = (0{,}5, 0, 0)$ cho loss 0,5; nếu $\Delta\mu^j = (-0{,}5, 0, 0)$ thì loss bằng 0.
+Ví dụ: $\Delta\mu^i = (1, 0, 0)$ và $\Delta\mu^j = (0{,}5, 0, 0)$ tạo loss $0{,}5$; nếu $\Delta\mu^j = (-0{,}5, 0, 0)$ thì loss bằng $0$.
 
-**Thích nghi có căn chỉnh (motion-aligned adaptation).** Người mới có khuôn mặt to nhỏ khác, môi ở chỗ khác, nói mạnh nhẹ khác. Hỏi $\mathcal{U}$ đúng tọa độ cũ chưa chắc trúng vùng môi của người mới. **Motion Aligner** học hai thứ:
+**2. Motion Aligner khi thích nghi cho người mới:**
 
 $$
 \Delta\boldsymbol{\mu} = \mathcal{U}(\boldsymbol{\mu} + \Delta\boldsymbol{\mu}_A, \mathbf{C}),
@@ -103,21 +171,7 @@ $$
 \Delta\boldsymbol{\mu}' = \Delta\boldsymbol{\mu} \odot \boldsymbol{\tau}_A
 $$
 
-- **độ lệch tọa độ** $\Delta\boldsymbol{\mu}_A$: hỏi prior **ở đâu**;
-- **hệ số** $\boldsymbol{\tau}_A$ (theo từng trục): chuyển động **lớn bao nhiêu**.
-
-Ví dụ: prior trả về $(0;\ 0{,}02;\ 0)$, hệ số $(1;\ 1{,}5;\ 1)$ thì chuyển động cuối là $(0;\ 0{,}03;\ 0)$: theo chiều dọc mạnh hơn 50%.
-
-Trong mô phỏng, prior + căn chỉnh chỉ có **hai tham số** (độ lệch $\delta$ và hệ số $\tau$), còn “học từ đầu” là một đa thức bậc 5. Trung vị sai số trên toàn dải âm thanh, qua 101 đoạn video ngắn ngẫu nhiên:
-
-| Số frame của người mới | Học từ đầu | Prior + căn chỉnh |
-| --- | --- | --- |
-| 3 | 0,59 | 0,16 |
-| 10 | 0,66 | 0,056 |
-| 40 | 0,49 | 0,026 |
-| 80 | 0,41 | 0,029 |
-
-Học từ đầu **không tốt lên nhiều khi thêm frame** vì đoạn video ngắn chỉ phủ một khoảng âm thanh: thêm frame trong cùng khoảng đó không dạy được gì về âm chưa gặp. Prior thì mang sẵn hiểu biết về cả dải, chỉ cần căn chỉnh. Đây chính là lý do InsTaG cần ít dữ liệu: **thông tin về chuyển động đến từ người khác, video ngắn chỉ cần dạy ngoại hình và độ lệch.**
+</MathFold>
 
 <Callout type="try">
 
@@ -125,25 +179,42 @@ Chương **Prior ít dữ liệu**: kéo **Số frame của người mới** t�
 
 </Callout>
 
-## Bước 3: Motion field thật làm gì?
+## 4. Bước 3, 4 & 5: Motion Field thật, Face–Mouth Hook & Ràng buộc hình học
 
-Chương 3 dùng **số đo thật** từ mô hình đã huấn luyện ở phần 1: ở 25 frame thử nghiệm, độ dịch trung bình $|\Delta\boldsymbol{\mu}|$ của nhánh mặt khoảng $10{,}6\cdot10^{-3}$ và nhánh miệng khoảng $2{,}8\cdot10^{-3}$ (đơn vị không gian chuẩn hóa của đầu). Cả hai đi cùng độ mở môi AU25 đo bằng OpenFace, tương quan khoảng **0,43** trên 25 frame.
+### Bước 3: Soi vector chuyển động thật trên 11 404 Gaussian
 
-Tương quan không gần 1 vì đây là **trung bình trên hàng nghìn Gaussian**, gồm cả trán, má, cằm, mỗi vùng chuyển động theo cách riêng; còn AU25 chỉ đo môi. Phần 1 vẽ từng vector $\Delta\boldsymbol{\mu}$: quanh môi và cằm vạch dài ra khi AU25 cao, ở trán gần như không đổi.
+Chương 3 dùng **số đo thật** trích từ checkpoint Obama ở phần 1 qua 25 frame thử nghiệm: độ dịch trung bình $|\Delta\boldsymbol{\mu}|$ của nhánh mặt đạt khoảng $10{,}6\cdot10^{-3}$ còn nhánh miệng khoảng $2{,}8\cdot10^{-3}$ (theo đơn vị không gian chuẩn hóa của đầu). Cả hai đường đi cùng nhịp với độ mở môi AU25 đo bằng OpenFace ở mức tương quan khoảng **0,43**.
 
-## Bước 4: Face–mouth hook
+Vì sao tương quan chỉ 0,43 chứ không sát 1? Vì đây là giá trị trung bình cộng trên **hàng nghìn hạt Gaussian** phủ cả trán, má và cằm (mỗi vùng chuyển động khác nhau), trong khi AU25 chỉ đo riêng khe môi. Khi quay lại [phần 1](/du-an/instag/) xem từng vector riêng lẻ, bạn sẽ thấy vạch quanh môi và cằm bật dài hẳn lên lúc AU25 cao còn vùng trán gần như đứng yên.
 
-Miệng gồm môi (ngoài) và răng, lưỡi, khoang tối (trong). InsTaG tách hai nhánh Gaussian: **mặt** (gồm môi) và **khoang miệng**. Tách ra giúp mỗi nhánh học dễ hơn, nhưng với vài giây dữ liệu, hai nhánh dễ **lệch nhịp**: môi đã khép mà răng còn lộ, hoặc môi mở mà bên trong tối đen.
+### Bước 4: Face–Mouth Hook — giữ môi ngoài và răng trong đi cùng một nhịp
 
-**Hook** nối hai nhánh: từ biến dạng của nhánh mặt, lấy biên độ
+InsTaG tách riêng nhánh **mặt (gồm môi)** và nhánh **khoang miệng (răng, lưỡi, khoang tối)** để mỗi nhánh dễ tối ưu bề mặt của mình. Nhưng với vỏn vẹn vài giây dữ liệu, hai nhánh chạy rời dễ bị "trống đánh xuôi kèn thổi ngược": môi khép rồi mà răng vẫn lộ, hoặc môi mở to nhưng bên trong tối đen.
+
+**Face–Mouth Hook** giải quyết dứt điểm bằng cách đo biên độ mở $\boldsymbol{\mu}_{dist}$ từ nhánh mặt rồi truyền thẳng làm điều kiện và hệ số co giãn $\boldsymbol{\tau}_M$ cho nhánh khoang miệng (nhánh miệng không nhận biểu cảm mắt $\mathbf{e}$ và chỉ dịch tâm hạt). Trong mô phỏng chương 4 chạy theo AU25 thật, nhánh miệng tự đoán từ âm thanh bị lệch khỏi môi tới **0,168**, còn khi gắn hook độ lệch tụt thẳng xuống **0,015** — giảm hơn **11 lần**!
+
+<Callout type="try">
+
+Chương **Face–mouth hook** đặt hai cái miệng cạnh nhau theo từng frame. Bên trái (không hook) thỉnh thoảng hiện “răng lộ qua môi” hoặc “môi mở, trong tối”; bên phải luôn khớp.
+
+</Callout>
+
+### Bước 5: Ràng buộc hình học khi thiếu góc máy
+
+Chỉ với 5–10 giây video và góc nhìn hạn chế, vô số cấu hình 3D sai lệch vẫn có thể chiếu ra đúng cùng một tấm ảnh 2D đẹp — để rồi khuôn mặt bị biến dạng ngay khi đầu quay nghiêng. InsTaG bổ sung **prior hình học** từ độ sâu $\check D$ và pháp tuyến $\check N$ ước lượng từ ảnh đơn (ràng buộc mềm hỗ trợ chứ không thay thế đo độ sâu thật), kết hợp cùng hàm loss ảnh L1 + D-SSIM quen thuộc của 3DGS.
+
+<MathFold
+  title="Mở công thức Bước 4 & 5: Face–Mouth Hook, Geometry Prior & Photometric Loss"
+  hint="Xem công thức móc nối nhánh miệng theo biên độ nhánh mặt và hai hàm mục tiêu thích nghi"
+>
+
+**1. Face–Mouth Hook:**
 
 $$
 \boldsymbol{\mu}_{dist} = \Delta\boldsymbol{\mu}_{max} - \Delta\boldsymbol{\mu}_{min},
 \qquad
 \varphi = \{\Delta\boldsymbol{\mu}_{max}, \Delta\boldsymbol{\mu}_{min}, \boldsymbol{\mu}_{dist}\}
 $$
-
-rồi nhánh miệng dùng nó vừa làm điều kiện, vừa để co giãn chuyển động của mình:
 
 $$
 \Delta\boldsymbol{\mu}^M = \mathcal{U}^M(\boldsymbol{\mu}, \{\mathbf{a}, \varphi\}),
@@ -153,46 +224,54 @@ $$
 \boldsymbol{\tau}_M = \text{MLP}\big(\mathcal{H}^M(\boldsymbol{\mu}) \oplus \boldsymbol{\mu}_{dist}\big)
 $$
 
-Môi mở bao nhiêu thì bên trong mở bấy nhiêu. Nhánh miệng không nhận biểu cảm vùng trên $\mathbf{e}$ và chỉ dời tâm, không đổi kích thước hay hướng.
-
-Trong mô phỏng ở chương 4, nhánh mặt chuyển động theo AU25 thật; nhánh miệng tự đoán từ âm thanh lệch với môi **0,168**, có hook còn **0,015**.
-
-<Callout type="try">
-
-Chương **Face–mouth hook** đặt hai cái miệng cạnh nhau theo từng frame. Bên trái (không hook) thỉnh thoảng hiện “răng lộ qua môi” hoặc “môi mở, trong tối”; bên phải luôn khớp.
-
-</Callout>
-
-## Bước 5: Ràng buộc hình học khi dữ liệu ít
-
-Với vài giây video và ít góc nhìn, nhiều hình dạng 3D khác nhau cho ra cùng ảnh: mô hình có thể “vẽ” đúng ảnh lên một hình học sai, rồi vỡ khi đầu quay. InsTaG thêm **prior hình học** từ mô hình ước lượng độ sâu và pháp tuyến một ảnh ($\check D$, $\check N$):
+**2. Geometry Prior ($\mathcal{L}_D$ không phụ thuộc tỷ lệ) & Loss ảnh L1 + D-SSIM:**
 
 $$
 \mathcal{L}_{Geo} = \lambda_D\,\mathcal{L}_D(D, \check D) + \lambda_N \sum_{i,j}\big(1 - N_{i,j}\cdot \check N_{i,j}\big)
 $$
 
-$\mathcal{L}_D$ là loss độ sâu **không phụ thuộc tỷ lệ** (độ sâu ước lượng từ một ảnh không biết tỷ lệ thật); hạng pháp tuyến bằng 0 khi hai pháp tuyến cùng hướng, bằng 2 khi ngược hướng. Đây là ràng buộc mềm từ một mô hình ước lượng, không phải độ sâu đo thật.
-
-Ảnh được giám sát bằng L1 cộng D-SSIM như 3DGS gốc:
-
 $$
 \mathcal{L}_I = (1-\lambda)\,\|I - I_{GT}\|_1 + \lambda\,\mathcal{L}_{D\text{-}SSIM}(I, I_{GT})
 $$
 
-## Kết quả thật
+Hạng pháp tuyến bằng $0$ khi hai vector pháp tuyến cùng hướng và bằng $2$ khi ngược hướng hoàn toàn.
 
-Cả hai mô hình được huấn luyện bằng code gốc trên cùng người (Obama), đo trên cùng đoạn thử nghiệm chưa thấy khi huấn luyện:
+</MathFold>
 
-| | SyncTalk | InsTaG |
+## 5. Đối đầu trực tiếp: InsTaG 10 giây vs SyncTalk 5 phút trên cùng nhân vật
+
+Cả hai hệ thống đều được huấn luyện bằng mã nguồn chính thức trên cùng một nhân vật (Obama) và đánh giá trên cùng phân đoạn kiểm thử hoàn toàn chưa từng thấy lúc huấn luyện:
+
+| Tiêu chí so sánh | SyncTalk (NeRF) | InsTaG (3DGS + Prior) |
 | --- | --- | --- |
-| Frame của người cần dựng | 7 272 (gần 5 phút) | **250 (10 giây)** |
-| Huấn luyện trước | không (AVE huấn luyện trước trên LRS2) | 5 người khác (30k vòng mặt + 30k vòng miệng) |
+| Biểu diễn 3D | NeRF, tri-plane hash | 3D Gaussian Splatting (10 546 mặt + 858 miệng) |
+| Cơ chế render | Lấy mẫu dọc tia sáng | Xếp lớp các vết Gaussian đã chiếu |
+| Chuyển động | Field điều kiện audio học riêng từng người | Universal Motion Field dùng chung + căn chỉnh |
+| Vùng miệng | Một trường chung | Hai nhánh mặt / khoang miệng nối bằng hook |
+| **Frame của người cần dựng** | 7 272 (gần 5 phút) | **250 (10 giây — ít hơn 29×)** |
+| **Huấn luyện trước** | Không (chỉ AVE trên LRS2) | 5 người khác (30k vòng mặt + 30k vòng miệng) |
 | Frame thử nghiệm | 728 | 727 |
-| PSNR ↑ | 35,49 dB | 33,63 dB |
-| LPIPS ↓ | 0,018 | 0,027 |
-| LMD môi ↓ | 2,73 | 2,93 |
+| **PSNR** ↑ | **35,49 dB** | 33,63 dB |
+| **LPIPS** ↓ | **0,018** | 0,027 |
+| **LMD môi** ↓ | **2,73** | 2,93 |
 
-Với ít hơn **29 lần** dữ liệu của người cần dựng, InsTaG kém SyncTalk một chút về độ nét (PSNR thấp hơn 1,9 dB) và độ khớp môi (LMD cao hơn 0,2). Hai hệ thống khác cả biểu diễn lẫn cách học, nên đây là so sánh hai hệ thống hoàn chỉnh, không tách riêng được ảnh hưởng của dữ liệu.
+<CompareGrid
+  leftBadge="SyncTalk · Dữ liệu dài, độ sắc nét tối đa"
+  leftTitle="7 272 frame (~5 phút) → PSNR 35,49 dB"
+  leftItems={[
+    'Chiếm ưu thế nhẹ về độ nét từng pixel (hơn <strong>1,9 dB PSNR</strong>) và khớp landmark môi (<strong>2,73</strong> so với 2,93).',
+    'Không cần bộ video nhiều người để pretrain motion prior ngoài bộ mã hóa AVE.',
+    'Đòi hỏi quay video dài vài phút cho mỗi nhân vật mới và render bằng ray marching NeRF.',
+  ]}
+  rightBadge="InsTaG · Ít dữ liệu 29×, sẵn sàng thời gian thực"
+  rightTitle="250 frame (10 giây) → PSNR 33,63 dB"
+  rightItems={[
+    'Giảm dữ liệu của nhân vật mục tiêu xuống <strong>29 lần</strong> (và paper gốc còn chứng minh khả thi từ <strong>5 giây</strong>, ~13 phút adapt).',
+    'Chất lượng chỉ lùi nhẹ so với mô hình 5 phút nhờ thừa hưởng Universal Motion Field từ 5 người khác.',
+    'Rasterize 3D Gaussian cực nhanh (paper ghi nhận <strong>~82,5 FPS</strong>), lý tưởng cho ứng dụng tương tác thời gian thực.',
+  ]}
+  verdict="Lưu ý trung thực: SyncTalk và InsTaG khác cả biểu diễn 3D lẫn chiến lược huấn luyện nên đây là so sánh hai hệ thống hoàn chỉnh, không tách riêng thuần túy ảnh hưởng của số lượng frame."
+/>
 
 <Callout type="try">
 
@@ -200,22 +279,43 @@ Chương **Kết quả thật** vẽ ba biểu đồ: số frame của người 
 
 </Callout>
 
-## Dùng thực tế cần gì
+<Callout type="warstory" title="Chuyện thực chiến: Checklist 4 điều bắt buộc nếu đưa InsTaG vào dự án thật">
 
-- **Dữ liệu huấn luyện trước:** video vài người nói chuyện, đã tiền xử lý đầy đủ (frame 25 fps, đặc trưng audio, pose camera, OpenFace AU, face parsing, mặt nạ răng).
-- **Video người mới:** 5 đến 10 giây, một người, mặt rõ, cùng tiền xử lý. Lệch chỉ số ảnh–audio ở đây vẫn làm hỏng kết quả; prior tốt không sửa được dữ liệu sai.
-- Prior không phải phép màu: góc đầu, ánh sáng, kiểu tóc quá khác dữ liệu huấn luyện trước vẫn làm chất lượng giảm.
-- Gaussian render nhanh, phù hợp chạy thời gian thực hơn NeRF.
+1. **Chuẩn bị bộ Pretrain sạch:** Cần video vài người nói chuyện đã tiền xử lý đồng bộ toàn diện (frame 25 fps, đặc trưng audio, pose camera, OpenFace AU, face parsing và mặt nạ răng).
+2. **Quay clip người mới đúng chuẩn 5–10 giây:** Một nhân vật duy nhất, mặt rõ ánh sáng đều, chạy đúng quy trình tiền xử lý như tập pretrain. Lệch chỉ số ảnh–audio ở đây vẫn phá hỏng kết quả — prior giỏi đến mấy cũng không sửa nổi dữ liệu sai nhịp!
+3. **Chấp nhận giới hạn phân bố của Prior:** Góc quay đầu quá gắt, ánh sáng khắc nghiệt hoặc kiểu tóc quá khác biệt so với nhóm người pretrain vẫn làm chất lượng tụt giảm.
+4. **Khai thác lợi thế tốc độ của 3DGS:** Nếu sản phẩm cần phản hồi trực tiếp thời gian thực cho nhiều nhân vật mới onboarding liên tục chỉ bằng vài giây tự quay, kiến trúc 3DGS + Motion Prior là lựa chọn vượt trội về cả chi phí dữ liệu lẫn FPS.
+
+</Callout>
+
+<QuizCheck
+  question="Trong thí nghiệm 1D ở Bước 2 (101 đoạn clip ngắn), vì sao khi tăng số lượng frame của người mới từ 10 lên 80 frame, mô hình học từ đầu vẫn có sai số cao tới 0,41 trên toàn dải âm thanh?"
+  options={[
+    {
+      label: 'Vì đa thức bậc 5 có quá ít tham số nên bị underfitting ngay trên các frame đã học.',
+      feedback: 'Ngược lại, đa thức bậc 5 thừa sức uốn vừa khít các điểm trong vùng sáng — vấn đề nằm ở những gì KHÔNG xuất hiện trong đoạn clip ngắn.',
+    },
+    {
+      label: 'Vì 80 frame trong một clip ngắn vẫn chỉ phủ một khoanh âm thanh chật hẹp, nên tăng thêm frame trong cùng khoanh không cung cấp thông tin gì về các âm chưa gặp ở ngoài khoanh đó.',
+      correct: true,
+      feedback: 'Chính xác tuyệt đối! Đó là lý do InsTaG phải học sẵn Universal Motion Field từ nhiều người khác để mang hiểu biết về toàn dải âm vị, còn clip ngắn của người mới chỉ cần gánh ngoại hình và 2 thông số căn chỉnh.',
+    },
+    {
+      label: 'Vì 80 frame quá nhiều đối với 3D Gaussian Splatting nên làm tràn bộ nhớ VRAM.',
+      feedback: '80 frame mới chỉ hơn 3 giây video ở 25 fps, rất nhỏ về bộ nhớ; nguyên nhân thực sự là bài toán thiếu phủ sóng âm vị (extrapolation).',
+    },
+  ]}
+/>
 
 ## Ghi nhớ
 
 <Callout type="key">
 
-- InsTaG = 3D Gaussian Splatting + motion field có điều kiện audio + prior chuyển động học từ nhiều người + căn chỉnh cho người mới.
-- Gaussian splatting tô pixel bằng cùng công thức $\sum T_i\alpha_i c_i$ như NeRF, nhưng cộng các vết đã chiếu thay vì đi dọc tia.
-- Video ngắn không chứa mọi âm; học từ đầu đoán bừa ngoài khoảng đã thấy. Prior mang hiểu biết chung, video ngắn chỉ cần dạy ngoại hình và độ lệch (Motion Aligner: hỏi ở đâu, lớn bao nhiêu).
-- Loss tương phản âm đẩy phần chung về Universal Motion Field; face–mouth hook giữ môi và khoang miệng cùng nhịp.
-- Thật: 250 frame cho PSNR 33,63 dB, LMD 2,93 so với SyncTalk 7 272 frame 35,49 dB, 2,73.
+- **InsTaG** = 3D Gaussian Splatting + motion field điều kiện theo audio/biểu cảm + **Universal Motion Prior** học từ nhiều người + **Motion Aligner** căn chỉnh cho người mới.
+- Gaussian splatting tô pixel bằng cùng công thức $\sum T_i\alpha_i \mathbf{c}_i$ như NeRF, nhưng cộng các vết elip đã chiếu thay vì bắn tia hỏi mạng ở từng mẫu.
+- Clip ngắn thiếu phủ sóng âm vị nên học từ đầu đoán bừa ngoài vùng thấy; Motion Prior mang sẵn tri thức chung, clip 5–10 giây chỉ cần dạy ngoại hình và hai phép chỉnh (**hỏi ở đâu** $\Delta\boldsymbol{\mu}_A$, **lớn bao nhiêu** $\boldsymbol{\tau}_A$).
+- **Loss tương phản âm** đẩy phần chung về Universal Motion Field; **Face–Mouth Hook** kéo sai lệch môi–khoang miệng từ **0,168** xuống **0,015**.
+- Kết quả thật trên cùng tập test Obama: InsTaG dùng **250 frame** đạt **PSNR 33,63 dB · LMD 2,93**, tiệm cận SyncTalk dùng **7 272 frame** (**35,49 dB · 2,73**) với dữ liệu ít hơn **29 lần**.
 
 </Callout>
 
@@ -224,4 +324,4 @@ Chương **Kết quả thật** vẽ ba biểu đồ: số frame của người 
 - Li, J. và cộng sự (2025). *InsTaG: Learning Personalized 3D Talking Head from Few-Second Video*. CVPR. [Code](https://github.com/Fictionarry/InsTaG).
 - Kerbl, B. và cộng sự (2023). *3D Gaussian Splatting for Real-Time Radiance Field Rendering*. SIGGRAPH.
 - Peng, Z. và cộng sự (2024). *SyncTalk*. CVPR.
-- Số đo chương 3 và 5: mô hình huấn luyện thật của dự án (docs/development/radiance-labs.md).
+- Số đo chương 3 và 5: mô hình huấn luyện thật của dự án (`docs/development/radiance-labs.md`).

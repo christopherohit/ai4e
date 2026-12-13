@@ -11,15 +11,68 @@ date: 2026-12-13
 ---
 
 import Callout from '../../../../components/Callout.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import Figure from '../../../../components/Figure.astro';
+import figHero from '../../../../assets/figures/editorial/llm-asr-3stage-pipeline.svg';
 
-## Câu chuyện Senior: Gắn "đôi tai" vào LLM sao cho vừa chính xác từng chữ vừa chạy nhanh trên Edge?
+<StoryHook
+  level="Chuyên sâu"
+  question="Vì sao đổ thẳng dữ liệu audio-text vào fine-tune LLM lại hay sinh ảo giác, còn lộ trình 3 bước CTC → SFT → GRPO lại đưa mô hình ~1 tỷ tham số lên đỉnh SoTA — và khi nào nên chọn TranscribePsy2?"
+  takeaways={[
+    '<strong>Công thức 3 giai đoạn (arXiv:2612.15931):</strong> Khóa căn chỉnh âm vị bằng <strong>CTC</strong> trước, nén nhịp khung âm thanh <strong>4–8×</strong> qua Adapter rồi chạy <strong>SFT</strong>, và chốt hạ bằng <strong>GRPO</strong> thưởng trực tiếp theo <code>−WER</code> tất định.',
+    '<strong>Vì sao GRPO vượt mặt SFT:</strong> Cross-entropy phạt đều mọi sai lệch token, còn người dùng đánh giá ASR theo <strong>WER</strong> — biến <code>−WER</code> thành phần thưởng xác minh tự động giúp chữa thẳng bệnh sai tên riêng và từ chuyên ngành.',
+    '<strong>Điểm Pareto mới (TranscribePsy2):</strong> Cho bài toán serving mật độ cao hoặc on-device, bản <strong>250M</strong> đạt hơn <strong>17.000× real-time</strong> trên 1× H100 và chỉ chiếm <strong>~155 MB</strong> ở định dạng GGUF 4-bit.',
+  ]}
+  analogy="Huấn luyện LLM nghe giọng nói giống đào tạo phiên dịch viên cabin: phải luyện tai bắt rõ từng âm tiết trước (CTC), rồi tập ghi tốc ký gọn vào trí nhớ (Downsampler + SFT), cuối cùng chấm thi trực tiếp bằng số từ dịch sai trên cả câu (GRPO theo −WER)."
+/>
 
-Trước đây, các hệ thống nhận dạng giọng nói (ASR) tách rời hoàn toàn với LLM: một model chuyên âm thanh xuất ra text thô (hay sai tên riêng, thiếu dấu câu), rồi mới gửi qua LLM sửa lại. Thế hệ **LLM-based ASR** mới gộp thẳng hai thế giới: gắn một **Acoustic Encoder** ("đôi tai") nối qua **Audio Adapter** vào thẳng **Pretrained LLM** ("bộ não ngôn ngữ").
+## 1. Nỗi đau "nối hai model mù": Khi ASR tách rời làm khó cả LLM
 
-Cái khó nhất với kỹ sư đi làm là các báo cáo kỹ thuật SoTA thường giấu sạch phần **ablation** — không nói rõ nên đóng băng tầng nào ở bước nào, giảm nhịp khung âm thanh mấy lần, hay vì sao SFT xong vẫn hay sai từ chuyên ngành. Hai công bố nổi bật trong bản tin kỹ thuật 11/12/2026 vừa lấp đúng hai mảnh ghép lớn nhất của mảng Speech AI:
+Trong các hệ thống giọng nói cũ, kỹ sư thường ghép nối hai mô hình hoàn toàn tách biệt: một model ASR chuyên âm thanh xuất ra đoạn text thô (thường sai tên riêng, gãy thuật ngữ chuyên ngành, thiếu sạch dấu câu), rồi gửi đoạn text hỏng đó sang một LLM phía sau để "đoán và sửa lại".
 
-1. [**How to Train a Frontier LLM-based ASR Model (arXiv:2612.15931)**](https://arxiv.org/abs/2612.15931): công khai trọn bộ ablation qua đúng **3 giai đoạn** để đạt SoTA English ASR ở lớp ~1 tỷ tham số.
-2. [**TranscribePsy2 (Hugging Face / QVAC)**](https://huggingface.co/blog/qvac/transcribepsy2): bộ open-weights ASR đa ngôn ngữ phá vỡ đường biên Pareto (tốc độ vs độ chính xác vs dung lượng), hỗ trợ GGUF từ 16-bit tới 4-bit và đạt hơn **17.000× real-time** trên 1 GPU H100.
+Điểm chết của kiểu ghép chắp vá này là LLM **không hề được nghe âm thanh gốc** — nên khi ASR nghe nhầm một tên thuốc hay mã cổ phiếu thành từ hoàn toàn khác, LLM chỉ còn biết đoán mò trong bóng tối!
+
+Thế hệ **LLM-based ASR** giải quyết tận gốc bằng cách hợp nhất hai thế giới: gắn một **Acoustic Encoder** (*"đôi tai"*) đi qua **Audio Adapter** vào thẳng **Pretrained LLM** (*"bộ não ngôn ngữ"*). Khó khăn lớn nhất cho kỹ sư đi làm trước đây là các báo cáo SoTA thường giấu sạch bảng **ablation** — không chỉ rõ bước nào đóng băng tầng nào, nén nhịp khung bao nhiêu lần, hay tại sao SFT xong vẫn vấp từ chuyên ngành.
+
+Hai công bố nổi bật trong bản tin kỹ thuật 11/12/2026 vừa lấp trọn hai khoảng trống lớn nhất của Speech AI hiện đại:
+
+1. [**How to Train a Frontier LLM-based ASR Model (arXiv:2612.15931)**](https://arxiv.org/abs/2612.15931): mở toàn bộ ablation qua đúng **3 giai đoạn** để đạt SoTA English ASR ở phân khúc ~1 tỷ tham số.
+2. [**TranscribePsy2 (Hugging Face / QVAC)**](https://huggingface.co/blog/qvac/transcribepsy2): họ mô hình open-weights đa ngôn ngữ phá vỡ đường biên Pareto giữa tốc độ, độ chính xác và dung lượng — hỗ trợ GGUF từ 16-bit xuống 4-bit và chạm hơn **17.000× real-time** trên 1 GPU H100.
+
+<MetricStrip
+  title="Các mốc thực nghiệm nổi bật của Speech AI thế hệ mới"
+  items={[
+    {
+      value: '4–8×',
+      label: 'Nén khung âm thanh qua Adapter',
+      detail: 'Ép 100 khung Mel/giây xuống ~12–25 token âm thanh/giây để giữ gọn KV cache.',
+      accent: 'slate',
+    },
+    {
+      value: '−19% / −20%',
+      label: 'Giảm WER của TranscribePsy2-0.6B',
+      detail: '−19% EN trên Open ASR Leaderboard & −20% trên 24 tập Common Voice.',
+      accent: 'primary',
+    },
+    {
+      value: '>17.000× RT',
+      label: 'Tốc độ phiên âm trên 1× H100',
+      detail: 'TranscribePsy2-250M-EU-sub (254M tham số, 8 ngôn ngữ châu Âu).',
+      accent: 'sage',
+    },
+    {
+      value: '~155 MB',
+      label: 'Dung lượng GGUF 4-bit bản 250M',
+      detail: 'Triển khai ngoại tuyến mượt mà ngay trên thiết bị biên (on-device).',
+      accent: 'slate',
+    },
+  ]}
+  source="How to Train a Frontier LLM-based ASR Model (arXiv:2612.15931) & TranscribePsy2 (Hugging Face / QVAC)"
+/>
 
 <Callout type="try">
 
@@ -27,30 +80,129 @@ Khám phá 4 chương tương tác phía trên: từ kiến trúc 4 khối Speec
 
 </Callout>
 
-## Công thức 3 giai đoạn cho LLM-based ASR (arXiv:2612.15931)
+## 2. Công thức 3 giai đoạn cho LLM-based ASR (arXiv:2612.15931)
 
-Thay vì đổ thẳng dữ liệu audio-text vào fine-tune 1 lèo (rất dễ khiến encoder mất định vị thời gian và LLM sinh ảo giác), bài báo chứng minh lộ trình 3 stage chuẩn mực:
+Nếu bạn đổ thẳng dữ liệu audio–text vào fine-tune toàn bộ mạng chỉ trong một lượt, hai tai nạn sẽ lập tức kéo tới: Acoustic Encoder mất khả năng định vị thời gian chính xác, còn LLM decoder dễ trượt vào vòng lặp ảo giác khi gặp khoảng lặng dài.
 
-1. **Stage 1 — CTC Pre-training cho Acoustic Encoder:** Huấn luyện riêng bộ mã hóa âm thanh bằng hàm mất mát **CTC (Connectionist Temporal Classification)**. Mục tiêu là ép mỗi khung Mel-spectrogram (100 khung/giây) học cách nhận diện âm vị và căn chỉnh thời gian thật chắc trước khi ghép với LLM.
-2. **Stage 2 — SFT cho Adapter và LM Decoder:** Dùng một **Downsampler / Linear Adapter** nén số khung âm thanh (ví dụ giảm 4–8× xuống còn ~12–25 token âm thanh/giây để không làm phình KV cache của LLM), rồi SFT đồng bộ adapter với LLM decoder để ánh xạ tín hiệu âm thanh sang văn bản có ngữ cảnh.
-3. **Stage 3 — RL Post-training cho Decoder bằng GRPO:** Đây là bước đột phá quan trọng nhất. Cross-entropy trong SFT phạt mọi sai lệch token như nhau, nhưng người dùng lại chấm điểm ASR bằng **WER (Word Error Rate)**! Vì WER là một thước đo **xác minh tự động hoàn toàn (deterministic / verifiable reward)**, bài báo dùng **GRPO** sinh nhiều bản phiên âm ứng viên cho cùng một đoạn âm thanh và thưởng trực tiếp theo `−WER` — đẩy chất lượng lên mức SoTA cho nhóm ~1 tỷ tham số.
+Bài báo chứng minh lộ trình **3 giai đoạn chuẩn mực**, tách bạch rõ vai trò từng khối và cách đóng băng/mở khóa trọng số ở mỗi chặng:
 
-## TranscribePsy2: Điểm Pareto mới cho Production & On-Device ASR
+<Figure
+  src={figHero}
+  alt="Sơ đồ kiến trúc 4 khối LLM-based ASR gồm Mel-Spectrogram 100 khung mỗi giây, Acoustic Encoder, Audio Adapter nén 4 đến 8 lần xuống 12 đến 25 token mỗi giây và Pretrained LLM khoảng 1 tỷ tham số; phía dưới trái là ma trận đóng băng và mở khóa 3 giai đoạn CTC, SFT và GRPO với phần thưởng trừ WER, phía dưới phải là nhánh TranscribePsy2 đạt hơn 17.000 lần real-time trên H100 và khoảng 155 MB ở GGUF 4-bit."
+  label="HÌNH 01 · KIẾN TRÚC SPEECH-TO-LLM, MA TRẬN 3 GIAI ĐOẠN & NGÃ RẼ TRANSCRIBEPSY2"
+  caption="Phía trên: đường đi tín hiệu từ Mel-spectrogram qua 4 khối kiến trúc. Dưới trái: ma trận đóng băng/mở khóa trọng số qua CTC → SFT → GRPO để tối ưu trực tiếp −WER. Dưới phải: nhánh chuyên dụng TranscribePsy2 tối ưu đường biên Pareto cho serving mật độ cao và chạy biên."
+/>
 
-Nếu bài toán của bạn là **serving mật độ cao (call center, podcast, họp trực tuyến)** hoặc **chạy ngoại tuyến trên thiết bị người dùng**, bộ open-weights [TranscribePsy2](https://huggingface.co/blog/qvac/transcribepsy2) (phát hành dưới Apache 2.0 cho nghiên cứu & giáo dục) đưa ra hai mốc chuẩn đáng chú ý:
+### Stage 1 — CTC Pre-training cho Acoustic Encoder
+
+Trước khi cho bộ mã hóa âm thanh nói chuyện với LLM, hãy huấn luyện riêng nó bằng hàm mất mát **CTC (Connectionist Temporal Classification)**. Mục tiêu là ép từng khung Mel-spectrogram (nhịp **100 khung/giây**) học thật chắc cách nhận diện âm vị và khóa chặt định vị thời gian.
+
+### Stage 2 — SFT đồng bộ cho Audio Adapter và LLM Decoder
+
+Một **Downsampler / Linear Adapter** được cắm vào giữa để nén số khung âm thanh đi **4–8×**, đưa mật độ từ 100 khung/giây xuống chỉ còn **~12–25 token âm thanh/giây**. Sau đó ta chạy SFT đồng bộ adapter cùng LLM decoder để ánh xạ tín hiệu âm thanh sang văn bản giàu ngữ cảnh.
+
+<Callout type="analogy" title="Hình dung đời thường: Vì sao bắt buộc phải có Downsampler 4–8×?">
+
+Một đoạn họp dài 2 phút ở tần suất 100 khung Mel/giây tạo ra tới **12.000 khung rời rạc**. Nếu bơm thẳng từng khung vào LLM, KV cache sẽ phình to ngay lập tức và attention bị ngập chìm trong hàng nghìn khung âm thanh trùng lặp. Nén 4–8× giống như gom các mảnh âm thanh li ti thành từng nhịp âm tiết cô đọng để bộ não LLM đủ băng thông lắng nghe trọn vẹn cuộc trò chuyện.
+
+</Callout>
+
+### Stage 3 — RL Post-training bằng GRPO thưởng theo `−WER`
+
+Đây là cú hích quyết định đưa mô hình lớp **~1 tỷ tham số** lên đỉnh SoTA. Hàm cross-entropy ở Stage 2 phạt mọi lỗi sai token ngang hàng nhau, trong khi thước đo thực tế của người dùng là **WER (Word Error Rate)**.
+
+Vì WER tính được hoàn toàn tự động và tất định (*deterministic / verifiable reward*), bài báo áp dụng **GRPO**: với cùng một đoạn audio, mô hình sinh ra nhiều bản phiên âm ứng viên, so sánh tương đối trong nhóm và trao thưởng trực tiếp theo **`−WER`** — ép bộ giải mã sửa tận gốc các lỗi sai thuật ngữ và lặp chữ.
+
+<MathFold
+  title="Mở phương trình 3 mục tiêu huấn luyện: CTC, SFT và GRPO với Reward −WER"
+  hint="Xem cách CTC cộng gộp mọi căn chỉnh thời gian và cách GRPO chuẩn hóa lợi thế theo nhóm"
+>
+
+- **Stage 1 (CTC Pre-training):** Với chuỗi khung Mel $X$ và chuỗi nhãn đích $y$, CTC cộng xác suất trên toàn bộ các đường căn chỉnh hợp lệ $\pi$ rút gọn về $y$ qua ánh xạ bỏ ký tự trống $\mathcal{B}$:
+$$
+\mathcal{L}_{\text{CTC}} = -\log \sum_{\pi \in \mathcal{B}^{-1}(y)} P(\pi \mid X)
+$$
+
+- **Stage 2 (SFT Audio-to-Text):** Sau khi nén khung $Z = \text{Adapter}(\text{Encoder}(X))$, tối thiểu hóa cross-entropy tự hồi quy trên chuỗi token văn bản $y = (y_1, \dots, y_T)$:
+$$
+\mathcal{L}_{\text{SFT}} = -\sum_{t=1}^{T} \log P_\theta(y_t \mid Z,\, y_{<t})
+$$
+
+- **Stage 3 (GRPO trên Verifiable Reward `−WER`):** Sinh nhóm $G$ bản phiên âm ứng viên $\{y^{(1)}, \dots, y^{(G)}\}$, chấm thưởng tất định $r_i = -\text{WER}(y^{(i)}, y^*) = -\frac{S + D + I}{N}$ và tính lợi thế tương đối trong nhóm (không cần Critic Network riêng):
+$$
+A_i = \frac{r_i - \text{mean}(\mathbf{r})}{\text{std}(\mathbf{r}) + \epsilon}
+$$
+
+</MathFold>
+
+<Callout type="warstory" title="Chuyện thực chiến: Cross-entropy thấp nhưng khách hàng vẫn phàn nàn sai tên riêng">
+
+Khi chỉ dừng ở Stage 2 (SFT), đường cong validation loss có thể trông cực kỳ đẹp nhưng bản phiên âm ngoài đời vẫn hay vấp ở những lỗi gây ức chế nhất: dính từ, sót dấu ngắt câu, hoặc đổi một chữ cái biến tên sản phẩm/thuật ngữ chuyên ngành thành từ thông dụng hơn. Nguyên nhân là cross-entropy dạy mô hình dự đoán an toàn từng token theo trung bình tập huấn luyện. Ngay khi thêm Stage 3 **GRPO thưởng trực tiếp theo `−WER`**, mô hình lập tức nhận tín hiệu phạt đích danh vào từng lỗi thế/thêm/xóa từ ở cấp độ cả câu!
+
+</Callout>
+
+## 3. TranscribePsy2: Điểm Pareto mới cho Production & On-Device ASR
+
+Không phải hệ thống nào cũng cần gắn nguyên một LLM để phiên âm. Nếu bài toán của bạn là **serving mật độ cực cao** (tổng đài call center, podcast, họp trực tuyến hàng nghìn luồng song song) hoặc **chạy ngoại tuyến ngay trên thiết bị người dùng**, họ mô hình open-weights [TranscribePsy2](https://huggingface.co/blog/qvac/transcribepsy2) (phát hành dưới giấy phép Apache 2.0 cho nghiên cứu & giáo dục) thiết lập hai cột mốc rất khó bỏ qua:
 
 | Mô hình | Tham số | Ngôn ngữ | Cải thiện WER so với baseline | Tốc độ & Định dạng |
 | --- | --- | --- | --- | --- |
 | **TranscribePsy2-0.6B** | 627M | 25 ngôn ngữ châu Âu | **−19%** EN · **−17%** multilingual (trên cả 25 tập Open ASR Leaderboard vs Parakeet-TDT-0.6B-v3) · **−20%** trên 24 tập Common Voice | Nhanh hơn NVIDIA NeMo **2,5–3,3×** với `fast-gpu-asr` |
 | **TranscribePsy2-250M-EU-sub** | 254M | 8 ngôn ngữ | **−27%** EN · **−25%** multilingual so với thế hệ trước | **>17.000× real-time** (EN) trên 1 GPU H100 |
 
-- **Hệ sinh thái triển khai đầy đủ:** Có sẵn PyTorch (NeMo) checkpoint, mẫu build **TensorRT**, và dải **GGUF từ 16-bit đến 4-bit** để kỹ sư đánh đổi trực tiếp VRAM/RAM lấy độ chính xác (bản `250M` ở 4-bit chỉ khoảng ~155 MB!).
+Điểm cộng lớn về mặt kỹ thuật triển khai là hệ sinh thái đóng gói sẵn cực kỳ đầy đủ: có **PyTorch (NeMo) checkpoint**, mẫu build **TensorRT** cho server độ trễ thấp, và trọn bộ **GGUF từ 16-bit xuống 4-bit** để kỹ sư tự do đánh đổi RAM/VRAM lấy độ chính xác (bản `250M` ở 4-bit chỉ gọn khoảng **~155 MB**!).
+
+<CompareGrid
+  leftBadge="LLM-based ASR · CTC → SFT → GRPO (~1B–8B)"
+  leftTitle="Mạnh ngữ cảnh phức tạp & hiểu ngôn ngữ sâu"
+  leftItems={[
+    'Khai thác trực tiếp <strong>bộ não Pretrained LLM</strong> để giải nhập nhằng tên riêng, thuật ngữ chuyên ngành và chỉnh dấu câu thông minh.',
+    'Tối ưu thẳng theo thước đo thực tế <code>−WER</code> ở giai đoạn <strong>GRPO</strong>, triệt tiêu lệch mục tiêu của SFT.',
+    'Đòi ngân sách VRAM cao hơn và quản lý chặt mật độ token âm thanh (nén 4–8×) để tránh phình KV cache.',
+  ]}
+  rightBadge="ASR chuyên dụng · TranscribePsy2 (250M–0.6B)"
+  rightTitle="Vô địch thông lượng H100 & chạy biên gọn nhẹ"
+  rightItems={[
+    'Đạt thông lượng <strong>hơn 17.000× real-time</strong> trên 1 GPU H100 và nhanh hơn NeMo <strong>2,5–3,3×</strong> qua <code>fast-gpu-asr</code>.',
+    'Giảm mạnh WER (−19% đến −27%) trên 8–25 ngôn ngữ châu Âu mà chỉ cần 254M–627M tham số.',
+    'Sẵn sàng chạy <strong>on-device / offline</strong> với dải GGUF 16-bit → 4-bit (chỉ <strong>~155 MB</strong> ở bản 250M 4-bit).',
+  ]}
+  verdict="Không cần chọn một bỏ một: dùng LLM-based ASR khi giá trị nằm ở hiểu ngữ cảnh sâu và format thông minh; dùng TranscribePsy2 khi bài toán là chi phí siêu rẻ, thông lượng khổng lồ hoặc chạy trên thiết bị cá nhân."
+/>
+
+<QuizCheck
+  question="Trong công thức 3 giai đoạn huấn luyện LLM-based ASR (arXiv:2612.15931), vì sao bước Stage 3 dùng GRPO với phần thưởng −WER lại tạo ra cú nhảy chất lượng so với việc chỉ chạy thêm nhiều epoch Stage 2 (SFT)?"
+  options={[
+    {
+      label: 'Vì GRPO mở khóa và huấn luyện lại toàn bộ trọng số Mel-Spectrogram để giảm tốc độ khung từ 100 khung/giây xuống 10 khung/giây.',
+      feedback: 'Chưa đúng! Nén tốc độ khung 4–8× là nhiệm vụ của Audio Adapter ở Stage 2; sang Stage 3, GRPO tập trung RL post-training trực tiếp cho LLM Decoder.',
+    },
+    {
+      label: 'Vì SFT dùng cross-entropy phạt đồng đều theo từng token nên lệch với thước đo người dùng, còn GRPO tối ưu trực tiếp trên phần thưởng tất định −WER ở cấp độ cả câu.',
+      correct: true,
+      feedback: 'Chuẩn xác! WER là thước đo xác minh tự động hoàn toàn (deterministic verifiable reward). GRPO sinh nhiều bản phiên âm ứng viên cho cùng một đoạn audio và thưởng trực tiếp theo −WER, khắc phục tận gốc điểm mù của cross-entropy.',
+    },
+    {
+      label: 'Vì GRPO giúp mô hình tự lượng tử hóa sang GGUF 4-bit để chạy nhanh hơn 17.000× real-time trên H100.',
+      feedback: 'Nhầm sang nhánh TranscribePsy2 rồi! GGUF 4-bit (~155 MB) và tốc độ >17.000× real-time là ưu điểm triển khai của dòng ASR chuyên dụng gọn nhẹ TranscribePsy2.',
+    },
+  ]}
+/>
 
 <Callout type="note">
 
 **Lời khuyên Senior khi chọn kiến trúc ASR:**
 - Cần **hiểu ngữ cảnh phức tạp, thuật ngữ chuyên ngành, chỉnh dấu câu/format thông minh** và có ngân sách GPU ~1B–8B: dùng **LLM-based ASR (CTC → SFT → GRPO)**.
 - Cần **chi phí siêu rẻ, thông lượng cực lớn (hàng nghìn giờ audio/giờ trên 1 GPU)** hoặc chạy **on-device (GGUF 4–8 bit)**: dùng kiến trúc chuyên dụng gọn nhẹ như **TranscribePsy2** kèm `fast-gpu-asr` / TensorRT.
+
+</Callout>
+
+## Ghi nhớ
+
+<Callout type="key">
+
+- Không nên fine-tune thẳng audio–text 1 lèo: hãy đi đúng 3 chặng **CTC Pre-training** (rèn Acoustic Encoder ở 100 khung/giây) → **SFT** (nén 4–8× qua Audio Adapter xuống ~12–25 tok/giây) → **GRPO** (RL tối ưu thẳng phần thưởng tất định `−WER`).
+- Với bài toán sản xuất ưu tiên thông lượng và chi phí biên, **TranscribePsy2** (0.6B / 250M) cung cấp điểm Pareto vượt trội: giảm **19–27% WER**, đạt **>17.000× real-time** trên H100 và hỗ trợ đầy đủ NeMo, TensorRT, GGUF 16-bit → 4-bit (~155 MB).
 
 </Callout>
 

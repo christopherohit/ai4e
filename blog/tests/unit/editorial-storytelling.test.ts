@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 
 const BLOG_ROOT = resolve(import.meta.dirname, '../..');
+const POSTS_ROOT = resolve(BLOG_ROOT, 'src/content/posts');
 
 const STORY_COMPONENTS = [
   'StoryHook.astro',
@@ -13,27 +14,19 @@ const STORY_COMPONENTS = [
   'ReadingBar.astro',
 ];
 
-const FLAGSHIP_POSTS = [
-  'kien-thuc/toi-uu-llm/flash-attention-3-hopper.mdx',
-  'kien-thuc/xu-ly-ngon-ngu/multi-head-latent-attention-mla.mdx',
-  'kien-thuc/xu-ly-ngon-ngu/differential-attention-va-sink.mdx',
-  'kien-thuc/xu-ly-ngon-ngu/rope-yarn-long-context.mdx',
-  'kien-thuc/xu-ly-ngon-ngu/graphrag-knowledge-graph-retrieval.mdx',
-  'kien-thuc/xu-ly-ngon-ngu/agentic-rag-adaptive-retrieval.mdx',
-  'kien-thuc/toi-uu-llm/mcp-va-kien-truc-multi-agent.mdx',
-  'kien-thuc/toi-uu-llm/test-time-compute-va-grpo.mdx',
-  'kien-thuc/toi-uu-llm/speculative-decoding-eagle.mdx',
-  'kien-thuc/mo-hinh-sinh/dit-va-flow-matching.mdx',
-  'kien-thuc/toi-uu-llm/nen-kv-cache-xuyen-lop-healing.mdx',
-  'kien-thuc/nen-tang/gradient-descent.mdx',
-  'kien-thuc/toi-uu-llm/paged-attention.mdx',
-  'kien-thuc/toi-uu-llm/inference-engineering.mdx',
-  'kien-thuc/xu-ly-ngon-ngu/transformer-explainer.mdx',
-  'kien-thuc/toi-uu-llm/loopbit-nen-low-bit-tu-sua-loi.mdx',
-  'kien-thuc/toi-uu-llm/mixture-of-experts.mdx',
-];
+function collectMdxFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...collectMdxFiles(full));
+    else if (entry.endsWith('.mdx')) out.push(full);
+  }
+  return out.sort();
+}
 
-describe('Editorial storytelling UX & illustration coverage', () => {
+const ALL_POSTS = collectMdxFiles(POSTS_ROOT);
+
+describe('Editorial storytelling UX & 100% illustration coverage', () => {
   it('provides all 6 storytelling and reading-comfort Astro components', () => {
     for (const file of STORY_COMPONENTS) {
       expect(existsSync(resolve(BLOG_ROOT, 'src/components', file)), `Missing ${file}`).toBe(true);
@@ -47,10 +40,10 @@ describe('Editorial storytelling UX & illustration coverage', () => {
     }
   });
 
-  it('equips all 17 flagship articles with StoryHook, Figure, CompareGrid, MetricStrip, and QuizCheck', () => {
-    for (const rel of FLAGSHIP_POSTS) {
-      const fullPath = resolve(BLOG_ROOT, 'src/content/posts', rel);
-      expect(existsSync(fullPath), `Missing post ${rel}`).toBe(true);
+  it('equips 100% of all 53 articles with StoryHook, Figure, CompareGrid, MetricStrip, and QuizCheck', () => {
+    expect(ALL_POSTS.length).toBeGreaterThanOrEqual(53);
+    for (const fullPath of ALL_POSTS) {
+      const rel = relative(POSTS_ROOT, fullPath);
       const body = readFileSync(fullPath, 'utf8');
       expect(body, `${rel} missing <StoryHook>`).toContain('<StoryHook');
       expect(body, `${rel} missing <Figure>`).toContain('<Figure');
@@ -60,10 +53,10 @@ describe('Editorial storytelling UX & illustration coverage', () => {
     }
   });
 
-  it('resolves every relative figure asset imported in flagship posts on disk', () => {
+  it('resolves every relative figure asset imported across all 53 posts on disk', () => {
     const importRe = /from\s+['"](\.\.\/[^'"]+assets\/figures\/[^'"]+)['"]/g;
-    for (const rel of FLAGSHIP_POSTS) {
-      const fullPath = resolve(BLOG_ROOT, 'src/content/posts', rel);
+    for (const fullPath of ALL_POSTS) {
+      const rel = relative(POSTS_ROOT, fullPath);
       const body = readFileSync(fullPath, 'utf8');
       const matches = [...body.matchAll(importRe)];
       expect(matches.length, `${rel} should import at least one figure asset`).toBeGreaterThan(0);

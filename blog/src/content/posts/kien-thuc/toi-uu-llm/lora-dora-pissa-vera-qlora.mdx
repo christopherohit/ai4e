@@ -11,21 +11,112 @@ date: 2026-12-13
 ---
 
 import Callout from '../../../../components/Callout.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import Figure from '../../../../components/Figure.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import figHero from '../../../../assets/figures/editorial/lora-qlora-bypass.jpg';
 
-## Câu chuyện Senior: Đừng in lại cả cuốn từ điển 1.000 trang chỉ để thêm 50 từ chuyên ngành!
+<StoryHook
+  level="Trung cấp"
+  question="Làm sao tinh chỉnh một LLM hàng chục tỷ tham số ngay trên một GPU 24 GB mà không tốn thêm 1 mili-giây lúc phục vụ — và giữa LoRA, DoRA, PiSSA, VeRA, QLoRA, biến thể nào thực sự thắng trên GPU NVIDIA L4?"
+  takeaways={[
+    '<strong>Cắt hơn 99% tham số, 0 ms độ trễ inference:</strong> LoRA đóng băng ma trận gốc W₀, chỉ học hai thanh ma trận siêu mỏng B·A rồi cộng gộp thẳng vào W₀ khi triển khai.',
+    '<strong>Đối đầu 10 biến thể PEFT đo thật trên GPU NVIDIA L4:</strong> Trên cùng Qwen2.5-0.5B-Instruct (160 bước SST-2), <strong>LoRA r=64 α=16</strong> đạt đỉnh <strong>95,3%</strong>, còn <strong>VeRA r=256</strong> chỉ sửa <strong>0,015%</strong> tham số (73.728) vẫn đạt <strong>94,0%</strong>.',
+    '<strong>QLoRA hồi sinh mô hình 4-bit và cái bẫy tăng rank mù:</strong> Lượng tử hóa 4-bit làm accuracy mở màn rớt từ 86,8% xuống <strong>58,8%</strong> nhưng adapter BF16 kéo vọt về <strong>93,0%</strong>; ngược lại tăng r=64 mà quên hạ α khiến điểm rớt xuống <strong>88,3%</strong>.',
+  ]}
+  analogy="Đừng in lại cả cuốn từ điển 1.000 trang chỉ để bổ sung 50 thuật ngữ chuyên ngành — hãy giữ nguyên cuốn sách gốc và kẹp thêm một tờ giấy ghi chú mỏng ở lề."
+/>
 
-Khi bạn muốn dạy một mô hình LLM sẵn có (như Qwen2.5 hay Llama-3) làm một việc chuyên biệt — ví dụ phân loại cảm xúc khách hàng, viết SQL theo schema công ty hay tóm tắt hồ sơ y tế — cách "ngây thơ" là **Full Fine-Tuning**: mở khóa toàn bộ hàng tỷ tham số để cập nhật bằng AdamW.
+## 1. Bức tường 100 GB VRAM: Vì sao Full Fine-Tuning làm cháy túi kỹ sư?
 
-Vấn đề là bộ optimizer AdamW cần lưu trọng số + gradient + 2 trạng thái momentum (`m`, `v`) ở FP32: chỉ riêng một mô hình 7B tham số đã ngốn **>100 GB VRAM** khi full fine-tuning! Chưa kể nếu bạn có 20 khách hàng khác nhau, bạn phải lưu 20 bản sao 14 GB trên ổ cứng!
+Giả sử sếp giao cho bạn dạy một mô hình LLM mã nguồn mở (như Qwen2.5 hay Llama-3) làm một tác vụ chuyên biệt của công ty: phân loại cảm xúc khách hàng, viết câu truy vấn SQL đúng schema nội bộ, hoặc tóm tắt bệnh án y tế.
 
-**LoRA (Low-Rank Adaptation)** nhìn bài toán như một kỹ sư thực dụng: *mô hình nền đã học gần hết tiếng Anh/tiếng Việt và tư duy logic rồi; phần kiến thức mới bạn dạy thực ra chỉ nằm trong một không gian con hạng rất thấp (**low-rank**).* Thay vì sửa trực tiếp ma trận gốc $W_0 \in \mathbb{R}^{d \times k}$, ta **đóng băng hoàn toàn $W_0$** và kẹp thêm hai thanh ma trận siêu mỏng $B \in \mathbb{R}^{d \times r}$ và $A \in \mathbb{R}^{r \times k}$ với $r \ll \min(d, k)$:
+Cách phản xạ đầu tiên là **Full Fine-Tuning**: mở khóa toàn bộ hàng tỷ tham số để bộ tối ưu AdamW cập nhật từ đầu tới cuối. Nhưng vừa bấm chạy, màn hình lập tức đỏ rực lỗi OOM.
+
+Thủ phạm nằm ở chi phí bộ nhớ của AdamW: ngoài bản thân trọng số, GPU phải lưu thêm gradient cùng hai bộ trạng thái momentum (`m` và `v`) ở FP32. Chỉ riêng một mô hình **7B tham số** đã ngốn **hơn 100 GB VRAM** khi Full Fine-Tuning — vượt xa mọi chiếc GPU đơn 24 GB hay 80 GB! Chưa kể nếu công ty có 20 khách hàng doanh nghiệp khác nhau, bạn phải gánh **20 bản sao nặng 14 GB** trên ổ cứng lẫn trong hệ thống serving.
+
+<Callout type="analogy" title="Đừng in lại cả cuốn từ điển 1.000 trang chỉ để thêm 50 từ mới">
+
+Một LLM đã được pre-train trên hàng nghìn tỷ token vốn đã nắm gần hết ngữ pháp tiếng Anh, tiếng Việt và tư duy logic cơ bản. Phần kiến thức chuyên ngành bạn muốn dạy thêm thực chất chỉ chiếm một không gian con hạng rất thấp (**low-rank**).
+
+Thay vì đục sửa cả cuốn sách gốc đồ sộ, **LoRA (Low-Rank Adaptation)** đóng băng nguyên vẹn nó và kẹp song song một **tờ giấy ghi chú siêu mỏng** — chỉ học đúng phần chênh lệch cần bổ sung!
+
+</Callout>
+
+<CompareGrid
+  leftBadge="Cách cũ · Full Fine-Tuning"
+  leftTitle="Mở khóa toàn bộ ma trận W₀"
+  leftItems={[
+    'AdamW lưu đủ trọng số, gradient và trạng thái FP32: mô hình 7B ngốn <strong>hơn 100 GB VRAM</strong>.',
+    'Phục vụ 20 khách hàng đòi hỏi lưu trữ và nạp riêng <strong>20 bản sao 14 GB</strong>.',
+    'Cập nhật toàn cục dễ gây <em>catastrophic forgetting</em> làm quên kiến thức nền.',
+  ]}
+  rightBadge="Cách mới · LoRA & QLoRA"
+  rightTitle="Đóng băng W₀, học nhánh rẽ hạng thấp BA"
+  rightItems={[
+    'Chỉ huấn luyện khoảng <strong>0,015% – 0,22%</strong> tham số (hoặc kết hợp nền 4-bit để train 14B–32B trên GPU 16–24 GB).',
+    'Mỗi khách hàng chỉ tốn vài MB (LoRA) hoặc vài trăm KB (VeRA) dùng chung một mô hình nền duy nhất.',
+    'Khởi tạo ΔW = 0 giữ 100% trí khôn gốc ở bước 0; cộng gộp xong cho <strong>0 ms độ trễ phụ trội lúc inference</strong>.',
+  ]}
+  verdict="LoRA chuyển bài toán từ 'tái thiết toàn bộ mạng nơ-ron' thành 'học một bản vá hạng thấp gọn nhẹ' mà chất lượng tiệm cận Full Fine-Tuning."
+/>
+
+## 2. Cơ chế nhánh rẽ Low-Rank: Giải mã nút thắt cổ chai ở Hình 01
+
+Thay vì sửa trực tiếp ma trận trọng số gốc $W_0 \in \mathbb{R}^{d \times k}$, LoRA **đóng băng hoàn toàn $W_0$** và mở một nhánh rẽ song song đi qua hai ma trận siêu mỏng $A \in \mathbb{R}^{r \times k}$ và $B \in \mathbb{R}^{d \times r}$ với hạng $r \ll \min(d, k)$:
 
 $$
-W' = W_0 + \frac{\alpha}{r}\, B A
+W' = W_0 + \frac{\alpha}{r}\, B A .
 $$
 
-- Khởi tạo $A$ ngẫu nhiên (Gaussian) và $B = 0$ để tại bước 0, $\Delta W = B A = 0$ — mô hình giữ nguyên 100% trí khôn ban đầu.
-- Khi train xong, bạn chỉ cần cộng thẳng $W' = W_0 + \frac{\alpha}{r} B A$ một lần rồi bỏ adapter đi → **0 ms độ trễ phụ trội lúc phục vụ (inference)!**
+Hãy lần theo dòng dữ liệu trong sơ đồ dưới đây để thấy vẻ đẹp cơ học của cả LoRA lẫn QLoRA trong đúng một ánh nhìn:
+
+<Figure
+  src={figHero}
+  label="HÌNH 01 · KIẾN TRÚC NHÁNH RẼ LOW-RANK (LORA & QLORA BYPASS)"
+  alt="Sơ đồ luồng dữ liệu kiến trúc LoRA và QLoRA: tín hiệu Input x chia thành hai nhánh song song; nhánh trên đi qua khối ma trận màu xanh đậm lớn có biểu tượng ổ khóa mang nhãn Frozen W · 4-bit; nhánh dưới màu đỏ đất đi qua nút thắt đồng hồ cát thu hẹp A · r tới cổ chai rất nhỏ r ≪ d rồi mở rộng lại qua B · r; cuối cùng hai nhánh cộng lại tại nút dấu cộng để tạo đầu ra W + BA."
+  caption="Input x chạy song song qua hai làn: khối trọng số nền khổng lồ (Frozen W, ở QLoRA được nén xuống 4-bit và khóa chặt) giữ nguyên trí thức gốc, còn nhánh rẽ nút thắt cổ chai (A · r → r ≪ d → B · r) là nơi duy nhất nhận gradient rồi cộng vào kết quả cuối W + BA."
+/>
+
+Hai mẹo kỹ thuật nhỏ trong sơ đồ tạo nên sự mượt mà tuyệt đối của LoRA:
+
+- **Khởi tạo thông minh tại bước 0:** Ma trận $A$ khởi tạo ngẫu nhiên theo phân phối chuẩn (Gaussian), còn ma trận $B$ đặt **bằng 0 hoàn toàn**. Nhờ vậy, ở thời điểm khởi đầu, $\Delta W = B A = 0$ — mô hình giữ nguyên 100% năng lực gốc trước khi học dần từ bước 1.
+- **Triệt tiêu độ trễ khi lên production:** Sau khi huấn luyện xong, bạn chỉ cần cộng gộp đúng một lần $W' = W_0 + \frac{\alpha}{r} B A$ rồi tháo nhánh rẽ ra → tốc độ suy luận giữ nguyên **0 ms độ trễ phụ trội**!
+
+<MathFold
+  title="Mở góc toán học: So sánh công thức 5 kiến trúc LoRA, rsLoRA, DoRA, PiSSA và VeRA"
+  hint="Xem cách mỗi biến thể cải tiến hệ số scale, hướng–độ lớn, khởi tạo SVD hay ma trận ngẫu nhiên dùng chung"
+>
+
+- **LoRA chuẩn (Hu et al., 2022):**
+$$
+W' = W_0 + \frac{\alpha}{r}\, B A, \qquad A \sim \mathcal{N}(0, \sigma^2),\quad B = 0 .
+$$
+
+- **rsLoRA (Rank-Stabilized LoRA):** Thay mẫu số $r$ bằng $\sqrt{r}$ để biên độ cập nhật ổn định hơn khi tăng hạng $r$ lên lớn:
+$$
+W' = W_0 + \frac{\alpha}{\sqrt{r}}\, B A .
+$$
+
+- **DoRA (Weight-Decomposed Low-Rank Adaptation, Liu et al., 2024):** Tách mỗi cột trọng số thành **độ lớn (magnitude)** vô hướng $m$ và **hướng (direction)** chuẩn hóa theo cột để mô phỏng sát động lực học của Full Fine-Tuning:
+$$
+W' = m \, \frac{W_0 + B A}{\lVert W_0 + B A \rVert_c} .
+$$
+
+- **PiSSA (Meng et al., 2024):** Phân rã SVD ma trận gốc $W_0 = U\Sigma V^\top$, cắt thẳng **$r$ giá trị kỳ dị lớn nhất** làm nhánh huấn luyện $W_{\text{pri}} = U_{:r}\Sigma_{:r}V_{:r}^\top$ và đóng băng phần dư $W_{\text{res}} = W_0 - W_{\text{pri}}$:
+$$
+W' = W_{\text{res}} + B A, \qquad B_0 = U_{:r}\Sigma_{:r}^{1/2},\quad A_0 = \Sigma_{:r}^{1/2}V_{:r}^\top .
+$$
+
+- **VeRA (Kopiczko et al., 2024):** Đóng băng luôn hai ma trận ngẫu nhiên $A, B$ **dùng chung giữa mọi lớp** và chỉ huấn luyện hai vector đường chéo $\Lambda_b, \Lambda_a$ cực nhẹ:
+$$
+W' = W_0 + \Lambda_b\, B\, \Lambda_a\, A .
+$$
+
+</MathFold>
 
 <Callout type="try">
 
@@ -33,9 +124,23 @@ Kéo thanh **Rank r** ở chương 1 để xem tỉ lệ tham số so với ma t
 
 </Callout>
 
-## Kết quả đo thật 10 biến thể PEFT trên GPU NVIDIA L4
+## 3. Bảng vàng thực nghiệm: Đối đầu 10 biến thể PEFT trên GPU NVIDIA L4
 
-Mọi con số trong bảng dưới đây đều được chạy thực nghiệm trực tiếp trên **GPU NVIDIA L4 (`bfloat16`, Google Colab)** bằng `scripts/llm-bake/lora.py`: tinh chỉnh `Qwen2.5-0.5B-Instruct` (`494M` tham số) trên đúng cùng **160 bước** (`batch = 8`, cùng thứ tự dữ liệu GLUE SST-2, 4 phép chiếu attention `q, k, v, o` ở cả 24 lớp) và chấm trên cùng **400 câu validation**:
+Mọi lời khen chê trên giấy đều vô nghĩa nếu không có số đo công bằng trên cùng phần cứng. Toàn bộ số liệu dưới đây được chạy thực nghiệm trực tiếp trên **GPU NVIDIA L4 (`bfloat16`, Google Colab)** bằng script `scripts/llm-bake/lora.py`:
+
+- **Mô hình nền:** `Qwen2.5-0.5B-Instruct` (`494M` tham số).
+- **Kỷ luật so sánh tuyệt đối:** đúng cùng **160 bước** (`batch = 8`), cùng thứ tự dữ liệu **GLUE SST-2**, gắn cùng 4 phép chiếu attention `q, k, v, o` ở cả **24 lớp**, và chấm trên cùng **400 câu validation**.
+
+<MetricStrip
+  title="4 con số gây bất ngờ nhất từ benchmark 10 biến thể PEFT trên GPU NVIDIA L4"
+  items={[
+    { value: '95,3%', label: 'Đỉnh accuracy (LoRA r=64 α=16)', detail: 'Nhảy vọt từ 88,3% khi giảm hệ số scale α cho đúng nhịp', accent: 'sage' },
+    { value: '0,015%', label: 'Tham số học của VeRA r=256', detail: 'Chỉ 73 728 tham số (nhẹ hơn LoRA r=8 gần 15×) vẫn đạt 94,0%', accent: 'sage' },
+    { value: '58,8% → 93,0%', label: 'QLoRA hồi sinh nền 4-bit', detail: 'Adapter BF16 tự chữa lành sai số lượng tử hóa chỉ sau 80 bước', accent: 'slate' },
+    { value: '+48% thời gian', label: 'Chi phí chuẩn hóa cột của DoRA', detail: '42,3 s so với 28,7 s của LoRA r=8 trên cùng phần cứng L4', accent: 'primary' },
+  ]}
+  source="Đo thực tế trên GPU NVIDIA L4 (bfloat16), Qwen2.5-0.5B-Instruct, GLUE SST-2 (scripts/llm-bake/lora.py)"
+/>
 
 | Cấu hình PEFT | Tham số train | % tổng | Bước 0 | Đỉnh (40/80) | Bước 160 | Thời gian L4 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -50,18 +155,61 @@ Mọi con số trong bảng dưới đây đều được chạy thực nghiệm
 | **LoHa r=8** | 2 162 688 | 0,438% | 86,8% | 94,3% | 93,5% | 35,0 s |
 | **QLoRA-style r=8** | 1 081 344 | 0,219% | **58,8%** | 93,0% | 92,0% | 28,8 s |
 
-## 4 bài học thực chiến rút ra ngay từ bảng đo thật
+## 4. Bốn bài học thực chiến rút thẳng từ số đo GPU L4
 
-1. **Rank cao (`r=64`) KHÔNG tự động tốt hơn nếu quên chỉnh `α` và `lr`:** Với `α` mặc định lớn (`LoRA r=64`), độ chính xác tụt xuống **88,3%** vì bước cập nhật hiệu dụng quá mạnh gây overfit sớm. Ngay khi giữ nguyên `r=64` nhưng hạ `α = 16`, độ chính xác đỉnh lập tức vọt lên **95,3%**!
-2. **VeRA siêu nhẹ cho bài toán Multi-Tenant:** VeRA đóng băng luôn hai ma trận ngẫu nhiên $A, B$ dùng chung giữa mọi lớp và chỉ học đúng các vector co giãn đường chéo (**73.728 tham số = 0,015%**, nhẹ hơn LoRA `r=8` gần **15 lần**), vậy mà vẫn đạt **94,0%** ở bước 160 (đỉnh **95,0%**)! Nếu bạn cần lưu 500 adapter riêng cho 500 khách hàng, VeRA chỉ tốn vài trăm KB mỗi adapter.
-3. **QLoRA "chữa lành" sai số lượng tử hóa 4-bit:** Ở bước 0, mô hình nền bị lượng tử hóa 4-bit RTN tụt độ chính xác thê thảm từ 86,8% xuống **58,8%** (loss mở màn `2,79`). Nhưng chỉ sau vài chục bước gradient, adapter LoRA `r=8` ở BF16 đã học cách bù lại sai số lượng tử hóa, kéo độ chính xác vọt về **93,0%** ở bước 80!
-4. **DoRA và PiSSA khác nhau ở bản chất hình học:**
-   - **DoRA** tách mỗi cột trọng số thành độ lớn (*magnitude*) $m$ và hướng (*direction*) $V / \|V\|_c$ để học sát động lực của Full Fine-Tuning hơn — nhưng phép chuẩn hóa theo cột làm thời gian chạy tăng thêm **+48%** (`42,3 s` so với `28,7 s` của LoRA `r=8`).
-   - **PiSSA** không khởi tạo từ 0 mà cắt thẳng **8 giá trị kỳ dị lớn nhất** (trục chính SVD) của $W_0$ ra để tinh chỉnh trực tiếp — đó là lý do phổ SVD đo thật ở chương 4 của PiSSA nằm ở mức **`2,01 → 2,39`**, trong khi LoRA & DoRA nằm ở mức phần dư **`0,016 → 0,135`**.
+Nhìn kỹ từng hàng trong bảng trên, bốn bài học đắt giá hiện ra rõ hơn bất kỳ bài lý thuyết nào:
 
-<Callout type="key">
+### 1) Rank cao (`r=64`) KHÔNG tự động tốt hơn nếu quên chỉnh `α` và `lr`
 
-**Checklist chọn PEFT cho Junior/Mid AI Engineer:**
+Với `α` mặc định lớn, cả `LoRA r=64` lẫn `rsLoRA r=64` đều rớt accuracy bước 160 xuống chỉ còn **88,3%** (thua cả `LoRA r=1` chỉ có 135 nghìn tham số!) vì bước cập nhật hiệu dụng quá gắt khiến mô hình overfit sớm. Ngay khi giữ nguyên `r=64` nhưng hạ `α = 16`, độ chính xác đỉnh lập tức bật lên cao nhất bảng: **95,3%**!
+
+### 2) VeRA là vũ khí siêu nhẹ cho hệ thống Multi-Tenant
+
+VeRA khóa cứng hai ma trận ngẫu nhiên $A, B$ dùng chung cho mọi lớp và chỉ học đúng các vector co giãn đường chéo: vẻn vẹn **73 728 tham số = 0,015%**, nhẹ hơn `LoRA r=8` gần **15 lần**. Vậy mà nó đứng đầu bảng ở bước 160 (**94,0%**, đỉnh **95,0%**)! Nếu hệ thống SaaS của bạn cần lưu 500 adapter riêng cho 500 khách hàng, mỗi adapter VeRA chỉ nặng vài trăm KB.
+
+### 3) QLoRA "chữa lành" cú sập của lượng tử hóa 4-bit
+
+Ở bước 0, việc ép mô hình nền xuống lượng tử hóa 4-bit RTN đánh tụt độ chính xác thê thảm từ **86,8%** xuống **58,8%** (loss mở màn vọt lên **`2,79`**). Nhưng điều kỳ diệu xảy ra ngay sau vài chục bước gradient: nhánh adapter LoRA `r=8` ở BF16 tự học cách bù đắp sai số làm tròn của nền 4-bit, kéo độ chính xác vọt trở lại **93,0%** ở bước 80 và giữ **92,0%** ở bước 160!
+
+### 4) DoRA, PiSSA và LoHa khác nhau ngay từ bản chất hình học
+
+- **DoRA** tách cột trọng số thành độ lớn $m$ và hướng $V / \lVert V \rVert_c$ giúp quỹ đạo học bám sát Full Fine-Tuning hơn — nhưng phép chuẩn hóa theo cột bắt GPU trả giá thêm **+48% thời gian chạy** (**`42,3 s`** so với **`28,7 s`** của LoRA `r=8`).
+- **PiSSA** không khởi tạo từ 0 mà cắt thẳng **8 giá trị kỳ dị lớn nhất** (trục chính SVD) của $W_0$ ra tinh chỉnh trực tiếp — đó là lý do phổ SVD đo thật ở chương 4 của PiSSA nằm ở mức **`2,01 → 2,39`**, còn LoRA và DoRA nằm ở vùng phần dư **`0,016 → 0,135`**.
+- **LoHa** dùng tích Hadamard của hai cặp ma trận hạng thấp (`2 162 688` tham số, `0,438%`), đạt **93,5%** ở bước 160 trong **35,0 s**.
+
+<Callout type="warstory" title="Sai lầm đốt GPU kinh điển: Cứ thấy kết quả chưa ưng là tăng rank r lên 64 hoặc 128">
+
+Phản xạ rất hay gặp của người mới khi LoRA chưa đạt KPI là kéo thẳng `r` từ `8` lên `64` hay `128`, mà quên không kéo tỷ lệ `α/r` hoặc learning rate xuống theo. Kết quả đo trên L4 ở bảng trên là lời cảnh báo sống động nhất: độ chính xác không tăng mà còn tụt mất **4,7 điểm phần trăm** (`93,0% → 88,3%`)!
+
+Kinh nghiệm thực chiến trước khi tăng `r`: hãy giữ `r = 8..16` và mở rộng LoRA ra **toàn bộ các lớp tuyến tính gồm cả attention lẫn MLP** (`q, k, v, o, gate, up, down`) — cú bật chất lượng gần như luôn lớn và ổn định hơn việc nhồi rank cao vào mỗi `q, v`.
+
+</Callout>
+
+<QuizCheck
+  question="Bạn đang tinh chỉnh Qwen2.5 trên dữ liệu phân loại của công ty. Với LoRA r=8 (α=16), mô hình đạt 94,5% validation. Khi tăng lên LoRA r=64 nhưng giữ nguyên α lớn (α=128) và cùng learning rate, độ chính xác tụt xuống 88,3%. Bước xử lý nào hợp lý nhất dựa trên thực nghiệm L4?"
+  options={[
+    {
+      label: 'Tăng tiếp lên r=256 để mô hình có thêm dung lượng học sâu hơn nữa.',
+      correct: false,
+      feedback: 'Tăng rank mù quáng khi hệ số scale α quá lớn chỉ khiến bước cập nhật hiệu dụng càng mạnh và làm mô hình overfit sớm hơn nữa.',
+    },
+    {
+      label: 'Giữ r=64 nhưng hạ hệ số scale α (ví dụ α=16) hoặc giảm learning rate để kiểm soát biên độ cập nhật hiệu dụng.',
+      correct: true,
+      feedback: 'Chính xác! Trong bảng đo thật trên GPU NVIDIA L4, chỉ riêng việc giữ nguyên LoRA r=64 và hạ α xuống 16 đã kéo độ chính xác đỉnh từ 91,8% (cuối 88,3%) vọt thẳng lên 95,3% — cao nhất cả 10 cấu hình!',
+    },
+    {
+      label: 'LoRA không thể hoạt động với rank lớn hơn 16 nên buộc phải chuyển sang Full Fine-Tuning.',
+      correct: false,
+      feedback: 'LoRA r=64 hoàn toàn tỏa sáng khi tỷ lệ α/r và learning rate được chỉnh phù hợp; Full Fine-Tuning không cần thiết và ngốn hơn 100 GB VRAM ở cỡ 7B.',
+    },
+  ]}
+/>
+
+## Ghi nhớ
+
+<Callout type="key" title="Checklist chọn PEFT cho Junior/Mid AI Engineer">
+
 - **Mặc định khởi đầu:** `LoRA r=8..16`, `α = 2r`, gắn cả attention lẫn MLP (`q, k, v, o, gate, up, down`).
 - **Kẹt VRAM (GPU 16–24 GB muốn train 14B–32B):** dùng **QLoRA** (nền NF4 4-bit + paged AdamW + adapter BF16).
 - **Cần hàng trăm adapter siêu nhẹ:** thử **VeRA** (nhớ tăng `lr` cao hơn LoRA, ví dụ `4e-3` thay vì `2e-4`).

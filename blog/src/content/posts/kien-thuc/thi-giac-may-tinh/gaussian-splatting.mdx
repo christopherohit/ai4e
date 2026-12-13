@@ -10,65 +10,157 @@ order: 6
 date: 2026-10-06
 ---
 
-## Trực giác Senior: Dựng cả thành phố 3D bằng "những hạt màu mờ bán trong suốt" chạy 100 FPS
+import Callout from '../../../../components/Callout.astro';
+import KeyTerm from '../../../../components/KeyTerm.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import Figure from '../../../../components/Figure.astro';
+import figHero from '../../../../assets/figures/editorial/gaussian-splatting.jpg';
 
-Nếu NeRF giống như việc hỏi thăm một mạng MLP hàng trăm lần cho mỗi tia nhìn (khiến tốc độ render chậm chạp), thì **3D Gaussian Splatting (3DGS)** lật ngược bàn cờ bằng tư duy cực kỳ thực tế:
+<StoryHook
+  level="Trung cấp"
+  question="Cùng đạt chất lượng 22,48 dB trên đúng một bộ ảnh drone, vì sao NeRF phải tính sẵn từng góc chụp còn 3D Gaussian Splatting lại xoay mượt trực tiếp ngay trên WebGL của trình duyệt?"
+  takeaways={[
+    '<strong>Từ trường neural ngầm sang hạt tường minh:</strong> Thay vì truy vấn mạng MLP hàng trăm lần dọc theo mỗi tia nhìn, 3DGS dựng cảnh bằng hàng triệu đám mây ellipsoid 3D có tâm, độ dẹt, góc xoay, độ đục và màu theo góc nhìn rõ ràng.',
+    '<strong>Chiếu bẹp bằng Tile Rasterizer:</strong> Mỗi Gaussian 3D được chiếu thành ellipse 2D qua xấp xỉ Jacobian, sắp theo độ sâu gần–xa rồi trộn màu alpha một lượt — khai thác tối đa phần cứng GPU.',
+    '<strong>Tự sinh sôi và cắt tỉa khi học:</strong> Cơ chế điều khiển mật độ thích nghi (<code>Clone</code>, <code>Split</code>, <code>Prune</code>, <code>Opacity reset</code>) tự đắp hạt vào vùng chi tiết và dọn sạch hạt mờ thừa.',
+  ]}
+  analogy="3D Gaussian Splatting giống như tạc một chiếc bình gốm 3D bằng hàng triệu nét cọ mờ bán trong suốt lơ lửng trong không gian — khi quay camera, GPU chỉ việc chiếu bóng tất cả lên màn hình theo thứ tự gần trước, xa sau."
+/>
 
-*"Thay vì giấu cảnh vật trong trọng số mạng neural, sao không tung hàng triệu **'đám mây màu 3D mềm dẹt' (ellipsoid)** trực tiếp ra không gian thật?"* Mỗi đám mây có đúng 5 thông tin tường minh:
-1. Vị trí đứng ($\boldsymbol{\mu}$),
-2. Độ dẹt theo 3 trục ($\mathbf{s}$ — có thể dẹt như tờ giấy để ôm sát mặt tường!),
-3. Góc xoay ($\mathbf{q}$),
-4. Độ trong suốt ($o$),
-5. Màu sắc thay đổi theo góc nhìn (Spherical Harmonics $\mathbf{h}$).
+## 1. Khi đồ họa 3D bỏ qua mạng nơ-ron ngầm để trở về tốc độ rasterize của GPU
 
-Khi quay camera, GPU chỉ việc "chiếu bẹp" (**splat**) từng đám mây 3D đó xuống mặt phẳng 2D như phóng bóng đèn pin rồi xếp chồng theo độ sâu — đạt tốc độ **real-time hàng trăm FPS**! Demo phía trên chạy trực tiếp bằng WebGL trên một cảnh **1,25 triệu Gaussian** train thật từ ảnh drone (PSNR **22,48 dB** trên 25 ảnh test, sai số pixel với CUDA rasterizer gốc $< 0{,}001$). Hãy thu nhỏ `σ` trong mục Footprint để nhìn tận mắt từng hạt bầu dục tạo nên cả tòa nhà!
+Hình dung bạn vừa bay drone chụp xong một khu nhà và cần dựng bản sao số 3D để đội kỹ thuật xoay tự do ngay trên trình duyệt. Nếu dùng NeRF, chất lượng ảnh rất ấn tượng — nhưng muốn vẽ một khung hình mới, mỗi pixel lại phải bắn tia và hỏi thăm một mạng MLP hàng chục đến hàng trăm lần, khiến việc xoay trực tiếp trên máy tính phổ thông gần như bất khả thi nếu không tính sẵn từ trước.
 
-## Anatomy của một Gaussian
+Năm 2023, nhóm nghiên cứu của Bernhard Kerbl tại SIGGRAPH đã lật ngược bàn cờ bằng một câu hỏi cực kỳ thực tế: *thay vì giấu toàn bộ tòa nhà vào trọng số mạng nơ-ron, sao không rải thẳng hàng triệu "đám mây màu 3D mềm dẹt" ra không gian thật?*
 
-Một primitive gồm:
+Đó chính là <KeyTerm vi="3D Gaussian Splatting" en="3DGS" />. Khi xoay camera, GPU không cần chạy mạng nơ-ron cho từng pixel nữa — nó chỉ chiếu bẹp (**splat**) từng đám mây ellipsoid 3D xuống mặt phẳng ảnh 2D rồi xếp chồng màu theo độ sâu. Demo ngay phía trên đang chạy trực tiếp bằng WebGL trên một cảnh **1,25 triệu Gaussian** huấn luyện thật từ ảnh drone, đạt **PSNR 22,48 dB** trên 25 ảnh test với sai số pixel so với CUDA rasterizer gốc **dưới 0,001**.
+
+<MetricStrip
+  title="Con số thực nghiệm của cảnh 3DGS trong demo và bài báo gốc"
+  items={[
+    {
+      value: '1,25 triệu',
+      label: 'Số Gaussian 3D của cảnh demo',
+      detail: 'Huấn luyện thật từ ảnh drone và render trực tiếp bằng WebGL ngay trên trình duyệt.',
+      accent: 'primary',
+    },
+    {
+      value: '22,48 dB',
+      label: 'PSNR trên 25 ảnh test',
+      detail: 'Chất lượng ngang ngửa mô hình NeRF trên cùng bộ ảnh nhưng xoay tương tác live.',
+      accent: 'slate',
+    },
+    {
+      value: 'Dưới 0,001',
+      label: 'Sai số pixel so với CUDA gốc',
+      detail: 'Khớp sát với bộ tile-based rasterizer CUDA trong bài báo SIGGRAPH 2023.',
+      accent: 'sage',
+    },
+    {
+      value: 'Bậc 3 SH',
+      label: 'Spherical Harmonics tối đa',
+      detail: 'Mã hóa màu biến thiên theo góc nhìn; hàm mất mát phối hợp L1 và D-SSIM (λ = 0,2).',
+      accent: 'primary',
+    },
+  ]}
+  source="Kerbl et al. (3D Gaussian Splatting, SIGGRAPH 2023) và cảnh drone thực nghiệm trong demo"
+/>
+
+<CompareGrid
+  leftBadge="NeRF · Trường bức xạ ngầm (Ray Marching)"
+  leftTitle="Hỏi mạng MLP liên tục dọc theo từng tia nhìn"
+  leftItems={[
+    '<strong>Lưu cảnh trong trọng số mạng:</strong> Hình học và màu sắc nằm ẩn bên trong hàm MLP, không có hình khối tường minh để GPU rasterize.',
+    '<strong>Tốn hàng trăm truy vấn mỗi pixel:</strong> Phải lấy mẫu dọc từng tia ánh sáng, khiến tốc độ render trực tiếp rất chậm.',
+    '<strong>Hạn chế tương tác web:</strong> Demo trên cùng bộ ảnh drone phải tính sẵn từng góc máy thay vì xoay tự do theo thời gian thực.',
+  ]}
+  rightBadge="3DGS · Tập hạt tường minh (Tile Rasterization)"
+  rightTitle="Chiếu hàng triệu ellipsoid 3D lên lưới ô màn hình"
+  rightItems={[
+    '<strong>Tham số hình học tường minh:</strong> Mỗi hạt mang vị trí, độ dẹt, góc xoay, độ đục và hệ số màu SH, khởi tạo trực tiếp từ đám mây điểm thưa SfM.',
+    '<strong>Ăn khớp hoàn hảo với GPU:</strong> Chiếu từng hạt sang ellipse 2D, sắp thứ tự độ sâu và cộng dồn màu theo từng ô tile.',
+    '<strong>Render live trên trình duyệt:</strong> Giữ nguyên PSNR <strong>22,48 dB</strong> nhưng cho phép xoay và soi từng hạt mượt mà bằng WebGL.',
+  ]}
+  verdict="NeRF và 3DGS dùng chung triết lý tích lũy màu alpha theo độ sâu, nhưng đổi từ 'lấy mẫu dọc tia' sang 'chiếu hạt xuống tile' đã mở khóa tốc độ tương tác thời gian thực."
+/>
+
+## 2. Giải phẫu một Gaussian 3D: vì sao hạt màu có thể nghiêng và dẹt?
+
+Mỗi đơn vị dựng hình (<KeyTerm vi="nguyên thủy 3D" en="3D primitive" />) trong 3DGS chỉ gói gọn trong đúng **5 thành phần tường minh**: tâm vị trí $\boldsymbol{\mu}$, độ co giãn theo ba trục $\mathbf{s}$, góc xoay dưới dạng quaternion $\mathbf{q}$, <KeyTerm vi="độ đục" en="opacity" /> $o$ và bộ hệ số <KeyTerm vi="điều hòa cầu" en="Spherical Harmonics" /> $\mathbf{h}$ quyết định màu sắc theo góc nhìn.
+
+Lưu ý một điểm dễ nhầm: **tham số opacity $o$ không đồng nhất với độ mờ alpha tại một pixel**. Ngay tại tâm đám mây, hàm Gaussian không chuẩn hóa có đỉnh đúng bằng `1` (nên alpha đạt tối đa bằng $o$); càng xa tâm ellipse, giá trị rơi theo hàm mũ nên mép hạt tan mềm tự nhiên mà không cần điều kiện tích phân mật độ xác suất bằng 1.
+
+Nhờ ma trận <KeyTerm vi="hiệp phương sai" en="covariance" /> $\Sigma$ cỡ $3 \times 3$, một Gaussian không bị trói buộc thành quả cầu tròn xoe. Nếu ba trục $\mathbf{s}$ bằng nhau, hạt là **đẳng hướng** (*isotropic*). Khi ép dẹt một trục xuống cực mỏng và kéo dài hai trục kia, hạt trở thành **dị hướng** (*anisotropic*) — ôm sát mặt tường hay mái tôn như một mảng sơn mỏng mà không tốn hàng trăm quả cầu nhỏ li ti.
+
+<Callout type="analogy" title="Hình dung đời thường: Bóng bay cao su bị ép dẹt thành vảy sơn">
+
+Hãy cầm một quả bóng bay mềm hơi mờ rồi ép dẹt nó xuống như chiếc bánh kếp và xoay nghiêng cho áp khít vào góc tường.
+
+Ba độ dài co giãn $(s_x, s_y, s_z)$ quyết định chiếc bánh dài – rộng – mỏng cỡ nào, còn quaternion $\mathbf{q}$ xoay nó hướng đúng theo độ dốc mái nhà. Chú ý sự khác biệt đơn vị: **scale là độ dài**, còn **covariance là độ dài bình phương** — ví dụ $s_x = 0{,}2$, $s_y = 0{,}1$, $s_z = 0{,}05$ (không xoay) sẽ cho ma trận hiệp phương sai $\Sigma = \operatorname{diag}(0{,}04;\; 0{,}01;\; 0{,}0025)$, chứ không có nghĩa đám mây chỉ dài 0,04 đơn vị!
+
+</Callout>
+
+<MathFold
+  title="Mở bộ tham số, hàm nhân Gaussian không chuẩn hóa và tham số hóa Covariance"
+  hint="Xem cách giữ ma trận hiệp phương sai luôn xác định dương trong quá trình tối ưu gradient"
+>
+
+Mỗi Gaussian thứ $i$ được đặc trưng bởi bộ tham số:
 
 $$
 \theta_i=\{\boldsymbol{\mu}_i,\mathbf{s}_i,\mathbf{q}_i,
-o_i,\mathbf{h}_i\}.
+o_i,\mathbf{h}_i\}
 $$
 
-$\boldsymbol{\mu}\in\mathbb{R}^3$ là tâm; $\mathbf{s}$ là scale theo ba trục; quaternion $\mathbf{q}$ tạo rotation; $o$ là opacity; $\mathbf{h}$ chứa spherical harmonic coefficients dùng tính màu theo hướng. Không nhầm **opacity parameter $o$** với alpha tại một pixel: alpha còn phụ thuộc vị trí pixel so với tâm ellipse.
-
-Kernel không chuẩn hóa:
+Trong đó $\boldsymbol{\mu}_i \in \mathbb{R}^3$ là tâm 3D. Hàm nhân (*kernel*) không chuẩn hóa tại điểm $\mathbf{x}$ có giá trị đỉnh bằng `1` ngay tại tâm (bỏ hệ số $1/\sqrt{(2\pi)^3|\Sigma|}$ của mật độ xác suất chuẩn):
 
 $$
 G(\mathbf{x})=
 \exp\left[-\frac12(\mathbf{x}-\boldsymbol{\mu})^\top
-\Sigma^{-1}(\mathbf{x}-\boldsymbol{\mu})\right].
+\Sigma^{-1}(\mathbf{x}-\boldsymbol{\mu})\right]
 $$
 
-Không có hệ số $1/\sqrt{(2\pi)^3|\Sigma|}$ như probability density chuẩn hóa. 3DGS dùng footprint có giá trị 1 ở tâm trước khi nhân opacity, không yêu cầu tích phân kernel bằng một.
-
-## Covariance: Vì sao đám màu có thể nghiêng và dẹt?
-
-Covariance $\Sigma$ là ma trận $3\times3$ mô tả độ trải và hướng. Để nó không thành ma trận vô nghĩa, 3DGS parameterize:
+Nếu tối ưu trực tiếp 9 phần tử của ma trận $\Sigma$, bước cập nhật gradient dễ phá vỡ tính đối xứng xác định dương khiến ellipsoid suy biến vô nghĩa. Vì thế 3DGS phân rã hiệp phương sai thành phép co giãn theo ba trục và phép xoay 3D từ quaternion chuẩn hóa:
 
 $$
 S=\operatorname{diag}(s_x,s_y,s_z),\qquad
-\Sigma=R(\mathbf{q})SS^\top R(\mathbf{q})^\top.
+\Sigma=R(\mathbf{q})SS^\top R(\mathbf{q})^\top
 $$
 
-Scale dương và quaternion chuẩn hóa tạo covariance positive definite khi các scale đều khác không. Implementation thường tối ưu log-scales rồi dùng exponential; opacity thường đi qua sigmoid. Cộng thẳng số âm vào scale hoặc bỏ chuẩn hóa quaternion có thể phá điều kiện này.
+Khi các scale đều dương và quaternion được chuẩn hóa, $\Sigma$ luôn bảo đảm xác định dương (*positive definite*). Trong mã nguồn thực tế, mô hình tối ưu `log-scales` rồi đưa qua hàm mũ $\exp$, còn opacity đi qua `sigmoid` để tránh trượt sang giá trị âm hoặc vượt biên.
 
-Nếu ba scale bằng nhau thì Gaussian isotropic: không có trục dài nổi bật. Khi một scale lớn hơn, nó anisotropic: có thể ôm bề mặt như một lớp màu mỏng thay vì cần quá nhiều quả cầu nhỏ.
+</MathFold>
 
-**Ví dụ:** $s_x=0.2,s_y=0.1,s_z=0.05$ và không xoay thì $\Sigma=\operatorname{diag}(0.04,0.01,0.0025)$. Scale là độ dài, covariance là độ dài bình phương. Một giá trị covariance 0.04 không có nghĩa Gaussian dài 0.04 đơn vị.
+## 3. Phép chiếu phối cảnh và nghệ thuật trộn màu theo ô (Tile Rasterization)
 
-## Perspective projection: Đưa covariance vào ảnh
+Làm sao biến triệu đám mây lơ lửng trong không gian 3D thành bức ảnh phẳng trên màn hình? Trước hết, hệ tọa độ thế giới được chuyển về hệ tọa độ camera, rồi phép chiếu phối cảnh nén từng ellipsoid 3D thành một **ellipse 2D** có ma trận hiệp phương sai $\Sigma_{2D}$ đo bằng đơn vị *pixel bình phương*.
 
-Đổi từ world sang camera:
+Vì phép chiếu camera vốn phi tuyến (vật ở xa nhỏ lại tỷ lệ nghịch với độ sâu $z$), 3DGS dùng **xấp xỉ affine cục bộ bằng ma trận Jacobian** quanh tâm mỗi Gaussian. Trên thực tế, đây là phép gần đúng rất hiệu quả cho các hạt nhỏ và vừa, nhưng với hạt khổng lồ sát ống kính thì vẫn có sai số nhất định; các bộ render GPU thực thụ còn bổ sung lọc kích thước footprint tối thiểu và cơ chế ổn định số học.
+
+<Figure
+  src={figHero}
+  alt="Sơ đồ minh họa 3D Gaussian Splatting: từ ống kính camera bên trái, các đường chiếu nét đứt đi qua một chiếc bình 3D được ghép từ hàng chục khối bầu dục 3D Gaussians màu đỏ gạch, xanh dương và xanh rêu rồi chiếu bẹp lên mặt phẳng lưới ô vuông Tile Rasterizer bên phải để tạo thành hình chiếc bình 2D sắc nét."
+  label="HÌNH 01 · CHIẾU ELLIPSOID 3D THÀNH DẤU MÀU 2D TRÊN LƯỚI TILE RASTERIZER"
+  caption="Chiếc bình 3D ở giữa được cấu tạo hoàn toàn từ các khối bầu dục 3D Gaussians nghiêng và dẹt ôm theo đường cong bề mặt. Dưới góc nhìn camera bên trái, mỗi khối 3D được chiếu phối cảnh thành một ellipse 2D trên mặt phẳng chia ô Tile Rasterizer bên phải, sắp theo thứ tự độ sâu rồi cộng dồn màu alpha để hiện lên bề mặt liền mạch."
+/>
+
+<MathFold
+  title="Mở công thức chiếu phối cảnh Jacobian từ không gian 3D sang ellipse 2D"
+  hint="Bao gồm ví dụ tính số cụ thể giải thích vì sao vật lùi xa gấp đôi sẽ co nhỏ đi một nửa"
+>
+
+Chuyển tâm và hiệp phương sai từ tọa độ thế giới (*world*) sang tọa độ camera bằng ma trận xoay $W$ và vector tịnh tiến $\mathbf{t}$:
 
 $$
 \boldsymbol{\mu}_c=W\boldsymbol{\mu}+\mathbf{t},\qquad
-\Sigma_c=W\Sigma W^\top.
+\Sigma_c=W\Sigma W^\top
 $$
 
-$W$ là phần rotation world-to-camera. Với tâm $(x,y,z)$ phía trước camera:
+Với tâm $(x, y, z)$ nằm phía trước camera (tiêu cự $f_x, f_y$ và quang tâm $c_x, c_y$), phép chiếu lỗ kim $\pi$ và ma trận Jacobian cục bộ $J$ là:
 
 $$
 \pi(x,y,z)=
@@ -78,92 +170,149 @@ J=
 \begin{bmatrix}
 f_x/z&0&-f_xx/z^2\\
 0&f_y/z&-f_yy/z^2
-\end{bmatrix}.
+\end{bmatrix}
 $$
 
-Xấp xỉ projection cục bộ bằng Jacobian:
+Từ đó, ma trận hiệp phương sai của ellipse 2D trên mặt phẳng ảnh được xấp xỉ bởi:
 
 $$
 \Sigma_{2D}=J\Sigma_cJ^\top
-=JW\Sigma W^\top J^\top.
+=JW\Sigma W^\top J^\top
 $$
 
-Camera projection phi tuyến nên đây là **xấp xỉ affine quanh tâm Gaussian**, không phải phép biến đổi chính xác mọi điểm của một đám rất lớn. Covariance 2D có đơn vị pixel bình phương. Renderer thực còn có lọc footprint tối thiểu và các biện pháp ổn định số; demo không triển khai toàn bộ các heuristic GPU.
+**Ví dụ đọc số:** Tại tâm trục nhìn ($x = y = 0$), tiêu cự $f = 100\text{ px}$ và độ sâu $z = 2$, một trục có covariance 3D bằng $0{,}04$ sẽ chiếu thành $(100 / 2)^2 \cdot 0{,}04 = 100\text{ px}^2$, tức độ lệch chuẩn bằng **10 px**. Đẩy hạt đó ra xa gấp đôi tới $z = 4$, độ lệch chuẩn co lại còn đúng **5 px** — khớp hoàn hảo quy luật xa nhỏ gần lớn của thị giác.
 
-### Ví dụ đọc số
+</MathFold>
 
-Tại tâm trục nhìn $x=y=0$, focal $f=100$ px và $z=2$, một trục có covariance 0.04 trở thành $(100/2)^2\cdot0.04=100$ px²: standard deviation là 10 px. Nếu đưa nó tới $z=4$, standard deviation còn 5 px. Đây là lý do vật ở xa nhìn nhỏ hơn.
+### Trộn màu Alpha và Spherical Harmonics: thứ tự đứng và góc nhìn quyết định sắc màu
 
-## Alpha compositing: Pixel thấy màu nào trước?
+Sau khi có đầy đủ các ellipse 2D phủ lên từng ô màn hình (*tile*), bộ rasterizer sắp xếp các Gaussian **từ gần đến xa** theo độ sâu rồi thực hiện <KeyTerm vi="trộn màu alpha" en="alpha compositing" />. Một hạt đứng trước có độ mờ lớn sẽ hút bớt ánh sáng (làm tụt độ truyền qua $T$), khiến các hạt phía sau chỉ còn đóng góp phần ánh sáng lọt qua được.
 
-Gọi $\mathbf{p}$ là pixel và $\mathbf{m}=\pi(\boldsymbol{\mu}_c)$:
+Hãy nhớ quy tắc vàng: **phép trộn alpha không giao hoán!** Giả sử trên nền đen, hạt đỏ đứng trước và hạt xanh lá đứng sau, cả hai đều có alpha bằng `0,5` tại pixel đang xét. Kết quả thu được là `(0.5, 0.25, 0)`. Nếu bạn đảo ngược thứ tự để hạt xanh lên trước, màu lập tức đổi thành `(0.25, 0.5, 0)`!
+
+Cuối cùng, để mái tôn hay mảng tường đổi sắc nhẹ khi bạn xoay camera, mỗi Gaussian lưu một bộ hệ số **Spherical Harmonics (SH)** tối đa tới bậc 3. Các hàm cơ sở trên mặt cầu cho phép màu sắc biến thiên mượt theo hướng nhìn $\mathbf{d}$ — tuy nhiên, nó chỉ tái hiện ánh sáng đã có lúc chụp chứ không cho phép tự do dịch chuyển nguồn sáng vật lý như một vật liệu PBR hoàn chỉnh.
+
+<MathFold
+  title="Mở công thức Alpha Compositing theo độ sâu và Spherical Harmonics (SH)"
+  hint="Xem cách độ truyền qua tích lũy quyết định pixel thấy màu nào trước, cùng chuỗi hàm cầu bậc L"
+>
+
+Gọi $\mathbf{p}$ là tọa độ pixel và $\mathbf{m}_i = \pi(\boldsymbol{\mu}_{c,i})$ là tâm chiếu 2D của Gaussian thứ $i$. Alpha hiệu dụng tại pixel đó là:
 
 $$
 a_i(\mathbf{p})=o_i
 \exp\left[-\frac12(\mathbf{p}-\mathbf{m}_i)^\top
-\Sigma_{2D,i}^{-1}(\mathbf{p}-\mathbf{m}_i)\right].
+\Sigma_{2D,i}^{-1}(\mathbf{p}-\mathbf{m}_i)\right]
 $$
 
-Sau khi sắp theo depth gần đến xa:
+Sau khi sắp xếp các hạt phủ pixel theo thứ tự độ sâu từ gần đến xa, màu tổng hợp của pixel được tính bằng tích lũy độ truyền qua:
 
 $$
 \mathbf{C}(\mathbf{p})=
 \sum_i\mathbf{c}_i a_i
-\prod_{j<i}(1-a_j)
-+\mathbf{c}_{bg}\prod_i(1-a_i).
+\prod_{j \lt i}(1-a_j)
++\mathbf{c}_{bg}\prod_i(1-a_i)
 $$
 
-Nếu đỏ ở trước và xanh ở sau, cả hai alpha tại pixel đều 0.5, kết quả trên nền đen là $(0.5,0.25,0)$. Đổi thứ tự sẽ thành $(0.25,0.5,0)$. **Compositing không giao hoán.**
-
-3DGS gốc dùng tile-based rasterization và depth sorting để xử lý hiệu quả nhiều Gaussian. Gaussian chồng lấn lớn hay depth gần nhau có thể tạo artifacts vì sắp theo tâm không giải quyết chính xác mọi tương tác hình học. Đừng hiểu “real-time” là cam kết rằng mọi scene, độ phân giải và thiết bị đều đạt cùng FPS.
-
-## Spherical harmonics: Màu có thể đổi theo hướng
-
-Để mô tả view-dependent appearance:
+Màu phụ thuộc góc nhìn $\mathbf{c}_i(\mathbf{d})$ của từng hạt được tổ hợp tuyến tính từ các hàm cơ sở điều hòa cầu $Y_{\ell m}(\mathbf{d})$ (bậc tối đa $L = 3$ trong 3DGS gốc) và hệ số RGB học được $\mathbf{h}_{i,\ell m}$:
 
 $$
 \mathbf{c}_i(\mathbf{d})=
 \sum_{\ell=0}^{L}\sum_{m=-\ell}^{\ell}
-\mathbf{h}_{i,\ell m}Y_{\ell m}(\mathbf{d}).
+\mathbf{h}_{i,\ell m}Y_{\ell m}(\mathbf{d})
 $$
 
-$Y_{\ell m}$ là các basis trên hình cầu, còn $\mathbf{h}_{i,\ell m}$ là coefficients RGB được học. Bậc thấp mô tả biến thiên mềm; nhiều bậc cho phép biến thiên phức tạp hơn. 3DGS gốc dùng tối đa bậc 3. Đây không phải phép thay đổi nguồn sáng vật lý tùy ý: appearance vẫn gắn với dữ liệu quan sát.
+</MathFold>
 
-## Training: Primitive được học, không chỉ đặt bằng tay
+## 4. Huấn luyện từ đám mây điểm SfM và vòng đời tự điều chỉnh mật độ
 
-Pipeline gốc khởi tạo từ sparse point cloud của Structure-from-Motion cùng camera poses, rồi tối ưu các parameters qua differentiable rendering:
+Không ai đủ sức xếp tay 1,25 triệu Gaussian vào đúng vị trí. Pipeline gốc bắt đầu từ đám mây điểm thưa và tư thế camera ước lượng bằng **Structure-from-Motion (SfM)**, rồi bật quá trình <KeyTerm vi="render khả vi" en="differentiable rendering" />: so sánh ảnh chiếu ra với ảnh chụp thật, đẩy gradient ngược về để tinh chỉnh đồng thời vị trí, độ dẹt, góc xoay, opacity và hệ số SH của mọi hạt.
+
+Nhưng nếu số lượng hạt cố định mãi bằng tập điểm thưa ban đầu, các vùng giàu chi tiết sẽ rỗ thủng còn vùng trống lại thừa hạt mờ. 3DGS giải quyết trọn vẹn bằng cơ chế <KeyTerm vi="điều khiển mật độ thích nghi" en="Adaptive Density Control" /> theo dõi gradient vị trí trong không gian góc nhìn (*view space*) kết hợp kích thước hạt:
+
+- **Clone (Nhân bản):** Hạt đang nhỏ nhưng gradient vị trí lớn — dấu hiệu vùng bị thiếu độ phủ — sẽ được sao chép thêm một bản rồi đẩy theo hướng gradient.
+- **Split (Tách nhỏ):** Hạt quá to ở vùng giàu chi tiết bị chẻ thành các hạt nhỏ hơn để ôm sát góc cạnh.
+- **Prune (Cắt tỉa):** Xóa thẳng những hạt có opacity rơi xuống quá thấp hoặc những hạt phình quá cỡ không hợp lý.
+- **Opacity reset (Đặt lại độ đục):** Định kỳ hạ opacity toàn cục xuống thấp để ngăn các hạt sớm trở nên đặc kín cản đường học của lớp phía sau.
+
+Các thao tác thêm/tách/xóa này là quy tắc thích nghi trên tập hạt chứ không phải đạo hàm thuần túy; ngưỡng kích hoạt và lịch chạy phụ thuộc từng cài đặt. Đừng tin quy luật "càng nhồi nhiều Gaussian càng sắc nét": tăng số hạt sẽ đẩy vọt dung lượng bộ nhớ và chi phí rasterize mà chưa chắc cải thiện độ chính xác hình học.
+
+<MathFold
+  title="Hàm mất mát huấn luyện kết hợp L1 và D-SSIM"
+  hint="Cân bằng sai số từng pixel với độ tương đồng cấu trúc ở trọng số λ = 0,2"
+>
+
+Trong cấu hình 3DGS gốc, ảnh render được so với ảnh chụp thật bằng tổ hợp sai số tuyệt đối $\mathcal{L}_1$ và độ bất tương đồng cấu trúc $\mathcal{L}_{D\text{-}SSIM}$ với $\lambda = 0{,}2$:
 
 $$
 \mathcal{L}=(1-\lambda)\mathcal{L}_1+
-\lambda\mathcal{L}_{D\text{-}SSIM}.
+\lambda\mathcal{L}_{D\text{-}SSIM}
 $$
 
-$\mathcal{L}_1$ đo sai số màu tuyệt đối; D-SSIM đo bất tương đồng cấu trúc. Trong cấu hình gốc $\lambda=0.2$. Gradient cho biết cần dịch tâm, đổi scale, rotation, opacity hoặc SH thế nào để ảnh gần ảnh thật hơn.
+Gradient từ hàm mất mát này đồng thời cập nhật vị trí $\boldsymbol{\mu}_i$, kích thước $\mathbf{s}_i$, góc xoay $\mathbf{q}_i$, độ đục $o_i$ và hệ số màu $\mathbf{h}_i$, đồng thời cung cấp tín hiệu vị trí để kích hoạt Clone hoặc Split.
 
-SfM không chỉ cung cấp vị trí chấm khởi tạo: nó còn ước lượng camera. Camera sai gây vấn đề giống NeRF. Không có một công thức magic bảo đảm một bức ảnh duy nhất luôn đủ để dựng cảnh 3D đúng.
+</MathFold>
 
-## Adaptive density control: Thêm ở nơi thiếu, bỏ nơi thừa
+## 5. Thực hành 4 thao tác soi tận mắt 1,25 triệu Gaussian trong demo
 
-Nếu chỉ tối ưu một số Gaussian cố định, scene có thể thiếu độ phân giải ở vùng chi tiết. 3DGS theo dõi positional gradients trong view space và kích thước primitive:
+Hãy kéo lên khung trình diễn WebGL phía trên và tự kiểm chứng từng cơ chế vừa học qua bốn bước thực hành ngắn:
 
-- **Clone:** Gaussian nhỏ nhưng gradient lớn gợi ý vùng thiếu coverage; thêm bản sao để tăng khả năng biểu diễn.
-- **Split:** Gaussian quá lớn ở vùng cần chi tiết được tách thành các Gaussian nhỏ hơn.
-- **Prune:** bỏ primitive opacity quá thấp; implementation còn kiểm soát những primitive lớn không phù hợp.
-- **Opacity reset:** định kỳ hạ opacity để hạn chế việc các primitive sớm trở nên che kín và cản học.
+<Callout type="try">
 
-Đây là các thao tác adaptive trên tập primitive, không phải loss duy nhất có đạo hàm. Threshold, lịch chạy và giới hạn scale phụ thuộc implementation. Tăng số Gaussian thường tăng memory và chi phí render; không có quy luật “càng nhiều càng đúng”.
+1. Ở bước **Gaussian 3D**, quan sát cảnh thu gọn thành hàng loạt chấm nhỏ rời rạc: footprint đang bị cắt ngắn ở mức `0,6σ` nên mỗi Gaussian hiện gần như một hạt điểm.
+2. Chuyển sang bước **Footprint**, kéo thanh `σ` từ `1` lên `3`: theo dõi các ellipse loang dần ra và đan kín mọi khe hở thành bề mặt tòa nhà liền mạch dù tổng số Gaussian hoàn toàn không đổi.
+3. Chọn Camera **Test view 0118**, sau đó nhấp vào **cột anten** rồi nhấp vào **mái tôn phía dưới**. Ở cột anten, các Gaussian mang trọng số lớn nằm sát camera khiến độ truyền qua `T` tụt dốc tức thì; ngược lại ở mái tôn, nhiều Gaussian bán trong suốt xếp chồng qua lại trước khi `T` về `0`.
+4. Giữ chuột kéo xoay quanh cột anten: quan sát các mảng tường và mái tôn khẽ đổi sắc theo góc nhìn — đó chính là hệ số **Spherical Harmonics bậc 3** đã học, không phải đèn chiếu trong cảnh bị di chuyển.
 
-## Bài thực hành trong demo
+</Callout>
 
-1. Ở bước Gaussian 3D, scene chỉ còn những chấm nhỏ: footprint bị cắt ở 0,6σ nên mỗi Gaussian hiện gần như một điểm.
-2. Chuyển sang bước Footprint, kéo σ từ 1 lên 3: các ellipse loang ra và lấp kín khoảng trống giữa nhau, dù số Gaussian không đổi.
-3. Chọn Camera *Test view 0118* rồi bấm vào cột anten và vào mái tôn phía dưới. Ở cột anten, Gaussian có weight lớn nằm gần camera và T tụt nhanh. Ở mái tôn, nhiều Gaussian mờ chồng lên nhau trước khi T về 0.
-4. Kéo để xoay quanh cột anten: các mảng tường và mái đổi sắc nhẹ theo hướng nhìn. Đó là SH bậc 3 đã học, không phải nguồn sáng thay đổi.
+So sánh trực tiếp với bài [NeRF](/kien-thuc/nerf/) trên đúng cùng bộ ảnh drone, hai mô hình đạt **PSNR test gần như bằng nhau (22,48 dB)**. Sự khác biệt sống còn nằm ở kiến trúc render: 3DGS vẽ trực tiếp từng khung hình trên GPU của trình duyệt, còn NeRF phải tính trước từng góc máy.
 
-So với bài NeRF trên cùng bộ ảnh, hai model có PSNR test gần như nhau (22,48 dB). Khác biệt nằm ở cách render: 3DGS vẽ được live trên GPU của trình duyệt, còn NeRF phải tính sẵn từng góc.
+<QuizCheck
+  question="Tại một pixel trên nền đen, hai Gaussian chiếu chồng lên nhau đều có alpha bằng 0,5: hạt đỏ (1, 0, 0) đứng gần camera hơn hạt xanh lá (0, 1, 0). Nếu bộ sắp xếp độ sâu bị nhầm thứ tự và đẩy hạt xanh lên trước hạt đỏ, màu pixel thay đổi ra sao?"
+  options={[
+    {
+      label: 'Màu giữ nguyên (0.5, 0.25, 0) vì phép trộn alpha chỉ cộng trọng số nên không phụ thuộc thứ tự.',
+      feedback: 'Sai mất rồi! Phép trộn alpha có yếu tố che khuất (1 − a_j) của các hạt đi trước nên hoàn toàn không có tính giao hoán.',
+    },
+    {
+      label: 'Màu đổi từ (0.5, 0.25, 0) sang (0.25, 0.5, 0), gây lỗi nhấp nháy màu sắc khi quay camera.',
+      correct: true,
+      feedback: 'Chính xác! Hạt đứng trước ăn trọn 0,5, còn hạt phía sau bị giảm một nửa độ truyền qua nên chỉ góp (1 − 0,5) × 0,5 = 0,25. Đây là lý do sắp xếp độ sâu chính xác cực kỳ sống còn trong 3DGS.',
+    },
+    {
+      label: 'Cả hai hạt đều đóng góp ngang nhau nên pixel ra màu vàng (0.5, 0.5, 0).',
+      feedback: 'Chỉ xảy ra nếu bạn cộng màu thẳng mà quên mất hạt trước che bớt ánh sáng của hạt sau qua hệ số truyền qua T.',
+    },
+  ]}
+/>
 
-## Từ scene tĩnh tới nhân vật số
+## 6. Từ cảnh tĩnh đến nhân vật số — và những giới hạn ngoài đời thực
 
-3DGS gốc tái dựng scene tĩnh. Muốn portrait chuyển động, cần thêm deformation field và điều kiện audio/expression, như [InsTaG](/du-an/instag/). Mặt trong miệng, vật mảnh, gương, scene ít góc nhìn và vùng bị che vẫn khó. Một video render đẹp từ camera training không chứng minh mô hình đúng ở góc quay chưa từng thấy.
+<Callout type="warstory" title="Chuyện thực chiến: Khi 'real-time' chạm phải lỗi sắp độ sâu và camera SfM lệch">
 
-Đọc phương pháp gốc: [3D Gaussian Splatting, SIGGRAPH 2023](https://arxiv.org/abs/2308.04079). So sánh cách tích lũy ánh sáng với [NeRF](/kien-thuc/nerf/): hai phương pháp có compositing tương tự, nhưng một bên sample field dọc ray, một bên rasterize primitive đã chiếu.
+**1. Sắp xếp theo tâm không giải quyết triệt để mọi pha chồng lấn.** Để đạt tốc độ cao, 3DGS sắp thứ tự các Gaussian dựa theo độ sâu của *tâm* $\boldsymbol{\mu}_c$. Khi những hạt ellipsoid lớn có độ sâu xấp xỉ nhau đan xen nhau, việc xoay camera nhẹ có thể khiến thứ tự tâm đảo chỗ bất ngờ tạo vết nhấp nháy (*popping artifacts*). Ngoài ra, chữ *"real-time"* không bao giờ là lời hứa cố định cho mọi cảnh, mọi độ phân giải hay mọi thiết bị di động.
+
+**2. SfM sai là cả cảnh sụp đổ — và góc nhìn mới luôn là bài kiểm tra khó nhất.** Structure-from-Motion không chỉ rải điểm khởi tạo mà còn ước lượng tư thế camera; nếu góc máy ước lượng lệch, 3DGS sẽ hỏng hóc y hệt NeRF, và chưa có công thức thần kỳ nào đảm bảo một bức ảnh đơn lẻ luôn đủ dựng đúng hình học 3D.
+
+**3. Giới hạn của cảnh tĩnh và vùng khó.** 3DGS nguyên bản chỉ dựng cảnh tĩnh; muốn làm chân dung nói chuyện chuyển động mượt, ta phải ghép thêm trường biến dạng (*deformation field*) điều khiển theo âm thanh và biểu cảm như trong [InsTaG](/du-an/instag/). Ngay cả khi đã mở rộng, khoang miệng bên trong, vật thể siêu mảnh, bề mặt gương phản chiếu, cảnh ít góc chụp và vùng bị khuất vẫn là bài toán hóc búa — một đoạn video đẹp chụp từ đúng góc camera huấn luyện chưa bao giờ là bằng chứng mô hình đúng ở góc quay chưa từng thấy.
+
+</Callout>
+
+## Tóm tắt
+
+<Callout type="key">
+
+- 3DGS thay trường neural ngầm bằng tập hạt ellipsoid tường minh mang 5 nhóm tham số: tâm $\boldsymbol{\mu}$, độ dẹt $\mathbf{s}$, góc xoay $\mathbf{q}$, độ đục $o$ và màu SH $\mathbf{h}$.
+- Tham số hóa $\Sigma = R(\mathbf{q})SS^\top R(\mathbf{q})^\top$ bảo đảm ma trận hiệp phương sai xác định dương; nhớ rằng scale là độ dài còn covariance là độ dài bình phương.
+- Xấp xỉ Jacobian biến mỗi hạt 3D thành ellipse 2D theo tỷ lệ phối cảnh, sau đó Tile Rasterizer sắp gần–xa và trộn màu alpha không giao hoán.
+- Adaptive Density Control (Clone, Split, Prune, Opacity reset) tự động điều chỉnh độ phân giải hạt từ đám mây điểm thưa SfM theo hàm mất mát $\mathcal{L}_1 + \text{D-SSIM}$.
+- So sánh với [NeRF](/kien-thuc/nerf/): cùng bản chất tích lũy màu theo độ truyền qua, nhưng rasterize hạt tường minh mở khóa render thời gian thực ngay trên trình duyệt.
+
+</Callout>
+
+## Nguồn tham khảo
+
+- [3D Gaussian Splatting for Real-Time Radiance Field Rendering — Kerbl và cộng sự, SIGGRAPH 2023](https://arxiv.org/abs/2308.04079): bài báo gốc giới thiệu kiến trúc và tile-based rasterizer.
+- [Neural Radiance Field (NeRF)](/kien-thuc/nerf/): so sánh trực tiếp cách tích lũy ánh sáng dọc tia so với chiếu hạt tường minh trên cùng bộ ảnh drone.
+- [Dự án InsTaG](/du-an/instag/): mở rộng 3DGS từ cảnh tĩnh sang chân dung số chuyển động có điều kiện âm thanh và biểu cảm.

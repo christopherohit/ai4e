@@ -11,69 +11,143 @@ viz: bswmd
 ---
 
 import Callout from '../../../../components/Callout.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import Figure from '../../../../components/Figure.astro';
+import figHero from '../../../../assets/figures/editorial/bswmd-autosar-pipeline.svg';
 
-<Callout type="key">Thử mô phỏng bên dưới để thấy cùng một giá trị có thể là PASS, FAIL hoặc DEGRADED tùy bằng chứng BSWMD. Tool không chạy parser ARXML thật.</Callout>
+<StoryHook
+  level="Cơ bản"
+  question="Vì sao một con số cấu hình nhìn cực kỳ bình thường như 65 có thể đánh sập bản build ECU — và làm sao AI Agent biết đâu là luật thật của nhà cung cấp chứ không đoán mò?"
+  takeaways={[
+    '<strong>BSWMD</strong> (Basic Software Module Description) là bản hợp đồng cấu hình chính thức do nhà cung cấp module AUTOSAR phát hành: quy định kiểu dữ liệu, biên <code>MIN/MAX</code>, số lần lặp và đích tham chiếu.',
+    'Một giá trị ứng viên không chỉ có Đúng/Sai: bộ kiểm tra trả về <strong>3 trạng thái</strong> <code>PASS</code>, <code>FAIL</code> hoặc <code>DEGRADED</code> tùy vào <strong>mức thẩm quyền bằng chứng</strong> đang có.',
+    'BSWMD chỉ cung cấp <strong>bằng chứng để kiểm tra và audit</strong> — tuyệt đối không cấp quyền ghi file hay biến file sinh tự động (generated) thành file được sửa.',
+  ]}
+  analogy="Hãy coi <strong>BSWMD</strong> như sách luật kỹ thuật đi kèm máy công nghiệp, còn <strong>ECUC</strong> là bảng núm vặn trên tủ điều khiển: nếu chưa tra sách luật của đúng nhà sản xuất, mọi lần vặn núm tự tin của AI chỉ là đang đánh cược."
+/>
 
-## Trực giác Senior: Đừng bao giờ để LLM "đoán mò" cấu hình ô tô khi chưa đọc sách hướng dẫn của nhà sản xuất!
+## 1. Khi con số `65` đánh sập bản build ECU lúc 2 giờ sáng
 
-Trong kỹ thuật phần mềm nhúng ô tô (**AUTOSAR**), chỉ cần một con số cấu hình đặt lố ngưỡng (ví dụ nhập mức bảo mật `65` trong khi tài liệu chỉ cho phép `1..63`) là cả ECU có thể từ chối biên dịch hoặc chạy sai trên xe!
+Trong kỹ thuật phần mềm nhúng ô tô (**AUTOSAR**), lỗi tốn kém nhất thường không nằm ở thuật toán phức tạp, mà ở một tham số cấu hình đặt lố ngưỡng đúng hai đơn vị. Chẳng hạn, kỹ sư yêu cầu thêm mức bảo mật chẩn đoán `DcmDspSecurityLevel = 65` (`0x41`) vào module **Dcm**; file XML vẫn đúng cú pháp, trình biên tập không hề báo đỏ — nhưng tài liệu hợp đồng của nhà cung cấp chỉ cho phép miền `1..63`.
 
-Hãy coi **BSWMD** (Basic Software Module Description) giống như **bản hợp đồng kỹ thuật chính thức** đi kèm từng module nền: nó định nghĩa rõ tên từng biến, kiểu dữ liệu, min–max và liên kết hợp lệ. Không có bằng chứng đối chiếu từ BSWMD, mọi câu trả lời tự tin của AI agent đều chỉ là *đoán mò* — và trong [SDVX Modeler](/du-an/sdvx-modeler/), agent bị cấm tuyệt đối việc ghi file ARXML trước khi BSWMD xác nhận `PASS`.
+Nếu để một LLM tự nhớ luật AUTOSAR từ dữ liệu huấn luyện rồi sửa thẳng file ARXML, mô hình rất dễ tự tin gán `65`, hoặc lấy nhầm tên container của chuẩn AUTOSAR gốc trong khi dự án đang dùng bản tinh chỉnh riêng của nhà cung cấp (như MICROSAR). Kết quả: cả bộ sinh mã ECU từ chối biên dịch, hoặc tệ hơn là chạy sai hành vi chẩn đoán trên xe thật.
 
-Ví dụ trong module chẩn đoán **Dcm**, tham số `DcmDspSecurityLevel` quy định từ 1 đến 63: đặt `20` → hợp lệ (`PASS`), đặt `65` → bị chặn (`FAIL`), thiếu file định nghĩa → xuống cấp kiểm tra (`DEGRADED`). BSWMD đóng vai trò cuốn sách luật; nó cung cấp bằng chứng kiểm tra chứ không cấp quyền ghi đĩa.
+Đó là lý do **BSWMD** (*Basic Software Module Description*) trở thành xương sống kiểm chứng trong [SDVX Modeler](/du-an/sdvx-modeler/). Không có bằng chứng đối chiếu từ BSWMD, mọi lời khẳng định chắc nịch của AI agent đều bị coi là *chưa chứng minh* — và agent bị cấm tuyệt đối việc chạm vào file ARXML trước khi luồng kiểm tra trả về quyết định có căn cứ.
 
-## 5 câu cần nhớ
+<MetricStrip
+  title="Hợp đồng BSWMD qua các con số thực chiến"
+  items={[
+    {
+      value: '9 + 6',
+      label: 'Loại tham số & tham chiếu',
+      detail: '9 kiểu tham số ECUC (INT, FLOAT, ENUM...) và 6 kiểu tham chiếu liên module.',
+      accent: 'slate',
+    },
+    {
+      value: '3 mức',
+      label: 'Thẩm quyền nguồn định nghĩa',
+      detail: 'SUPPLIED → WORKSPACE → OBSERVED_CONGRUENCE (không bao giờ đánh đồng).',
+      accent: 'primary',
+    },
+    {
+      value: '3 trạng thái',
+      label: 'Phán quyết Validation',
+      detail: 'PASS (đủ bằng chứng), FAIL (vi phạm luật), DEGRADED (thiếu BSWMD).',
+      accent: 'sage',
+    },
+    {
+      value: '1 .. 63',
+      label: 'Miền hợp lệ DcmDspSecurityLevel',
+      detail: 'Đặt 20 → PASS, đặt 65 → FAIL, thiếu file định nghĩa → DEGRADED.',
+      accent: 'primary',
+    },
+  ]}
+  source="Đặc tả BSWMD parser & conformance validator trong SDVX Modeler"
+/>
 
-1. BSWMD là hợp đồng cấu hình do nhà cung cấp module phát hành.
-2. Nó mô tả container, tham số, kiểu dữ liệu, giới hạn, số lần lặp và loại tham chiếu được phép.
-3. BSWMD cung cấp bằng chứng để kiểm tra; nó không cấp quyền ghi file.
-4. Không có BSWMD phù hợp thì không được gọi kết quả là đã kiểm chứng đầy đủ.
-5. Kết quả kiểm tra phải chỉ rõ nguồn, đường dẫn và lý do để người khác có thể audit.
+<Callout type="try">
 
-## Input và output
+Mở trình mô phỏng BSWMD ở phía trên: giữ nguyên giá trị ứng viên `DcmDspSecurityLevel = 20`, sau đó lần lượt đổi nguồn bằng chứng từ BSWMD chính thức sang chế độ thiếu định nghĩa rồi đổi giá trị thành `65`. Quan sát cùng một hệ thống trả về `PASS`, `DEGRADED` và `FAIL` kèm nguồn gốc và lý do audit khác nhau ra sao. *(Tool mô phỏng hợp đồng kiểm tra, không chạy parser ARXML thật.)*
 
-### Input
+</Callout>
 
-Parser nhận ba nhóm thông tin:
+## 2. Toàn cảnh luồng BSWMD: từ hợp đồng định nghĩa đến cổng Transaction
+
+Một hệ thống cấu hình an toàn tách rạch ròi ba vai trò: **Parser** đọc hợp đồng thành bản luật dễ tra, **Validator** đối chiếu giá trị ứng viên để cấp bằng chứng, và **Transaction** mới là cánh cổng duy nhất được ghi xuống đĩa.
+
+<Figure
+  src={figHero}
+  alt="Sơ đồ luồng xử lý BSWMD trong AUTOSAR: từ cây ECUC-MODULE-DEF và 3 mức thẩm quyền nguồn (SUPPLIED, WORKSPACE, OBSERVED), đi qua Parser tách 4 nhóm Facet để Validator đánh giá DcmDspSecurityLevel ra 3 kết quả PASS (20), FAIL (65 vượt MAX 63) hoặc DEGRADED (thiếu BSWMD), và chỉ Transaction mới được phép ghi file ARXML."
+  label="HÌNH 01 · LUỒNG TỪ HỢP ĐỒNG BSWMD ĐẾN PHÁN QUYẾT PASS / FAIL / DEGRADED"
+  caption="Sơ đồ tóm tắt hành trình kiểm chứng một tham số ECUC. Điểm quyết định nằm ở cột 3: thiếu BSWMD không bao giờ được suy diễn thành PASS mà buộc phải hạ xuống DEGRADED; và ngay cả khi PASS, file generated (DaVinci/SWC) vẫn luôn nằm trong vùng READ_ONLY bất khả xâm phạm."
+/>
+
+<CompareGrid
+  leftBadge="Đoán mò theo trí nhớ LLM"
+  leftTitle="Tự tin nhưng mù nguồn gốc"
+  leftItems={[
+    'Suy đoán giới hạn tham số từ kiến thức chung về AUTOSAR, dễ lệch với bản tinh chỉnh của từng nhà cung cấp.',
+    'Chỉ thấy một file cũ dùng giá trị <code>20</code> liền kết luận chắc nịch “hợp lệ 100%”.',
+    'Gặp hai file định nghĩa mâu thuẫn thì âm thầm chọn bừa một file để đi tiếp.',
+    'Không phân biệt ranh giới giữa kiểm tra hợp lệ và quyền ghi file generated.',
+  ]}
+  rightBadge="Validation bám bằng chứng BSWMD"
+  rightTitle="Audit được nguồn, đường dẫn và lý do"
+  rightItems={[
+    'Đọc trực tiếp cây <code>ECUC-MODULE-DEF</code>, refinement nhà cung cấp và cả luật ẩn trong văn bản <code>DESC</code>.',
+    'Thiếu BSWMD lập tức trả <code>DEGRADED</code> — nói rõ “chưa chứng minh” thay vì giả vờ <code>PASS</code>.',
+    'Hai định nghĩa mâu thuẫn được giữ nguyên thành <strong>conflict</strong> để phơi bày thay vì che giấu.',
+    'Tách hẳn bằng chứng (BSWMD) khỏi quyền ghi (Transaction có journal và receipt).',
+  ]}
+  verdict="Giá trị cốt lõi của BSWMD không phải là tự động sửa lỗi, mà là buộc mọi kết luận đúng/sai đều phải có bằng chứng kiểm toán được."
+/>
+
+## 3. Input, Output và 5 bước chạy trong đường ống
+
+### Parser nhận vào gì?
+
+Parser không chỉ mở một file XML đơn lẻ mà tiếp nhận **ba nhóm đầu vào** song song:
 
 | Input | Nói đơn giản là |
 | --- | --- |
 | File định nghĩa module | Một hoặc nhiều ARXML chứa module, container, tham số và tham chiếu |
-| Revision và điều kiện áp dụng | Phiên bản AUTOSAR, biến thể ECU hoặc điều kiện hệ thống |
+| Revision và điều kiện áp dụng | Phiên bản AUTOSAR, biến thể ECU hoặc điều kiện hệ thống (`SW-SYSCOND`) |
 | Giá trị ứng viên | Thay đổi agent muốn thực hiện, ví dụ đặt `DcmDspSecurityLevel = 20` |
 
-Tên file không đủ để biết vai trò. Hệ thống cần ghi lại nguồn: định nghĩa người dùng cung cấp (`SUPPLIED_ECUC_DEFINITIONS`), định nghĩa tìm thấy trong workspace (`WORKSPACE_ECUC_DEFINITIONS`) hoặc chỉ là giá trị quan sát được trong cấu hình cũ (`OBSERVED_CONGRUENCE`). Hai định nghĩa mâu thuẫn phải được giữ thành **conflict** (xung đột), không chọn im lặng một bên.
+Một bài học xương máu trong dự án thật: **tên file không bao giờ đủ để tin cậy.** Hệ thống luôn gắn thẻ thẩm quyền nguồn (*provenance*) cho từng schema: định nghĩa người dùng cung cấp (`SUPPLIED_ECUC_DEFINITIONS`), định nghĩa tìm thấy trong workspace (`WORKSPACE_ECUC_DEFINITIONS`), hoặc chỉ là giá trị quan sát được từ các phần tử anh em cũ (`OBSERVED_CONGRUENCE`). Nếu hai file cùng định nghĩa một module mà mâu thuẫn nhau, hệ thống giữ nguyên cả hai thành **conflict** thay vì im lặng chọn một bên.
 
-### Output
+### Parser xuất ra gì?
 
-Parser tạo một schema nội bộ, tức “bản luật dễ kiểm tra”, gồm:
+Đầu ra của parser là một **schema nội bộ** ("bản luật dễ kiểm tra") được đóng dấu hash revision, bao gồm:
 
-- Cây module → container → tham số hoặc tham chiếu.
-- Kiểu dữ liệu và các giới hạn như MIN/MAX, độ dài, enum.
-- Nguồn, revision và mức thẩm quyền của schema.
-- Conflict, warning và lỗi cần xử lý.
+- Cây `module → container → tham số / tham chiếu`.
+- Kiểu dữ liệu và toàn bộ giới hạn như `MIN`/`MAX`, độ dài chuỗi, tập `enum`.
+- Nguồn gốc, revision và mức thẩm quyền của schema.
+- Danh sách `conflict`, `warning` và lỗi cần xử lý.
 
-Validator dùng schema này để trả `PASS`, `FAIL` hoặc `DEGRADED`. Parser không tự ghi ARXML.
+Validator dựa trên schema này để trả `PASS`, `FAIL` hoặc `DEGRADED`. Bản thân parser không bao giờ tự ghi ARXML.
 
-## Flow từng bước
+### 5 bước biến file XML định nghĩa thành phán quyết an toàn
 
 ```text
 BSWMD / ECUC-MODULE-DEF
         ↓
-Đọc cây module và liên kết tham chiếu
+1. Đọc thành cây module & liên kết tham chiếu
         ↓
-Tách các luật thành schema
+2. Tách các luật thành từng facet kiểm tra được
         ↓
-Kiểm tra giá trị ứng viên
+3. Giải quyết refinement & kiểm tra xung đột
         ↓
-Kiểm tra quan hệ của cả project
+4. Kiểm tra giá trị ứng viên (kiểu, biên, invariant, closure)
         ↓
-Transaction ghi ARXML hoặc từ chối
+5. Transaction ghi ARXML nguyên tử — hoặc từ chối có mã lỗi
 ```
 
-### 1. Đọc thành cây
-
-Parser tìm module, container, tham số và reference (tham chiếu tới một phần tử khác). Ví dụ:
+1. **Đọc thành cây:** Parser tìm các định nghĩa module, container, tham số và reference. Ví dụ với module `Dcm`:
 
 ```text
 Dcm
@@ -81,69 +155,135 @@ Dcm
     └── DcmDspSecurityLevel: integer, 1..63, tối đa 1 giá trị
 ```
 
-### 2. Tách luật
+2. **Tách luật thành Facet:** Mỗi tham số được chẻ nhỏ thành các mảnh luật độc lập (**facet**): kiểu dữ liệu, khoảng giá trị, danh sách literal/enum, số lần xuất hiện (*multiplicity*), độ dài, đích tham chiếu và quyền sở hữu. Đáng chú ý, ngay cả phần văn xuôi trong thẻ `DESC` cũng được bóc tách — ví dụ câu *"phải là bội số của 4"* trở thành ràng buộc `multiple_of`, hay *"do tool tự tính"* khóa quyền không cho agent tự ý gán tay.
+3. **Giải quyết liên kết (Refinement & Reference):** Định nghĩa của nhà cung cấp thường tinh chỉnh từ chuẩn AUTOSAR gốc. Resolver đối chiếu xem đường dẫn container có khớp không, đích reference có đúng loại meta-class không và có nhiều định nghĩa tranh chấp nhau không.
+4. **Kiểm tra giá trị và ngữ cảnh dự án:** Validator kiểm tra kiểu và facet ngay trước khi sinh diff. Nếu qua được vòng này, pipeline tiếp tục chạy các lớp cao hơn gồm **invariant** (luật quan hệ của cả project), **closure** (đủ mảnh liên quan hay chưa) và **effect contract** (thay đổi có vượt phạm vi cho phép không).
+5. **Ghi nguyên tử hoặc từ chối:** Chỉ **Transaction** có journal và receipt mới được chạm đĩa. BSWMD không bao giờ có phép màu biến một file generated (file sinh tự động bởi DaVinci/SWC) thành file được phép sửa.
 
-Mỗi tham số được tách thành các **facet** (mảnh luật có thể kiểm tra): kiểu, khoảng giá trị, literal hoặc enum, số lần xuất hiện, độ dài, đích reference và quyền sở hữu. Câu mô tả trong `DESC` cũng có thể là luật, chẳng hạn “phải là bội số của 4” hoặc “do tool tự tính”.
+<MathFold
+  title="Mở cấu trúc XML thật: ECUC-INTEGER-PARAM-DEF, REFINED-MODULE-DEF-REF và Facet"
+  hint="Xem cách một định nghĩa AUTOSAR XML được ánh xạ thành các facet kiểm tra tự động"
+>
 
-### 3. Giải quyết liên kết
+Dưới đây là dạng rút gọn của một định nghĩa tham số số nguyên trong BSWMD (mọi thẻ XML được biểu diễn trong khối mã để tránh lỗi phân tích):
 
-Một định nghĩa của nhà cung cấp có thể nối với định nghĩa chuẩn bằng refinement. Resolver kiểm tra đường dẫn container có khớp không, đích reference có đúng loại không và có nhiều định nghĩa cùng lúc không.
+```xml
+<ECUC-MODULE-DEF>
+  <SHORT-NAME>Dcm</SHORT-NAME>
+  <REFINED-MODULE-DEF-REF DEST="ECUC-MODULE-DEF">/AUTOSAR/EcucDefs/Dcm</REFINED-MODULE-DEF-REF>
+  <CONTAINERS>
+    <ECUC-PARAM-CONF-CONTAINER-DEF>
+      <SHORT-NAME>DcmDspSecurity</SHORT-NAME>
+      <PARAMETERS>
+        <ECUC-INTEGER-PARAM-DEF>
+          <SHORT-NAME>DcmDspSecurityLevel</SHORT-NAME>
+          <DESC><L-2 L="EN">Security level identifier. Value shall be unique.</L-2></DESC>
+          <LOWER-MULTIPLICITY>0</LOWER-MULTIPLICITY>
+          <UPPER-MULTIPLICITY>1</UPPER-MULTIPLICITY>
+          <MIN>1</MIN>
+          <MAX>63</MAX>
+        </ECUC-INTEGER-PARAM-DEF>
+      </PARAMETERS>
+    </ECUC-PARAM-CONF-CONTAINER-DEF>
+  </CONTAINERS>
+</ECUC-MODULE-DEF>
+```
 
-### 4. Kiểm tra giá trị
+Từ khối XML trên, parser tách tự động thành 5 facet độc lập:
+- **Type facet:** `INTEGER` (từ thẻ `ECUC-INTEGER-PARAM-DEF`).
+- **Bounds facet:** `1 ≤ value ≤ 63` (từ `MIN` / `MAX`).
+- **Multiplicity facet:** `0..1` (chỉ được tồn tại tối đa 1 giá trị trong container; thêm giá trị thứ 2 sẽ bị từ chối với gợi ý chuyển action `add → set`).
+- **Refinement facet:** Nối gốc vendor với `/AUTOSAR/EcucDefs/Dcm` để giải quyết `DESTINATION-REF`.
+- **Prose / Ownership facet:** Bóc từ thẻ `DESC` câu *"Value shall be unique"* để đánh dấu đây là định danh duy nhất; nếu gặp *"calculated by the tool"* sẽ khóa quyền ghi của agent.
 
-Validator kiểm tra kiểu và facet trước khi tạo diff (bản chênh lệch). Sau đó pipeline còn kiểm tra invariant (luật quan hệ trong project), closure (các phần tử liên quan có đủ không) và effect contract (thay đổi có đúng phạm vi cho phép không).
+</MathFold>
 
-### 5. Ghi hoặc từ chối
+## 4. Giải phẫu ví dụ `DcmDspSecurityLevel` & Ranh giới của `DEGRADED`
 
-Chỉ transaction có journal và receipt mới được ghi file. BSWMD không biến file generated (file sinh tự động) thành file được phép sửa.
+Giả sử BSWMD chính thức của module `Dcm` khai báo hợp đồng cho `DcmDspSecurityLevel`:
 
-## Ví dụ: `DcmDspSecurityLevel`
-
-Giả sử BSWMD khai báo:
-
-| Thuộc tính | Giá trị |
+| Thuộc tính hợp đồng | Giá trị quy định |
 | --- | --- |
-| Kiểu | Số nguyên |
-| MIN | 1 |
-| MAX | 63 |
-| Số lần xuất hiện | 0 hoặc 1 |
+| Kiểu dữ liệu | Số nguyên (`INTEGER`) |
+| Giới hạn dưới (`MIN`) | `1` |
+| Giới hạn trên (`MAX`) | `63` |
+| Số lần xuất hiện (`Multiplicity`) | `0` hoặc `1` |
 
-- Đặt `20`: đúng kiểu và nằm trong khoảng → có thể `PASS`.
-- Đặt `65`: vượt MAX → `FAIL`, kèm đường dẫn và gợi ý chọn số từ 1 đến 63.
-- Không có BSWMD, chỉ thấy module khác cũng dùng số 20 → `DEGRADED`; đây là quan sát tương tự, chưa phải bằng chứng chính thức.
+Cùng một bộ kiểm tra nhưng ba tình huống đầu vào sẽ cho ba phán quyết hoàn toàn khác nhau:
 
-## PASS, FAIL và DEGRADED
+- **Đặt `20` (có BSWMD):** Đúng kiểu số nguyên, nằm gọn trong `1..63` → đủ bằng chứng trả `PASS`.
+- **Đặt `65` (có BSWMD):** Vượt quá `MAX 63` → trả `FAIL`, chỉ rõ đường dẫn container, mã lỗi `INVALID_VALUE` và gợi ý chọn lại trong `1..63`.
+- **Đặt `20` (không có BSWMD):** Hệ thống chỉ thấy các module anh em khác trong dự án cũng đặt số `20` → bắt buộc trả `DEGRADED`, vì quan sát tương tự không phải bằng chứng chính thức từ nhà cung cấp.
 
-| Trạng thái | Ý nghĩa | Ví dụ |
+| Trạng thái | Ý nghĩa chính xác | Ví dụ cụ thể |
 | --- | --- | --- |
-| `PASS` | Có BSWMD phù hợp và giá trị vượt qua luật | `20` nằm trong 1..63 |
-| `FAIL` | Có luật rõ ràng nhưng giá trị hoặc reference vi phạm | `65` lớn hơn 63 |
-| `DEGRADED` | Thiếu định nghĩa có thẩm quyền, chỉ có bằng chứng yếu hơn | Chỉ suy từ cấu hình cũ |
+| `PASS` | Có BSWMD đủ thẩm quyền và giá trị thỏa mọi facet | `20` nằm trong `1..63` theo BSWMD đã nạp |
+| `FAIL` | Có luật rõ ràng và giá trị hoặc reference vi phạm trực tiếp | `65` vượt ngưỡng `MAX 63` |
+| `DEGRADED` | Thiếu định nghĩa có thẩm quyền, chỉ có bằng chứng suy đoán yếu hơn | Chỉ suy từ giá trị anh em trong cấu hình cũ |
 
-`DEGRADED` không có nghĩa là giá trị chắc chắn sai. Nó có nghĩa hệ thống chưa chứng minh được giá trị đúng, vì vậy agent không nên tự coi đó là `PASS`.
+<Callout type="analogy" title="Hình dung đời thường: Biên bản kiểm định cầu và chiếc xe tải 20 tấn">
 
-## Bảng thuật ngữ
+Giả sử bạn lái chiếc xe tải nặng 20 tấn tới trước một cây cầu. Nếu biển báo chính thức của sở giao thông ghi **tải trọng tối đa 63 tấn**, bạn được **PASS**. Nếu xe bạn nặng 65 tấn, biển báo chặn lại ngay — đó là **FAIL**. Còn nếu cây cầu **bị mất biển báo**, bạn chỉ nghe người dân bảo “hôm qua thấy có xe 20 tấn chạy qua được” — đó chính là **DEGRADED**: xe chưa chắc làm sập cầu, nhưng không kỹ sư có trách nhiệm nào được phép đóng dấu “đã kiểm định an toàn”.
+
+</Callout>
+
+<Callout type="warstory" title="Chuyện thực chiến: Vì sao chọn im lặng giữa 2 file vendor còn nguy hiểm hơn báo lỗi">
+
+Trong một dự án ECU nhiều nhà cung cấp, hai gói thư mục khác nhau từng cùng chứa file định nghĩa cho một module nhưng có giới hạn tham số hơi lệch nhau. Nếu parser tự tiện lấy “file tìm thấy đầu tiên theo thứ tự bảng chữ cái”, hệ thống sẽ âm thầm cấp nhãn `PASS` dựa trên bản luật sai — và bug chỉ nổ ra vài tuần sau khi tích hợp lên phần cứng thật. Vì vậy bộ parser BSWMD áp dụng triết lý **fail-loud**: giữ lại toàn bộ các file mâu thuẫn trong danh sách `conflict` và dừng kiểm tra để kỹ sư chỉ định đúng nguồn thẩm quyền.
+
+</Callout>
+
+<QuizCheck
+  question="Agent muốn cấu hình tham số DcmDspSecurityLevel = 20. Trong workspace chưa nạp file BSWMD của module Dcm, nhưng 4 container anh em gần đó đều đang dùng các số nguyên từ 10 đến 30. Validator phải trả về trạng thái nào?"
+  options={[
+    {
+      label: 'PASS — vì 20 nằm giữa khoảng 10..30 của các container anh em và đúng kiểu số nguyên.',
+      feedback: 'Bẫy phổ biến! Quan sát tương đồng (OBSERVED_CONGRUENCE) chỉ là manh mối chứ không phải hợp đồng nhà cung cấp; biến nó thành PASS sẽ tạo cảm giác an toàn giả tạo.',
+    },
+    {
+      label: 'FAIL — vì thiếu BSWMD đồng nghĩa giá trị 20 chắc chắn sai.',
+      feedback: 'Chưa chuẩn: 20 có thể hoàn toàn hợp lệ trong thực tế. Gắn FAIL khi chưa có luật vi phạm sẽ làm nhiễu bản báo cáo audit.',
+    },
+    {
+      label: 'DEGRADED — vì thiếu định nghĩa có thẩm quyền; hệ thống chưa chứng minh được giá trị đúng nên agent không được tự coi là PASS.',
+      correct: true,
+      feedback: 'Chính xác! DEGRADED tách bạch giữa "chắc chắn sai" (FAIL) và "chưa đủ bằng chứng chứng minh đúng", giúp kỹ sư biết rõ cần nạp thêm BSWMD hay tự duyệt thủ công.',
+    },
+  ]}
+/>
+
+## 5. Tra nhanh thuật ngữ & Hướng đào sâu tiếp theo
 
 | Thuật ngữ | Nghĩa dễ hiểu |
 | --- | --- |
-| BSW | Basic Software, phần mềm nền của ECU |
-| BSWMD | Bản mô tả luật của một module BSW |
-| ECUC | Cấu hình cho module BSW |
-| ARXML | File XML theo chuẩn AUTOSAR |
-| Container | Nhóm chứa các tham số liên quan |
-| Parameter/leaf | Một giá trị cấu hình cụ thể |
-| Reference | Đường dẫn trỏ tới phần tử khác |
-| Facet | Một luật nhỏ như kiểu hoặc MIN/MAX |
-| Provenance | Thông tin giá trị đến từ file/revision nào |
-| Multiplicity | Số lần một phần tử được phép xuất hiện |
-| Validator | Bộ kiểm tra giá trị theo schema |
+| **BSW** | Basic Software — phần mềm nền của ECU |
+| **BSWMD** | Bản mô tả hợp đồng luật cấu hình của một module BSW |
+| **ECUC** | Cấu hình cụ thể cho các module BSW (Dcm, Dem, NvM, Rte...) |
+| **ARXML** | Định dạng file XML chuẩn của AUTOSAR |
+| **Container** | Nhóm logic chứa các tham số và tham chiếu liên quan |
+| **Parameter / leaf** | Một giá trị cấu hình cụ thể ở nút lá |
+| **Reference** | Đường dẫn trỏ tới phần tử hoặc container khác |
+| **Facet** | Một mảnh luật nhỏ kiểm tra được (kiểu, MIN/MAX, enum, multiplicity...) |
+| **Provenance** | Dấu vết chứng minh định nghĩa đến từ file, revision và mức thẩm quyền nào |
+| **Multiplicity** | Số lần tối thiểu và tối đa một phần tử được phép xuất hiện |
+| **Validator** | Bộ đối chiếu giá trị ứng viên với schema để xuất bằng chứng |
 
-## Phần nâng cao: có thể đọc sau
+### Phần nâng cao: có thể đọc sau
 
-Khi đã hiểu flow cơ bản, bạn có thể đọc tiếp về refinement giữa định nghĩa vendor và AUTOSAR chuẩn, `DESTINATION-REF`, điều kiện `SW-SYSCOND`, ownership của leaf do tool tính, conflict giữa nhiều revision và cách phân biệt lỗi baseline với lỗi do transaction mới. Các lớp này giúp pipeline an toàn hơn nhưng không thay đổi nguyên tắc chính: BSWMD là bằng chứng cho luật cấu hình, còn transaction chịu trách nhiệm ghi.
+Khi đã nắm vững luồng cơ bản ở trên, bạn có thể đào sâu thêm sáu mảnh ghép công nghiệp làm pipeline chặt chẽ hơn nữa: **refinement** giữa định nghĩa vendor và chuẩn AUTOSAR gốc, kiểm tra meta-class trên `DESTINATION-REF`, điều kiện biến thể hằng `SW-SYSCOND`, **ownership** của các leaf do tool tính tự động, xử lý **conflict** giữa nhiều revision, và phân biệt lỗi có sẵn trên **baseline** với lỗi mới phát sinh trong transaction. Mọi lớp nâng cao đó đều xoay quanh một nguyên tắc bất biến: **BSWMD giữ vai trò bằng chứng cho luật cấu hình, còn Transaction chịu trách nhiệm ghi.**
+
+<Callout type="key" title="5 câu cần nhớ về BSWMD">
+
+1. BSWMD là hợp đồng cấu hình do nhà cung cấp module phát hành.
+2. Nó mô tả container, tham số, kiểu dữ liệu, giới hạn, số lần lặp và loại tham chiếu được phép.
+3. BSWMD cung cấp bằng chứng để kiểm tra; nó không cấp quyền ghi file.
+4. Không có BSWMD phù hợp thì không được gọi kết quả là đã kiểm chứng đầy đủ (`DEGRADED`, không phải `PASS`).
+5. Kết quả kiểm tra phải chỉ rõ nguồn, đường dẫn và lý do để người khác có thể audit.
+
+</Callout>
 
 ## Đọc tiếp
 
-- [SDVX Modeler: Agent cấu hình AUTOSAR](/du-an/sdvx-modeler/): xem BSWMD trong toàn bộ pipeline agent, invariant và transaction.
-- [AUTOSAR Classic Platform](https://www.autosar.org/standards/classic-platform): ngữ cảnh chuẩn AUTOSAR và ECUC.
+- [SDVX Modeler: Agent cấu hình AUTOSAR](/du-an/sdvx-modeler/): xem BSWMD hoạt động trong toàn bộ pipeline agent 13 tầng, invariant và transaction nguyên tử.
+- [AUTOSAR Classic Platform](https://www.autosar.org/standards/classic-platform): ngữ cảnh chuẩn AUTOSAR và kiến trúc ECUC.
 - [ECUC trong AUTOSAR](https://www.autosar.org/standards/classic-platform): định nghĩa module và cấu hình Basic Software.
