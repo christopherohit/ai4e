@@ -1,0 +1,102 @@
+---
+title: 'Diffusion Transformers (DiT) và Rectified Flow Matching: Vì sao thế hệ SD3, Flux từ bỏ U-Net và quỹ đạo cong DDPM'
+description: 'Vì sao kiến trúc sinh ảnh thế hệ mới (SD3, Flux, Sora) thay U-Net và DDPM cong bằng Diffusion Transformer (adaLN-Zero) cùng quỹ đạo thẳng Rectified Flow Matching.'
+category: kien-thuc
+topic: mo-hinh-sinh
+tags: ['AI News', 'Diffusion', 'DiT', 'Flow Matching', 'Transformer']
+viz: flow-matching-explainer
+cover: ../../../../assets/covers/flow-matching-explainer.svg
+order: 29
+date: 2026-12-13
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+Chỉ trong vòng hai năm từ Stable Diffusion 1.5/XL sang Stable Diffusion 3, Flux và các mô hình sinh video quy mô lớn, toàn bộ ngăn xếp kỹ thuật sinh ảnh đã trải qua hai cuộc thay máu đồng thời: **ở tầng toán học**, các phương trình vi phân ngẫu nhiên (SDE) với lịch nhiễu cong của DDPM nhường chỗ cho **Flow Matching / Rectified Flow**; **ở tầng kiến trúc**, mạng tích chập U-Net nhường chỗ cho **Diffusion Transformer (DiT)** và biến thể đa phương thức **MM-DiT**.
+
+Hai chuyển dịch này không phải là trào lưu thay đổi tên gọi. Chúng giải quyết hai giới hạn rất cụ thể của thế hệ diffusion đời đầu: (1) quỹ đạo uốn cong của DDPM bắt buộc phải tích phân qua hàng chục bước mới kiểm soát được sai số rời rạc hóa, làm chi phí suy luận đắt đỏ; và (2) kiến trúc U-Net thiếu quy luật mở rộng (scaling law) sạch theo compute, đồng thời khó trộn chặt thông tin văn bản dài với không gian ảnh/video.
+
+## Vì sao quỹ đạo cong của DDPM chậm, và đường thẳng của Rectified Flow sửa nó ra sao
+
+Trong DDPM chuẩn (Variance-Preserving SDE), quá trình cộng nhiễu biến đổi ảnh sạch $x_1$ về nhiễu Gaussian $x_0 \sim \mathcal{N}(0, I)$ đi theo một lịch phương sai phi tuyến $\sqrt{\bar{\alpha}_t}\,x_1 + \sqrt{1 - \bar{\alpha}_t}\,\varepsilon$. Khi đảo ngược quá trình này để sinh ảnh từ nhiễu, trường drift học được từ score function $\nabla_x \log p_t(x)$ tạo ra các **quỹ đạo cong** trong không gian latent, đi kèm nhiễu Brownian ở từng bước.
+
+Hệ quả trực tiếp nằm ở sai số rời rạc hóa (discretization error) của phương pháp giải số: khi bạn giải một đường cong có độ cong lớn bằng bước Euler cỡ $\Delta t = 1/\text{NFE}$, sai số cục bộ tỷ lệ với độ cong nhân $(\Delta t)^2$. Muốn hạt dữ liệu không bị văng ra khỏi miền phân phối thật, DDPM buộc phải chia nhỏ bước thời gian (50–1.000 NFE), còn các bộ giải ODE xác định như DDIM vẫn bắt đầu vỡ cấu trúc nếu kéo xuống dưới 12–15 bước.
+
+**Flow Matching** do Yaron Lipman và cộng sự đề xuất trong [*Flow Matching for Generative Modeling*](https://arxiv.org/abs/2210.02747), cùng với **Rectified Flow** của Xingchao Liu và cộng sự trong [*Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow*](https://arxiv.org/abs/2209.03003), tiếp cận bài toán trực diện hơn nhiều: hãy nối cặp nhiễu $x_0 \sim p_0$ và dữ liệu thật $x_1 \sim p_1$ bằng **đoạn thẳng tuyến tính ngắn nhất** theo thời gian $t \in [0, 1]$:
+
+$$
+x_t = (1 - t)\,x_0 + t\,x_1
+$$
+
+Đạo hàm theo thời gian của đoạn thẳng này là một vector vận tốc hằng số $u_t(x_t \mid x_0, x_1) = x_1 - x_0$. Ta huấn luyện một mạng nơ-ron $v_\theta(x_t, t)$ dự đoán trường vận tốc biên bằng hàm mất mát bình phương tối thiểu cực kỳ đơn giản — **không cần mô phỏng ODE trong lúc train** (*simulation-free*):
+
+$$
+\mathcal{L}_{\text{CFM}}(\theta) = \mathbb{E}_{t,\, x_0 \sim p_0,\, x_1 \sim p_1}\!\left[\big\|v_\theta\big((1 - t)x_0 + t x_1,\, t\big) - (x_1 - x_0)\big\|_2^2\right]
+$$
+
+Mặc dù các đường thẳng riêng lẻ giữa các cặp ngẫu nhiên $(x_0, x_1)$ có thể cắt nhau trong không gian dữ liệu, nghiệm kỳ vọng tối ưu của hàm mất mát trên chính là kỳ vọng có điều kiện $v^*(x, t) = \mathbb{E}[x_1 - x_0 \mid x_t = x]$. Một định lý nền tảng của Rectified Flow chứng minh rằng giải ODE $\frac{dx}{dt} = v^*(x, t)$ tự động **gỡ bỏ các điểm cắt nhau** trong khi bảo toàn chính xác phân phối biên $p_t(x)$ tại mọi $t$, tạo ra các quỹ đạo phẳng gần như đường thẳng (và có thể ép thẳng tuyệt đối hơn nữa bằng một vòng *reflow*). Nhờ độ cong tiến về 0, ngay cả bộ giải Euler bậc 1 đơn giản với **8–12 bước NFE** vẫn bám sát điểm đích mà không cần các solver bậc cao phức tạp.
+
+*(Lưu ý về quy ước ký hiệu: trong bài báo [Stable Diffusion 3](https://arxiv.org/abs/2403.03206), Esser et al. viết ngược trục thời gian là $z_t = (1 - t)x + t\varepsilon$ với $t = 0$ là dữ liệu và $t = 1$ là nhiễu; về mặt toán học hai quy ước hoàn toàn tương đương qua phép đổi biến $t \mapsto 1 - t$.)*
+
+<Callout type="try">
+
+Ở chương **DDPM Cong vs Flow Thẳng**, kéo thanh **Số bước suy luận NFE** xuống mức thấp (`4`–`12` bước). Quan sát các quỹ đạo cong DDPM bên trái bị trượt sai số tích lũy văng lệch khỏi hai cụm dữ liệu đích, trong khi các đường thẳng Rectified Flow bên phải vẫn đáp chính xác vào tâm hai mode. Tiếp tục sang chương **Trường vận tốc v(x,t)** và kéo thời gian **t ∈ [0, 1]** để theo dõi trường mũi tên vận tốc giải tích đẩy mật độ Gaussian đơn cực tách mượt thành hai đỉnh dữ liệu.
+
+</Callout>
+
+## Diffusion Transformers (DiT) và cơ chế khởi tạo `adaLN-Zero`
+
+Khi mạng sinh ảnh chuyển sang học trên không gian latent nén bởi VAE (ví dụ ảnh $256 \times 256 \times 3$ nén thành tensor $32 \times 32 \times 4$), William Peebles và Saining Xie đặt ra một câu hỏi thực nghiệm trong [*Scalable Diffusion Models with Transformers*](https://arxiv.org/abs/2212.09748): liệu cấu trúc kim tự tháp tích chập của U-Net có thực sự cần thiết cho mô hình khuếch tán hay không?
+
+**DiT** thay thế hoàn toàn U-Net bằng kiến trúc Vision Transformer thuần túy theo ba bước gọn ghẽ:
+
+1. **Patchify:** Chia lưới latent $I \times I \times C$ thành chuỗi $N = (I / p)^2$ mảnh kích thước $p \times p$, chiếu tuyến tính sang chiều ẩn $d$ và cộng mã hóa vị trí 2D sin-cos. Giảm cỡ mảnh $p$ (từ `8` xuống `4` rồi `2`) làm số token và chi phí Gflops tăng theo bình phương mà **không đổi số tham số** — một núm vặn compute siêu mịn.
+2. **Chuỗi khối DiT đồng nhất:** Không còn các nhánh downsample/upsample và skip-connection đa tỷ lệ rườm rà; toàn bộ mô hình là một tháp các khối Transformer giống hệt nhau, thừa hưởng toàn bộ hệ sinh thái tối ưu phần cứng (FlashAttention, tensor parallelism, FSDP) vốn đã chín muồi của LLM.
+3. **Điều kiện hóa bằng `adaLN-Zero`:** Thay vì chèn tầng Cross-Attention nặng nề hoặc ghép thêm token điều kiện, DiT cộng embedding bước thời gian $t$ và điều kiện $c$ rồi đi qua một mạng MLP nhỏ để hồi quy **6 vector điều biến** $(\gamma_1, \beta_1, \alpha_1, \gamma_2, \beta_2, \alpha_2)$ cho mỗi khối:
+   $$
+   h = x + \alpha_1 \odot \operatorname{MSA}\!\big((1 + \gamma_1) \odot \operatorname{LN}(x) + \beta_1\big)
+   $$
+   $$
+   x' = h + \alpha_2 \odot \operatorname{MLP}\!\big((1 + \gamma_2) \odot \operatorname{LN}(h) + \beta_2\big)
+   $$
+   Điểm quyết định độ ổn định khi xếp sâu 28+ lớp nằm ở chữ **Zero**: lớp tuyến tính cuối của MLP hồi quy điều kiện được khởi tạo bằng **0**, kéo theo $\alpha_1 = \alpha_2 = 0$ tại bước huấn luyện đầu tiên. Toàn bộ mỗi khối DiT khởi đầu như một **hàm đồng nhất hoàn hảo** $x' = x$, giúp gradient truyền thẳng không suy hao từ đầu ra về đầu vào ngay từ bước 0 (tương tự ý tưởng zero-init residual trong ResNet sâu).
+
+Kết quả thực nghiệm của Peebles & Xie khẳng định mạnh mẽ quy luật mở rộng theo compute: chỉ số **Gflops** của mô hình tương quan âm cực chặt với điểm FID — bất kể bạn tăng Gflops bằng cách tăng số lớp/chiều ẩn hay thu nhỏ kích thước mảnh $p$. Cấu hình đầu bảng **DiT-XL/2** (`p = 2`, 256 tokens, **118,6 Gflops**) đạt **FID-50K = 2,27** trên ImageNet $256 \times 256$ và **FID = 3,04** trên ImageNet $512 \times 512$, vượt qua mọi mô hình U-Net diffusion trước đó.
+
+| Cấu hình DiT-XL (ImageNet 256×256) | Patch $p$ | Số token $N$ | Chi phí / bước (Gflops) | FID-50K (thấp hơn là tốt hơn) |
+| --- | --- | --- | --- | --- |
+| **DiT-XL/8** | $8 \times 8$ | 16 | 7,3 | 19,47 |
+| **DiT-XL/4** | $4 \times 4$ | 64 | 29,1 | 6,83 |
+| **DiT-XL/2** | $2 \times 2$ | 256 | 118,6 | **2,27** *(3,04 ở $512\times 512$)* |
+
+<Callout type="try">
+
+Mở chương **DiT & adaLN-Zero**, đổi giữa ba cỡ mảnh **DiT-XL/2**, **DiT-XL/4**, **DiT-XL/8** để đối chiếu trực tiếp số token $N$, Gflops và điểm FID. Sau đó bật qua lại công tắc **Bước 0 (α = 0 · Identity)** và **Đã hội tụ** để thấy luồng tín hiệu đi thẳng qua thanh skip `+x` khi khởi tạo.
+
+</Callout>
+
+## Tổng hợp hiện đại: MM-DiT và lấy mẫu thời gian Logit-Normal trong SD3
+
+Trong [*Scaling Rectified Flow Transformers for High-Resolution Image Synthesis*](https://arxiv.org/abs/2403.03206) (nền tảng của **Stable Diffusion 3**, mở rộng từ 800M lên **8B tham số**), Patrick Esser và cộng sự ghép hai trụ cột trên lại và giải quyết hai bài toán cuối cùng khi chuyển từ sinh ảnh theo nhãn lớp (ImageNet) sang sinh ảnh theo văn bản tự do (text-to-image):
+
+1. **MM-DiT (Multimodal Diffusion Transformer):** Văn bản (từ bộ mã hóa CLIP + T5-XXL) và các mảnh latent ảnh có phân phối thống kê rất khác nhau. Thay vì ép dùng chung trọng số hay chỉ để ảnh "nhìn một chiều" sang text qua Cross-Attention, MM-DiT duy trì **hai bộ trọng số chiếu riêng biệt** (Q, K, V, MLP và `adaLN-Zero` riêng) cho luồng text và luồng ảnh, nhưng ghép chung chuỗi của cả hai trong phép tính **Joint Self-Attention**. Nhờ đó, biểu diễn văn bản được cập nhật xuyên suốt theo ngữ cảnh thị giác — lý do chất lượng căn chỉnh prompt và khả năng viết chữ (*typography*) nhảy vọt ở SD3 và Flux.
+2. **Lấy mẫu thời gian Logit-Normal thay vì Uniform:** Với Rectified Flow thuần, nếu chọn thời điểm huấn luyện $t \sim U[0, 1]$, mô hình tiêu tốn phần lớn compute vào hai vùng biên dễ đoán: khi $t$ quá gần nhiễu thuần ($t \to 0$), vận tốc tối ưu gần như chỉ là giá trị trung bình toàn tập dữ liệu; khi $t$ quá gần ảnh sạch ($t \to 1$), ảnh đã lộ rõ đường nét. Vùng khó và quyết định nhất về bố cục tổng thể lẫn hình dạng ký tự nằm ở **khoảng giữa $t \approx 0,5$**. SD3 đưa phân phối **Logit-Normal**:
+   $$
+   \pi_{\ln}(t;\, m, s) = \frac{1}{s\sqrt{2\pi}} \frac{1}{t(1 - t)} \exp\!\left(-\frac{(\operatorname{logit}(t) - m)^2}{2s^2}\right)
+   $$
+   với $m = 0, s = 1$ (đạt đỉnh tròn ở $t = 0,5$ và tiệm cận 0 ở hai biên $t \in \{0, 1\}$), kết hợp dịch chuyển lịch nhiễu theo độ phân giải ảnh (resolution-dependent timestep shifting) để ảnh $1024 \times 1024$ không bị dư tín hiệu ở cùng mức nhiễu như ảnh $256 \times 256$.
+
+Dù vậy, cặp bài trùng DiT + Rectified Flow không phải miễn phí về mặt kỹ thuật vận hành. Phép tính Self-Attention toàn cục trên MM-DiT có độ phức tạp $O(N^2)$ theo số mảnh latent — khi nâng độ phân giải từ $512^2$ lên $2048^2$ hoặc mở rộng sang khung hình video 3D (như Sora hay Wan/HunyuanVideo), số token bùng nổ hàng chục nghìn, buộc hạ tầng phải ghép thêm nén VAE mạnh hơn (16 kênh thay vì 4 kênh để bảo toàn chi tiết chữ/mặt), 2D/3D RoPE và các kỹ thuật Ring Attention / Sequence Parallelism. Nhưng rõ ràng, việc hội tụ về chung một ngôn ngữ kiến trúc (Transformer) và một công thức học vận tốc sạch (Rectified Flow) đã biến toàn bộ bài toán sinh thị giác thành bài toán mở rộng compute thuần túy giống hệt LLM.
+
+<Callout type="try">
+
+Ở chương cuối **FID vs NFE & SD3**, kéo thanh **NFE** từ `50` về `8` để thấy đường cong **Rectified Flow** gần như đi ngang trong khi **DDPM** vọt lỗi thẳng đứng; đồng thời chuyển công tắc **Logit-Normal (SD3)** vs **Uniform U[0, 1]** bên khung phải để quan sát vùng tập trung mật độ huấn luyện quanh $t = 0,5$.
+
+</Callout>
+
+## Tài liệu tham khảo
+
+- Peebles, W., & Xie, S. (2023). [*Scalable Diffusion Models with Transformers*](https://arxiv.org/abs/2212.09748). ICCV 2023 / arXiv:2212.09748.
+- Lipman, Y., Chen, R. T. Q., Ben-Hamu, H., Nickel, M., & Le, M. (2023). [*Flow Matching for Generative Modeling*](https://arxiv.org/abs/2210.02747). ICLR 2023 / arXiv:2210.02747.
+- Liu, X., Gong, C., & Liu, Q. (2023). [*Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow*](https://arxiv.org/abs/2209.03003). ICLR 2023 / arXiv:2209.03003.
+- Esser, P. và cộng sự (2024). [*Scaling Rectified Flow Transformers for High-Resolution Image Synthesis*](https://arxiv.org/abs/2403.03206). ICML 2024 / arXiv:2403.03206.

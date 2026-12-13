@@ -1,0 +1,85 @@
+---
+title: 'GraphRAG: Đồ thị tri thức, cộng đồng Leiden và truy xuất từ cục bộ đến toàn cục'
+description: 'Vì sao vector RAG thất bại trước câu hỏi tổng quan toàn kho tài liệu, cách GraphRAG phân cụm Leiden để map-reduce, và đánh đổi chi phí index với LazyGraphRAG.'
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ['AI News', 'GraphRAG', 'Knowledge Graph', 'RAG', 'Leiden']
+viz: graphrag-explainer
+cover: ../../../../assets/covers/graphrag-explainer.svg
+order: 24
+date: 2026-12-13
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+## Điểm mù cấu trúc của Vector RAG: bài toán tổng hợp toàn kho (QFS)
+
+Hầu hết kỹ sư từng triển khai Retrieval-Augmented Generation (RAG) đều sớm gặp cùng một bức tường. Khi người dùng hỏi một câu tra cứu định danh kiểu *"Mức phạt chậm giao hàng trong phụ lục hợp đồng nhà cung cấp X là bao nhiêu?"*, pipeline tìm kiếm vector gần kề (top-$k$ dense retrieval) hoạt động rất tốt vì đáp án nằm gọn trong một hoặc hai đoạn văn có độ tương đồng ngữ nghĩa trực tiếp với truy vấn.
+
+Mọi chuyện đổ vỡ khi truy vấn chuyển sang dạng **tổng hợp định hướng truy vấn trên toàn kho tài liệu** (*Query-Focused Summarization — QFS*), chẳng hạn: *"Những rủi ro chuỗi cung ứng mang tính hệ thống nào lặp lại nhiều nhất qua 5.000 báo cáo sự cố trong hai năm qua?"*. Về mặt hình học, vector biểu diễn của cụm từ trừu tượng *"rủi ro hệ thống"* không nằm gần các đoạn văn cụ thể nói về thiếu hụt đế bán dẫn ABF, ùn tắc tại tuyến Biển Đỏ hay quy định hải quan mới của EU. Phép tìm kiếm top-$k$ chỉ lấy ra một lát cắt hẹp quanh điểm gần nhất trong không gian embedding, bỏ sót hoàn toàn các mảnh ghép phân tán ở những cụm tài liệu khác. Tăng $k$ từ 10 lên 100 cũng không giải quyết được căn nguyên: cửa sổ ngữ cảnh tràn ngập đoạn lặp cục bộ trong khi mô hình vẫn không có bản đồ cấu trúc của cả kho dữ liệu.
+
+**GraphRAG** (Edge và cộng sự, Microsoft Research, arXiv:2404.16130) giải bài toán này bằng cách đảo ngược cách nhìn về chỉ mục. Thay vì coi kho tài liệu là một túi đoạn văn phẳng, hệ thống dựng trước một **đồ thị tri thức có phân cấp** phản ánh cấu trúc chủ đề toàn cục của toàn bộ corpus, rồi dùng chính cấu trúc đó để điều phối quá trình đọc và tổng hợp.
+
+<Callout type="try">
+
+Ở chương 1 trong mô phỏng tương tác phía trên, hãy chuyển qua lại giữa ba tầng phân hoạch Leiden **C0 / C1 / C2** để quan sát các cộng đồng thực thể gộp và tách ra như thế nào; sau đó sang chương 2 để đối chiếu trực tiếp cách Vector RAG mắc kẹt trong 1 cụm cục bộ so với luồng Map-Reduce song song của GraphRAG.
+
+</Callout>
+
+## Xây dựng chỉ mục đồ thị và phân hoạch cộng đồng bằng thuật toán Leiden
+
+Quy trình lập chỉ mục của GraphRAG cổ điển chia thành hai pha rõ rệt: rút trích cấu trúc ở mức vi mô và tổ chức phân cấp ở mức vĩ mô.
+
+Ở pha đầu tiên, văn bản nguồn được cắt thành các đoạn (*TextUnits*, thường khoảng 600–1.200 tokens — ngắn hơn giúp tăng độ phủ khi rút trích thực thể nhưng tăng số lệnh gọi LLM). Với mỗi đoạn, một LLM trích xuất bộ ba gồm **thực thể** (*entities*), **quan hệ có trọng số** (*relationships*) và các **tuyên bố/sự kiện kiểm chứng được** (*claims/covariates*). Vì một lượt gọi LLM đơn lẻ thường bỏ sót thực thể ở các đoạn văn dày đặc thông tin, tác giả áp dụng thêm cơ chế **gleaning** — hỏi lặp lại mô hình xem còn thực thể nào bị sót không trong tối đa vài vòng ngắn. Sau đó, toàn bộ mô tả trùng lặp của cùng một thực thể hoặc cạnh trên nhiều tài liệu được gom lại và tóm tắt thành một nút hoặc cạnh duy nhất trong đồ thị $G = (V, E)$.
+
+Ở pha thứ hai, thách thức là làm sao để LLM hiểu được một đồ thị có hàng chục nghìn nút mà không nhét toàn bộ cạnh vào prompt. GraphRAG tận dụng tính phân cụm tự nhiên của đồ thị tri thức thông qua thuật toán **Leiden** (Traag và cộng sự, 2019). Khác với Louvain cổ điển đôi khi sinh ra các cộng đồng bị đứt gãy nội bộ, Leiden bổ sung một pha tinh chỉnh (*refinement*) đảm bảo mọi cộng đồng thu được đều liên thông thực sự. Thuật toán tối ưu hàm độ mô-đun (*modularity*) theo các tầng đệ quy:
+
+$$
+Q = \frac{1}{2m} \sum_{i,j} \left[ A_{ij} - \gamma \frac{k_i k_j}{2m} \right] \delta(c_i, c_j)
+$$
+
+Trong đó $A_{ij}$ là trọng số cạnh giữa thực thể $i$ và $j$, $k_i$ là tổng bậc của nút $i$, $m$ là tổng trọng số toàn đồ thị và $\gamma$ là tham số độ phân giải. Chạy Leiden đệ quy tạo ra cây cộng đồng phân tầng: tầng gốc `C0` chứa ít cộng đồng bao quát chủ đề vĩ mô nhất, tầng trung `C1` chia thành các mảng nghiệp vụ rõ nét, còn tầng lá `C2` đi sâu vào từng tiểu cụm hẹp. Từ tầng lá đi ngược lên gốc, LLM tạo sẵn một **báo cáo tóm tắt cộng đồng** (*community summary*) ghi rõ các thực thể trung tâm, quan hệ then chốt và bằng chứng trọng yếu.
+
+## Ba chế độ truy vấn: Global Map-Reduce, Local Multi-Hop và DRIFT
+
+Khi đã có cả đồ thị lẫn cây báo cáo cộng đồng, hệ thống phục vụ hai nhóm câu hỏi bằng những cơ chế truy xuất hoàn toàn khác nhau thay vì ép mọi truy vấn qua một đường ống duy nhất.
+
+**Global Search (Map-Reduce)** dành cho câu hỏi tổng quan toàn kho. Thay vì tìm đoạn văn thô, hệ thống chọn một tầng cộng đồng phù hợp (thường là `C1` để cân bằng giữa độ bao phủ và độ chi tiết), chia ngẫu nhiên các báo cáo cộng đồng thành từng lô vừa cửa sổ ngữ cảnh và gửi song song tới nhiều worker LLM ở pha **Map**. Mỗi worker tạo một câu trả lời cục bộ kèm điểm đánh giá mức độ hữu ích trên thang `0..100`. Mọi nhánh đạt điểm 0 bị loại bỏ; phần còn lại được sắp xếp giảm dần theo điểm hữu ích và nạp vào pha **Reduce** để tổng hợp thành câu trả lời cuối cùng có chiều sâu và độ đa dạng cao hơn hẳn vector RAG trên các bộ kiểm thử sensemaking.
+
+**Local Search** xử lý các câu hỏi xoáy sâu vào thực thể cụ thể nhưng đòi hỏi nối thông tin xuyên nhiều tài liệu (multi-hop). Hệ thống ánh xạ truy vấn sang các thực thể hạt giống gần nhất bằng vector embedding, rồi duyệt đồ thị trong phạm vi $h$ bước nhảy để nạp đồng thời thực thể lân cận, quan hệ liên kết, báo cáo cộng đồng bao quanh và các đoạn văn bản nguồn gốc trong giới hạn ngân sách ngữ cảnh. Trong thực tế triển khai, độ sâu **2 hops** thường là điểm cân bằng tốt nhất: mở rộng sang hop thứ 3 rất dễ chạm vào các nút bậc cao (*super-hub* như tên công ty hoặc quốc gia), khiến số nút bùng nổ theo cấp số nhân, lấn át ngân sách token và làm loãng độ chính xác.
+
+Nhằm lấp khoảng trống giữa hai thái cực đó, nhóm nghiên cứu bổ sung **DRIFT Search** (*Dynamic Reasoning and Inference with Flexible Traversal*): bắt đầu bằng việc lấy ngữ cảnh tổng quan từ các báo cáo cộng đồng tương đồng nhất để sinh ra các câu hỏi con định hướng, sau đó kích hoạt nhiều nhánh Local Search đi sâu vào từng bằng chứng cụ thể.
+
+## Vách đá chi phí Indexing và bước chuyển sang LazyGraphRAG
+
+Nhược điểm lớn nhất khiến nhiều đội ngũ kỹ thuật chùn bước trước GraphRAG phiên bản đầu không nằm ở chất lượng câu trả lời mà ở **kinh tế vận hành**. Để dựng chỉ mục cho một kho tài liệu cỡ vừa (chẳng hạn 10 triệu tokens), chỉ riêng pha trích xuất thực thể, chạy gleaning, gộp mô tả và sinh báo cáo cho toàn bộ các tầng Leiden có thể nhân tổng số token LLM phải trả lên gấp 15–30 lần kích thước kho gốc — tiêu tốn hàng trăm đến hàng nghìn USD trước khi hệ thống trả lời được câu hỏi đầu tiên. Tệ hơn nữa, mỗi khi tài liệu nghiệp vụ thay đổi liên tục trong ngày, việc cập nhật gia tăng và phân hoạch lại cấu trúc cộng đồng tạo ra gánh nặng vận hành không nhỏ.
+
+Cuối năm 2024, Microsoft Research công bố **LazyGraphRAG** để giải quyết trực diện nút thắt này. Ý tưởng cốt lõi mang đậm tư duy kỹ thuật hệ thống: **đừng trả tiền gọi LLM để tóm tắt trước những phần đồ thị mà chưa chắc người dùng sẽ hỏi tới**.
+
+Thay vì dùng LLM rút trích thực thể nặng nề lúc index, LazyGraphRAG sử dụng các công cụ NLP nhẹ để trích xuất cụm danh từ (*noun phrases*) và xây dựng đồ thị đồng xuất hiện, kết hợp phân cụm phân cấp và chỉ mục vector thông thường. Toàn bộ chi phí dựng chỉ mục giảm xuống tương đương Vector RAG — xấp xỉ **0,1% chi phí indexing của Full GraphRAG**. Khi có truy vấn toàn cục, hệ thống mới mở rộng dần trên cây cộng đồng bằng chiến lược tìm kiếm sâu dần (*iterative deepening*, phối hợp best-first và breadth-first) dưới một ngân sách kiểm định mức độ liên quan (*relevance test budget*) do kỹ sư khống chế. Kết quả công bố cho thấy LazyGraphRAG đạt chất lượng tương đương Global Search và DRIFT Search trong khi giảm chi phí truy vấn toàn cục tới hàng trăm lần so với việc Map toàn bộ kho báo cáo cộng đồng.
+
+<Callout type="note">
+
+Đừng mặc định GraphRAG luôn tốt hơn RAG cổ điển. Hãy kiểm tra đặc thù dữ liệu và truy vấn trước khi đầu tư hạ tầng đồ thị.
+
+</Callout>
+
+## Đánh đổi kỹ thuật: Khi nào Hybrid RAG thắng GraphRAG?
+
+Không có kiến trúc truy xuất nào tối ưu cho mọi bài toán. Kéo thanh quy mô kho tài liệu ở chương 4 của phòng thí nghiệm sẽ cho thấy rõ biên giới chi phí giữa bốn phương án phổ biến:
+
+| Kiến trúc truy xuất | Chi phí Indexing | Độ trễ truy vấn (p95) | Tổng hợp toàn cục (QFS) | Suy luận đa bước (Multi-hop) | Độ khó cập nhật dữ liệu mới |
+| --- | --- | --- | --- | --- | --- |
+| **Flat Vector RAG** | Rất thấp (~embedding) | Thấp (dưới 1 s) | Kém (bị giới hạn top-$k$) | Hạn chế | Rất thấp (chèn/xóa từng chunk) |
+| **Hybrid BM25 + Dense + Rerank** | Thấp | Thấp–Trung bình (~1–1,5 s) | Trung bình | Khá với câu hỏi 1–2 hop | Thấp |
+| **Full GraphRAG (LLM + Leiden)** | Rất cao (nhiều lượt LLM) | Cao (Global Map-Reduce ~5–12 s) | Rất cao | Cao (Local / DRIFT) | Cao (phân cụm & tóm tắt lại) |
+| **LazyGraphRAG** | Rất thấp (~0,1% Full GraphRAG) | Trung bình (chỉnh theo budget) | Cao (tiệm cận Full GraphRAG) | Cao | Trung bình |
+
+Nếu hệ thống của bạn chủ yếu phục vụ tra cứu tài liệu kỹ thuật, mã lỗi, điều khoản cụ thể hoặc kho dữ liệu cập nhật theo phút (như ticket hỗ trợ, log vận hành, tin tức thời gian thực) với yêu cầu độ trễ dưới 1,5 giây, **Hybrid BM25 + Dense kết hợp Cross-Encoder Reranking** hầu như luôn cho hiệu quả trên chi phí tốt hơn và dễ bảo trì hơn nhiều so với Full GraphRAG. Ngược lại, khi bài toán lõi là phân tích tình báo thị trường, tổng hợp hồ sơ điều tra, kiểm toán tuân thủ xuyên hàng nghìn báo cáo tĩnh hoặc bán tĩnh, mô hình phân cấp cộng đồng — đặc biệt theo hướng trì hoãn chi phí như LazyGraphRAG — mới thực sự bộc lộ giá trị mà chỉ mục vector phẳng không thể thay thế.
+
+## Nguồn tham khảo
+
+- Edge, D., Trinh, H., Cheng, N., Bradley, J., Chao, A., Mody, A., Truitt, S., & Larson, J. (2024). *From Local to Global: A Graph RAG Approach to Query-Focused Summarization*. Microsoft Research, [arXiv:2404.16130](https://arxiv.org/abs/2404.16130).
+- Traag, V. A., Waltman, L., & van Eck, N. J. (2019). *From Louvain to Leiden: guaranteeing well-connected communities*. Scientific Reports, 9(1), 5233.
+- Microsoft Research Blog (2024). *LazyGraphRAG: Setting a new standard for quality and cost*.
+- Microsoft GraphRAG Documentation (2024). *Global Search, Local Search & DRIFT Search Architecture*.

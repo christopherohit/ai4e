@@ -1,0 +1,373 @@
+---
+import { getCollection, type CollectionEntry } from 'astro:content';
+import { Image } from 'astro:assets';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Icon from '../components/Icon.astro';
+import { postHref, postReadingTime } from '../lib/posts';
+import { readingTimeLabel } from '../lib/reading-time';
+import { TOPICS } from '../lib/topics';
+
+const allPosts = await getCollection('posts');
+
+const isNewsPost = (p: CollectionEntry<'posts'>) =>
+  p.data.tags.includes('AI News') || p.data.date >= new Date('2026-12-12T00:00:00Z');
+
+const newsPosts = allPosts
+  .filter(isNewsPost)
+  .sort((a, b) => {
+    const dt = b.data.date.getTime() - a.data.date.getTime();
+    if (dt !== 0) return dt;
+    return a.data.order - b.data.order;
+  });
+
+const primaryNews = newsPosts.filter(p => p.data.tags.includes('AI News'));
+const leadPost = primaryNews[0] ?? newsPosts[0];
+const restPosts = newsPosts.filter(p => p.id !== leadPost?.id);
+
+function newsBucket(post: CollectionEntry<'posts'>): string {
+  const tags = post.data.tags.map(t => t.toLowerCase());
+  if (tags.some(t => ['graphrag', 'rag', 'knowledge graph', 'agentic rag', 'self-rag', 'retrieval'].includes(t))) return 'graphrag';
+  if (tags.some(t => ['attention', 'transformer', 'flashattention', 'mla', 'rope', 'yarn', 'differential attention'].includes(t))) return 'attention';
+  if (tags.some(t => ['reasoning', 'grpo', 'test-time compute', 'mcp', 'ai agents', 'tool calling', 'agent'].includes(t))) return 'reasoning';
+  return 'systems';
+}
+
+const BUCKETS = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'attention', label: 'Transformer & Attention' },
+  { id: 'graphrag', label: 'GraphRAG & Retrieval' },
+  { id: 'reasoning', label: 'Reasoning & Agents' },
+  { id: 'systems', label: 'Systems & Generative' },
+] as const;
+
+const fmtDate = (d: Date) =>
+  d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+---
+
+<BaseLayout
+  title="AI News — Bản tin Nghiên cứu & Kiến trúc AI"
+  description="Tuyển tập các bài viết chuyên sâu mới nhất về Transformer, Attention, GraphRAG, Reasoning và hạ tầng AI kèm mô phỏng trực quan tương tác."
+>
+  <section class="news-masthead">
+    <div class="container">
+      <div class="news-masthead__meta">
+        <span>AI NEWS · SỐ THÁNG 12/2026</span>
+        <span aria-hidden="true">/</span>
+        <span>{newsPosts.length} BÀI PHÂN TÍCH CÓ MÔ PHỎNG</span>
+      </div>
+      <h1 class="news-masthead__title">Bản tin Nghiên cứu &amp; Kiến trúc AI</h1>
+      <p class="news-masthead__lead">
+        Tổng hợp và giải phẫu những công trình có tác động lớn nhất tới kỹ thuật AI hiện đại — từ FlashAttention-3,
+        Multi-Head Latent Attention, GraphRAG đến Test-Time Compute và Flow Matching — trình bày rõ bản chất toán học cùng công cụ tương tác trực tiếp.
+      </p>
+    </div>
+  </section>
+
+  {leadPost && (
+    <section class="container news-lead-wrap" aria-label="Bài tiêu điểm">
+      <article class="news-lead">
+        <a class="news-lead__media" href={postHref(leadPost)} tabindex="-1" aria-hidden="true">
+          <Image src={leadPost.data.cover} alt="" widths={[480, 800]} sizes="(min-width: 900px) 52vw, 100vw" loading="eager" />
+        </a>
+        <div class="news-lead__body">
+          <div class="news-kicker">
+            <span class="news-kicker__tag">Tiêu điểm · {TOPICS[leadPost.data.topic].label}</span>
+            <time datetime={leadPost.data.date.toISOString()}>{fmtDate(leadPost.data.date)}</time>
+          </div>
+          <h2><a href={postHref(leadPost)}>{leadPost.data.title}</a></h2>
+          <p class="news-lead__desc">{leadPost.data.description}</p>
+          <div class="news-lead__foot">
+            <span class="news-meta-item"><Icon name="clock" size={14} /> {readingTimeLabel(postReadingTime(leadPost))}</span>
+            {leadPost.data.viz && <span class="news-meta-pill">Có mô phỏng tương tác</span>}
+            <a class="news-read-link" href={postHref(leadPost)}>Đọc bài viết <Icon name="chevron-right" size={15} /></a>
+          </div>
+        </div>
+      </article>
+    </section>
+  )}
+
+  <section class="container section news-feed" aria-labelledby="news-dispatch-heading">
+    <div class="news-toolbar">
+      <h2 id="news-dispatch-heading" class="news-toolbar__title">Danh mục bài mới</h2>
+      <div class="news-filters" role="group" aria-label="Lọc theo mảng nghiên cứu">
+        {BUCKETS.map((b, idx) => (
+          <button type="button" class="news-filter-btn" data-news-filter={b.id} aria-pressed={idx === 0 ? 'true' : 'false'}>
+            {b.label}
+          </button>
+        ))}
+      </div>
+    </div>
+
+    <div class="news-grid" data-news-grid>
+      {restPosts.map((post) => (
+        <article class="news-card" data-bucket={newsBucket(post)}>
+          <a class="news-card__media" href={postHref(post)} tabindex="-1" aria-hidden="true">
+            <Image src={post.data.cover} alt="" widths={[400, 640]} sizes="(min-width: 1024px) 360px, (min-width: 640px) 50vw, 100vw" loading="lazy" />
+          </a>
+          <div class="news-card__body">
+            <div class="news-kicker">
+              <span class="news-kicker__tag">{TOPICS[post.data.topic].label}</span>
+              <time datetime={post.data.date.toISOString()}>{fmtDate(post.data.date)}</time>
+            </div>
+            <h3 class="news-card__title"><a href={postHref(post)}>{post.data.title}</a></h3>
+            <p class="news-card__desc">{post.data.description}</p>
+            <div class="news-card__foot">
+              <span class="news-meta-item"><Icon name="clock" size={13} /> {readingTimeLabel(postReadingTime(post))}</span>
+              {post.data.viz && <span class="news-meta-dot">Mô phỏng trực quan</span>}
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+  </section>
+</BaseLayout>
+
+<script>
+  const buttons = document.querySelectorAll<HTMLButtonElement>('[data-news-filter]');
+  const cards = document.querySelectorAll<HTMLElement>('[data-news-grid] [data-bucket]');
+  buttons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.newsFilter || 'all';
+      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      cards.forEach((card) => {
+        card.hidden = target !== 'all' && card.dataset.bucket !== target;
+      });
+    });
+  });
+</script>
+
+<style>
+  .news-masthead {
+    padding-block: clamp(2.5rem, 5vw, 4rem) 2rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .news-masthead__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    color: var(--color-primary);
+    margin-bottom: 0.9rem;
+  }
+  .news-masthead__title {
+    font-family: var(--font-serif);
+    font-size: clamp(2.25rem, 5vw, 3.4rem);
+    font-weight: 500;
+    letter-spacing: -0.025em;
+    line-height: 1.08;
+    max-width: 22ch;
+  }
+  .news-masthead__lead {
+    margin-top: 1.1rem;
+    max-width: 68ch;
+    color: var(--color-text-2);
+    font-size: 1.05rem;
+    line-height: 1.7;
+  }
+
+  .news-lead-wrap {
+    padding-top: 2.25rem;
+  }
+  .news-lead {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: clamp(1.5rem, 3vw, 2.5rem);
+    align-items: center;
+    padding: clamp(1.25rem, 2.5vw, 1.75rem);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-surface);
+  }
+  @media (max-width: 860px) {
+    .news-lead { grid-template-columns: 1fr; }
+  }
+  .news-lead__media {
+    display: block;
+    aspect-ratio: 16 / 9;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface-2);
+  }
+  .news-lead__media :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .news-lead__body h2 {
+    font-family: var(--font-serif);
+    font-size: clamp(1.5rem, 2.8vw, 2.15rem);
+    font-weight: 500;
+    line-height: 1.18;
+    margin-top: 0.6rem;
+  }
+  .news-lead__body h2 a { color: var(--color-text); }
+  .news-lead__body h2 a:hover { color: var(--color-primary); }
+  .news-lead__desc {
+    margin-top: 0.85rem;
+    color: var(--color-text-2);
+    line-height: 1.65;
+  }
+  .news-lead__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 1.4rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--color-border);
+    font-size: 0.85rem;
+    color: var(--color-muted);
+  }
+  .news-read-link {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-weight: 600;
+    color: var(--color-primary);
+  }
+
+  .news-kicker {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-size: 0.74rem;
+    font-family: var(--font-mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+  .news-kicker__tag {
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+
+  .news-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding-bottom: 1rem;
+    margin-bottom: 1.75rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .news-toolbar__title {
+    font-family: var(--font-serif);
+    font-size: 1.55rem;
+    font-weight: 500;
+  }
+  .news-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+  .news-filter-btn {
+    padding: 0.42rem 0.9rem;
+    border-radius: 6px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-text-2);
+    font-size: 0.82rem;
+    font-weight: 500;
+    transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+  }
+  .news-filter-btn:hover {
+    border-color: var(--color-primary);
+    color: var(--color-text);
+  }
+  .news-filter-btn[aria-pressed='true'] {
+    background: var(--color-text);
+    border-color: var(--color-text);
+    color: var(--color-bg);
+  }
+
+  .news-grid {
+    display: grid;
+    gap: 1.5rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  @media (max-width: 980px) {
+    .news-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    .news-grid { grid-template-columns: 1fr; }
+  }
+
+  .news-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-surface);
+    overflow: hidden;
+    transition: border-color 180ms ease, transform 180ms ease;
+  }
+  .news-card:hover {
+    border-color: var(--color-border-strong, var(--color-primary));
+    transform: translateY(-2px);
+  }
+  .news-card__media {
+    display: block;
+    aspect-ratio: 16 / 9;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface-2);
+    overflow: hidden;
+  }
+  .news-card__media :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .news-card__body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 1.15rem 1.25rem 1.25rem;
+    flex: 1;
+  }
+  .news-card__title {
+    font-family: var(--font-serif);
+    font-size: 1.18rem;
+    font-weight: 500;
+    line-height: 1.28;
+  }
+  .news-card__title a { color: var(--color-text); }
+  .news-card__title a::after { content: ''; position: absolute; inset: 0; }
+  .news-card__desc {
+    color: var(--color-text-2);
+    font-size: 0.88rem;
+    line-height: 1.6;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .news-card__foot {
+    margin-top: auto;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--color-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.78rem;
+    color: var(--color-muted);
+  }
+  .news-meta-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .news-meta-pill, .news-meta-dot {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--color-link);
+  }
+</style>

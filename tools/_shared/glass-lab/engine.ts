@@ -61,7 +61,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   const time = $('[data-time]');
   const speedButton = $<HTMLButtonElement>('[data-speed]');
   const chapters = [...root.querySelectorAll<HTMLButtonElement>('[data-chapter]')];
-  const state = { chapter: 0, t: 0, playing: false, speed: 1, dirty: true, visible: true, width: 0, height: 0, last: 0, drag: false, px: 0, py: 0, moved: 0, beat: -1 };
+  const state = { chapter: 0, t: 0, playing: false, speed: 1, dirty: true, visible: true, width: 0, height: 0, last: 0, drag: false, px: 0, py: 0, moved: 0, beat: -1, ready: false };
   let g = new Gfx(ctx, 1, 1);
 
   const scene = () => scenes[state.chapter];
@@ -80,6 +80,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     g = new Gfx(ctx, rect.width, height);
     state.dirty = true;
+    if (state.ready) { state.dirty = false; draw(performance.now()); }
   }
 
   function frame(now = performance.now()): Frame {
@@ -215,5 +216,8 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   setup(api);
   resize();
   enterChapter(0);
+  state.ready = true;
+  draw(performance.now());
+  state.dirty = false;
   requestAnimationFrame(loop);
 }

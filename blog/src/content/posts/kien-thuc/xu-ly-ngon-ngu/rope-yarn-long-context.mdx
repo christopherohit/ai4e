@@ -1,0 +1,112 @@
+---
+title: 'RoPE, YaRN và bài toán ngoại suy ngữ cảnh dài từ 4K lên 1M+ token'
+description: 'Hình học của RoPE trên mặt phẳng phức, cơ chế phân vùng tần số NTK-by-parts cùng hệ số nhiệt độ √(1/t) trong YaRN, và cách các LLM hiện đại ngoại suy ngữ cảnh từ 4K lên 1M+ token.'
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ['AI News', 'Transformer', 'RoPE', 'YaRN', 'Long Context']
+viz: rope-yarn-explainer
+cover: ../../../../assets/covers/rope-yarn-explainer.svg
+order: 23
+date: 2026-12-13
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+## Vì sao một mô hình dùng RoPE lại sụp đổ ngay khi vượt quá độ dài huấn luyện?
+
+Hầu hết các mô hình ngôn ngữ lớn hiện đại — từ LLaMA, Mistral, Gemma, Qwen cho tới DeepSeek — đều sử dụng **Rotary Position Embedding (RoPE)** do Jianlin Su và cộng sự đề xuất trong [RoFormer (arXiv:2104.09864)](https://arxiv.org/abs/2104.09864). Nhưng nếu lấy một mô hình LLaMA-2 huấn luyện ở cửa sổ 4.096 token rồi nạp vào một văn bản dài 8.192 token mà không chỉnh sửa gì, perplexity lập tức nhảy vọt từ `~2,8` lên trên `100` và đầu ra biến thành chuỗi lặp vô nghĩa.
+
+Hiểu chính xác điều gì hỏng ở mốc token thứ 4.097 là chìa khóa để nắm trọn ba thế hệ kỹ thuật mở rộng ngữ cảnh: từ **Position Interpolation (PI)**, **YaRN** cho tới công thức **1 triệu token** của Llama-3 và Qwen2.5-1M.
+
+<Callout type="try">
+
+Ở chương 1 của mô phỏng phía trên, hãy kéo cùng lúc **Vị trí Query ($m$)** và **Vị trí Key ($n$)** sao cho hiệu $\Delta = m - n$ không đổi: bạn sẽ thấy cả hai kim đồng hồ quay nhưng góc kẹp $\Delta\theta_i$ và giá trị tích vô hướng ở đồ thị dưới hoàn toàn bất biến. Tiếp đó mở chương 2 để quan sát lý do Linear PI làm hỏng các chiều tần số cao còn YaRN bảo vệ được chúng.
+
+</Callout>
+
+## Hình học đồng hồ 2D của RoPE
+
+Thay vì cộng một vector vị trí vào token như Transformer 2017, RoPE chia mỗi vector Query $q \in \mathbb{R}^d$ và Key $k \in \mathbb{R}^d$ thành $d/2$ cặp tọa độ 2 chiều. Mỗi cặp thứ $i \in \{0, 1, \dots, d/2 - 1\}$ được xem như một số phức và xoay ngược chiều kim đồng hồ một góc tỷ lệ thuận với vị trí token $m$:
+
+$$
+R_m^{(i)} = \begin{pmatrix} \cos(m\theta_i) & -\sin(m\theta_i) \\ \sin(m\theta_i) & \cos(m\theta_i) \end{pmatrix}, \qquad \theta_i = b^{-2i/d}
+$$
+
+Trong thiết kế nguyên bản của RoPE, cơ số tần số là $b = 10\,000$ và $d = 128$ (64 cặp chiều). Phép nhân ma trận trực giao $R_m^T R_n = R_{n-m}$ đảm bảo tích vô hướng giữa Query ở vị trí $m$ và Key ở vị trí $n$ chỉ phụ thuộc duy nhất vào khoảng cách tương đối $\Delta = m - n$:
+
+$$
+\langle R_m q, R_n k \rangle = \sum_{i=0}^{d/2 - 1} \operatorname{Re}\!\left(q_i k_i^* \, e^{\mathrm{i}(m - n)\theta_i}\right)
+$$
+
+Hình ảnh trực quan nhất cho 64 cặp chiều này là một hệ thống **64 chiếc kim đồng hồ** quay ở các vận tốc góc trải rộng theo cấp số nhân:
+
+- **Cặp tần số cao ($i = 0$):** $\theta_0 = 1\text{ rad/token}$, bước sóng $\lambda_0 = 2\pi / \theta_0 \approx 6,28$ token. Chiếc "kim giây" này quay hơn 650 vòng trọn vẹn trong cửa sổ huấn luyện 4.096 token; nó chuyên phân biệt trật tự từ cục bộ sát nhau.
+- **Cặp tần số thấp ($i = 63$):** $\theta_{63} \approx 10^{-4}\text{ rad/token}$, bước sóng $\lambda_{63} \approx 62\,832$ token. Trong suốt 4.096 token huấn luyện, chiếc "kim giờ" này mới đi được chưa đầy 1/15 vòng tròn!
+
+Vấn đề sụp đổ ngoài miền (*out-of-distribution*) nảy sinh chính tại các kim tần số thấp: khi chuỗi kéo dài vượt 4.096, những chiều tần số thấp bị quay vào các vùng góc mà mô hình **chưa từng thấy một lần nào trong quá trình pretraining**, làm lệch hoàn toàn phân bố tích vô hướng attention.
+
+## Vì sao Linear PI thất bại và cách YaRN chia vùng theo bước sóng (NTK-by-Parts)
+
+Ý tưởng tự nhiên đầu tiên — **Position Interpolation (PI)** ([arXiv:2306.15595](https://arxiv.org/abs/2306.15595)) — nén đều mọi vị trí xuống $m' = m / s$ (với hệ số mở rộng $s = L'/L$, ví dụ $s = 32$ cho 128K), tương đương chia toàn bộ mọi tần số $\theta_i$ cho $s$. Cách làm này giữ các kim tần số thấp nằm gọn trong vùng góc đã học, nhưng gây ra một tác dụng phụ tai hại lên các kim tần số cao: hai token đứng ngay cạnh nhau chỉ còn xoay lệch nhau $\theta_0 / 32 \approx 0,03$ radian thay vì $1$ radian! Các đầu attention chuyên đọc cú pháp cục bộ bị "mù" khoảng cách ngắn, buộc phải fine-tune lại rất lâu để thích nghi.
+
+Trong [YaRN: Efficient Context Window Extension of Large Language Models (arXiv:2309.00071, ICLR 2024)](https://arxiv.org/abs/2309.00071), Bowen Peng, Jeffrey Quesnelle và cộng sự nhận ra rằng **mỗi cặp chiều RoPE cần một cách đối xử khác nhau tùy theo số vòng quay $r(i)$ mà nó đã hoàn thành trong cửa sổ huấn luyện gốc $L$**:
+
+$$
+\lambda_i = \frac{2\pi}{\theta_i} = 2\pi b^{2i/d}, \qquad r(i) = \frac{L}{\lambda_i}
+$$
+
+YaRN định nghĩa một hàm dốc chuyển tiếp mượt $\gamma(r) \in [0, 1]$ kẹp giữa hai ngưỡng $\alpha$ và $\beta$ (với LLaMA là $\alpha = 1$, $\beta = 32$):
+
+$$
+\gamma(r) = \begin{cases} 0 & \text{nếu } r < \alpha \quad (\text{tần số thấp: nội suy tuyến tính } \theta_i / s) \\ 1 & \text{nếu } r > \beta \quad (\text{tần số cao: giữ nguyên } \theta_i) \\ \dfrac{r - \alpha}{\beta - \alpha} & \text{trong khoảng chuyển tiếp } \alpha \le r \le \beta \end{cases}
+$$
+
+Tần số hiệu dụng mới của cặp chiều $i$ là tổ hợp tuyến tính mượt:
+
+$$
+h(\theta_i) = (1 - \gamma(r_i)) \frac{\theta_i}{s} + \gamma(r_i)\,\theta_i
+$$
+
+Nhờ cơ chế **NTK-by-parts** này, những chiều đã quay trên 32 vòng trong cửa sổ 4K được giữ nguyên tuyệt đối để bảo toàn độ phân giải cú pháp cục bộ; những chiều chưa quay nổi 1 vòng được nén tuyến tính $1/s$ để không bao giờ rơi vào góc lạ; và khoảng giữa chuyển tiếp trơn tru tránh đứt gãy phổ.
+
+## Hiệu chỉnh nhiệt độ Attention $\sqrt{1/t}$: Giữ nguyên độ sắc nét của Softmax
+
+Kể cả khi phổ tần số đã được chỉnh hoàn hảo, mở rộng ngữ cảnh từ 4K lên 128K (hoặc 1M) vẫn để lại một lỗi toán học tinh tế khác: số lượng token ứng viên trong mẫu số softmax tăng gấp $s$ lần. Trọng số xác suất bị loãng ra khắp hàng chục nghìn khóa nền, khiến **entropy của phân bố attention tăng trôi lên cao** và làm mờ đỉnh tín hiệu.
+
+YaRN bù lại sự san phẳng này bằng cách thêm một hệ số nhiệt độ $t$ vào trước softmax:
+
+$$
+\operatorname{softmax}\!\left(\frac{q_m^T k_n}{t\sqrt{d}}\right), \qquad \sqrt{\frac{1}{t}} = 0{,}1\,\ln(s) + 1
+$$
+
+Chi tiết triển khai đẹp mắt nhất của công thức này nằm ở việc **không cần sửa bất kỳ dòng mã nào trong kernel FlashAttention**: vì $\frac{q_m^T k_n}{t} = (\sqrt{1/t}\,q_m)^T (\sqrt{1/t}\,k_n)$, ta chỉ việc nhân hằng số $\sqrt{1/t}$ thẳng vào bảng giá trị $\cos(m h(\theta_i))$ và $\sin(m h(\theta_i))$ của bộ nhớ đệm RoPE lúc khởi tạo. Phép nhân mở rộng này tốn đúng **0 ms phụ trội** cả khi huấn luyện lẫn khi suy luận.
+
+## Kết quả thực nghiệm trên Proof-pile và con đường tiến tới 1M+ Token
+
+Trên tập đánh giá ngữ cảnh dài **Proof-pile** (sliding-window perplexity với stride $S = 256$) công bố trong [arXiv:2309.00071](https://arxiv.org/abs/2309.00071), LLaMA-2 mở rộng bằng YaRN vượt xa mọi phương pháp tiền nhiệm trong khi chỉ cần **ít hơn 10× số token huấn luyện** và **ít hơn 2,5× số bước tối ưu hóa** (chỉ 400 bước trên 64K cho $s=16$, thêm 200 bước cho $s=32$ để chạm mốc 128K):
+
+| Phương pháp (LLaMA-2-7B) | 4K | 32K | 64K | 128K | Ghi chú |
+| --- | --- | --- | --- | --- | --- |
+| Vanilla RoPE ($b=10\,000$) | 2,84 | >100 | >100 | >100 | Sụp đổ ngay sau mốc 4K |
+| Linear PI | 2,95 | 2,76 | 3,18 | 7,40 | Suy giảm mạnh cuối miền & mất sắc nét cục bộ |
+| NTK-aware scaling | 2,86 | 2,55 | 2,64 | 3,62 | Tốt hơn PI nhưng trôi entropy sau 64K |
+| **YaRN ($s=32$)** | **2,82** | **2,44** | **2,40** | **2,37** | Giảm đều tới 128K (LLaMA-2-13B đạt **2,24**) |
+
+Để đẩy giới hạn xa hơn nữa từ 128K lên **1 triệu token** (như **Qwen2.5-1M** hoặc **Llama-3.1**), thực tiễn kỹ thuật hiện nay không dựa vào một phép kéo giãn đơn lẻ mà ghép thành ba lớp bổ trợ nhau:
+
+1. **Adjusted Base Frequency (ABF) tăng tiến trong continued pretraining:** Thay vì giữ $b = 10\,000$ rồi nội suy cực đoan $s = 256\times$, các mô hình nâng trực tiếp cơ số $b$ theo từng giai đoạn huấn luyện (Llama-3 dùng $b = 500\,000$ cho 128K; Qwen2.5-1M nâng dần lên $b = 10\,000\,000$ cho 256K–1M), giúp bước sóng dài nhất mở rộng tự nhiên trước khi tinh chỉnh.
+2. **YaRN suy luận linh hoạt (Dynamic YaRN):** Khi ngữ cảnh thực tế vượt nhẹ khỏi độ dài huấn luyện cao nhất (ví dụ train tới 256K, suy luận ở 1M tức $s = 4$), YaRN đảm nhiệm phần chuyển tiếp tần số và nhiệt độ $\sqrt{1/t}$ mà không làm tụt điểm benchmark ngữ cảnh ngắn.
+3. **Dual Chunk Attention (DCA):** Chia chuỗi dài 1M thành các khối bằng cửa sổ đã huấn luyện và ánh xạ lại khoảng cách tương đối thành hai nhóm — nội khối (*Intra-Chunk*, giữ nguyên khoảng cách thật) và liên khối (*Inter-Chunk*, giữ trong ngưỡng biên đã thấy) — kết hợp với Sparse Attention ở prefill để giữ chi phí tính toán khả thi.
+
+## Những cạm bẫy thực chiến khi kéo giãn ngữ cảnh
+
+1. **Perplexity thấp không đồng nghĩa với truy xuất tốt (*Effective Context Length*):** Nhiều cấu hình nội suy RoPE cho đường perplexity giảm đẹp tới 128K nhưng lại rớt thảm hại ở bài kiểm tra *Needle-in-a-Haystack* hoặc *RULER* quá 32K–64K, vì perplexity chủ yếu bị chi phối bởi 2.000 token gần nhất. Luôn kiểm tra song song bài toán truy xuất đa kim ở mọi độ sâu tài liệu.
+2. **Suy giảm nhẹ trên tác vụ ngắn nếu tinh chỉnh thiếu hỗn hợp dữ liệu:** Nếu giai đoạn continued pretraining cho YaRN chỉ chứa tài liệu cực dài mà thiếu tỷ lệ dữ liệu ngắn gốc, hiệu năng trên MMLU/GSM8K ở ngữ cảnh dưới 4K có thể tụt 1–2 điểm.
+3. **Nâng base $b$ quá lớn mà không đủ dữ liệu dài:** Đặt $b = 10^7$ nhưng chỉ huấn luyện trên chuỗi 4K khiến phần lớn chiều tần số thấp hầu như không quay (góc $\approx 0$), làm giảm độ phân giải vị trí tương đối hiệu dụng ở tầm trung. Cơ số $b$ phải tăng song hành với phân bố độ dài thật của dữ liệu huấn luyện.
+
+## Tài liệu tham khảo
+
+- Su, J., Lu, Y., Pan, S., Murtadha, A., Wen, B., & Liu, Y. (2021). *RoFormer: Enhanced Transformer with Rotary Position Embedding*. Neurocomputing. [arXiv:2104.09864](https://arxiv.org/abs/2104.09864).
+- Peng, B., Quesnelle, J., Fan, H., & Shippole, E. (2023). *YaRN: Efficient Context Window Extension of Large Language Models*. ICLR 2024. [arXiv:2309.00071](https://arxiv.org/abs/2309.00071).
+- Chen, S., Wong, S., Chen, L., & Tian, Y. (2023). *Extending Context Window of Large Language Models via Positional Interpolation*. [arXiv:2306.15595](https://arxiv.org/abs/2306.15595).
+- Yang, A. và cộng sự — Qwen Team (2025). *Qwen2.5-1M Technical Report*. [arXiv:2501.15383](https://arxiv.org/abs/2501.15383).

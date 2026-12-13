@@ -1,0 +1,88 @@
+---
+title: 'Agentic RAG, Self-RAG và CRAG: Truy xuất thích nghi đa bước có kiểm chứng'
+description: 'Từ pipeline RAG tuyến tính dễ nhiễm nhiễu đến kiến trúc thích nghi: token tự phản chiếu trong Self-RAG, bộ chấm điểm phục hồi CRAG và bài toán đánh đổi độ trễ p95.'
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ['AI News', 'RAG', 'Agentic RAG', 'Self-RAG', 'Retrieval']
+viz: agentic-rag-explainer
+cover: ../../../../assets/covers/agentic-rag-explainer.svg
+order: 25
+date: 2026-12-13
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+## Khi Naive RAG tạo ra câu trả lời tệ hơn cả việc không truy xuất
+
+Mô hình RAG tuyến tính (*Retrieve-Then-Read*) đơn giản đến mức ai cũng có thể dựng xong bản chạy thử trong một buổi chiều: nhúng câu hỏi thành vector, tìm top-$k$ đoạn gần nhất, dán vào prompt và để LLM trả lời. Tuy nhiên khi đưa vào môi trường vận hành thực tế, ba lỗ hổng cấu trúc của pipeline tuyến tính nhanh chóng bộc lộ.
+
+Thứ nhất, hệ thống **truy xuất vô điều kiện** ngay cả với những câu hỏi mô hình đã biết chắc hoặc mang tính tổng hợp sáng tạo, làm tăng độ trễ không cần thiết và tiêm nhiễu vào ngữ cảnh. Thứ hai, khi bộ tìm kiếm trả về những đoạn văn chỉ trùng từ khóa bề mặt nhưng lạc chủ đề — ví dụ tài liệu của phiên bản API cũ năm ngoái — LLM thường bị *chệch hướng bởi ngữ cảnh* (*context distraction*), sinh ra ảo giác tự tin hơn cả trường hợp không gắn RAG. Thứ ba, với các câu hỏi nhiều bước (*multi-hop*) mà thực thể của bước hai chỉ xuất hiện sau khi đọc kết quả bước một, một lượt truy xuất tĩnh ban đầu không bao giờ đủ thông tin để tìm trúng tài liệu đích.
+
+Để sửa ba lỗ hổng này, kỹ thuật truy xuất hiện đại dịch chuyển từ đường ống cứng sang **vòng lặp kiểm soát thích nghi**: mô hình hoặc bộ điều phối tự quyết định *có cần truy xuất hay không*, *đoạn lấy về có đáng tin không*, *nếu sai thì sửa truy vấn hay gọi nguồn dự phòng*, và *câu trả lời sinh ra có thực sự được bằng chứng hỗ trợ không*. Hai công trình nền tảng định hình trực tiếp cách thiết kế này là **Self-RAG** và **Corrective RAG (CRAG)**, trước khi hội tụ vào các hệ thống **Agentic RAG** đa bước ngày nay.
+
+<Callout type="try">
+
+Ở chương 1 của mô phỏng phía trên, hãy chuyển trạng thái chấm điểm sang **Incorrect (Fallback)** để thấy Naive RAG trôi thẳng vào ảo giác, trong khi vòng lặp thích nghi chặn tài liệu lỗi, viết lại truy vấn và rẽ sang nhánh phục hồi CRAG trước khi tổng hợp.
+
+</Callout>
+
+## Self-RAG: đưa cơ chế tự phản chiếu vào ngay quá trình giải mã
+
+Thay vì ghép thêm nhiều prompt rời rạc ở tầng ứng dụng, **Self-RAG** (*Self-Reflective Retrieval-Augmented Generation*, Asai và cộng sự, arXiv:2310.11511) huấn luyện trực tiếp mô hình ngôn ngữ sinh ra các **token tự phản chiếu** (*reflection tokens*) xen giữa văn bản thông thường. Quá trình huấn luyện sử dụng một mô hình phê bình (*critic*) để gán nhãn tập dữ liệu với bốn loại tín hiệu rời rạc, sau đó tinh chỉnh mô hình sinh đơn lẻ học cả kỹ năng viết lẫn kỹ năng tự đánh giá.
+
+Bốn nhóm reflection token chia rạch ròi vai trò kiểm soát chất lượng: `[Retrieve]` quyết định tại từng phân đoạn xem có cần gọi bộ truy xuất hay không (`Yes`, `No`, `Continue`); `[IsRel]` đánh giá từng đoạn văn bản $d$ lấy về có liên quan tới câu hỏi $x$ hay không; `[IsSup]` kiểm định câu trả lời dự kiến $y_t$ có được bằng chứng trong $d$ hỗ trợ hoàn toàn (`Fully Supported`), một phần (`Partially`) hay không có căn cứ (`No Support`); và `[IsUse]` chấm điểm mức độ hữu ích tổng thể của câu trả lời trên thang 1 đến 5.
+
+Điểm kỹ thuật đáng giá nhất của Self-RAG nằm ở pha **tìm kiếm chùm có dẫn hướng phê bình** (*critique-guided segment-level beam search*). Với $K$ đoạn ứng viên truy xuất được, mô hình giải mã song song từng phân đoạn tiếp theo $y_t$ và xếp hạng chúng theo hàm mục tiêu tổng hợp giữa xác suất ngôn ngữ và điểm phản chiếu có trọng số:
+
+$$
+S(y_t, d) = P(y_t \mid x, y_{<t}, d) + \sum_{g \in \{\text{IsRel}, \text{IsSup}, \text{IsUse}\}} w_g \, s_t(g)
+$$
+
+Nhờ công thức này, kỹ sư có thể vặn trực tiếp hành vi của mô hình tại thời điểm suy luận mà không cần huấn luyện lại. Trong các lĩnh vực yêu cầu trích dẫn nghiêm ngặt như y khoa hay pháp lý, tăng trọng số $w_{\text{IsSup}}$ sẽ lập tức loại bỏ những phương án viết nghe rất trôi chảy ($P_{\text{LM}}$ cao) nhưng tự suy diễn thêm số liệu không có trong tài liệu nguồn. Trên các bộ đánh giá như PopQA, TriviaQA, PubHealth và FactScore, Self-RAG cỡ 7B và 13B đạt mức tăng rõ rệt về độ chính xác sự kiện và độ chuẩn xác trích dẫn so với RAG chuẩn.
+
+Dẫu vậy, cái giá vận hành của Self-RAG không nhỏ: bạn phải tinh chỉnh và duy trì một trọng số mô hình riêng có bộ từ vựng reflection token, đồng thời việc chấm điểm song song nhiều nhánh beam nhân chi phí suy luận theo số đoạn ứng viên. Đó là lý do nhiều đội ngũ sản phẩm ưa chuộng kiến trúc tách rời của CRAG hơn khi dùng các mô hình thương mại đóng qua API.
+
+## Corrective RAG (CRAG): bộ chấm điểm gọn nhẹ và lọc lát kiến thức
+
+**CRAG** (Yan và cộng sự, arXiv:2401.15884) chọn hướng thiết kế mô-đun kiểu kỹ thuật hệ thống cổ điển: giữ nguyên LLM sinh ở phía sau và đặt một **bộ đánh giá truy xuất gọn nhẹ** (*retrieval evaluator*, trong bài báo gốc là mô hình **T5-large** được tinh chỉnh để chấm điểm từng cặp truy vấn – tài liệu) đứng gác ngay sau bước tìm kiếm.
+
+Dựa trên điểm tin cậy của bộ đánh giá và hai ngưỡng trên/dưới, CRAG chia luồng xử lý thành ba hành động phục hồi tách biệt:
+
+1. **Correct (Tin cậy cao):** Tài liệu nội bộ đúng trọng tâm, nhưng vẫn có thể chứa nhiều câu thừa làm loãng sự chú ý của LLM. CRAG không nạp nguyên khối mà chạy thuật toán **decompose-then-recompose** — tách đoạn văn thành các lát kiến thức mịn (*knowledge strips*), chấm điểm lại từng lát, vứt bỏ lát nhiễu và ghép phần tinh lọc thành ngữ cảnh gọn sạch.
+2. **Incorrect (Tin cậy thấp):** Kho nội bộ không có câu trả lời hoặc bộ tìm kiếm đã lạc đề hoàn toàn. CRAG loại bỏ thẳng tập tài liệu nội bộ để tránh đầu độc ngữ cảnh, viết lại truy vấn thành từ khóa tìm kiếm sạch và kích hoạt **tìm kiếm web quy mô lớn** (*web search fallback*) để bổ sung tri thức bên ngoài.
+3. **Ambiguous (Mơ hồ):** Kết quả nội bộ chỉ đúng một phần. Hệ thống phối hợp cả phần lát kiến thức giữ lại từ kho nội bộ lẫn kết quả từ tìm kiếm bổ trợ trước khi tổng hợp.
+
+Lợi thế lớn nhất của CRAG trong môi trường doanh nghiệp là tính **cắm-và-chạy** (*plug-and-play*): một bộ phân loại encoder cỡ nhỏ (~100–150 ms trên GPU) có thể bảo vệ bất kỳ LLM nền nào mà không cần động vào trọng số mô hình chính, đồng thời giảm mạnh chi phí token đầu vào nhờ bước lọc lát kiến thức trước khi gọi model lớn.
+
+## Vòng lặp Agentic RAG đa bước và rào chắn chống chạy vô hạn
+
+Khi bài toán vượt ra khỏi một lần tìm kiếm bổ trợ — ví dụ câu hỏi đòi hỏi tra bảng giá sản phẩm từ SQL, đọc điều khoản ngoại lệ trong kho PDF rồi đối chiếu tỷ giá qua API — hệ thống tiến hóa thành **Agentic RAG**. Lúc này truy xuất không còn là bước tiền xử lý cố định mà trở thành một **tập công cụ** (*retrieval tools*) nằm trong máy trạng thái có vòng lặp: phân rã câu hỏi (*Query Decomposition*) → định tuyến tới công cụ phù hợp → đánh giá bằng chứng → viết lại truy vấn con cho hop kế tiếp → kiểm chứng tính có căn cứ (*Groundedness Verification*) trước khi phát ngôn.
+
+Trên lý thuyết, vòng lặp thích nghi giải quyết được hầu hết điểm yếu của Naive RAG. Trên thực tế sản xuất, thiết kế Agentic RAG mà thiếu kỷ luật kiểm soát rất dễ tạo ra ba thảm họa vận hành: vòng lặp viết lại truy vấn vô hạn khi dữ liệu thực sự không tồn tại trong kho, chi phí token đội lên gấp 4–6 lần vì mỗi vòng lại mang theo lịch sử hội thoại, và **độ trễ đuôi (p95 latency) tăng vọt** do biến thiên mạng và thời gian suy luận cộng dồn qua nhiều lượt gọi LLM nối tiếp.
+
+Bởi vậy, mọi pipeline Agentic RAG đưa vào sản xuất đều cần các rào chắn cứng ngay từ tầng điều phối: giới hạn nghiêm ngặt `max_hops` (thường dừng ở 2 hoặc 3, vì chương 3 của mô phỏng cho thấy lợi ích recall biên bão hòa rất nhanh sau hop 3 trong khi độ trễ tăng tuyến tính), cơ chế phát hiện lặp truy vấn (*cycle detection*), và chiến lược suy giảm an toàn (*graceful degradation* — trả lời rõ giới hạn dữ liệu thay vì cố bịa câu trả lời khi hết ngân sách).
+
+<Callout type="key">
+
+Không phải truy vấn nào cũng đáng đi qua vòng lặp Agentic. Hãy đo p95 latency và phân loại độ phức tạp truy vấn trước khi mặc định gắn thêm các lượt gọi LLM kiểm định.
+
+</Callout>
+
+## Khi nào Single-Shot Hybrid BM25 + Rerank đánh bại Agentic RAG?
+
+Một sai lầm kiến trúc khá phổ biến là thay thế toàn bộ pipeline tìm kiếm bằng Agentic RAG ngay cả cho những bài toán tra cứu đơn giản. Hãy thử đổi bài toán ở chương 4 của phòng thí nghiệm sang **FAQ / Docs nội bộ (SLA < 1,5 giây)** và nhìn vào bài toán thời gian thực tế:
+
+| Kiến trúc truy xuất | Độ trễ p95 điển hình | Hệ số chi phí Token | Khả năng chống nhiễu & đa bước | Phù hợp nhất khi |
+| --- | --- | --- | --- | --- |
+| **Single-Shot Hybrid BM25 + Dense + Rerank** | ~0,9–1,3 s | 1,0× | Tốt ở 1-hop, nhạy với kho dữ liệu lỗi thời | Tra cứu tài liệu kỹ thuật, FAQ, hỗ trợ khách hàng có SLA chặt |
+| **CRAG (T5 Grader + Strip Filter + Fallback)** | ~2,0–2,8 s | 1,5–2,0× | Cao khi kho nội bộ nhiễu hoặc thiếu dữ liệu mới | Kho tri thức biến động, cần kết hợp nguồn nội bộ và web |
+| **Self-RAG (Reflection Beam)** | ~3,2–4,5 s | 2,5–3,5× | Rất cao về độ bám bằng chứng trên từng mệnh đề | Hệ thống tự host LLM mở, ưu tiên trích dẫn chuẩn xác cao |
+| **Full Agentic Multi-Hop Loop** | ~4,5–8,0+ s | 4,0–6,0× | Cao nhất với suy luận xuyên nguồn nhiều bước | Trợ lý nghiên cứu, phân tích pháp lý/tài chính chấp nhận độ trễ cao |
+
+Một đường ống **Hybrid BM25 + Dense Vector chạy song song (~45 ms) + Reciprocal Rank Fusion + Cross-Encoder Reranker (~120 ms) + 1 lượt gọi LLM (~800 ms)** hoàn tất trong khoảng **1 giây p95**, chi phí dự đoán được và dễ kiểm thử hồi quy hơn nhiều. Kiến trúc thực dụng nhất cho hệ thống lớn thường là **định tuyến hai tầng** (*tiered routing*): dùng một bộ phân loại nhanh đưa 75–85% câu hỏi đơn giản đi thẳng qua luồng Single-Shot Hybrid + Rerank, và chỉ kích hoạt vòng lặp CRAG hoặc Agentic Multi-Hop cho 15–25% truy vấn phức tạp hoặc có điểm tin cậy truy xuất thấp.
+
+## Nguồn tham khảo
+
+- Asai, A., Wu, Z., Wang, Y., Sil, A., & Hajishirzi, H. (2023). *Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection*. ICLR 2024, [arXiv:2310.11511](https://arxiv.org/abs/2310.11511).
+- Yan, S.-Q., Gu, J.-C., Zhu, Y., & Ling, Z.-H. (2024). *Corrective Retrieval Augmented Generation*. [arXiv:2401.15884](https://arxiv.org/abs/2401.15884).
+- Gao, Y., Xiong, Y., Gao, X., Jia, K., Pan, J., Bi, Y., Dai, Y., Sun, J., & Wang, H. (2024). *Retrieval-Augmented Generation for Large Language Models: A Survey*. [arXiv:2312.10997](https://arxiv.org/abs/2312.10997).

@@ -23,7 +23,7 @@ export function ticks([a, b]: readonly [number, number], count = 5) {
 }
 const tickText = (step: number) => (v: number) => vn(v, step >= 1 ? 0 : step >= 0.1 ? 1 : 2);
 
-/** Parameter-space map: dark heat field, glowing iso-lines and the optimum marker. */
+/** Parameter-space map: matte heat field, crisp iso-lines and the optimum marker. */
 export function lossMap(f: Frame, rect: Rect, p: LinearProblem, view: View, height: (theta: Theta) => number, title: string, labels: [string, string], equal = false) {
   const { g } = f;
   g.panel(rect.x, rect.y, rect.w, rect.h, title, C.violet);
@@ -32,33 +32,33 @@ export function lossMap(f: Frame, rect: Rect, p: LinearProblem, view: View, heig
   // Same data units per pixel on both axes, so a round bowl looks round.
   if (equal) [xr, yr] = fitEqual(rect, pad, xr, yr);
   const plot = new Plot(g, rect, xr, yr, pad);
-  plot.heat((w, b) => height([w, b]), v => { const m = ramp(v).match(/\d+/g)!.map(Number); return [m[0] * 0.55, m[1] * 0.55, m[2] * 0.6, 235]; }, 80);
-  plot.contours((w, b) => height([w, b]), [0.06, 0.14, 0.24, 0.35, 0.47, 0.6, 0.73, 0.86], v => ramp(v + 0.12, 0.75), { width: 1.1 });
+  plot.heat((w, b) => height([w, b]), v => { const m = ramp(v).match(/\d+/g)!.map(Number); return [m[0] * 0.62, m[1] * 0.62, m[2] * 0.64, 225]; }, 80);
+  plot.contours((w, b) => height([w, b]), [0.06, 0.14, 0.24, 0.35, 0.47, 0.6, 0.73, 0.86], v => ramp(v + 0.14, 0.72), { width: 1.05 });
   const xt = ticks(xr), yt = ticks(yr);
   plot.axes({ xTicks: xt, yTicks: yt, xLabel: labels[0], yLabel: labels[1], fx: tickText(xt[1] - xt[0]), fy: tickText(yt[1] - yt[0]) });
   const [ox, oy] = plot.p(p.optimum);
-  g.circle(ox, oy, 6, null, { stroke: C.white, width: 2 });
+  g.circle(ox, oy, 6, null, { stroke: C.white, width: 1.75 });
   g.circle(ox, oy, 2, C.white);
   return plot;
 }
 
-/** Animated path up to fractional step k with a glowing head. A run that leaves the map is cut at the exit. */
+/** Animated path up to fractional step k with a crisp active marker. A run that leaves the map is cut at the exit. */
 export function trail(plot: Plot, path: readonly Theta[], k: number, color: string, options: { dots?: boolean; width?: number; head?: number } = {}) {
   let shown = [...path.slice(0, Math.floor(k) + 1), at(path, k)];
   const out = shown.findIndex(p => !plot.inside(plot.px(p[0]), plot.py(p[1])));
   if (out > 0) {
     shown = shown.slice(0, out + 1);
     const [x, y] = plot.p(shown[out - 1]);
-    plot.clip(() => plot.line(shown, color, { width: 2, glow: 10 }));
+    plot.clip(() => plot.line(shown, color, { width: 2 }));
     plot.g.tag('văng ra ngoài', clamp(x, plot.box.x + 50, plot.box.x + plot.box.w - 50), clamp(y, plot.box.y + 30, plot.box.y + plot.box.h - 14), color);
     return;
   }
   plot.clip(() => {
-    plot.line(shown, color, { width: options.width ?? 2.2, glow: 10 });
-    if (options.dots ?? true) shown.slice(0, -1).forEach(p => plot.g.circle(plot.px(p[0]), plot.py(p[1]), 2.4, color, { alpha: 0.85 }));
+    plot.line(shown, color, { width: options.width ?? 2.2 });
+    if (options.dots ?? true) shown.slice(0, -1).forEach(p => plot.g.circle(plot.px(p[0]), plot.py(p[1]), 2.3, color, { alpha: 0.85 }));
     const [x, y] = plot.p(at(path, k));
-    plot.g.circle(x, y, options.head ?? 7, color, { glow: 22 });
-    plot.g.circle(x, y, 3, C.white);
+    plot.g.circle(x, y, options.head ?? 6, color, { stroke: C.bg0, width: 1.5 });
+    plot.g.circle(x, y, 2.5, C.white);
   });
 }
 
@@ -72,7 +72,7 @@ export function lossChart(f: Frame, rect: Rect, series: Series[], cursor: number
   const xt = ticks([0, steps]), yt = ticks([0, yMax], 4);
   plot.axes({ xTicks: xt, yTicks: yt, xLabel, fx: xFormat ?? tickText(xt[1] - xt[0]), fy: tickText(yt[1] - yt[0]) });
   if (minLoss !== null) {
-    plot.line([[0, minLoss], [steps, minLoss]], alpha(C.white, 0.35), { width: 1, dash: [4, 4] });
+    plot.line([[0, minLoss], [steps, minLoss]], alpha(C.white, 0.32), { width: 1, dash: [4, 4] });
     g.text(`tối thiểu ${vn(minLoss, minLoss < 10 ? 3 : 1)}`, plot.box.x + plot.box.w - 4, plot.py(minLoss) - 9, { size: 10.5, color: C.muted, align: 'right' });
   }
   plot.clip(() => {
@@ -80,9 +80,9 @@ export function lossChart(f: Frame, rect: Rect, series: Series[], cursor: number
       const xs = s.x ?? s.values.map((_, i) => i);
       const shown: Point[] = [];
       for (let i = 0; i < s.values.length && xs[i] <= cursor + 1e-9; i++) shown.push([xs[i], Math.min(s.values[i], yMax * 1.5)]);
-      plot.line(shown, s.color, { width: 2, glow: 8 });
+      plot.line(shown, s.color, { width: 2 });
       const last = shown.at(-1);
-      if (last) g.circle(plot.px(last[0]), plot.py(Math.min(last[1], yMax)), 3.5, s.color, { glow: 10 });
+      if (last) g.circle(plot.px(last[0]), plot.py(Math.min(last[1], yMax)), 3.5, s.color, { stroke: C.bg0, width: 1.2 });
     }
   });
   return plot;
@@ -97,12 +97,12 @@ export function categoryChart(f: Frame, rect: Rect, title: string, categories: r
   const plot = new Plot(g, rect, [-0.4, n - 0.6], y, { l: 44, r: 16, t: 40, b: 30 });
   plot.axes({ yTicks: ticks(y, 4), fy: yFormat, xLabel });
   categories.forEach((label, i) => g.text(label, plot.px(i), plot.box.y + plot.box.h + 13, { size: 10.5, color: i === current ? C.ink : C.muted, align: 'center', weight: i === current ? 650 : 500 }));
-  if (current !== null) g.line([[plot.px(current), plot.box.y], [plot.px(current), plot.box.y + plot.box.h]], alpha(C.white, 0.35), { width: 1, dash: [3, 3] });
+  if (current !== null) g.line([[plot.px(current), plot.box.y], [plot.px(current), plot.box.y + plot.box.h]], alpha(C.white, 0.32), { width: 1, dash: [3, 3] });
   const shownCount = Math.max(1, Math.round(n * clamp(reveal)));
   series.forEach((s, k) => {
     const pts = s.values.slice(0, shownCount).map((v, i) => [i, v] as Point);
-    plot.clip(() => plot.line(pts, s.color, { width: 2.2, glow: 8 }));
-    pts.forEach(([i, v]) => g.circle(plot.px(i), plot.py(v), i === current ? 5 : 3, s.color, { glow: i === current ? 14 : 0 }));
+    plot.clip(() => plot.line(pts, s.color, { width: 2 }));
+    pts.forEach(([i, v]) => g.circle(plot.px(i), plot.py(v), i === current ? 4.8 : 2.8, s.color, i === current ? { stroke: C.bg0, width: 1.4 } : {}));
     const last = pts.at(-1)!;
     g.text(s.label, plot.box.x + 8, plot.box.y + 12 + k * 16, { size: 11, color: s.color, weight: 650 });
     if (current !== null && current < shownCount) g.text((s.format ?? yFormat)(s.values[current]), plot.px(current) + 7, plot.py(s.values[current]) - 9, { size: 11, color: s.color, mono: true });
@@ -122,9 +122,15 @@ export function barChart(f: Frame, rect: Rect, title: string, labels: readonly s
   labels.forEach((label, i) => {
     const v = values[i], h = box.h * Math.max(0, v) / max * reveal, x = box.x + slot * i + (slot - bw) / 2, y = box.y + box.h - h;
     const color = options.colors?.[i] ?? (i === options.highlight ? C.amber : options.color ?? C.cyan);
-    g.ctx.save(); g.ctx.fillStyle = alpha(color, i === options.highlight || options.colors ? 0.9 : 0.6); g.ctx.shadowColor = color; g.ctx.shadowBlur = i === options.highlight ? 14 : 6;
-    g.ctx.fillRect(x, y, bw, h); g.ctx.restore();
-    if (reveal > 0.05) g.text(format(v), x + bw / 2, y - 10, { size: 11.5, color: C.ink, align: 'center', weight: 650, alpha: Math.min(1, reveal * 1.5) });
+    if (h > 0.5) {
+      g.ctx.save();
+      g.ctx.fillStyle = alpha(color, i === options.highlight || options.colors ? 0.92 : 0.68);
+      g.ctx.beginPath();
+      g.ctx.roundRect(x, y, bw, h, [2, 2, 0, 0]);
+      g.ctx.fill();
+      g.ctx.restore();
+    }
+    if (reveal > 0.05) g.text(format(v), x + bw / 2, y - 10, { size: 11.5, color: C.ink, align: 'center', weight: 600, mono: true, alpha: Math.min(1, reveal * 1.5) });
     g.text(label, x + bw / 2, box.y + box.h + 16, { size: 10.5, color: i === options.highlight ? C.ink : C.muted, align: 'center', weight: i === options.highlight ? 650 : 500 });
   });
 }

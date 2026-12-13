@@ -45,6 +45,16 @@ const vizSelectors: Record<string, string> = {
   'llm-asr-speech-va-ctc-grpo': '.glass-screen canvas',
   'agentic-kernel-generation-auto-kforge': '.glass-screen canvas',
   'moe-tpu-open-data-va-multimodal-code': '.glass-screen canvas',
+  'flash-attention-3-hopper': '.glass-screen canvas',
+  'multi-head-latent-attention-mla': '.glass-screen canvas',
+  'differential-attention-va-sink': '.glass-screen canvas',
+  'rope-yarn-long-context': '.glass-screen canvas',
+  'graphrag-knowledge-graph-retrieval': '.glass-screen canvas',
+  'agentic-rag-adaptive-retrieval': '.glass-screen canvas',
+  'mcp-va-kien-truc-multi-agent': '.glass-screen canvas',
+  'test-time-compute-va-grpo': '.glass-screen canvas',
+  'speculative-decoding-eagle': '.glass-screen canvas',
+  'dit-va-flow-matching': '.glass-screen canvas',
   'sdvx-modeler': '.pipe',
   bswmd: '.bswmd-pipeline',
 };
@@ -60,7 +70,7 @@ async function noHorizontalScroll(page: Page) {
 }
 
 test('all built routes return 200, with a working 404 page', async ({ request }) => {
-  expect(postRoutes).toHaveLength(43);
+  expect(postRoutes).toHaveLength(53);
   expect(vizRoutes.map((route) => route.split('/')[2]).sort()).toEqual(Object.keys(vizSelectors).sort());
   for (const route of routes) {
     const response = await request.get(route);
@@ -69,7 +79,7 @@ test('all built routes return 200, with a working 404 page', async ({ request })
   }
   const index = await request.get('/search-index.json');
   expect(index.status()).toBe(200);
-  expect(await index.json()).toHaveLength(43);
+  expect(await index.json()).toHaveLength(53);
   expect((await request.get('/missing-smoke-route/')).status()).toBe(404);
 });
 
@@ -195,7 +205,7 @@ test('search page shows results for ?q=', async ({ page }) => {
 
 test.describe('375px viewport', () => {
   test.use({ viewport: { width: 375, height: 800 } });
-  for (const route of ['/', ...postRoutes, '/tim-kiem/?q=cnn', '/chu-de/', '/gioi-thieu/']) {
+  for (const route of ['/', '/ai-news/', ...postRoutes, '/tim-kiem/?q=cnn', '/chu-de/', '/gioi-thieu/']) {
     test(`no horizontal scroll: ${route}`, async ({ page }) => {
       await page.goto(route, { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => document.fonts.ready);

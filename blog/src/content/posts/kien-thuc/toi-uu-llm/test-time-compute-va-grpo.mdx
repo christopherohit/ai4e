@@ -1,0 +1,127 @@
+---
+title: 'Test-Time Compute Scaling, PRM và GRPO: Vì sao cho LLM nghĩ lâu hơn đôi khi thắng mô hình lớn gấp 14 lần'
+description: 'Từ đường biên compute-optimal của Snell et al., cây tìm kiếm PRM cấp bước đến GRPO loại bỏ mạng Critic giúp DeepSeek-R1 tự hình thành chuỗi suy luận dài.'
+category: kien-thuc
+topic: toi-uu-llm
+tags: ['AI News', 'Reasoning', 'GRPO', 'Test-Time Compute', 'RL']
+viz: test-time-scaling-explainer
+cover: ../../../../assets/covers/test-time-scaling-explainer.svg
+order: 27
+date: 2026-12-13
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+Suốt giai đoạn 2020–2024, quy luật mở rộng (scaling laws) của mô hình ngôn ngữ lớn xoay quanh một trục duy nhất: tăng kích thước tham số $N$ và tập dữ liệu huấn luyện $D$ ở pha **pre-training**. Cách tiếp cận đó va phải hai giới hạn vật lý ngày càng rõ rệt: kho văn bản công khai chất lượng cao đang dần cạn kiệt, còn chi phí huấn luyện một thế hệ mô hình nền mới đã vượt hàng chục triệu USD trước khi trả lời câu hỏi đầu tiên.
+
+Một trục mở rộng thứ hai đã nổi lên từ các công trình về xác minh từng bước và học tăng cường quy mô lớn: **Test-Time Compute Scaling** — phân bổ thêm FLOPs tại thời điểm *suy luận* để mô hình tìm kiếm, tự kiểm chứng và sửa sai thay vì ép nó nhả đáp án trong một lượt forward duy nhất. Điểm thú vị về mặt kỹ thuật không nằm ở việc "cứ sinh nhiều token hơn là tốt", mà ở câu hỏi sâu hơn: **phân bổ FLOPs suy luận như thế nào theo độ khó của bài toán, và huấn luyện mô hình ra sao để nó tự biết cách tìm kiếm trong chuỗi suy luận của chính mình?**
+
+## Đường biên Compute-Optimal: không phải bài nào cũng cần tìm kiếm sâu
+
+Trong công trình [*Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters*](https://arxiv.org/abs/2408.03314), Charlie Snell và cộng sự (UC Berkeley & Google DeepMind) đặt bài toán suy luận dưới góc nhìn tối ưu hóa nguồn lực. Cho một đề bài $q$ và một ngân sách compute suy luận cố định $N$ (tính theo số chuỗi hoặc số bước mở rộng), ta có hai họ cơ chế chính:
+
+1. **Tìm kiếm song song với bộ chấm điểm (Verifier Search):** sinh nhiều nhánh lời giải rồi dùng Majority Voting, Best-of-$N$ với Outcome Reward Model (ORM), hoặc Beam Search / Lookahead Search dưới sự dẫn đường của Process Reward Model (PRM).
+2. **Chỉnh sửa tuần tự (Sequential Revision):** cho mô hình đọc lại nháp trước đó của chính nó và tinh chỉnh dần qua nhiều vòng.
+
+Kết quả thực nghiệm của Snell et al. trên tập toán MATH phá vỡ trực giác phổ biến rằng một chiến lược duy nhất luôn tối ưu. Nhóm chia câu hỏi thành 5 mức độ khó dựa trên tỷ lệ giải đúng `pass@1` của mô hình nền và đo hiệu quả của từng chiến lược ở cùng ngân sách FLOPs:
+
+- Trên **câu hỏi dễ**, mô hình nền đã đi đúng hướng ngay từ đầu. Các phương pháp tìm kiếm trên cây (beam search) thực tế còn kém hiệu quả hơn Best-of-$N$ hoặc tự sửa tuần tự ngắn vì tốn thêm chi phí chạy verifier và quản lý nhánh mà độ chính xác đã tiệm cận trần.
+- Trên **câu hỏi trung bình và khó**, nơi `pass@1` thấp nhưng khác 0, **PRM Beam Search** vượt trội rõ rệt. Khi kết hợp bộ phân loại độ khó để chọn chiến lược phù hợp cho từng prompt (*compute-optimal allocation*), hiệu suất sử dụng compute tăng **hơn $4\times$** so với Best-of-$N$ thuần.
+- Ở bài toán so khớp tổng FLOPs, một mô hình nền nhỏ kết hợp phân bổ compute-optimal lúc suy luận có thể **vượt qua mô hình lớn hơn $14\times$** chỉ chạy suy luận một lượt — miễn là bài toán nằm trong vùng mô hình nhỏ có xác suất thành công khác 0 (nếu bài toán quá sức tuyệt đối, không lượng tìm kiếm nào bù được lỗ hổng tri thức nền).
+
+<Callout type="try">
+
+Ở chương **Compute-Optimal Frontier**, kéo thanh **Ngân sách mẫu suy luận (N)** từ `1` đến `64` và chuyển giữa ba mức **Độ khó câu hỏi** (`Dễ`, `Trung bình`, `Khó`). Quan sát khoảng cách giữa đường **PRM Beam Search** và **Best-of-N (ORM)** mở rộng mạnh khi bài toán chuyển sang nhóm khó, trong khi cả hai hội tụ sát nhau ở nhóm dễ.
+
+</Callout>
+
+## PRM và ORM: vì sao chấm điểm từng bước thắng chấm ở lá cuối
+
+Để hiểu vì sao PRM tạo ra bước nhảy vọt về hiệu suất tìm kiếm, cần quay lại phát hiện của Hunter Lightman và cộng sự (OpenAI) trong bài [*Let's Verify Step by Step*](https://arxiv.org/abs/2305.20050). Bài toán xác minh toán học có hai dạng giám sát:
+
+- **Outcome Reward Model (ORM)** chỉ nhận toàn bộ chuỗi trả lời $y = (s_1, s_2, \dots, s_K)$ và dự đoán xác suất đáp án cuối cùng đúng:
+  $$
+  R_{\text{ORM}}(y) = P(\text{đáp án đúng} \mid q, s_1, \dots, s_K)
+  $$
+- **Process Reward Model (PRM)** chấm xác suất hợp lệ tại từng bước suy luận trung gian $s_k$, sau đó tổng hợp điểm của cả chuỗi (thường bằng tích xác suất hoặc giá trị nhỏ nhất $\min_k$):
+  $$
+  R_{\text{PRM}}(y) = \prod_{k=1}^{K} P(s_k \text{ đúng} \mid q, s_1, \dots, s_{k-1})
+  $$
+
+Trên tập dữ liệu **PRM800K** gồm 800.000 nhãn cấp bước trên 75.000 lời giải toán, Lightman et al. ghi nhận tỷ lệ giải đúng trên tập kiểm thử đại diện của MATH tăng từ **72,4% (ORM)** lên **78,2% (PRM)** khi chọn lọc Best-of-$N$. Hai lý do kỹ thuật giải thích khoảng cách này:
+
+Thứ nhất là **bài toán gán công trạng (credit assignment)**. Trong một bài toán 10 bước, nếu lời giải sai dấu ngay ở bước 2, ORM vẫn phải để mô hình sinh trọn 8 bước còn lại rồi mới phạt cả chuỗi. Khi dùng PRM trong Beam Search, nhánh lỗi bị phát hiện ngay ở bước 2 với điểm tụt xuống dưới ngưỡng và bị cắt bỏ tức thì; toàn bộ FLOPs đáng lẽ bị lãng phí cho nhánh chết được tái phân bổ để mở rộng các nhánh có triển vọng.
+
+Thứ hai là **nhiễu dương tính giả (false positive)**. Mô hình ngôn ngữ thường xuyên phạm hai lỗi triệt tiêu nhau hoặc nhảy cóc vô căn cứ nhưng vô tình ra đúng con số cuối. ORM thưởng trọn vẹn cho các chuỗi này, làm lệch phân phối khi $N$ lớn. PRM chặn hiện tượng đó bằng cách kiểm tra tính nhất quán ở từng bước.
+
+Tuy nhiên, PRM cũng mang theo cái giá lớn trong thực tế sản xuất: gán nhãn thủ công 800.000 bước cực kỳ tốn kém và khó mở rộng sang các lĩnh vực không có ranh giới "bước" rõ ràng. Hơn nữa, nếu dùng một mạng neural PRM làm hàm thưởng trực tiếp trong vòng lặp Reinforcement Learning, chính sách có xu hướng tìm ra các mẫu văn bản đánh lừa mạng PRM (*reward hacking*). Đó chính là nút thắt mở đường cho làn sóng học tăng cường với phần thưởng kiểm chứng được (**RLVR**) và thuật toán **GRPO**.
+
+<Callout type="try">
+
+Chuyển sang chương **Cây PRM vs ORM** và bấm qua lại giữa hai chế độ chấm điểm. Ở chế độ PRM, 8 trên 15 nút bị cắt sớm ngay sau Bước 1–2 (tiết kiệm hơn một nửa token sinh vô ích); ở chế độ ORM, mọi nút trung gian đều mang dấu `?` và hệ thống buộc phải chạy đủ 15 nút xuống tận lá.
+
+</Callout>
+
+## GRPO: bỏ mạng Critic để mở khóa RL quy mô lớn
+
+Trước năm 2024, thuật toán tiêu chuẩn cho RL trên LLM là **PPO (Proximal Policy Optimization)**. Để giảm phương sai của gradient chính sách, PPO cần ước lượng hàm lợi thế (advantage) $\hat{A}_t$ tại mỗi token thông qua **Generalized Advantage Estimation (GAE)**, đòi hỏi huấn luyện song song một mạng **Value / Critic** $V_\psi$ có kích thước tương đương chính mô hình Policy $\pi_\theta$.
+
+Với một mô hình 7B tham số huấn luyện bằng BF16 và trạng thái optimizer AdamW ở FP32 (~16 byte/tham số cho trọng số, gradient và hai moment), chỉ riêng Policy đã chiếm khoảng **112 GB VRAM**. Nuôi thêm một mạng Value Critic trainable đồng nghĩa với việc nhân đôi lập tức nhu cầu bộ nhớ lên ~224 GB (chưa tính mô hình Reference và Reward Model đóng băng) — chưa kể bài toán học hàm giá trị $V_\psi(s_t)$ cho từng token trên chuỗi suy luận dài hàng nghìn bước vốn rất nhiễu khi phần thưởng chỉ xuất hiện ở token cuối cùng.
+
+Trong [*DeepSeekMath*](https://arxiv.org/abs/2402.03300) và sau đó ở quy mô đột biến trong [*DeepSeek-R1*](https://arxiv.org/abs/2501.12948), nhóm tác giả giới thiệu **GRPO (Group Relative Policy Optimization)**. Ý tưởng cốt lõi cực kỳ tinh gọn: **thay vì dùng một mạng nơ-ron Critic tốn kém để ước lượng baseline, hãy lấy trung bình thực nghiệm của chính một nhóm câu trả lời sinh từ cùng một câu hỏi.**
+
+Cụ thể, với mỗi prompt $q$, chính sách cũ $\pi_{\theta_{\text{old}}}$ sinh ra một nhóm gồm $G$ chuỗi đầu ra $\{o_1, o_2, \dots, o_G\}$. Một hệ thống kiểm chứng quy tắc (rule-based verifier — kiểm tra biểu thức toán học tương đương hoặc chạy unit test cho code) chấm cho mỗi chuỗi một điểm thưởng vô hướng $r_i$. Hàm lợi thế tương đối trong nhóm được chuẩn hóa trực tiếp:
+
+$$
+A_i = \frac{r_i - \operatorname{mean}(\{r_1, \dots, r_G\})}{\operatorname{std}(\{r_1, \dots, r_G\}) + \varepsilon}
+$$
+
+Hàm mục tiêu tối ưu hóa của GRPO áp dụng cơ chế cắt tỷ số xác suất tương tự PPO, cộng thêm số hạng phạt phân kỳ KL trực tiếp vào loss (thay vì trừ vào reward như PPO truyền thống):
+
+$$
+\mathcal{J}_{\text{GRPO}}(\theta) = \mathbb{E}_{q,\{o_i\}}\!\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\sum_{t=1}^{|o_i|}\left(\min\!\big(\rho_{i,t} A_i,\ \operatorname{clip}(\rho_{i,t}, 1-\epsilon, 1+\epsilon) A_i\big) - \beta\, \mathbb{D}_{\text{KL}}(\pi_\theta \,\|\, \pi_{\text{ref}})\right)\right]
+$$
+
+trong đó $\rho_{i,t} = \frac{\pi_\theta(o_{i,t} \mid q, o_{i,<t})}{\pi_{\theta_{\text{old}}}(o_{i,t} \mid q, o_{i,<t})}$.
+
+Kiến trúc này đem lại hai lợi thế mang tính hệ thống:
+
+1. **Cắt gần 50% bộ nhớ huấn luyện RL:** Loại bỏ hoàn toàn trọng số, gradient và trạng thái AdamW của mạng Critic, đồng thời loại bỏ luôn mạng Neural Reward Model trong các miền kiểm chứng được (toán, lập trình, logic). Chi phí phát sinh chỉ là pha rollout sinh $G$ chuỗi — vốn dễ song song hóa trên các inference engine chuyên dụng như vLLM hay SGLang.
+2. **Tín hiệu phần thưởng miễn nhiễm reward hacking:** Trong DeepSeek-R1-Zero, chỉ dùng GRPO trực tiếp trên mô hình nền (không qua bước SFT) với hai quy tắc đơn giản (độ chính xác đáp án + đúng định dạng thẻ suy luận), mô hình đã tự phát sinh khả năng chia nhỏ bài toán, tự nghi vấn và quay lui kiểm tra lại giả thiết (*self-reflection*).
+
+| Mô hình | Huấn luyện chính | AIME 2024 (Pass@1) | MATH-500 (Pass@1) | Ghi chú kỹ thuật |
+| --- | --- | --- | --- | --- |
+| **DeepSeek-R1-Zero** | Thuần RL (GRPO + Verifier) | 71,0% *(86,7% maj@64)* | 95,9% | Không dùng SFT; tự nảy sinh suy luận dài nhưng hay trộn ngôn ngữ |
+| **DeepSeek-R1** | Cold-start SFT + GRPO đa giai đoạn | 79,8% | 97,3% | Khắc phục độ dễ đọc, mở rộng sang tác vụ tổng quát |
+
+Cần lưu ý một điểm tinh tế khi triển khai GRPO trong thực tế: nếu cả $G$ mẫu trong một nhóm đều trả lời **đúng hết** ($r_i = 1$) hoặc **sai hết** ($r_i = 0$), phương sai $\operatorname{std} = 0$ khiến toàn bộ advantage $A_i = 0$ và bước gradient đó không mang thông tin học tập. Vì vậy, các pipeline RLVR hiện đại phải lọc động tập đề bài theo vùng độ khó trung bình (curriculum / dynamic sampling) và theo dõi chặt thiên lệch độ dài chuỗi (vì cách chia $\frac{1}{|o_i|}$ có thể làm mẫu sai dài chịu phạt nhẹ hơn trên mỗi token so với mẫu sai ngắn — vấn đề sau này được xử lý trong các biến thể như Dr. GRPO).
+
+<Callout type="try">
+
+Ở chương **GRPO vs PPO Memory**, kéo kích thước nhóm rollout **G** từ `4` đến `16`. Biểu đồ trái cho thấy phần bộ nhớ giải phóng khi gỡ bỏ khối **Value Critic + AdamW** (~49% tổng VRAM trên mô hình 7B), còn biểu đồ phải cập nhật trực tiếp giá trị chuẩn hóa $A_i$ đẩy các chuỗi đạt verifier lên dương và kéo các chuỗi sai xuống âm.
+
+</Callout>
+
+## Nghịch lý độ dài suy luận: suy nghĩ dài hơn và cái bẫy Overthinking
+
+Khi áp dụng GRPO hoặc tinh chỉnh trên dữ liệu chuỗi suy luận dài, một mô hình reasoning không còn cần chạy cây PRM bên ngoài nữa: bản thân chuỗi **thinking tokens** đã nội tại hóa quá trình tìm kiếm, thử sai và kiểm chứng thành một lượt sinh văn bản duy nhất.
+
+Nhưng đưa mô hình reasoning vào hạ tầng sản xuất đặt kỹ sư trước bài toán kinh tế và độ trễ rất thực tế. Trong khi các bài toán tổ hợp hoặc số học kiểu AIME hưởng lợi rõ rệt khi ngân sách suy luận mở rộng từ vài trăm lên 4.000–8.000 token, đường cong trên các câu hỏi đơn giản lại có hình chữ U ngược:
+
+- **Lợi ích biên giảm dần nhanh:** Phần lớn câu hỏi tra cứu kiến thức, chuyển đổi định dạng JSON hay giải phương trình cơ bản đạt độ chính xác tối đa chỉ trong 300–800 token đầu tiên.
+- **Hiện tượng Overthinking:** Khi bị ép hoặc tự kéo dài suy luận lên vài nghìn token trên một câu hỏi dễ, mô hình thường rơi vào vòng lặp tự nghi ngờ đáp án đúng ban đầu, bịa thêm điều kiện biên không tồn tại rồi sửa thành đáp án sai — trong khi người dùng phải chờ độ trễ gấp $10\times$–$30\times$ và chi phí API tăng tương ứng.
+
+Bởi vậy, kiến trúc phục vụ mô hình reasoning hiệu quả không coi test-time compute là một hằng số bật toàn cục. Trong thực tế vận hành, kỹ sư kết hợp ba lớp kiểm soát: (1) một bộ phân loại độ khó nhẹ (*difficulty router*) để quyết định gửi truy vấn tới mô hình nhanh hay mô hình reasoning; (2) tham số ngân sách suy nghĩ tường minh (`thinking budget`) giới hạn số token suy luận tối đa theo SLA của từng tác vụ; và (3) kết hợp với **Speculative Decoding** ở tầng suy luận nhằm giảm độ trễ từng token cho chuỗi suy nghĩ dài — chủ đề ta sẽ phân tích sâu ở bài tiếp theo.
+
+<Callout type="try">
+
+Ở chương cuối **Thinking Budget**, kéo thanh ngân sách từ `128` đến `8.192` tokens để quan sát ba đường cong phân tách rõ rệt: đề Khó (AIME) tăng gần như đơn điệu, đề Trung bình bão hòa quanh `2k–4k` tokens, còn đề Dễ đi vào vùng cảnh báo **Overthinking** (nền đỏ) khi vượt ngưỡng ~1.200 tokens.
+
+</Callout>
+
+## Tài liệu tham khảo
+
+- Snell, C., Lee, J., Xu, K., & Kumar, A. (2024). [*Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters*](https://arxiv.org/abs/2408.03314). arXiv:2408.03314.
+- Lightman, H. và cộng sự (2023). [*Let's Verify Step by Step*](https://arxiv.org/abs/2305.20050). ICLR 2024 / arXiv:2305.20050.
+- Shao, Z. và cộng sự (2024). [*DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models*](https://arxiv.org/abs/2402.03300). arXiv:2402.03300.
+- DeepSeek-AI (2025). [*DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning*](https://arxiv.org/abs/2501.12948). arXiv:2501.12948.
