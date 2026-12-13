@@ -1,0 +1,114 @@
+---
+/**
+ * Hairline reading progress bar fixed below the site header.
+ * Also syncs optional sidebar reading telemetry ([data-reading-pct])
+ * and injects subtle Copy buttons on prose code blocks.
+ */
+---
+
+<div class="reading-bar" aria-hidden="true">
+  <div class="reading-bar__fill" data-reading-fill />
+</div>
+
+<style>
+  .reading-bar {
+    position: fixed;
+    top: var(--header-h);
+    left: 0;
+    right: 0;
+    height: 2.5px;
+    z-index: 45;
+    background: transparent;
+    pointer-events: none;
+  }
+  .reading-bar__fill {
+    height: 100%;
+    width: 100%;
+    background: var(--color-primary);
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition: transform 80ms linear;
+  }
+</style>
+
+<script>
+  function initReadingExperience() {
+    const fill = document.querySelector<HTMLElement>('[data-reading-fill]');
+    const pctEls = Array.from(document.querySelectorAll<HTMLElement>('[data-reading-pct]'));
+    const article = document.querySelector<HTMLElement>('article');
+
+    if (fill && article) {
+      let ticking = false;
+      const update = () => {
+        ticking = false;
+        const rect = article.getBoundingClientRect();
+        const total = Math.max(1, article.offsetHeight - window.innerHeight * 0.7);
+        const passed = Math.min(total, Math.max(0, -rect.top));
+        const ratio = Math.min(1, Math.max(0, passed / total));
+        fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+        const pct = Math.round(ratio * 100);
+        pctEls.forEach((el) => {
+          el.textContent = `${pct}%`;
+        });
+      };
+      const onScroll = () => {
+        if (!ticking) {
+          ticking = true;
+          requestAnimationFrame(update);
+        }
+      };
+      window.addEventListener('scroll', onScroll, { passive: true });
+      window.addEventListener('resize', onScroll, { passive: true });
+      update();
+    }
+
+    // Typography scale comfort control (A- / A / A+)
+    const STORAGE_KEY = 'ai4e-prose-scale';
+    const SCALES = ['0.95', '1', '1.1'];
+    const applyScale = (val: string) => {
+      document.documentElement.style.setProperty('--prose-scale', val);
+      document.querySelectorAll<HTMLButtonElement>('[data-font-scale]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.fontScale === val ? 'true' : 'false');
+      });
+    };
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved && SCALES.includes(saved)) applyScale(saved);
+
+    document.querySelectorAll<HTMLButtonElement>('[data-font-scale]').forEach((btn) => {
+      if (btn.dataset.bound === '1') return;
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.fontScale ?? '1';
+        localStorage.setItem(STORAGE_KEY, val);
+        applyScale(val);
+      });
+    });
+
+    // Subtle copy button on prose code blocks
+    document.querySelectorAll<HTMLElement>('.prose pre').forEach((pre) => {
+      if (pre.dataset.copyReady === '1') return;
+      pre.dataset.copyReady = '1';
+      pre.style.position = 'relative';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'code-copy-btn';
+      btn.textContent = 'Sao chép';
+      btn.setAttribute('aria-label', 'Sao chép đoạn mã');
+      btn.addEventListener('click', async () => {
+        const code = pre.querySelector('code')?.textContent ?? pre.textContent ?? '';
+        try {
+          await navigator.clipboard.writeText(code);
+          btn.textContent = 'Đã chép ✓';
+          setTimeout(() => {
+            btn.textContent = 'Sao chép';
+          }, 1600);
+        } catch {
+          btn.textContent = 'Lỗi';
+        }
+      });
+      pre.appendChild(btn);
+    });
+  }
+
+  initReadingExperience();
+</script>

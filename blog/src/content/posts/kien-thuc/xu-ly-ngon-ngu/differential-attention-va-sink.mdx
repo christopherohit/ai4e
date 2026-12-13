@@ -10,73 +10,165 @@ order: 22
 date: 2026-12-13
 ---
 
+import StoryHook from '../../../../components/StoryHook.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import Figure from '../../../../components/Figure.astro';
 import Callout from '../../../../components/Callout.astro';
+import figHero from '../../../../assets/figures/editorial/differential-attention-cancel.jpg';
 
-## Căn bệnh "trả tiền cho mọi từ thừa" của Softmax Attention
+<StoryHook
+  level="Trung cấp"
+  question="Vì sao một LLM đọc tài liệu dài lại đổ tới 40%–70% sự chú ý vào đúng một token mở đầu BOS vô nghĩa — và phép trừ kiểu tai nghe chống ồn trị tận gốc căn bệnh này ra sao?"
+  takeaways={[
+    '<strong>Cạm bẫy tổng xác suất bằng 1:</strong> Softmax bắt buộc mọi trọng số đều dương và cộng đúng bằng 1, nên khi không có gì đáng đọc, head đành đổ rác xác suất lên token mở đầu (<strong>Attention Sink</strong>) và rải nhiễu nền lên hàng nghìn từ đệm.',
+    '<strong>Trừ hai bản đồ Softmax không phình tham số:</strong> Differential Transformer tách đôi cặp Q, K và lấy hiệu <code>softmax₁ − λ·softmax₂</code>, triệt tiêu đồng thời nhiễu nền lẫn cột sink mà giữ nguyên ngân sách tham số và FLOPs.',
+    '<strong>Một mũi tên trúng ba đích:</strong> Truy xuất đa kim nhảy từ 0,55 lên 0,85, đạt cùng loss chỉ với ~65% tham số, và xóa sạch gai activation để mô hình 4-bit giữ chất lượng ngang 6-bit cũ.'
+  ]}
+  analogy="Giống tai nghe chống ồn chủ động (ANC) dùng hai micro thu cùng tiếng ồn nền rồi trừ ngược pha để giữ lại duy nhất giọng hát sạch, Differential Attention lấy hiệu hai bản đồ softmax để quét sạch tiếng ồn ngữ cảnh."
+/>
 
-Khi trực quan hóa trọng số attention của một mô hình ngôn ngữ lớn đang trả lời câu hỏi dựa trên tài liệu dài, ta thường bắt gặp một nghịch lý kỳ lạ: tỷ trọng attention đổ vào đúng đoạn văn chứa câu trả lời chỉ chiếm một phần nhỏ, trong khi phần lớn xác suất lại bị rải mỏng lên hàng nghìn token đệm không liên quan — và đặc biệt dồn cục từ **40% đến hơn 70%** vào đúng token đầu tiên `<bos>` dù token đó chẳng mang nội dung ngữ nghĩa gì.
+## Bản đồ nhiệt kỳ dị khi debug lỗi "Lost in the Middle"
 
-Gốc rễ toán học của hiện tượng này rất cơ bản. Trong attention tiêu chuẩn, đầu ra là tổ hợp lồi qua hàm $\text{softmax}$:
+Hãy thử hình dung tình huống quen thuộc khi bạn xây hệ thống hỏi đáp tài liệu dài (RAG): bạn nạp 40 trang hợp đồng vào LLM, câu trả lời chính xác nằm rành rành ngay giữa trang 17, nhưng mô hình vẫn trả lời sai hoặc bịa chi tiết.
+
+Khi bạn in ma trận trọng số attention ra để xem mô hình thực sự đang nhìn vào đâu, một nghịch lý kỳ lạ đập thẳng vào mắt: tỷ trọng đổ vào đúng đoạn văn chứa đáp án chỉ le lói một phần nhỏ, phần lớn xác suất bị rải mỏng lên hàng nghìn từ đệm vô thưởng vô phạt — và riêng token mở đầu `<bos>` chẳng mang chút ngữ nghĩa nào lại ôm trọn **40% đến hơn 70%** tổng sự chú ý!
+
+Gốc rễ của căn bệnh này nằm ngay trong định nghĩa quá quen thuộc của hàm $\text{softmax}$: tổng trọng số trên mọi token trước đó **bắt buộc bằng 1 và mọi phần tử đều lớn hơn 0** ($\sum_{j=1}^t A_{t,j} = 1$, $A_{t,j} > 0$).
+
+Một head attention trong Transformer chuẩn không hề có nút *"bỏ qua, bước này không có gì đáng đọc"*. Mỗi khi truy vấn $q_t$ không khớp mạnh với ngữ cảnh gần đây, mô hình buộc phải tìm một "thùng rác an toàn" mà mọi token phía sau đều nhìn thấy để đổ xác suất thừa — đó chính là token `<bos>`, tạo ra hiện tượng **Attention Sink** từng được Xiao và cộng sự giải mã trong [StreamingLLM (arXiv:2309.17453)](https://arxiv.org/abs/2309.17453).
+
+Tệ hơn nữa, trên tài liệu dài hàng chục nghìn token, hàng nghìn trọng số dương li ti rải trên các đoạn văn nhiễu cộng dồn lại tạo thành một màn sương "nhiễu nền attention" làm chìm nghỉm tín hiệu thật.
+
+Lấy cảm hứng từ bộ khuếch đại vi sai (*differential amplifier*) trong kỹ thuật điện tử và tai nghe chống ồn chủ động (ANC), nhóm nghiên cứu Microsoft Research và Đại học Thanh Hoa đề xuất **Differential Transformer** trong [arXiv:2410.05258](https://arxiv.org/abs/2410.05258) (ICLR 2025 Oral).
+
+<Callout type="try">
+
+Ở **chương 1** của mô phỏng phía trên, hãy kéo thanh **Hệ số trừ nhiễu $\lambda$** từ `0,00` (Softmax chuẩn) lên khoảng `0,75–0,85` để xem khối lượng rác trên `<bos>` và các từ đệm bốc hơi khỏi ma trận nhiệt. Sau đó thử kéo vượt `1,0` để thấy hiện tượng trừ quá tay làm xuất hiện trọng số âm màu hồng.
+
+</Callout>
+
+## Hai chùm đèn rọi ngược pha và phép trừ hai bản đồ Softmax
+
+Ý tưởng của Differential Attention sắc sảo ở chỗ nó không cần bỏ Softmax hay chế thêm một hàm kích hoạt kỳ dị nào. Nó chạy hai bản đồ Softmax độc lập rồi **lấy hiệu có trọng số** $(\text{softmax}_1 - \lambda \cdot \text{softmax}_2) V$, với vô hướng $\lambda$ được học trực tiếp từ dữ liệu.
+
+Vì cả hai bản đồ softmax đều chịu chung loại nhiễu nền rải đều và cùng xu hướng đổ xác suất thừa lên `<bos>`, phép trừ cho phép phần nhiễu chung triệt tiêu nhau về 0 (hoặc mang dấu âm có kiểm soát), chỉ để lại đúng phần tín hiệu khác biệt thực sự cần chú ý.
+
+<Figure
+  src={figHero}
+  alt="Minh họa cơ chế khử nhiễu của Differential Attention: bên trái, chùm đèn vàng A1 rọi lên xấp tài liệu chiếu sáng viên pha lê đỏ (Signal) lẫn nhiều mảnh bụi giấy (Noise), trong khi chùm đèn xanh lam -λ A2 phát sóng ngược pha trùng lên lớp nhiễu; bên phải, sau phép trừ chỉ còn duy nhất viên pha lê đỏ sạch bóng trên lưới tọa độ."
+  label="HÌNH 01 · Phép trừ vi sai quét sạch nhiễu nền và Attention Sink"
+  caption="Trực giác chống ồn của Differential Attention: bản đồ softmax thứ nhất (chùm đèn vàng A1) luôn gom cả tín hiệu lõi (viên pha lê đỏ) lẫn lớp bụi nhiễu phủ khắp tài liệu và token mở đầu. Khi trừ đi bản đồ thứ hai có hệ số học được (chùm xanh lam −λ·A2), toàn bộ lớp nhiễu đồng pha tự triệt tiêu, trả lại một chùm tiêu điểm sắc lẹm chỉ khóa đúng vào thông tin cần truy xuất (bên phải)."
+/>
+
+<Callout type="analogy" title="Làm sao chạy hai bản đồ Softmax mà không tăng gấp đôi tham số?">
+
+Đây là câu hỏi mọi kỹ sư đều thắc mắc ngay lập tức. Thay vì dùng 1 cặp $(Q, K)$ rộng $2d$ cho mỗi head, Differential Attention **chia đôi** ngay đầu ra chiếu thành hai nhánh hẹp hơn $(Q_1, K_1)$ và $(Q_2, K_2)$ có chiều $d$, giữ nguyên độ rộng $V \in \mathbb{R}^{2d}$, và giảm một nửa số head sao cho tổng chiều $h \cdot 2d = d_{\text{model}}$ không hề thay đổi. Nhờ vậy, tổng số tham số và chi phí FLOPs gần như tương đương hoàn toàn với Transformer chuẩn!
+
+</Callout>
+
+Tuy nhiên, nếu bạn chỉ viết mỗi dòng công thức trừ hai softmax rồi ném thẳng vào vòng lặp huấn luyện LLM, gradient ở các lớp sâu rất dễ chao đảo. Nhóm tác giả chỉ ra **hai chi tiết kỹ thuật bắt buộc** quyết định sự hội tụ:
+
+1. **Khởi tạo $\lambda_{\text{init}}(l)$ tăng dần theo độ sâu lớp $l$:** Các lớp đầu tiên cần tổng hợp ngữ cảnh cục bộ rộng nên $\lambda_{\text{init}}$ khởi điểm nhẹ nhàng ở `0,20` (tại lớp 1), rồi tăng theo hàm mũ lên `~0,793` (lớp 16) và tiệm cận `0,80` ở các lớp sâu — nơi nhiễu nền và attention sink tích tụ nặng nề nhất.
+2. **Chuẩn hóa riêng từng head (`RMSNorm` / `GroupNorm`):** Sau phép trừ, độ thưa (*sparsity*) và phương sai giữa các head chênh lệch nhau rất mạnh. Đặt một lớp chuẩn hóa `RMSNorm` không bias lên **từng head độc lập** kèm hệ số nhân lại $(1 - \lambda_{\text{init}})$ giúp giữ đồng đều độ lớn gradient truyền ngược khớp với Transformer tiêu chuẩn.
+
+<MathFold
+  title="Mở góc toán học: Tách đôi Q/K, tái tham số hóa λ(l) và chuẩn hóa GroupNorm từng head"
+  hint="Nhấn để xem toàn bộ hệ phương trình kiến trúc Differential Transformer"
+>
+
+Ràng buộc gốc của Softmax Attention tiêu chuẩn luôn buộc mọi trọng số dương và có tổng bằng 1:
 
 $$
 \sum_{j=1}^{t} A_{t, j} = 1, \qquad A_{t, j} > 0 \quad \forall j \le t
 $$
 
-Vì tổng trọng số trên các token trước đó **bắt buộc phải bằng 1 và mọi phần tử đều dương**, một head attention không có cơ chế nói *"không có token nào đáng đọc ở bước này"*. Khi truy vấn $q_t$ không khớp mạnh với ngữ cảnh gần đây, mô hình buộc phải đẩy khối lượng xác suất thừa sang một vị trí "an toàn" mà mọi token sau đều nhìn thấy — chính là các token mở đầu (`<bos>`), tạo ra hiện tượng **Attention Sink** được Xiao và cộng sự giải mã trong [StreamingLLM (arXiv:2309.17453)](https://arxiv.org/abs/2309.17453). Tệ hơn, trên ngữ cảnh dài hàng chục nghìn token, hàng nghìn trọng số dương li ti trên các đoạn văn nhiễu cộng dồn lại tạo thành một lớp "nhiễu nền attention" làm loãng tín hiệu thực sự.
-
-Lấy cảm hứng trực tiếp từ bộ khuếch đại vi sai (*differential amplifier*) trong kỹ thuật điện tử và tai nghe chống ồn chủ động (ANC) — nơi tín hiệu sạch được thu bằng cách lấy hiệu hai đường tín hiệu có chung nhiễu nền — nhóm nghiên cứu Microsoft Research và Đại học Thanh Hoa đề xuất **Differential Transformer** trong [arXiv:2410.05258](https://arxiv.org/abs/2410.05258) (ICLR 2025 Oral).
-
-<Callout type="try">
-
-Ở chương 1 của mô phỏng phía trên, hãy kéo thanh **Hệ số trừ nhiễu $\lambda$** từ `0,00` (Softmax chuẩn) lên khoảng `0,75–0,85` để quan sát trực tiếp khối lượng trên `<bos>` và các từ đệm biến mất khỏi ma trận nhiệt, đồng thời thử kéo vượt quá `1,0` để xem hiện tượng trừ quá tay (trọng số âm màu hồng).
-
-</Callout>
-
-## Phép trừ hai bản đồ Softmax và giữ nguyên ngân sách tham số
-
-Thay vì chiếu đầu vào $X \in \mathbb{R}^{N \times d_{\text{model}}}$ thành một cặp $(Q, K)$ có chiều mỗi head là $2d$, Differential Attention chia đôi cặp truy vấn và khóa thành hai nhánh có chiều $d$:
+Differential Transformer chiếu đầu vào $X \in \mathbb{R}^{N \times d_{\text{model}}}$ thành hai cặp truy vấn–khóa có chiều $d$ và một ma trận giá trị rộng $2d$, rồi lấy hiệu hai bản đồ softmax độc lập:
 
 $$
 [Q_1 ; Q_2] = X W^Q, \qquad [K_1 ; K_2] = X W^K, \qquad V = X W^V
 $$
 
-trong đó $Q_1, Q_2, K_1, K_2 \in \mathbb{R}^{N \times d}$ còn $V \in \mathbb{R}^{N \times 2d}$ giữ nguyên độ rộng. Trọng số chú ý vi sai được định nghĩa là hiệu của hai bản đồ softmax độc lập nhân với vô hướng học được $\lambda$:
-
 $$
 \text{DiffAttn}(X) = \left( \text{softmax}\left(\frac{Q_1 K_1^T}{\sqrt{d}}\right) - \lambda \cdot \text{softmax}\left(\frac{Q_2 K_2^T}{\sqrt{d}}\right) \right) V
 $$
 
-Điểm thiết kế đáng chú ý là **tổng số tham số và chi phí FLOPs của Differential Attention gần như tương đương hoàn toàn với Transformer chuẩn** (vì số lượng head được giảm một nửa khi mỗi head quản lý $V \in \mathbb{R}^{2d}$, giữ nguyên tổng chiều $h \cdot 2d = d_{\text{model}}$). Nhờ cho phép hiệu trọng số triệt tiêu về 0 (hoặc thậm chí nhận dấu âm có kiểm soát), cả phần nhiễu nền rải đều lẫn khối lượng đổ dồn vô nghĩa lên `<bos>` xuất hiện ở cả hai bản đồ softmax đều bị hủy lẫn nhau.
-
-## Hai chi tiết kỹ thuật quyết định sự hội tụ: Khởi tạo $\lambda_{\text{init}}(l)$ và GroupNorm theo head
-
-Nếu chỉ viết dòng công thức hiệu hai softmax rồi đưa thẳng vào vòng lặp huấn luyện chuẩn, mô hình rất dễ mất ổn định gradient ở các lớp sâu. Nhóm tác giả giải quyết vấn đề này bằng hai thiết kế then chốt:
-
-1. **Tham số hóa lại $\lambda$ theo độ sâu lớp $l$:** Để đồng bộ tốc độ học giữa các tầng và tránh triệt tiêu tín hiệu quá sớm ở những lớp đầu tiên (nơi mô hình cần tổng hợp đặc trưng cục bộ rộng), $\lambda$ được tái tham số hóa qua hai cặp vector học được $\lambda_{q_1}, \lambda_{k_1}, \lambda_{q_2}, \lambda_{k_2} \in \mathbb{R}^d$:
+Để đồng bộ tốc độ học giữa các tầng, vô hướng $\lambda$ được tái tham số hóa qua bốn vector học được $\lambda_{q_1}, \lambda_{k_1}, \lambda_{q_2}, \lambda_{k_2} \in \mathbb{R}^d$ kết hợp lịch khởi tạo theo chỉ số lớp $l \in [1, L]$:
 
 $$
 \lambda = \exp(\lambda_{q_1} \cdot \lambda_{k_1}) - \exp(\lambda_{q_2} \cdot \lambda_{k_2}) + \lambda_{\text{init}}(l)
 $$
 
-với giá trị khởi tạo tăng dần theo hàm mũ của chỉ số lớp $l \in [1, L]$:
-
 $$
 \lambda_{\text{init}}(l) = 0{,}8 - 0{,}6 \cdot \exp\left(-0{,}3 \cdot (l - 1)\right)
 $$
 
-Tại lớp đầu tiên ($l = 1$), $\lambda_{\text{init}} = 0{,}20$; đến lớp thứ 16, $\lambda_{\text{init}} \approx 0{,}793$ và tiệm cận $0{,}80$ ở các lớp sâu — phản ánh đúng thực tế rằng attention sink và nhiễu ngữ cảnh tích tụ dày đặc nhất ở nửa sau của mạng.
-
-2. **Chuẩn hóa độc lập từng head (Per-head RMSNorm / GroupNorm):** Vì mỗi head vi sai có độ thưa (*sparsity*) và phương sai đầu ra khác nhau đáng kể sau phép trừ, Differential Transformer đặt một lớp chuẩn hóa `LN` (thực chất là `RMSNorm` không cộng bias) lên **từng head riêng rẽ** trước khi nối chúng lại, đồng thời nhân lại hệ số cố định $(1 - \lambda_{\text{init}})$ để độ lớn gradient truyền ngược khớp với Transformer tiêu chuẩn:
+Cuối cùng, mỗi head sau phép trừ được chuẩn hóa độc lập bằng `LN` (`RMSNorm` không cộng bias) trước khi ghép lại:
 
 $$
 \text{head}_i = \text{DiffAttn}(X; W_i^Q, W_i^K, W_i^V, \lambda), \qquad \overline{\text{head}}_i = (1 - \lambda_{\text{init}}) \cdot \text{LN}(\text{head}_i)
 $$
 
-Nếu quên bước `GroupNorm` trên từng head này, các head có độ thưa cao sẽ tạo ra gradient nhỏ hơn hẳn phần còn lại và huấn luyện hội tụ kém hơn rõ rệt.
+</MathFold>
 
-## Kết quả thực nghiệm nổi bật từ bài báo gốc
+## Bất ngờ lớn nhất: Triệt Attention Sink lại cứu luôn lượng tử hóa 4-bit
 
-Thử nghiệm đối chứng có kiểm soát trong [arXiv:2410.05258](https://arxiv.org/abs/2410.05258) trên nhiều quy mô mô hình (3B đến 13B tham số, ngữ cảnh tới 64K) cho thấy ba cải thiện có ý nghĩa trực tiếp với kỹ sư hệ thống:
+Khi đọc bảng kết quả thực nghiệm trên các mô hình từ 3B đến 13B tham số (ngữ cảnh tới 64K) trong [arXiv:2410.05258](https://arxiv.org/abs/2410.05258), điều khiến các kỹ sư tối ưu hệ thống thích thú nhất không chỉ là điểm truy xuất tài liệu dài, mà là **mối liên hệ sâu kín giữa Attention Sink và Activation Outliers**.
+
+Ở Transformer chuẩn, để ép hàm softmax đổ 70% xác suất dồn cục vào `<bos>` mỗi khi một head muốn nghỉ, mô hình phải tự sinh ra các giá trị kích hoạt ngoại lai (*massive activations*) cao vút ở một số kênh cố định. Chính những cột gai khổng lồ này lại là kẻ thù số một của **lượng tử hóa 4-bit/6-bit** (*absmax quantization*), vì chúng kéo giãn thang đo và làm bẹp dí toàn bộ các giá trị bình thường.
+
+Khi Differential Attention cho phép head triệt tiêu trọng số rác một cách tự nhiên bằng phép trừ, mô hình không còn nhu cầu dựng những cột sink khổng lồ nữa. Phổ activation tự động phẳng lại rõ rệt (như bạn có thể xem ở **chương 4** của mô phỏng phía trên), giúp kích hoạt lượng tử hóa **4-bit** của Differential Transformer đạt độ chính xác ngang ngửa mức **6-bit** của Transformer cũ!
+
+<CompareGrid
+  leftTitle="Standard Softmax Transformer"
+  rightTitle="Differential Transformer"
+  leftBadge="Cách cũ · Đổ rác lên BOS & nhiễu nền"
+  rightBadge="Đột phá · Khử nhiễu vi sai từ gốc"
+  leftItems={[
+    '<strong>Không có quyền trả về 0:</strong> Mọi trọng số đều dương và cộng bằng 1, dễ gây loãng tín hiệu trên tài liệu dài.',
+    '<strong>Attention Sink &amp; Massive Activations:</strong> Đổ 40%–70% khối lượng vào <code>&lt;bos&gt;</code>, sinh gai activation lớn phá hỏng lưới lượng tử hóa 4-bit.',
+    '<strong>Dễ mắc bẫy Lost-in-the-Middle:</strong> Điểm truy xuất đa kim (Multi-Needle) chỉ đạt 0,55 trong thử nghiệm đối chứng.'
+  ]}
+  rightItems={[
+    '<strong>Trừ hai bản đồ Softmax:</strong> Nhiễu nền và khối lượng thừa trên <code>&lt;bos&gt;</code> tự triệt tiêu nhau mà giữ nguyên ngân sách tham số.',
+    '<strong>Phổ activation phẳng hơn hẳn:</strong> Giảm mạnh activation outlier, đưa độ bền lượng tử hóa 4-bit lên ngang mức 6-bit của kiến trúc cũ.',
+    '<strong>Khóa tiêu điểm sắc nét:</strong> Truy xuất đa kim vọt lên <strong>0,85</strong> và đạt cùng validation loss chỉ với ~65% tham số hoặc token.'
+  ]}
+  verdict="Loại bỏ áp lực tạo Attention Sink vừa chữa bệnh mất tập trung ở ngữ cảnh dài, vừa gián tiếp mở khóa lượng tử hóa kích hoạt 4-bit."
+/>
+
+<MetricStrip
+  title="Kết quả đối chứng có kiểm soát (quy mô 3B–13B, ngữ cảnh tới 64K)"
+  items={[
+    {
+      value: '~65%',
+      label: 'Tham số / token cho cùng loss',
+      detail: 'Diff 6,8B đạt validation loss ngang Standard 11B',
+      accent: 'primary'
+    },
+    {
+      value: '0,85',
+      label: 'Truy xuất đa kim (Multi-Needle)',
+      detail: 'Vọt mạnh từ mốc 0,55 của Transformer chuẩn',
+      accent: 'sage'
+    },
+    {
+      value: '4-bit ≈ 6-bit',
+      label: 'Độ bền lượng tử hóa kích hoạt',
+      detail: 'Trong khi Standard 4-bit tụt ~25% chất lượng',
+      accent: 'slate'
+    },
+    {
+      value: '0,20 → 0,80',
+      label: 'Lịch khởi tạo λ_init theo độ sâu',
+      detail: 'Nhẹ ở lớp đầu, khử nhiễu mạnh dần ở các lớp sâu',
+      accent: 'sage'
+    }
+  ]}
+  source="Ye et al., Differential Transformer (ICLR 2025 Oral, arXiv:2410.05258)"
+/>
 
 | Hạng mục đánh giá | Standard Transformer | Differential Transformer | Ý nghĩa kỹ thuật |
 | --- | --- | --- | --- |
@@ -84,19 +176,40 @@ Thử nghiệm đối chứng có kiểm soát trong [arXiv:2410.05258](https://
 | Truy xuất đa kim (Multi-Needle) | **0,55** | **0,85** | Giảm mạnh hiện tượng *Lost-in-the-Middle* ở ngữ cảnh dài |
 | Độ bền lượng tử hóa (4-bit vs 6-bit) | 6-bit ổn; 4-bit tụt ~25% | **4-bit ngang Standard 6-bit** | Biên độ activation outlier giảm mạnh nhờ triệt attention sink |
 
-Mối liên hệ giữa **Attention Sink** và **Activation Outliers** là một phát hiện đáng suy ngẫm. Ở Transformer chuẩn, để ép softmax đổ gần như toàn bộ khối lượng vào `<bos>` khi head cần nghỉ, mô hình phải tạo ra các giá trị kích hoạt ngoại lai (*massive activations*) rất lớn ở một số kênh cố định — chính những cột ngoại lai này phá hủy lưới lượng tử hóa 4-bit/6-bit (*absmax quantization*). Khi Differential Attention giải phóng mô hình khỏi nhu cầu dựng cột sink quá cao, phổ activation tự nhiên trở nên phẳng hơn hẳn (chương 4 của mô phỏng), cho phép nén kích hoạt xuống 4-bit mà vẫn giữ độ chính xác ngang mức 6-bit của kiến trúc cũ.
+<QuizCheck
+  question="Một đồng nghiệp muốn đơn giản hóa code Differential Transformer bằng cách bỏ qua lịch khởi tạo λ_init(l) (gán thẳng λ = 0,8 cho mọi lớp) và bỏ luôn lớp RMSNorm trên từng head. Điều gì có nguy cơ hỏng trước tiên khi huấn luyện?"
+  options={[
+    {
+      label: 'Mô hình tràn VRAM vì λ phải lưu riêng cho từng token trong KV Cache.',
+      feedback: 'Không phải — λ là một vô hướng học được ở cấp lớp (tính từ 4 vector cỡ d), hoàn toàn không tốn bộ nhớ trong KV Cache.'
+    },
+    {
+      label: 'Các lớp đầu tiên bị triệt tiêu thông tin cục bộ quá sớm, còn các head có độ thưa cao sinh gradient quá nhỏ khiến huấn luyện hội tụ kém hẳn.',
+      correct: true,
+      feedback: 'Chính xác! Lớp 1 cần tổng hợp đặc trưng cục bộ rộng nên λ_init bắt đầu ở 0,20 rồi mới tăng dần lên 0,80 ở các lớp sâu. Đồng thời, nếu thiếu GroupNorm / RMSNorm độc lập cho từng head kèm hệ số (1 − λ_init), các head thưa sẽ mất cân bằng gradient nghiêm trọng.'
+    },
+    {
+      label: 'Phép trừ hai bản đồ softmax lập tức tạo giá trị NaN nếu λ lớn hơn 0,5.',
+      feedback: 'Chưa đúng — hiệu hai softmax hoàn toàn hữu hạn (nằm trong [−λ, 1]) nên không gây NaN; vấn đề nằm ở độ ổn định gradient và mất thông tin cục bộ sớm.'
+    }
+  ]}
+/>
 
-<Callout type="note" title="Mối liên hệ với StreamingLLM và cửa sổ trượt">
+## Chuyện thực chiến và những đánh đổi khi lên GPU
 
-Lưu ý rằng dù Differential Transformer làm giảm mạnh khối lượng rác trên `<bos>`, cơ chế **StreamingLLM** (giữ cố định 4 token sink đầu chuỗi kết hợp cửa sổ trượt) vẫn có giá trị độc lập khi phục vụ luồng vô hạn trên các mô hình Transformer chuẩn đã huấn luyện sẵn. Ngược lại, nếu thiết kế kiến trúc mới từ đầu cho bài toán đọc hiểu tài liệu dài hoặc chạy trên thiết bị biên lượng tử hóa 4-bit, Differential Attention xử lý căn bệnh từ tận gốc.
+Dù cơ chế khử nhiễu rất thuyết phục, một kỹ sư hạ tầng cần phân biệt rõ khi nào nên dùng giải pháp vá nóng lúc suy luận và khi nào mới đổi hẳn kiến trúc lõi.
+
+<Callout type="warstory" title="Chuyện thực chiến: StreamingLLM hay Differential Transformer?">
+
+Nếu bạn đang vận hành một checkpoint Transformer chuẩn có sẵn (Llama, Qwen, Mistral) và cần xử lý luồng hội thoại dài vô tận, **StreamingLLM** — giữ cố định 4 token sink đầu chuỗi kết hợp cửa sổ trượt — vẫn là vũ khí bật ngay không tốn công huấn luyện lại. Ngược lại, nếu bạn thiết kế kiến trúc mới từ đầu cho bài toán đọc hiểu tài liệu cực dài hoặc triển khai thiết bị biên lượng tử hóa 4-bit, Differential Attention mới xử lý căn bệnh từ tận gốc.
 
 </Callout>
 
-## Đánh đổi thực tế khi triển khai kernel và phục vụ
+Trước khi quyết định đưa Differential Transformer vào kế hoạch huấn luyện, hãy cân nhắc ba đánh đổi thực tế:
 
-1. **Tăng nhẹ độ trễ (~5–12%) khi chạy trên FlashAttention hiện có:** Ở chiều thực thi GPU, Differential Attention cần tính hai lượt attention $Q_1 K_1^T$ và $Q_2 K_2^T$ (cùng chiều $d$, dùng chung $V \in \mathbb{R}^{2d}$), rồi mới trừ hai đầu ra trước khi qua `GroupNorm`. Nếu dùng nguyên bản thư viện FlashAttention-2/3 không sửa đổi, ta phải gọi kernel attention hai lần cho hai nhánh hoặc tách nửa chiều $V$ (`flash_attn` hai nhánh riêng rồi ghép), làm tăng nhẹ số lượt đọc $V$ từ HBM so với một lần gọi gộp duy nhất.
-2. **Chưa tương thích trực tiếp bằng cách nâng cấp từ checkpoint cũ:** Khác với YaRN hay StreamingLLM có thể bật ngay lúc suy luận, Differential Transformer thay đổi cấu trúc tách đôi $Q, K$, thêm tham số $\lambda$ và thêm lớp chuẩn hóa `RMSNorm` trên từng head, nên cần huấn luyện từ đầu (hoặc chuyển đổi qua giai đoạn continued pretraining đáng kể).
-3. **Độ nhạy với hệ số học của $\lambda$:** Khi huấn luyện ở quy mô lớn, nhóm tác giả nhận thấy cần giữ lịch khởi tạo $\lambda_{\text{init}}(l)$ tăng dần theo tầng; nếu khởi tạo hằng số quá cao ngay từ lớp 1, mô hình có nguy cơ triệt tiêu thông tin cục bộ sớm và làm chậm tốc độ giảm loss ban đầu.
+1. **Tăng nhẹ độ trễ (~5–12%) trên thư viện FlashAttention nguyên bản:** Ở tầng GPU, ta phải tính hai lượt attention $Q_1 K_1^T$ và $Q_2 K_2^T$ (cùng chiều $d$, dùng chung $V \in \mathbb{R}^{2d}$) rồi trừ hai đầu ra trước khi đi qua `GroupNorm`. Nếu gọi nguyên bản FlashAttention-2/3 chưa tùy biến, bạn phải gọi kernel hai lần hoặc tách nửa chiều $V$, làm tăng nhẹ số lượt đọc $V$ từ HBM so với một lượt gọi gộp duy nhất.
+2. **Không thể nâng cấp kiểu plug-and-play từ checkpoint cũ:** Khác với YaRN hay StreamingLLM có thể bật ngay lúc suy luận, Differential Transformer thay đổi kiến trúc tách đôi $Q, K$, thêm tham số $\lambda$ và thêm `RMSNorm` theo từng head — đòi hỏi huấn luyện từ đầu hoặc trải qua giai đoạn *continued pretraining* đáng kể.
+3. **Nhạy cảm với lịch khởi tạo $\lambda$ ở quy mô lớn:** Giữ lịch tăng dần $\lambda_{\text{init}}(l)$ theo độ sâu là bắt buộc; đặt hằng số quá cao ngay từ những tầng đầu sẽ bóp nghẹt thông tin cục bộ và làm chậm rõ rệt tốc độ giảm loss ở giai đoạn khởi động.
 
 ## Tài liệu tham khảo
 

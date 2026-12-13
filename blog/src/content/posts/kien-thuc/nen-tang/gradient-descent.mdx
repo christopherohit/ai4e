@@ -11,69 +11,98 @@ date: 2026-10-26
 ---
 
 import Callout from '../../../../components/Callout.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import Figure from '../../../../components/Figure.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import figHero from '../../../../assets/figures/editorial/gradient-descent-canyon.jpg';
 
-## Câu chuyện 30 giây từ Senior: "Dò đường xuống núi trong sương mù"
+<StoryHook
+  level="Cơ bản"
+  question="Làm sao một mạng nơ-ron hàng tỷ tham số tự dò ra đúng lời giải khi không hề có bản đồ — và vì sao chỉ chênh 0,01 ở learning rate đủ khiến mô hình bùng nổ thành NaN?"
+  takeaways={[
+    '<strong>Một công thức thống trị cả ngành AI:</strong> Từ hồi quy tuyến tính 2 tham số tới LLM 70 tỷ tham số, mọi mô hình đều học bằng cách đo độ dốc (<strong>gradient</strong>) rồi bước ngược chiều dốc theo sải bước <strong>learning rate</strong>.',
+    '<strong>Ranh giới sinh tử trên 392 xe thật:</strong> Với dữ liệu Auto MPG, đặt learning rate <strong>0,09</strong> hội tụ nhanh nhất, nhưng nhích lên <strong>0,10</strong> khiến sai số vọt lên <strong>2,7 triệu</strong> chỉ sau 60 bước.',
+    '<strong>Phép màu chuẩn hóa đặc trưng:</strong> Chỉ một bước biến đổi thang đo đơn giản giúp nén số điều kiện từ <strong>154 xuống 1</strong> và cắt số bước hội tụ từ <strong>229 xuống chỉ còn 4</strong>.',
+  ]}
+  analogy="Bạn bị bịt mắt thả trên sườn núi mù sương: không thấy thung lũng ở đâu, nhưng cứ giẫm chân dò hướng mặt đất dốc xuống rồi bước sải vừa tầm — bước quá dài là nhảy vọt sang vách núi đối diện cao hơn cả chỗ đứng ban đầu."
+/>
 
-Nếu có một thuật toán mà dù bạn làm Linear Regression 2 tham số hay train LLM 70 tỷ tham số vẫn phải gặp mỗi ngày, thì đó chính là **Gradient Descent**.
+## 1. Dò đường xuống núi trong sương mù — và bài toán 392 chiếc xe thật
 
-Hãy tưởng tượng bạn bị bịt mắt thả xuống một sườn núi phủ đầy sương mù. Mục tiêu của bạn là đi xuống **đáy thung lũng thấp nhất**, nhưng bạn không có bản đồ toàn cảnh. Thứ duy nhất bạn làm được là giẫm chân cảm nhận mặt đất nghiêng về hướng nào:
+Nếu có đúng một thuật toán mà dù bạn code Linear Regression 2 tham số hay huấn luyện LLM 70 tỷ tham số vẫn chạm mặt mỗi ngày, đó chính là **Gradient Descent**.
 
-- **Vị trí hiện tại của bạn** chính là bộ trọng số (parameters) $\theta$ của mô hình.
-- **Độ cao bạn đang đứng** chính là hàm mất mát (**loss**) $L(\theta)$ — đứng càng cao tức là mô hình đoán càng sai.
-- **Độ dốc dưới bàn chân** là **gradient** $\nabla L(\theta)$.
-- **Sải bước chân mỗi lần nhích** chính là **learning rate** $\eta$.
+Hãy tưởng tượng bạn bị bịt mắt thả xuống một sườn núi phủ đầy sương mù. Nhiệm vụ của bạn là tìm xuống **đáy thung lũng thấp nhất**, nhưng trong tay không hề có tấm bản đồ toàn cảnh nào.
 
-<Callout type="note">
+Thứ duy nhất bạn làm được là giẫm chân cảm nhận mặt đất đang nghiêng về hướng nào, rồi nhích một bước xuống dốc. Toàn bộ toán học của Gradient Descent chỉ là cách đặt tên lại cho 4 chi tiết đó:
 
-**Góc nhìn Senior:** Đừng bao giờ học vẹt công thức $\theta \leftarrow \theta - \eta \nabla L(\theta)$ rồi mới code. Hãy nhớ đúng 2 câu: *"Gradient luôn chỉ hướng đi lên dốc nhất; nên muốn giảm sai số, ta đi ngược dấu nó. Còn $\eta$ quyết định ta bước rón rén hay nhảy cóc."* Phần lớn bug khi train model (loss vọt lên `NaN`, loss đứng im không giảm) 90% xuất phát từ hai biến này!
+- **Vị trí bạn đang đứng** chính là bộ trọng số (parameters) $\theta$ của mô hình.
+- **Độ cao dưới chân bạn** chính là hàm mất mát (**loss**) $L(\theta)$ — đứng càng cao nghĩa là mô hình đoán càng sai.
+- **Độ dốc ngay dưới bàn chân** là **gradient** $\nabla L(\theta)$.
+- **Độ dài sải bước mỗi lần nhích** chính là **learning rate** $\eta$.
+
+<Callout type="analogy" title="Hai câu thần chú Senior trước khi viết dòng code đầu tiên">
+
+Đừng bao giờ học vẹt công thức $\theta \leftarrow \theta - \eta\,\nabla L(\theta)$ rồi mới tập code. Hãy khắc đúng hai câu trong đầu: *"Gradient luôn chỉ hướng đi lên dốc nhất; nên muốn giảm sai số, ta đi ngược dấu nó. Còn $\eta$ quyết định ta bước rón rén hay nhảy cóc."*
+
+Phần lớn lỗi khi train model ngoài thực tế — từ loss vọt lên `NaN` tới loss đứng im như tượng — tới 90% đều bắt nguồn từ chính hai biến này!
 
 </Callout>
 
-Để thấy tận mắt từng bước đi, bài này dùng dữ liệu thật **Auto MPG** (392 chiếc xe đời 1970–1982, UCI). Ta muốn dự đoán mức tiêu hao nhiên liệu $y$ (mpg) từ khối lượng xe $x$ (nghìn pound) bằng đường thẳng $\hat y = w\,x + b$ với sai số bình phương trung bình (MSE):
+Để thấy tận mắt từng bước chân chứ không nói lý thuyết suông, cả bài viết và lab phía trên dùng bộ dữ liệu thật **Auto MPG** (**392 chiếc xe** đời 1970–1982, UCI). Ta muốn dự đoán mức tiêu hao nhiên liệu $y$ (mpg) từ khối lượng xe $x$ (nghìn pound) bằng đường thẳng $\hat{y} = w\,x + b$.
+
+Ta cố tình khởi tạo một đường thẳng đoán bừa cực kỳ vô lý: $w_0 = 2$, $b_0 = 20$ — hàm ý xe càng nặng càng *tiết kiệm* xăng, tạo ra sai số bình phương trung bình (**MSE**) lên tới **91,95**.
+
+Ngay ở bước đi đầu tiên với $\eta = 0{,}09$, gradient kéo độ dốc $w$ tụt thẳng từ $+2$ xuống $-0{,}59$: đường thẳng lập tức đảo chiều đi xuống cho khớp với thực tế. Lặp lại đủ lâu, Gradient Descent hạ cánh đúng boong vào nghiệm tối ưu mà `scikit-learn` tính ra: **MSE = 18,68**.
+
+Vì sao MSE không thể về 0? Bởi hai chiếc xe cùng cân nặng vẫn khác nhau về động cơ, khí động học và năm sản xuất — không một đường thẳng nào đi qua trọn vẹn cả 392 chấm dữ liệu thật.
+
+<MathFold
+  title="Mở công thức MSE, quy tắc 1 chiều và phép tính tay bước đầu tiên trên 392 xe"
+  hint="Xem phương trình L(w,b), cách dấu đạo hàm chỉ đường và các con số 28,83 / 5,02"
+>
+
+Hàm mất mát sai số bình phương trung bình (MSE) trên $N = 392$ chiếc xe là:
 
 $$
 L(w,b) = \frac{1}{N}\sum_{i=1}^{N}\bigl(w\,x_i + b - y_i\bigr)^2 .
 $$
 
-Với đường thẳng, bạn có thể giải thẳng bằng công thức toán, nhưng mạng nơ-ron hàng triệu tham số thì bó tay — ta bắt buộc phải dò từng bước bằng Gradient Descent.
-
-## Một tham số: đạo hàm chỉ hướng đi
-
-Tạm giữ $b$ cố định để loss chỉ phụ thuộc $w$. Đồ thị $L(w)$ là một parabol. Đạo hàm $L'(w)$ là độ dốc của tiếp tuyến tại $w$:
+Nếu tạm giữ $b$ cố định, đồ thị $L(w)$ là một parabol. Đạo hàm $L'(w)$ cho biết độ dốc của tiếp tuyến tại $w$:
 
 - $L'(w) > 0$: tăng $w$ làm loss tăng, nên phải **giảm** $w$.
 - $L'(w) < 0$: tăng $w$ làm loss giảm, nên phải **tăng** $w$.
-- $L'(w) = 0$: tiếp tuyến nằm ngang, ta đang ở đáy (hoặc một điểm dừng khác).
+- $L'(w) = 0$: tiếp tuyến nằm ngang — ta đã tới đáy (hoặc một điểm dừng).
 
-Cả ba trường hợp gói gọn trong một quy tắc cập nhật:
+Cả ba trường hợp gói gọn trong một dòng duy nhất:
 
 $$
 w_{k+1} = w_k - \eta\, L'(w_k).
 $$
 
-Dấu trừ đảo hướng của đạo hàm để đi xuống. Độ dài bước tỉ lệ với $|L'(w_k)|$: sườn dốc thì bước dài, gần đáy dốc thoải nên bước tự ngắn lại, dù $\eta$ không đổi.
+Dấu trừ đảo hướng để đi xuống, còn độ dài bước tự tỉ lệ với $|L'(w_k)|$: sườn dốc thì bước dài, gần đáy dốc thoải nên bước tự ngắn lại dù $\eta$ không đổi.
 
-### Ví dụ bằng số trên 392 xe
-
-Lab phía trên bắt đầu từ một đường thẳng đoán bừa: $w_0 = 2$, $b_0 = 20$, nghĩa là xe càng nặng càng *tiết kiệm* xăng. MSE trên 392 xe là 91,95. Hai đạo hàm riêng tại đó là
+**Tính tay bước đầu tiên trên 392 xe:** Tại điểm đoán bừa $(w_0 = 2,\ b_0 = 20)$, MSE bằng 91,95 và hai đạo hàm riêng là:
 
 $$
 \frac{\partial L}{\partial w} \approx 28{,}83, \qquad \frac{\partial L}{\partial b} \approx 5{,}02 .
 $$
 
-Cả hai đều dương: tăng $w$ hay $b$ đều làm loss tăng, nên phải giảm cả hai. Với $\eta = 0{,}09$, bước đầu tiên đưa đường thẳng về
+Cả hai đều dương nên ta phải giảm cả hai. Với $\eta = 0{,}09$, chỉ sau đúng 1 bước:
 
 $$
 w_1 = 2 - 0{,}09 \times 28{,}83 \approx -0{,}59, \qquad b_1 = 20 - 0{,}09 \times 5{,}02 \approx 19{,}55 .
 $$
 
-Độ dốc đã đổi dấu: đường thẳng bắt đầu đi xuống như dữ liệu. Lặp lại đủ lâu, gradient descent tới đúng nghiệm bình phương tối thiểu mà scikit-learn tính được:
+Lặp tiếp cho tới khi hội tụ, thuật toán chạm đúng nghiệm bình phương tối thiểu:
 
 $$
 \text{mpg} \approx 46{,}22 - 7{,}65 \times \text{khối lượng (nghìn pound)}, \qquad \text{MSE} = 18{,}68 .
 $$
 
-Loss không về 0 vì cùng khối lượng, các xe vẫn khác nhau về động cơ, khí động học, năm sản xuất. Không đường thẳng nào đi qua mọi điểm.
+</MathFold>
 
 <Callout type="try">
 
@@ -81,31 +110,36 @@ Loss không về 0 vì cùng khối lượng, các xe vẫn khác nhau về đ�
 
 </Callout>
 
-## Nhiều tham số: gradient là vector độ dốc
+## 2. Từ một đường cong lên bản đồ địa hình: Gradient là vector độ dốc
 
-Với hai tham số, loss là một mặt cong trên mặt phẳng $(w, b)$. Ta vẽ nó bằng **đường đồng mức**: mỗi đường nối các điểm có cùng loss, như bản đồ địa hình. Với MSE của hồi quy tuyến tính, các đường đồng mức là những elip lồng nhau.
+Khi có hai tham số $(w, b)$, hàm loss không còn là đường cong mà biến thành một **mặt địa hình**. Ta thường vẽ mặt này bằng các **đường đồng mức** — mỗi vòng khép kín nối những điểm có cùng mức loss, y hệt bản đồ leo núi.
 
-**Gradient** gom các đạo hàm riêng thành một vector:
+Với MSE của hồi quy tuyến tính, các đường đồng mức là những hình elip lồng vào nhau. Lúc này, **gradient** gom toàn bộ đạo hàm riêng lại thành một mũi tên vector duy nhất mang hai tính chất vàng:
 
-$$
-\nabla L(w,b) = \left(\frac{\partial L}{\partial w},\ \frac{\partial L}{\partial b}\right)
-= \frac{2}{N}\sum_{i=1}^{N} r_i\,(x_i,\ 1), \qquad r_i = w\,x_i + b - y_i .
-$$
+1. Nó chỉ hướng khiến loss **tăng nhanh nhất**, nên đi ngược lại ($-\nabla L$) là hướng tụt dốc nhanh nhất tại chỗ.
+2. Nó luôn **vuông góc với đường đồng mức** đi qua điểm đang đứng.
 
-$r_i$ là phần dư của mẫu $i$: dự đoán cao hơn thực tế thì $r_i > 0$. Gradient có hai tính chất quan trọng:
-
-1. Nó chỉ hướng loss **tăng nhanh nhất**, nên $-\nabla L$ là hướng giảm nhanh nhất tại chỗ.
-2. Nó **vuông góc với đường đồng mức** đi qua điểm đang xét.
-
-Quy tắc cập nhật giữ nguyên dạng, chỉ thay số bằng vector:
+Quy tắc cập nhật không hề phức tạp thêm chút nào — ta chỉ thay con số đơn lẻ bằng vector:
 
 $$
 \theta_{k+1} = \theta_k - \eta\,\nabla L(\theta_k).
 $$
 
-Với một mạng nơ-ron, $\theta$ có thể có hàng tỉ thành phần, nhưng công thức vẫn chỉ là dòng này.
+Dù mạng nơ-ron của bạn có hai tham số hay hàng trăm tỷ tham số, trái tim của vòng lặp huấn luyện vẫn chỉ gói gọn trong đúng dòng công thức này.
 
-### Thuật toán đầy đủ
+<MathFold
+  title="Xem vector gradient đầy đủ và 12 dòng code Python thuật toán hoàn chỉnh"
+  hint="Biểu diễn theo phần dư r_i và cài đặt gradient_descent() gọn gàng bằng NumPy"
+>
+
+Gọi $r_i = w\,x_i + b - y_i$ là phần dư của mẫu thứ $i$ (dự đoán cao hơn thực tế thì $r_i > 0$). Vector gradient đầy đủ là:
+
+$$
+\nabla L(w,b) = \left(\frac{\partial L}{\partial w},\ \frac{\partial L}{\partial b}\right)
+= \frac{2}{N}\sum_{i=1}^{N} r_i\,(x_i,\ 1).
+$$
+
+Bốn mảnh ghép bạn cần chọn cho mọi bài toán là điểm khởi tạo, learning rate, cách tính gradient và điều kiện dừng — hiện rõ trong 12 dòng code sau:
 
 ```python
 import numpy as np
@@ -122,19 +156,35 @@ def gradient_descent(x, y, lr=0.09, steps=300):
     return w, b
 ```
 
-Bốn thành phần cần chọn: điểm khởi tạo, learning rate, cách tính gradient và điều kiện dừng. Phần còn lại của bài lần lượt xem từng thứ.
+</MathFold>
 
-## Learning rate: tham số quan trọng nhất
+## 3. Learning rate: Ranh giới 0,01 giữa về đích nhanh nhất và thảm họa
 
-### Trên một parabol
+Nếu phải chọn một siêu tham số duy nhất để canh chừng cẩn thận nhất khi train model, đó chắc chắn là **learning rate** $\eta$. Bước quá nhỏ thì mô hình bò như rùa; bước quá dài thì bạn nhảy phắt qua đáy, đáp sang vách núi đối diện cao hơn cả chỗ vừa đứng!
 
-Với loss bậc hai, có thể tính chính xác điều gì xảy ra. Gọi $L''$ là độ cong (đạo hàm bậc hai, không đổi trên parabol). Khoảng cách tới đáy sau mỗi bước được nhân với cùng một hệ số:
+Trên dữ liệu thật 392 chiếc xe, ranh giới ổn định toán học nằm đúng tại $\eta < 0{,}0951$. Hãy nhìn chuyện gì xảy ra khi bốn kỹ sư thử bốn mức $\eta$ khác nhau — đặc biệt là hai dòng cuối chỉ cách nhau đúng **0,01**:
+
+| $\eta$ | MSE sau 10 bước | sau 30 bước | sau 60 bước | Số bước tới 1% của mức tối thiểu |
+| --- | --- | --- | --- | --- |
+| 0,01 | 70,7 | 67,7 | 63,9 | 2 065 |
+| 0,05 | 65,1 | 54,0 | 42,0 | 412 |
+| **0,09** | **62,3** | **44,0** | **30,7** | **229** |
+| **0,10** | **202** | **7 391** | **2,7 triệu** | **không bao giờ** |
+
+Chỉ nhích thêm `0,01` từ `0,09` sang `0,10`, một bên đạt tốc độ hội tụ nhanh nhất bảng, còn bên kia nổ tung lên **2,7 triệu**! Vì thế mỗi khi thấy loss tăng vọt hoặc ra `NaN`, phản xạ đầu tiên của kỹ sư luôn là giảm learning rate.
+
+<MathFold
+  title="Chứng minh nhanh: Vì sao ranh giới hội tụ đúng bằng 2 / L'' (hay 2 / λ_max)?"
+  hint="Hệ số co dãn (1 - ηL''), 4 chế độ dao động và trị riêng Hessian trên 392 xe"
+>
+
+Trên một parabol bậc hai có độ cong (đạo hàm bậc hai) không đổi là $L''$, khoảng cách tới đáy $w^\star$ sau mỗi bước bị nhân với đúng một hệ số cố định:
 
 $$
 w_{k+1} - w^{\star} = (1 - \eta L'')\,(w_k - w^{\star}).
 $$
 
-Hệ số $1 - \eta L''$ quyết định toàn bộ hành vi:
+Toàn bộ số phận của thuật toán nằm gọn trong độ lớn của hệ số $(1 - \eta L'')$:
 
 | $1 - \eta L''$ | Hành vi |
 | --- | --- |
@@ -143,26 +193,20 @@ Hệ số $1 - \eta L''$ quyết định toàn bộ hành vi:
 | từ −1 tới 0 | Vượt qua đáy rồi quay lại, biên độ giảm dần |
 | nhỏ hơn hoặc bằng −1 | Mỗi lần vượt xa hơn lần trước: **phân kỳ** |
 
-Điều kiện hội tụ là $|1 - \eta L''| < 1$, tức
+Để khoảng cách thu hẹp về 0, ta bắt buộc phải có $|1 - \eta L''| < 1$, tức:
 
 $$
 0 < \eta < \frac{2}{L''} .
 $$
 
-Learning rate quá nhỏ chỉ làm chậm, còn quá lớn thì làm hỏng hoàn toàn. Vì thế khi huấn luyện mà loss tăng vọt hoặc thành `NaN`, việc đầu tiên nên thử là giảm learning rate.
+Với bài toán nhiều tham số, độ cong theo từng hướng chính là các trị riêng của ma trận đạo hàm bậc hai (**Hessian**). Trên 392 chiếc xe (khối lượng tính bằng nghìn pound):
 
-### Trên dữ liệu thật
+- Hướng cong gắt nhất có độ cong $\lambda_{\max} \approx 21{,}03$.
+- Hướng thoải nhất có độ cong $\lambda_{\min} \approx 0{,}137$.
 
-Với hai tham số, giới hạn được quyết định bởi hướng cong nhất của mặt loss (xem mục tiếp theo). Trên 392 xe, ngưỡng đó là $\eta < 0{,}0951$. Bốn learning rate cho bốn số phận rất khác nhau:
+Learning rate bị khóa chặt bởi hướng cong nhất: $\eta < 2/\lambda_{\max} \approx 0{,}0951$. Trong khi đó, dọc theo hướng thoải, mỗi bước chỉ tiến thêm được vỏn vẹn $\eta\lambda_{\min} \approx 1{,}2\%$ khoảng cách! Tỉ số $\lambda_{\max}/\lambda_{\min} \approx 154$ gọi là **số điều kiện (condition number)** — thước đo mức độ "dẹt và hẹp" của thung lũng.
 
-| $\eta$ | MSE sau 10 bước | sau 30 bước | sau 60 bước | Số bước tới 1% của mức tối thiểu |
-| --- | --- | --- | --- | --- |
-| 0,01 | 70,7 | 67,7 | 63,9 | 2 065 |
-| 0,05 | 65,1 | 54,0 | 42,0 | 412 |
-| 0,09 | 62,3 | 44,0 | 30,7 | 229 |
-| 0,10 | 202 | 7 391 | 2,7 triệu | không bao giờ |
-
-$\eta = 0{,}09$ và $\eta = 0{,}10$ chỉ chênh nhau 0,01, nhưng một bên hội tụ nhanh nhất, một bên bùng nổ.
+</MathFold>
 
 <Callout type="try">
 
@@ -170,16 +214,13 @@ Mở chương **Learning rate**: bốn viên bi xuất phát cùng chỗ trên b
 
 </Callout>
 
-### Nhiều chiều: thung lũng hẹp và bước chữ chi
+## 4. Hẻm núi chữ chi và phép màu chuẩn hóa đặc trưng
 
-Với nhiều tham số, mặt loss có thể cong mạnh theo hướng này nhưng thoải theo hướng khác. Độ cong theo từng hướng chính là các trị riêng của ma trận đạo hàm bậc hai (Hessian). Với 392 xe và khối lượng tính bằng nghìn pound:
+Vì sao dữ liệu 392 xe thô lại tạo ra một thung lũng hẹp đến vậy (số điều kiện **154**)?
 
-- Hướng cong nhất có độ cong $\lambda_{\max} \approx 21{,}03$.
-- Hướng thoải nhất có độ cong $\lambda_{\min} \approx 0{,}137$.
+Nguyên nhân rất đời thường: khối lượng xe $x$ luôn dương (nằm từ 1,6 tới 5,1 nghìn pound). Do đó tăng $w$ hay tăng $b$ đều đẩy toàn bộ đường thẳng đi lên gần giống nhau — hai tham số đang **"dẫm chân" lên nhau**.
 
-Learning rate bị giới hạn bởi hướng cong nhất: $\eta < 2/\lambda_{\max} \approx 0{,}0951$. Nhưng với $\eta$ như vậy, hướng thoải chỉ tiến được $\eta\lambda_{\min} \approx 1{,}2\%$ khoảng cách mỗi bước. Tỉ số $\lambda_{\max}/\lambda_{\min} \approx 154$ (gọi là **số điều kiện**) cho biết thung lũng hẹp và dài cỡ nào.
-
-Kết quả là đường đi **chữ chi**: gradient vuông góc với đường đồng mức nên chủ yếu chỉ ngang thung lũng, thay vì dọc theo nó về phía đáy. Viên bi tới đáy theo chiều ngang chỉ sau vài bước nhưng mất hơn 200 bước để bò dọc thung lũng.
+Khi hai vách hẻm núi quá dốc còn lòng hẻm lại quá thoải, mũi tên gradient (vốn luôn vuông góc với đường đồng mức) chủ yếu chỉ ngang sang vách đối diện thay vì chỉ dọc về phía đáy. Viên bi phải bật **chữ chi** qua lại và mất tới **229 bước** mới bò tới gần đáy.
 
 <Callout type="try">
 
@@ -187,19 +228,43 @@ Chương **Mặt loss 3D** vẽ MSE như một mặt cong thật trên mặt ph�
 
 </Callout>
 
-### Chuẩn hóa đặc trưng: biến thung lũng thành cái bát
+Cách chữa trị vừa đơn giản vừa thần kỳ đến khó tin: **chuẩn hóa đặc trưng**. Chỉ cần thay khối lượng $x$ bằng $z = (x - \bar{x}) / s_x$ (với trung bình $\bar{x} \approx 2{,}98$ và độ lệch chuẩn $s_x \approx 0{,}848$), toàn bộ hình học của mặt loss lột xác hoàn toàn.
 
-Vì sao thung lũng hẹp? Khối lượng $x$ luôn dương (từ 1,6 tới 5,1 nghìn pound), nên tăng $w$ hay tăng $b$ đều nâng toàn bộ đường thẳng lên theo cách gần giống nhau: hai tham số "dẫm chân" nhau. Cách sửa đơn giản nhất là **chuẩn hóa**: thay $x$ bằng $z = (x - \bar x)/s_x$, với $\bar x \approx 2{,}98$ và $s_x \approx 0{,}848$.
+<Figure
+  src={figHero}
+  label="HÌNH 01 · HẺM NÚI THÔ (RAW) SO VỚI CÁI BÁT TRÒN (NORMALIZED)"
+  alt="Bản đồ đường đồng mức so sánh hai mặt loss: bên trái RAW là các đường elip kéo dẹt thành hẻm núi chéo hẹp khiến chấm đỏ bật chữ chi liên tục; bên phải NORMALIZED là các vòng tròn đồng tâm giúp chấm đỏ đi thẳng 4 bước xanh gọn gàng vào tâm dấu cộng."
+  caption="Bên trái (RAW): dữ liệu khối lượng thô tạo ra hẻm núi elip siêu dẹt (số điều kiện 154), ép điểm đỏ bật chữ chi dữ dội qua hai vách dốc. Bên phải (NORMALIZED): sau khi chuẩn hóa về z, mặt loss trở thành cái bát tròn hoàn hảo (số điều kiện = 1), gradient chỉ thẳng vào tâm (+) và cán đích chỉ sau 4 bước."
+/>
 
-Trên cùng 392 xe, sau khi chuẩn hóa:
+<MetricStrip
+  title="Hiệu quả thực tế của chuẩn hóa đặc trưng trên 392 xe Auto MPG"
+  items={[
+    { value: '154 → 1', label: 'Số điều kiện mặt loss', detail: 'Từ hẻm núi siêu hẹp thành cái bát tròn đều', accent: 'primary' },
+    { value: '0,095 → 1,0', label: 'Ngưỡng η tối đa (2/λₘₐₓ)', detail: 'Mở rộng sải bước an toàn hơn 10 lần', accent: 'slate' },
+    { value: '229 → 4', label: 'Số bước tới 1% mức tối thiểu', detail: 'Nhanh gấp 57× (η = 0,09 thô vs η = 0,3 chuẩn hóa)', accent: 'sage' },
+    { value: '18,68', label: 'MSE tối ưu giữ nguyên', detail: 'Đổi ngược về pound ra đúng cùng 1 đường thẳng', accent: 'sage' },
+  ]}
+  source="Dữ liệu thật Auto MPG (392 xe, UCI) — hệ số và MSE đối chiếu bằng scikit-learn"
+/>
 
-| | $x$ thô | $z$ chuẩn hóa |
-| --- | --- | --- |
-| Số điều kiện | 154 | 1 |
-| $\eta$ tối đa ($2/\lambda_{\max}$) | 0,095 | 1,0 |
-| Số bước tới 1% của mức tối thiểu | 229 (với $\eta = 0{,}09$) | 4 (với $\eta = 0{,}3$) |
-
-Mặt loss thành một cái bát tròn, gradient chỉ thẳng về đáy và bước có thể dài hơn 10 lần. Mô hình không đổi: đổi ngược về pound, cả hai cách cho cùng một đường thẳng. Đây là lý do gần như mọi quy trình học máy đều chuẩn hóa đặc trưng trước khi huấn luyện.
+<CompareGrid
+  leftBadge="Chưa chuẩn hóa · x thô"
+  leftTitle="Hẻm núi elip dẹt (Số điều kiện 154)"
+  leftItems={[
+    'Biến x luôn dương (1,6–5,1 nghìn pound) khiến w và b phụ thuộc lẫn nhau.',
+    'Trần ổn định bị bó cứng tại <strong>η dưới 0,0951</strong> — nhích lên 0,10 là phân kỳ ngay.',
+    'Đi chữ chi tốn tới <strong>229 bước</strong> (với η = 0,09) mới tiến vào vùng 1% sát đáy.',
+  ]}
+  rightBadge="Đã chuẩn hóa · z = (x − x̄)/sₓ"
+  rightTitle="Cái bát tròn đều (Số điều kiện 1)"
+  rightItems={[
+    'Dữ liệu có tâm tại 0 và độ lệch chuẩn 1, tách bạch hoàn toàn ảnh hưởng của w và b.',
+    'Ngưỡng ổn định nới rộng hơn 10 lần lên tới <strong>η dưới 1,0</strong>.',
+    'Gradient chỉ thẳng tâm bát: chỉ cần đúng <strong>4 bước</strong> (với η = 0,3) để về sát đáy!',
+  ]}
+  verdict="Chuẩn hóa không hề thay đổi mô hình cuối cùng — đổi ngược về pound ta nhận đúng đường thẳng cũ — nhưng giúp tốc độ hội tụ bứt tốc gấp 57 lần."
+/>
 
 <Callout type="try">
 
@@ -207,66 +272,77 @@ Chương **Chuẩn hóa** chạy hai viên bi song song từ cùng một đườ
 
 </Callout>
 
-Ngoài chuẩn hóa, có hai cách phổ biến khác để bớt chữ chi:
-- **Momentum**: cộng dồn các bước trước, nên phần chữ chi triệt tiêu nhau còn phần dọc thung lũng được tích lũy.
-- **Learning rate thích nghi** (AdaGrad, RMSProp, Adam): mỗi tham số có bước riêng, chia theo độ lớn gradient gần đây của nó.
+Ngoài chuẩn hóa đặc trưng, các optimizer hiện đại còn dùng hai chiêu kinh điển để trị bệnh đi chữ chi:
 
-## Khi mặt loss không lồi
+- **Momentum:** cộng dồn vận tốc của các bước trước — phần lắc ngang qua lại tự triệt tiêu nhau, còn phần trôi dọc lòng thung lũng được cộng hưởng ngày càng nhanh.
+- **Learning rate thích nghi (AdaGrad, RMSProp, Adam):** cấp cho mỗi tham số một sải bước riêng dựa trên lịch sử độ lớn gradient gần đây của nó.
 
-MSE của hồi quy tuyến tính là hàm **lồi**: chỉ có một đáy, nên với $\eta$ đủ nhỏ thì xuất phát ở đâu cũng tới đó. Loss của mạng nơ-ron thì không lồi. Mặt loss có thể có:
+## 5. Ra khỏi cái bát hoàn hảo: Mặt loss không lồi, điểm dừng và Backprop
 
-- **Đáy cục bộ**: điểm thấp hơn mọi điểm lân cận nhưng không phải thấp nhất.
-- **Điểm yên ngựa**: gradient bằng 0, đi theo hướng này thì lên dốc, hướng kia thì xuống dốc.
-- **Vùng bằng phẳng**: gradient rất nhỏ trên một vùng rộng, nên các bước gần như không di chuyển.
+MSE của hồi quy tuyến tính là hàm **lồi**: chỉ có đúng một đáy duy nhất, nên với $\eta$ đủ nhỏ thì thả bi ở đâu cũng lăn về đúng chỗ. Thế nhưng mặt loss của mạng nơ-ron sâu lại **không lồi** — nó đầy rẫy chướng ngại vật:
 
-Gradient Descent chỉ dừng ở nơi gradient bằng 0 và không phân biệt được những điểm này với đáy thật. Xét ví dụ hàm một biến
+- **Đáy cục bộ (local minimum):** trũng thấp hơn xung quanh nhưng không phải đáy sâu nhất bản đồ.
+- **Điểm yên ngựa (saddle point):** gradient bằng 0, nhưng đi hướng này thì leo dốc còn hướng kia lại tụt dốc.
+- **Vùng bằng phẳng (plateau):** mặt đất gần như phẳng lì khiến các bước chân hầu như đứng yên.
 
-$$
-f(w) = \tfrac{1}{4}w^4 - w^2 + 0{,}3\,w + 1{,}5
-$$
+Chỉ một ví dụ một biến nhỏ đã thấy sự nhạy cảm của mặt không lồi: hàm $f(w) = \tfrac{1}{4}w^4 - w^2 + 0{,}3\,w + 1{,}5$ có đáy sâu tại $w \approx -1{,}48$ ($f \approx 0{,}07$), đáy nông tại $w \approx 1{,}33$ ($f \approx 0{,}91$) và một đỉnh nhỏ tại $w \approx 0{,}15$. Với $\eta = 0{,}1$, xuất phát từ $w_0 = 0{,}1$ sẽ trượt tới đáy sâu, còn nhích sang $w_0 = 0{,}2$ lại mắc kẹt mãi ở đáy nông!
 
-có đáy sâu tại $w \approx -1{,}48$ ($f \approx 0{,}07$), đáy nông tại $w \approx 1{,}33$ ($f \approx 0{,}91$) và một đỉnh tại $w \approx 0{,}15$. Với $\eta = 0{,}1$, xuất phát từ $w_0 = 0{,}1$ thì tới đáy sâu, còn $w_0 = 0{,}2$ thì kẹt ở đáy nông. Hai điểm xuất phát chỉ cách nhau 0,1 nhưng nằm ở hai phía của đỉnh.
+Vậy tại sao Gradient Descent vẫn huấn luyện mạng nơ-ron hàng tỷ tham số ngon lành? Cộng đồng nghiên cứu chỉ ra bốn lý do thực tiễn quan trọng nhất:
 
-Vậy tại sao Gradient Descent vẫn huấn luyện được mạng nơ-ron rất tốt? Câu trả lời đầy đủ vẫn đang được nghiên cứu, nhưng có vài lý do được chấp nhận rộng rãi:
+- Trong không gian hàng triệu chiều, **điểm yên ngựa** phổ biến hơn đáy cục bộ xấu rất nhiều — mà yên ngựa chỉ cần một hướng dốc xuống là có lối thoát.
+- Với mạng đủ lớn, hầu hết các đáy cục bộ đều có mức loss thấp gần ngang nhau; rơi vào một đáy "đủ tốt" đã đạt hiệu năng xuất sắc.
+- Nhiễu tự nhiên từ [SGD và mini-batch](/kien-thuc/batch-mini-batch-sgd/) đóng vai trò như những cú rung lắc giúp viên bi thoát khỏi yên ngựa và các hố hẹp.
+- Các phép khởi tạo trọng số (Xavier, He) được thiết kế sẵn để đặt mô hình vào vùng có gradient khỏe ngay từ bước đầu.
 
-- Trong không gian hàng triệu chiều, điểm yên ngựa phổ biến hơn đáy cục bộ xấu nhiều. Một điểm yên ngựa chỉ cần một hướng đi xuống là có lối thoát.
-- Với mạng đủ lớn, nhiều đáy cục bộ có loss gần bằng nhau. Kẹt ở một đáy "đủ tốt" thường không sao.
-- Gradient nhiễu của [SGD và mini-batch](/kien-thuc/batch-mini-batch-sgd/) giúp thoát khỏi điểm yên ngựa và các đáy hẹp.
-- Cách khởi tạo trọng số (Xavier, He) được thiết kế để bắt đầu ở vùng có gradient tốt.
+### Khi nào dừng? Và đừng nhầm với Backpropagation!
 
-## Khi nào dừng?
+Vì là thuật toán lặp, Gradient Descent cần một tiêu chí dừng rõ ràng: hết **số vòng lặp / epoch tối đa**, độ lớn **gradient đủ nhỏ** ($\lVert\nabla L\rVert < \varepsilon$), loss đi ngang nhiều bước liên tiếp, hoặc **Early stopping** (dừng ngay khi loss trên tập validation bắt đầu tăng để chặn overfitting).
 
-Gradient Descent là thuật toán lặp nên phải có điều kiện dừng. Thường dùng một hoặc kết hợp các tiêu chí:
+Cuối cùng, hãy tách bạch hai khái niệm hay bị gộp nhầm nhất của người mới:
 
-- **Số vòng lặp tối đa** hoặc số epoch cố định: đơn giản và phổ biến nhất.
-- **Gradient đủ nhỏ**: $\lVert\nabla L\rVert < \varepsilon$, nghĩa là đã gần một điểm dừng.
-- **Loss gần như không giảm nữa** sau một số bước liên tiếp.
-- **Early stopping**: theo dõi loss trên tập validation và dừng khi nó bắt đầu tăng, dù loss huấn luyện vẫn giảm. Đây là dấu hiệu mô hình bắt đầu học thuộc dữ liệu huấn luyện (overfitting).
+- **Backpropagation** là công cụ *tính* gradient của loss theo mọi trọng số trong mạng nơ-ron bằng quy tắc dây chuyền đi ngược từ đầu ra về đầu vào.
+- **Gradient Descent** (hay biến thể như Adam) là thuật toán *dùng* gradient vừa tính được để cập nhật trọng số.
 
-## Gradient Descent và backpropagation khác nhau thế nào?
+Mỗi bước train gồm ba nhịp: *forward* tính loss, *backward* tính gradient, rồi *optimizer* bước đi. Ở bài toán hồi quy tuyến tính 392 xe, ta viết thẳng công thức đạo hàm nên không cần backpropagation.
 
-Hai khái niệm này hay bị gộp làm một nhưng làm hai việc khác nhau:
+<QuizCheck
+  question="Bạn train mô hình dự đoán giá nhà với hai cột đầu vào chưa xử lý: 'tuổi nhà' (từ 1 đến 50 năm) và 'diện tích quy đổi giá đất' (từ 1.000.000 đến 50.000.000 VND). Mới chạy 5 bước đầu với lr = 0.01, loss đã nhảy thành NaN. Nguyên nhân gốc rễ khả dĩ nhất là gì?"
+  options={[
+    {
+      label: 'Mô hình quá nhỏ nên không học nổi, cần thêm nhiều lớp ẩn và tham số hơn.',
+      correct: false,
+      feedback: 'Thêm tham số không cứu được lỗi bùng nổ số học. Trái lại, sai lệch thang đo còn khiến mạng sâu phân kỳ nhanh hơn nữa.',
+    },
+    {
+      label: 'Thang đo chênh lệch hàng triệu lần đẩy độ cong λₘₐₓ lên khổng lồ, làm lr = 0.01 vượt ngưỡng ổn định 2/λₘₐₓ và gây phân kỳ — cần chuẩn hóa đặc trưng và hạ lr.',
+      correct: true,
+      feedback: 'Chính xác! Chênh lệch thang đo tạo ra một hẻm núi siêu dốc với số điều kiện cực lớn, thu hẹp ngưỡng an toàn 2/λₘₐₓ xuống cực nhỏ. Chuẩn hóa đặc trưng sẽ biến nó lại thành cái bát tròn dễ học.',
+    },
+    {
+      label: 'Mô hình bị rơi vào đáy cục bộ xấu nên loss tự nhảy lên NaN.',
+      correct: false,
+      feedback: 'Kẹt ở đáy cục bộ hay vùng bằng phẳng chỉ làm loss dừng lại ở một mức cố định không giảm thêm, chứ không bao giờ khiến loss phóng đại thành vô cực hay NaN.',
+    },
+  ]}
+/>
 
-- **Backpropagation** là cách *tính* gradient của loss theo mọi trọng số của mạng nơ-ron, bằng quy tắc dây chuyền đi ngược từ đầu ra về đầu vào.
-- **Gradient Descent** (hay biến thể của nó như Adam) là cách *dùng* gradient đó để cập nhật trọng số.
+<Callout type="warstory" title="Checklist Senior khi debug Gradient Descent ngoài thực tế">
 
-Mỗi vòng huấn luyện gồm: forward tính loss, backward tính gradient, rồi optimizer cập nhật tham số. Ở ví dụ hồi quy tuyến tính, gradient có công thức trực tiếp nên không cần backpropagation.
+- **"Loss nhảy lên `NaN` hoặc dao động điên cuồng ngay những bước đầu":** Learning rate $\eta$ đã vượt ngưỡng ổn định $2/\lambda_{\max}$. Hãy giảm $\eta$ xuống 3–10 lần và chuẩn hóa lại đặc trưng đầu vào (`StandardScaler`).
+- **"Loss bò xuống chậm như rùa dù tăng rất nhiều epoch":** Bạn đang mắc kẹt trong hẻm núi hẹp (số điều kiện cao — ví dụ một cột tính bằng gam, cột kia tính bằng tấn) hoặc vùng dốc thoải. Chuẩn hóa dữ liệu và bật Momentum / Adam trước khi nghi ngờ kiến trúc.
+- **"Learning rate càng lớn mô hình học càng nhanh":** Sai lầm kinh điển! Vượt ngưỡng $2/\lambda_{\max}$, bạn nhảy vọt sang vách núi cao hơn điểm xuất phát.
+- **"Loss huấn luyện phải về 0 mới là thành công":** Với dữ liệu thật như 392 chiếc xe trên, MSE tối thiểu là **18,68** vì khối lượng không thể giải thích 100% mức ăn xăng. Ép loss về 0 đồng nghĩa mô hình đang học thuộc nhiễu.
 
-## Checklist Senior khi debug Gradient Descent ngoài thực tế
-
-- **"Loss nhảy lên `NaN` hoặc dao động điên cuồng ngay những bước đầu":** Learning rate $\eta$ đã vượt ngưỡng ổn định $2/\lambda_{\max}$. Giảm $\eta$ xuống 3–10 lần, hoặc chuẩn hóa lại dữ liệu đầu vào (`StandardScaler`) để biến "thung lũng hẹp dài" thành "cái bát tròn".
-- **"Loss đi xuống chậm như rùa dù đã tăng epoch":** Bạn đang gặp thung lũng hẹp (chỉ số điều kiện cao — ví dụ như 1 cột tính bằng gam, cột kia tính bằng tấn) hoặc kẹt vùng dốc thoải. Bật Momentum / Adam và chuẩn hóa feature trước khi tìm thủ phạm phức tạp hơn.
-- **"Learning rate càng lớn càng học nhanh":** Sai! Vượt ngưỡng $2/\lambda_{\max}$, bạn nhảy qua luôn bên kia vách thung lũng cao hơn điểm xuất phát.
-- **"Loss huấn luyện về 0 là thành công":** Với dữ liệu thật như 392 chiếc xe trên, MSE tối thiểu là 18,68 vì trọng lượng không thể giải thích 100% độ tốn xăng. Ép loss về 0 đồng nghĩa mô hình đang học thuộc nhiễu.
+</Callout>
 
 ## Ghi nhớ
 
 <Callout type="key">
 
-- Gradient Descent lặp lại một quy tắc: $\theta \leftarrow \theta - \eta\,\nabla L(\theta)$.
-- Gradient chỉ hướng loss tăng nhanh nhất và vuông góc với đường đồng mức; đi ngược nó để giảm loss.
-- Learning rate phải nhỏ hơn $2/\lambda_{\max}$ để hội tụ. Thung lũng hẹp (số điều kiện lớn) gây bước chữ chi và hội tụ chậm; chuẩn hóa đặc trưng sửa được phần lớn vấn đề này.
-- Với loss không lồi, kết quả phụ thuộc điểm xuất phát và learning rate.
+- Gradient Descent lặp lại đúng một quy tắc: $\theta \leftarrow \theta - \eta\,\nabla L(\theta)$.
+- Gradient chỉ hướng loss tăng nhanh nhất và luôn vuông góc với đường đồng mức; đi ngược nó để hạ loss.
+- Learning rate phải nhỏ hơn $2/\lambda_{\max}$ để hội tụ. Thung lũng hẹp (số điều kiện lớn) gây bước chữ chi và hội tụ chậm; chuẩn hóa đặc trưng giải quyết phần lớn vấn đề này.
+- Với mặt loss không lồi của mạng nơ-ron, kết quả phụ thuộc điểm xuất phát, learning rate và nhiễu mini-batch.
 
 </Callout>
 
