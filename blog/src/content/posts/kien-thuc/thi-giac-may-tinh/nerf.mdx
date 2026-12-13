@@ -10,129 +10,238 @@ order: 5
 date: 2026-10-06
 ---
 
-## Trực giác cho Junior: Làm sao dạy AI "tưởng tượng" một góc chụp chưa bao giờ có máy ảnh đứng ở đó?
+import Callout from '../../../../components/Callout.astro';
+import KeyTerm from '../../../../components/KeyTerm.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import Figure from '../../../../components/Figure.astro';
+import figHero from '../../../../assets/figures/editorial/nerf-ray-marching.jpg';
 
-Hãy đặt một tách cà phê lên bàn, đi vòng quanh chụp 100 tấm ảnh. Giờ bạn muốn đứng ở một góc chếch mới tinh nằm chính giữa hai tấm ảnh cũ. Nếu chỉ lấy 2 tấm ảnh trộn đè vào nhau, vật thể sẽ bị mờ bóng ma chứ không hề xoay theo không gian 3D!
+<StoryHook
+  level="Trung cấp"
+  question="Chỉ từ 175 tấm ảnh drone phẳng lì, làm sao một mạng nơ-ron nhỏ gọn lại có thể dựng ra góc nhìn 3D mới tinh ở đúng chỗ chưa từng có máy ảnh nào đứng chụp?"
+  takeaways={[
+    '<strong>Nén cả căn phòng vào một hàm 5 chiều:</strong> Thay vì lưu hàng triệu tam giác lưới (mesh), NeRF dạy mạng MLP nhận tọa độ 3D và hướng nhìn để trả về mật độ cản sáng σ cùng màu RGB.',
+    '<strong>Cộng dồn ánh sáng như xuyên qua màn sương:</strong> Volume rendering nhân màu từng điểm với độ truyền qua T(t) để bề mặt ở gần tự động che khuất vật thể đứng sau.',
+    '<strong>Hai chìa khóa của độ nét:</strong> Positional Encoding bơm sóng sin/cos tần số cao giúp giữ sắc cạnh, còn Hierarchical Sampling dồn điểm truy vấn vào sát bề mặt thay vì lãng phí ở bầu trời trống.',
+  ]}
+  analogy="NeRF giống một bản đồ thời tiết 3D siêu mịn: muốn tô màu một pixel ở góc máy mới, bạn bắn một tia nhìn xuyên qua cảnh, hỏi trạm dự báo tại từng điểm xem sương có đặc không và hắt ra màu gì, rồi cộng dồn toàn bộ dọc tia."
+/>
 
-**NeRF (Neural Radiance Field)** giải quyết bài toán này cực kỳ thanh lịch: thay vì lưu hàng triệu tam giác lưới (mesh) hay điểm ảnh rời rạc, nó dùng **một mạng neural nhỏ** đóng vai trò như *"bản đồ thời tiết 3D"* của căn phòng. Bạn chỉ cần bắn một tia nhìn xuyên qua từng pixel trên màn hình mới, rồi hỏi mạng đúng 2 câu tại từng điểm dọc theo tia đó:
-1. **Chỗ tọa độ $(x, y, z)$ này có đặc hay trong suốt không?** (mật độ **density $\sigma$**)
-2. **Nhìn theo hướng $\mathbf{d}$ này thì tia sáng hắt ra màu gì?** (màu RGB $\mathbf{c}$)
+## 1. Dạy AI "tưởng tượng" góc chụp chưa bao giờ tồn tại
 
-Cộng dồn ánh sáng xuyên qua màn sương mật độ dọc tia (Volume Rendering), bạn tái tạo được mọi góc nhìn mượt mà như thật! Demo phía trên là một **mô hình nerfacto đã train thật 30.000 bước trên 175 ảnh drone** (PSNR **22,48 dB** trên 25 ảnh test chưa thấy) — bạn có thể bấm trực tiếp lên ảnh để mổ xẻ từng điểm sample dọc theo một tia sáng thật!
+Hãy đặt một tách cà phê lên bàn rồi đi vòng quanh chụp 100 tấm ảnh — hoặc lái drone quay 175 khung hình quanh một khu nhà. Giờ bạn muốn đứng lơ lửng ở một góc chếch hoàn toàn mới nằm giữa hai tấm ảnh cũ.
 
-## Field: Hỏi một vị trí và một hướng, nhận density và màu
+Nếu chỉ trộn mờ hai bức ảnh 2D đè lên nhau, vật thể sẽ bị bóng ma nhòe nhoẹt chứ không xoay theo chiều sâu 3D. Còn dựng lưới tam giác (mesh) truyền thống từ ảnh chụp lại rất dễ gãy vỡ ở những cấu trúc mảnh, tán lá hay mặt phản xạ bóng.
 
-Một field giống bản đồ thời tiết: hỏi tọa độ nào thì biết tình trạng tại đó. NeRF trả lời hai câu hỏi: vị trí này có cản ánh sáng không, và nhìn từ hướng này thì thấy màu gì?
+Năm 2020 tại hội nghị ECCV, Ben Mildenhall và cộng sự giới thiệu <KeyTerm vi="Trường bức xạ nơ-ron" en="Neural Radiance Field, NeRF" /> với một tư duy hoàn toàn khác: bỏ lưới tam giác rời rạc, hãy gói cả không gian 3D thành **một hàm liên tục được biểu diễn bởi mạng nơ-ron nhỏ**. Demo tương tác ngay phía trên là một **mô hình nerfacto huấn luyện thật 30.000 bước trên 175 ảnh drone**, đạt **PSNR 22,48 dB trên 25 ảnh test chưa từng thấy** — bạn có thể bấm trực tiếp lên ảnh để mổ xẻ từng điểm lấy mẫu dọc theo một tia sáng thật!
+
+<MetricStrip
+  title="Thông số thực nghiệm của mô hình NeRF (nerfacto) và cấu hình bài báo gốc"
+  items={[
+    {
+      value: '30.000 bước',
+      label: 'Huấn luyện mô hình nerfacto',
+      detail: 'Học trực tiếp từ 175 ảnh drone thật mà không cần bản đồ độ sâu (depth ground truth).',
+      accent: 'primary',
+    },
+    {
+      value: '22,48 dB',
+      label: 'PSNR trên 25 ảnh test',
+      detail: 'Đánh giá trên các góc máy mới chưa từng xuất hiện trong tập huấn luyện.',
+      accent: 'slate',
+    },
+    {
+      value: 'L = 10 · L = 4',
+      label: 'Tần số Positional Encoding',
+      detail: 'NeRF gốc dùng 10 bậc sin/cos cho tọa độ vị trí x và 4 bậc cho hướng nhìn d.',
+      accent: 'sage',
+    },
+    {
+      value: '5D → 4D',
+      label: 'Ánh xạ Trường bức xạ',
+      detail: 'Đầu vào 3 tọa độ + 2 góc hướng; đầu ra mật độ thể tích σ và màu RGB c.',
+      accent: 'primary',
+    },
+  ]}
+  source="Mildenhall et al. (NeRF, ECCV 2020) và mô hình nerfacto thực nghiệm trong demo"
+/>
+
+## 2. Đi dọc một tia sáng: từ điểm ảnh đến trường bức xạ 5 chiều
+
+### Trường 5D: hỏi vị trí và hướng nhìn, nhận mật độ và màu sắc
+
+Hãy xem một trường (*field*) như bản đồ thời tiết: bạn đọc một tọa độ, nó trả về trạng thái tại đúng chỗ đó. Với NeRF, mỗi khi bạn đưa vào tọa độ 3D $\mathbf{x}$ và hướng nhìn đơn vị $\mathbf{d}$, mạng MLP trả lời đúng hai câu hỏi:
+
+1. **Chỗ tọa độ $\mathbf{x}$ này có đặc hay trong suốt?** — đó là <KeyTerm vi="mật độ thể tích" en="volume density" /> $\sigma \ge 0$.
+2. **Nhìn theo hướng $\mathbf{d}$ này thì điểm đó hắt ra màu gì?** — đó là màu RGB $\mathbf{c} = (r, g, b)$.
+
+Một thiết kế tinh tế trong kiến trúc MLP của NeRF gốc: **mật độ $\sigma$ chỉ phụ thuộc vào vị trí $\mathbf{x}$, tuyệt đối không phụ thuộc hướng nhìn $\mathbf{d}$**, trong khi màu sắc $\mathbf{c}$ lại nhận thêm nhánh hướng nhìn sau khi ghép với đặc trưng trung gian. Nhờ vậy, hình học tòa nhà giữ nguyên nhất quán dù bạn đi vòng quanh, còn độ loáng sáng trên mái tôn hay mặt kính vẫn đổi mượt theo góc máy (tuy nhiên đây chưa phải mô hình vật lý BRDF đầy đủ để tự do đổi nguồn sáng).
+
+### Từ một pixel trên màn hình thành tia nhìn xuyên cảnh
+
+Muốn tô màu cho pixel $(u, v)$ trên bức ảnh mới, ta bắn một tia nhìn $\mathbf{r}(t) = \mathbf{o} + t\mathbf{d}$ xuất phát từ quang tâm camera $\mathbf{o}$ đi xuyên qua pixel đó, giới hạn trong khoảng sâu $[t_n, t_f]$. Hướng tia $\mathbf{d}$ được suy từ ma trận nội tại camera $K$ (tiêu cự, quang tâm) và ma trận xoay $R$ (camera-to-world).
+
+Cảnh báo thực chiến quan trọng cho người cài đặt: nếu bộ dữ liệu lưu ma trận theo quy ước **world-to-camera**, bạn bắt buộc phải nghịch đảo phép biến đổi trước khi tính tia — dùng nhầm quy ước giống hệt việc ghi sai vị trí đứng chụp ảnh, khiến mạng phải bịa ra hình học sai lệch để cố khớp các góc nhìn mâu thuẫn nhau.
+
+<Figure
+  src={figHero}
+  alt="Sơ đồ nguyên lý NeRF từ trái sang phải: chiếc máy ảnh hộp cổ điển bắn chùm tia nhìn xuyên qua khối lập phương trong suốt mang nhãn 5D Field (x,d) chứa khung dây mặt tiền tòa nhà; dọc mỗi tia rải các điểm lấy mẫu màu đỏ và xanh lá đi vào khối đa diện MLP màu xanh dương, rồi kết xuất thành bức ảnh 2D mặt tiền tòa nhà sắc nét ở bên phải."
+  label="HÌNH 01 · BẮN TIA LẤY MẪU XUYÊN TRƯỜNG BỨC XẠ 5D CỦA NERF"
+  caption="Từ máy ảnh bên trái, mỗi pixel trên màn hình phóng ra một tia nhìn đi xuyên khối không gian 5D Field (x, d). Tại từng điểm lấy mẫu (chấm đỏ và xanh dọc tia), mạng MLP được truy vấn để lấy mật độ cản sáng và màu sắc, sau đó tích lũy dọc toàn tia để tổng hợp nên từng điểm ảnh của mặt tiền tòa nhà bên phải."
+/>
+
+<MathFold
+  title="Mở phương trình trường 5D và phép chiếu ngược tia camera lỗ kim"
+  hint="Biểu diễn toán học của ánh xạ F_θ, phương trình tia r(t) và cách đổi tọa độ pixel sang hướng tia d"
+>
+
+Trường bức xạ liên tục do mạng MLP tham số hóa bởi trọng số $\theta$ thực hiện ánh xạ:
 
 $$
 F_\theta:(\mathbf{x},\mathbf{d})\longmapsto
 (\sigma,\mathbf{c}),\qquad
-\mathbf{x}\in\mathbb{R}^3,\quad \|\mathbf{d}\|_2=1.
+\mathbf{x}\in\mathbb{R}^3,\quad \|\mathbf{d}\|_2=1
 $$
 
-$\theta$ là các weights của mạng; $\sigma\geq0$ là **volume density**, còn $\mathbf{c}=(r,g,b)$ là màu. Khi tọa độ đo bằng mét, density có đơn vị nghịch đảo mét để tích $\sigma\,dt$ không có đơn vị. Scene thường được chuẩn hóa nên “một đơn vị” không nhất thiết là một mét.
+Khi tọa độ đo bằng mét, mật độ $\sigma \ge 0$ có đơn vị nghịch đảo mét ($\text{m}^{-1}$) để tích $\sigma\,dt$ không thứ nguyên (trong thực tế, cảnh thường được chuẩn hóa lại nên một đơn vị tọa độ không nhất thiết bằng đúng một mét ngoài đời).
 
-NeRF gốc dùng MLP: từ positional encoding của $\mathbf{x}$ tạo density và feature; feature kết hợp hướng nhìn để tạo màu. **Density không phụ thuộc hướng**, nhưng màu có thể phụ thuộc hướng. Nhờ vậy phản xạ trên bề mặt bóng có thể thay đổi khi camera di chuyển. Đây không phải mô hình vật lý đầy đủ của ánh sáng, BRDF hay nguồn sáng có thể chỉnh tùy ý.
-
-## Camera: Một pixel tương ứng với một ray
-
-Với tâm camera $\mathbf{o}$ và hướng đã chuẩn hóa $\mathbf{d}$:
+Tia sáng xuất phát từ tâm camera $\mathbf{o}$ theo hướng chuẩn hóa $\mathbf{d}$ trong miền độ sâu $[t_n, t_f]$ có phương trình:
 
 $$
-\mathbf{r}(t)=\mathbf{o}+t\mathbf{d},\qquad t\in[t_n,t_f].
+\mathbf{r}(t)=\mathbf{o}+t\mathbf{d},\qquad t\in[t_n,t_f]
 $$
 
-$t_n,t_f$ giới hạn phần không gian ta render. Hướng của ray được suy ra từ pixel, camera intrinsics và camera extrinsics. Trong pinhole camera:
+Với mô hình camera lỗ kim (*pinhole camera*) có ma trận nội tại $K$ và ma trận xoay camera-to-world $R$, hướng tia ứng với pixel $(u, v)$ là:
 
 $$
 \tilde{\mathbf{d}}_c=K^{-1}[u,v,1]^\top,\qquad
-\mathbf{d}=\frac{R\tilde{\mathbf{d}}_c}{\|R\tilde{\mathbf{d}}_c\|_2}.
+\mathbf{d}=\frac{R\tilde{\mathbf{d}}_c}{\|R\tilde{\mathbf{d}}_c\|_2}
 $$
 
-$K$ chứa focal length và principal point; $R$ ở đây là camera-to-world rotation. Nếu dataset dùng world-to-camera thì phải đảo phép biến đổi, không được dùng cùng một ma trận cho hai quy ước. Camera sai giống như ghi nhầm nơi chụp ảnh: mạng sẽ cố giải thích mâu thuẫn bằng geometry hoặc density sai.
+</MathFold>
 
-## Volume rendering: Vì sao điểm ở sau bị che?
+## 3. Volume Rendering: vì sao bề mặt phía trước che khuất phần phía sau?
 
-Hãy tưởng tượng ray đi qua sương. Một vùng sương mỏng để nhiều ánh sáng đi tiếp, vùng dày làm phần phía sau khó nhìn hơn. Khả năng ray còn đi tới độ sâu $t$ là **transmittance**:
+Khi tia nhìn xuyên qua không gian, màu sắc cuối cùng của pixel không phải phép cộng trung bình mọi điểm mà tia đi qua. Nếu trước mặt bạn là một bức tường gạch dày đặc, mắt bạn sẽ không thể nhìn thấy bầu trời hay ngôi nhà nằm sau nó.
+
+<KeyTerm vi="Kết xuất thể tích" en="Volume rendering" /> mô phỏng hiện tượng đó bằng mô hình hấp thụ – phát xạ (*absorption-emission*): mỗi vùng vừa phát ra màu riêng vừa làm suy giảm ánh sáng từ phía sau truyền tới. Xác suất tia sáng đi lọt không bị cản từ camera tới tận độ sâu $t$ gọi là <KeyTerm vi="độ truyền qua" en="transmittance" /> $T(t)$.
+
+<Callout type="analogy" title="Hình dung đời thường: Rọi đèn pin xuyên qua màn sương dày mỏng">
+
+Hãy tưởng tượng tia nhìn của bạn đi xuyên qua một dãy màn sương nối tiếp nhau. Để không bao giờ nhầm lẫn khi đọc bảng thông số của demo, hãy tách rạch ròi đúng **ba đại lượng khác nhau**:
+
+- **Density ($\sigma$):** Độ đặc của sương tại đúng tọa độ đó (đại lượng cục bộ).
+- **Alpha ($\alpha_i$):** Độ che mờ của *cả một đoạn dài $\delta_i$* — cùng mật độ sương nhưng đi qua đoạn càng dài thì $\alpha_i$ càng tiến gần `1`.
+- **Weight ($w_i = T_i \alpha_i$):** Đóng góp thật sự của đoạn đó vào màu pixel cuối cùng — phụ thuộc mọi đoạn nằm *trước* nó. Nếu sương phía trước đã quá dày (làm $T_i$ tụt về 0), đoạn phía sau dù đặc và rực rỡ cỡ nào cũng bị che khuất hoàn toàn!
+
+</Callout>
+
+Trong tính toán số, máy tính rời rạc hóa tích phân liên tục thành $N$ đoạn mẫu dọc theo tia rồi cộng dồn màu theo trọng số $w_i$ (tổng mọi trọng số cộng phần nền luôn bằng `1` khi tính nhất quán). Điều đáng lưu ý là tăng mật độ không hề làm mọi điểm sáng lên — vùng gần camera hơn tăng mật độ sẽ cướp bớt độ truyền qua và dập tắt đóng góp của các điểm đứng sau.
+
+<MathFold
+  title="Mở tích phân Volume Rendering, công thức rời rạc và ví dụ tính tay 2 đoạn"
+  hint="Xem cách tích phân liên tục chuyển thành phép cộng trọng số w_i = T_i α_i và đối chiếu số thật"
+>
+
+Ở dạng liên tục, độ truyền qua $T(t)$ và màu tích lũy dọc tia $\hat{\mathbf{C}}(\mathbf{r})$ (có xét thêm màu nền $\mathbf{c}_{bg}$ khi scene có nền) là:
 
 $$
-T(t)=\exp\left(-\int_{t_n}^{t}\sigma(\mathbf{r}(s))\,ds\right).
+T(t)=\exp\left(-\int_{t_n}^{t}\sigma(\mathbf{r}(s))\,ds\right)
 $$
-
-Màu tích lũy:
 
 $$
 \hat{\mathbf{C}}(\mathbf{r})=
 \int_{t_n}^{t_f}T(t)\sigma(\mathbf{r}(t))
 \mathbf{c}(\mathbf{r}(t),\mathbf{d})\,dt
-+T(t_f)\mathbf{c}_{bg}.
++T(t_f)\mathbf{c}_{bg}
 $$
 
-Đây là absorption-emission rendering: mỗi vùng đóng góp màu và làm suy giảm phần phía sau. Hạng background dùng khi scene có nền; không phải mọi implementation đều xử lý background giống nhau.
-
-Máy tính không tính tích phân liên tục trực tiếp. Với sample $t_i$, khoảng $\delta_i=t_{i+1}-t_i$, và density gần như không đổi trong từng đoạn:
+Với tập điểm lấy mẫu $t_i$ có khoảng cách $\delta_i = t_{i+1} - t_i$ và giả sử mật độ gần như không đổi trên mỗi đoạn, ta rời rạc hóa thành:
 
 $$
 \alpha_i=1-e^{-\sigma_i\delta_i},\qquad
-T_i=e^{-\sum_{j<i}\sigma_j\delta_j}
-=\prod_{j<i}(1-\alpha_j),
+T_i=e^{-\sum_{j \lt i}\sigma_j\delta_j}
+=\prod_{j \lt i}(1-\alpha_j)
 $$
 
 $$
 w_i=T_i\alpha_i,\qquad
 \hat{\mathbf{C}}=\sum_{i=1}^{N}w_i\mathbf{c}_i
-+\left(\prod_{i=1}^{N}(1-\alpha_i)\right)\mathbf{c}_{bg}.
++\left(\prod_{i=1}^{N}(1-\alpha_i)\right)\mathbf{c}_{bg}
 $$
 
-**Density, alpha và weight là ba thứ khác nhau.** Density mô tả tại vị trí; alpha còn phụ thuộc chiều dài đoạn; weight còn phụ thuộc tất cả đoạn nằm trước nó. Tổng weights cộng phần nền bằng một nếu tính nhất quán. Tăng density không có nghĩa màu của mọi điểm đều sáng lên: điểm trước có thể che điểm sau.
-
-### Ví dụ tính tay
-
-Hai đoạn có $\delta_1=\delta_2=1$ và $\sigma_1=\sigma_2=\ln2$ nên mỗi alpha bằng $0.5$. Đoạn đầu đỏ $(1,0,0)$, đoạn sau xanh $(0,1,0)$, nền đen:
+**Ví dụ tính tay kiểm chứng:** Xét hai đoạn liên tiếp có $\delta_1 = \delta_2 = 1$ và $\sigma_1 = \sigma_2 = \ln 2$, suy ra mỗi đoạn đều có $\alpha = 1 - e^{-\ln 2} = 0{,}5$. Đoạn gần mang màu đỏ `(1, 0, 0)`, đoạn sau mang màu xanh lá `(0, 1, 0)` trên nền đen `(0, 0, 0)`:
 
 $$
-w_1=0.5,\quad w_2=(1-0.5)0.5=0.25,\quad
-T_{\mathrm{end}}=0.25,\quad
-\hat{\mathbf{C}}=(0.5,0.25,0).
+w_1=0{,}5,\quad w_2=(1-0{,}5)\cdot 0{,}5=0{,}25,\quad
+T_{\mathrm{end}}=0{,}25,\quad
+\hat{\mathbf{C}}=(0{,}5;\; 0{,}25;\; 0)
 $$
 
-Không phải $(0.5,0.5,0)$: màu xanh đã bị phần phía trước che. Pixel inspector cho thấy density, weight và transmittance riêng biệt. Density và weight được chuẩn hóa theo peak riêng để vẽ; các readout vẫn là số thật.
+Kết quả là `(0.5, 0.25, 0)` chứ không phải `(0.5, 0.5, 0)` vì sắc xanh ở sau đã bị đoạn đỏ phía trước che mất một nửa. *(Mẹo đọc Pixel Inspector trong demo: hai đường đồ thị Density và Weight được chuẩn hóa riêng theo đỉnh của từng đường cho dễ quan sát hình dạng, còn các con số hiển thị là giá trị thật.)*
 
-## Positional encoding: Cho mạng biết chi tiết ở nhiều tần số
+</MathFold>
 
-MLP thông thường có xu hướng học các biến thiên trơn trước. Để biểu diễn chi tiết nhỏ, NeRF gốc biến đổi mỗi tọa độ vô hướng $p$:
+## 4. Hai mảnh ghép quyết định độ nét: Positional Encoding và Hierarchical Sampling
+
+Nếu bạn đưa thẳng tọa độ thô $(x, y, z)$ vào một mạng MLP chuẩn rồi huấn luyện bằng ảnh chụp thật, kết quả sẽ khiến bạn thất vọng: toàn bộ cảnh vật nhòe mờ như ảnh chụp lệch tiêu cự. Lý do là mạng MLP có thiên kiến phổ (*spectral bias*) — nó ưu tiên học các biến thiên trơn mượt trước và cực kỳ chật vật với cạnh sắc hay hoa văn nhỏ.
+
+<KeyTerm vi="Mã hóa vị trí" en="Positional encoding" /> giải quyết tận gốc bằng cách chiếu từng tọa độ vô hướng lên chuỗi hàm lượng giác `sin` và `cos` ở nhiều dải tần số tăng theo lũy thừa của 2. Tần số thấp dựng hình khối tổng thể, còn tần số cao ($L = 10$ cho vị trí và $L = 4$ cho hướng nhìn trong NeRF gốc) cho phép MLP khắc họa sắc nét từng đường mái ngói và khe cửa — dù cần nhớ đây chỉ là bộ đặc trưng đầu vào cố định chứ không bổ sung thông tin mới cho vùng bị khuất.
+
+Vấn đề lớn thứ hai là tốc độ và độ sắc của bề mặt: phần lớn chiều dài một tia nhìn thực chất đi xuyên qua không khí trống không hề có vật thể. Nếu chia đều điểm lấy mẫu trên toàn tia, phần lớn lượt truy vấn MLP sẽ đổ xuống bầu trời vô ích trong khi những bức tường mỏng lại dễ lọt khe.
+
+<CompareGrid
+  leftBadge="Cách thô · Lấy mẫu rải đều dọc tia"
+  leftTitle="Đổ đều điểm truy vấn vào cả bầu trời trống"
+  leftItems={[
+    '<strong>Lãng phí phần lớn ngân sách MLP:</strong> Vùng không khí có mật độ σ ≈ 0 vẫn ngốn hàng loạt truy vấn mạng vô ích.',
+    '<strong>Dễ bỏ sót bề mặt mảnh:</strong> Nếu giảm xuống chỉ còn 8 điểm lấy mẫu trên tia, đỉnh mật độ hẹp của cột anten hay mái nhà rất dễ lọt thỏm giữa hai điểm mẫu.',
+    '<strong>Đánh đổi nặng nề:</strong> Muốn ảnh sắc nét buộc phải tăng vọt số điểm lấy mẫu đều trên toàn tia, làm thời gian render phình to.',
+  ]}
+  rightBadge="Đột phá · Lấy mẫu phân cấp (Hierarchical / Proposal)"
+  rightTitle="Quét nhanh vùng đặc rồi dồn điểm dày vào sát bề mặt"
+  rightItems={[
+    '<strong>Chiến lược 2 nhịp Coarse → Fine:</strong> Nhịp thô ước lượng phân bố trọng số dọc tia, nhịp tinh lấy thêm mẫu tập trung đúng vào vùng có trọng số w_i cao.',
+    '<strong>Nâng cấp Proposal Network trong nerfacto:</strong> Thay mạng coarse nặng nề bằng mạng đề xuất siêu nhỏ nhưng giữ nguyên nguyên tắc gom mẫu quanh bề mặt.',
+    '<strong>Bắt dính hình học chính xác:</strong> Khoảng cách giữa các mẫu dày đặc ngay tại mái nhà và thưa hẳn ở khoảng trời trống với cùng ngân sách tính toán.',
+  ]}
+  verdict="Lấy mẫu phân cấp không chỉ tiết kiệm phép tính mà còn quyết định trực tiếp việc NeRF có 'bắt trúng' bề mặt sắc cạnh hay không — tuy nhiên nếu vòng thô bỏ lỡ một chi tiết siêu mảnh, vòng tinh cũng có thể thiếu mẫu ở đó."
+/>
+
+Quá trình huấn luyện toàn bộ mạng lại đơn giản đến ngạc nhiên: mỗi bước ta bốc ngẫu nhiên một lô tia từ các ảnh đã biết camera, chạy volume rendering ra màu dự đoán rồi tối thiểu hóa sai số bình phương với màu ảnh thật. Gradient truyền ngược xuyên qua màu, alpha và độ truyền qua về thẳng trọng số MLP — **không hề cần cảm biến đo độ sâu (depth ground truth)**, bởi sự giao thoa ràng buộc giữa hàng trăm góc chụp khác nhau tự động ép trường 3D phải hội tụ đúng bề mặt!
+
+<MathFold
+  title="Mở phương trình Positional Encoding, Lấy mẫu phân cấp và Hàm mất mát huấn luyện"
+  hint="Bao gồm ánh xạ γ(p), lấy mẫu phân tầng (stratified), phân phối lấy mẫu vòng tinh và MSE loss"
+>
+
+**1. Positional encoding** ánh xạ từng thành phần vô hướng $p$ của vị trí ($L = 10$) và hướng nhìn ($L = 4$) lên không gian đa tần số:
 
 $$
 \gamma(p)=\left(\sin(2^0\pi p),\cos(2^0\pi p),\ldots,
-\sin(2^{L-1}\pi p),\cos(2^{L-1}\pi p)\right).
+\sin(2^{L-1}\pi p),\cos(2^{L-1}\pi p)\right)
 $$
 
-Áp dụng cho từng thành phần của vị trí và hướng. Các tần số thấp mô tả hình lớn, tần số cao cho phép mô tả cạnh và texture nhỏ. NeRF gốc dùng $L=10$ cho vị trí và $L=4$ cho hướng. Đây là đặc trưng đầu vào cố định, không phải ảnh thêm vào dataset và cũng không bảo đảm chi tiết chưa được quan sát sẽ được khôi phục đúng.
-
-## Hierarchical sampling: Dành phép tính cho nơi đóng góp nhiều
-
-Nếu ray phần lớn đi qua không khí trống, chia đều hàng trăm sample gây lãng phí. NeRF gốc dùng hai mạng: **coarse** ước lượng vùng quan trọng; **fine** dùng cả sample cũ và sample mới lấy theo phân phối suy ra từ coarse weights.
-
-Ở mức nguyên lý:
-
-$$
-p_i=\frac{w_i+\varepsilon}{\sum_j(w_j+\varepsilon)},\qquad
-t_{\mathrm{new}}\sim p(t).
-$$
-
-Trong implementation, weights tạo piecewise-constant PDF trên các bin; inverse-transform sampling lấy vị trí trong bin, không đơn giản chọn lại đúng tọa độ sample cũ. $\varepsilon$ tránh trường hợp mọi weight bằng không. Coarse thường dùng stratified sampling:
+**2. Lấy mẫu phân tầng (*stratified sampling*)** ở vòng thô chia đều $[t_n, t_f]$ thành $N$ khoảng rồi chọn ngẫu nhiên một điểm trong từng khoảng:
 
 $$
 t_i\sim\mathcal{U}\left[
 t_n+\frac{i-1}{N}(t_f-t_n),
-t_n+\frac{i}{N}(t_f-t_n)\right].
+t_n+\frac{i}{N}(t_f-t_n)\right]
 $$
 
-Hai bước giúp mạng tìm bề mặt nhưng không loại bỏ mọi lỗi: coarse bỏ sót chi tiết mảnh thì fine cũng có thể thiếu sample tại đó. Model trong demo (nerfacto) thay mạng coarse bằng *proposal network* nhỏ hơn, nhưng ý tưởng giữ nguyên: sample dồn vào vùng có vật thể. Mở bước Ray sampling rồi bấm vào một mái nhà. Trong bảng, khoảng cách giữa các sample rất dày quanh bề mặt và thưa ở vùng trời trống.
+**3. Lấy mẫu phân cấp (*hierarchical sampling*)** biến trọng số vòng thô thành phân phối xác suất từng đoạn (*piecewise-constant PDF*, cộng $\varepsilon$ để tránh chia cho 0 khi mọi trọng số bằng 0) rồi dùng *inverse-transform sampling* rải thêm điểm mới vào trong các ô giàu đóng góp:
 
-## Training: So màu render với ảnh thật
+$$
+p_i=\frac{w_i+\varepsilon}{\sum_j(w_j+\varepsilon)},\qquad
+t_{\mathrm{new}}\sim p(t)
+$$
 
-Mỗi bước chọn rays từ ảnh đã biết camera, render màu, rồi cập nhật weights:
+**4. Hàm mất mát huấn luyện** tính tổng sai số bình phương trên tập tia $\mathcal{R}$ của cả mạng thô ($c$) và mạng tinh ($f$) so với màu ảnh thật $\mathbf{C}_{gt}(\mathbf{r})$:
 
 $$
 \mathcal{L}=
@@ -140,22 +249,71 @@ $$
 \left(
 \|\hat{\mathbf{C}}_c(\mathbf{r})-\mathbf{C}_{gt}(\mathbf{r})\|_2^2
 +\|\hat{\mathbf{C}}_f(\mathbf{r})-\mathbf{C}_{gt}(\mathbf{r})\|_2^2
-\right).
+\right)
 $$
 
-Subscript $c,f$ là coarse và fine. Gradient truyền ngược qua màu, alpha và transmittance tới mạng. Training không bắt buộc có depth ground truth: nhiều góc nhìn tạo ràng buộc cho cùng một field. Nhưng nhiều cách sắp xếp geometry có thể giải thích một số ít ảnh, nên có ảnh render đẹp không đồng nghĩa geometry hoàn toàn đúng.
+</MathFold>
 
-## Tự thử và đọc kết quả
+## 5. Thực hành 5 bài kiểm chứng ngay trên tia sáng thật của demo
 
-1. Đặt Density multiplier về 0: weight biến mất, pixel trở thành màu nền.
-2. Giữ ray cố định, tăng density: vùng gần camera chiếm đóng góp lớn hơn.
-3. Giảm sample xuống 8, rồi tăng lên 96: vùng density hẹp dễ bị bỏ sót khi sampling thưa.
-4. Click các pixel khác nhau, hoặc kéo để xoay camera: ray đi qua phần khác của scene, không phải mạng đổi weights.
+Hãy kéo lên khu vực mô phỏng `nerfacto` phía trên và tự mình kiểm nghiệm từng mảnh lý thuyết qua 5 bước tương tác dưới đây:
 
-Nếu chia một đoạn density không đổi thành nhiều đoạn nhỏ, tổng transmittance vẫn giữ nguyên. Với density biến thiên, kết quả có thể thay đổi do xấp xỉ lấy sample.
+<Callout type="try">
 
-## Khi nào NeRF khó hoạt động?
+1. Mở bước **Ray sampling** rồi bấm vào một **mái nhà**: soi bảng tọa độ để thấy khoảng cách giữa các điểm mẫu dày đặc quanh đúng bề mặt mái nhà và thưa hẳn ở khoảng bầu trời trống.
+2. Kéo thanh **Density multiplier** về `0`: quan sát toàn bộ đường trọng số `weight` biến mất và màu pixel rơi thẳng về màu nền.
+3. Giữ nguyên một tia cố định rồi tăng dần mật độ: quan sát vùng nằm gần camera hơn nhanh chóng chiếm lấy phần lớn trọng số đóng góp và che mờ phần phía sau.
+4. Giảm số điểm lấy mẫu xuống `8`, rồi tăng vọt lên `96`: chú ý những vùng có đỉnh mật độ hẹp rất dễ bị bỏ sót khi lấy mẫu quá thưa.
+5. Nhấp lần lượt nhiều pixel khác nhau hoặc kéo xoay camera: bạn đang bắn tia qua những lát cắt khác nhau của cùng một trường 3D cố định, chứ mạng không hề thay đổi trọng số.
 
-Scene tĩnh là giả định quan trọng của NeRF gốc. Người đang nói, cây lay động, ánh sáng đổi giữa các ảnh hoặc camera calibration sai phá vỡ giả định này. Vùng không thấy trong ảnh có thể bị suy diễn sai. Render tốn nhiều network queries; các hướng phát triển như hash encoding, occupancy grids và dynamic fields giải quyết từng hạn chế, nhưng không phải mọi biến thể vẫn dùng kiến trúc NeRF gốc.
+</Callout>
 
-Để đọc tiếp: [NeRF, ECCV 2020](https://arxiv.org/abs/2003.08934); [3D Gaussian Splatting](/kien-thuc/gaussian-splatting/) thay field ngầm bằng primitive tường minh; [SyncTalk](/du-an/synctalk/) thêm điều kiện audio, expression và pose cho portrait động.
+Một tính chất toán học rất đẹp bạn có thể tự nghiệm ra từ bước 4: nếu chia một đoạn có **mật độ không đổi** thành nhiều đoạn nhỏ hơn, tổng độ truyền qua vẫn hoàn toàn không đổi. Ngược lại, khi mật độ biến thiên mạnh dọc tia (như đi ngang mép mái tôn), phép xấp xỉ rời rạc phụ thuộc rõ rệt vào mật độ điểm lấy mẫu!
+
+<QuizCheck
+  question="Trong kiến trúc NeRF gốc, vì sao mật độ thể tích σ chỉ phụ thuộc vào tọa độ 3D x, còn màu sắc c lại phụ thuộc cả vị trí x lẫn hướng nhìn d?"
+  options={[
+    {
+      label: 'Chỉ để cắt bớt 2 chiều đầu vào cho nhánh mật độ nhằm giảm dung lượng lưu trữ mô hình.',
+      feedback: 'Mục đích chính không phải tiết kiệm 2 con số đầu vào, mà là ràng buộc vật lý quan trọng nhất cho hình học 3D.',
+    },
+    {
+      label: 'Vì hình học vật thể phải nhất quán bất kể bạn nhìn từ góc nào, trong khi ánh sáng phản xạ và độ bóng bề mặt lại thay đổi theo góc nhìn.',
+      correct: true,
+      feedback: 'Chính xác! Tách σ(x) độc lập với hướng d ép mạng học đúng một khối hình học 3D nhất quán thay vì "gian lận" biến vật thể hiện ra hay biến mất theo từng góc ảnh, còn c(x, d) giữ trọn hiệu ứng bóng loáng theo góc quay.',
+    },
+    {
+      label: 'Vì hướng nhìn d hoàn toàn không ảnh hưởng tới hình ảnh render nên chỉ đưa vào nhánh màu cho đủ 5 chiều.',
+      feedback: 'Hướng nhìn ảnh hưởng trực tiếp tới hiệu ứng phản xạ và độ bóng bề mặt (view-dependent appearance); thiếu hướng nhìn, mọi bề mặt bóng đều bị mờ đục như sơn lì.',
+    },
+  ]}
+/>
+
+## 6. Khi nào NeRF gặp khó — và cánh cửa dẫn sang thế hệ 3D tiếp theo
+
+<Callout type="warstory" title="Chuyện thực chiến: Khi cành cây khẽ lay hoặc camera lệch vị trí phá vỡ NeRF">
+
+**1. Giả định cảnh tĩnh tuyệt đối cực kỳ mong manh ngoài đời thực.** NeRF nguyên bản tin rằng tại cùng tọa độ $(x, y, z)$, mọi bức ảnh đều nhìn thấy đúng một vật thể bất động dưới cùng điều kiện ánh sáng. Chỉ cần người đang nói chuyện, tán cây đung đưa theo gió, mây che nắng làm đổi độ sáng giữa các ảnh hoặc ước lượng vị trí camera sai lệch, ràng buộc đa góc nhìn lập tức sụp đổ — mạng cố hòa giải mâu thuẫn bằng những đám "sương nổi" (*floaters*) lơ lửng giả tạo.
+
+**2. Ảnh đẹp từ góc chụp cũ không bảo đảm hình học 3D đúng.** Khi tập ảnh đầu vào thưa góc nhìn, có vô số cách sắp xếp mật độ sai lệch vẫn render khớp ảnh huấn luyện; những vùng chưa từng lọt vào ống kính có thể bị suy diễn sai hoàn toàn.
+
+**3. Nút cổ chai truy vấn mạng nơ-ron.** Vì mỗi pixel đòi hỏi hàng chục đến hàng trăm lượt chạy MLP, NeRF gốc quá chậm cho tương tác thời gian thực. Toàn bộ làn sóng nghiên cứu sau năm 2020 đều xoay quanh việc giải quyết từng nút thắt ấy: **hash encoding** (như trong Instant-NGP và `nerfacto`) và **occupancy grids** tăng tốc huấn luyện–suy luận; [3D Gaussian Splatting](/kien-thuc/gaussian-splatting/) thay hẳn trường ngầm bằng hạt tường minh để chạy real-time; còn các mô hình chân dung động như [SyncTalk](/du-an/synctalk/) đưa thêm điều kiện âm thanh, biểu cảm và tư thế đầu để mở khóa cảnh chuyển động.
+
+</Callout>
+
+## Tóm tắt
+
+<Callout type="key">
+
+- NeRF biểu diễn toàn bộ cảnh 3D thành một hàm liên tục $F_\theta(\mathbf{x}, \mathbf{d}) \mapsto (\sigma, \mathbf{c})$: mật độ $\sigma$ chỉ phụ thuộc vị trí để giữ hình học nhất quán, còn màu $\mathbf{c}$ phụ thuộc thêm hướng nhìn để tạo độ bóng.
+- Volume rendering tích lũy màu dọc tia nhìn theo độ truyền qua $T(t)$; luôn phân biệt rõ ba khái niệm khác nhau là **density ($\sigma$)**, **alpha ($\alpha$)** và **weight ($w$)**.
+- Positional encoding bơm tần số cao giúp MLP học được chi tiết sắc nét; Hierarchical sampling (hoặc proposal network) gom điểm lấy mẫu quanh bề mặt thay vì lãng phí ở vùng trời trống.
+- NeRF tự học hình học chỉ từ ảnh chụp 2D nhiều góc mà không cần depth ground truth, nhưng rất nhạy với chuyển động trong cảnh, ánh sáng thay đổi và sai số camera.
+
+</Callout>
+
+## Nguồn tham khảo
+
+- [NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis — Mildenhall và cộng sự, ECCV 2020](https://arxiv.org/abs/2003.08934): bài báo gốc khai sinh trường bức xạ nơ-ron.
+- [3D Gaussian Splatting](/kien-thuc/gaussian-splatting/): bước chuyển từ trường ngầm sang tập hạt ellipsoid tường minh trên cùng bộ ảnh drone để render live WebGL.
+- [Dự án SyncTalk](/du-an/synctalk/): mở rộng ý tưởng trường bức xạ cho chân dung nói chuyện động có điều kiện âm thanh, biểu cảm và tư thế đầu.

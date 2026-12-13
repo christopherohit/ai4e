@@ -10,70 +10,125 @@ order: 6
 date: 2026-10-06
 ---
 
-> Phần 2: [InsTaG từng bước](/du-an/instag-tung-buoc/) giải thích bằng hoạt cảnh vì sao prior chuyển động giúp học từ 10 giây video, face–mouth hook và so sánh kết quả thật với SyncTalk.
+import Callout from '../../../../components/Callout.astro';
+import KeyTerm from '../../../../components/KeyTerm.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import Figure from '../../../../components/Figure.astro';
+import figHero from '../../../../assets/figures/editorial/instag-fewshot-adaptation.svg';
 
-## Trực giác Senior: Nếu chỉ quay được 10 giây video một người mới, sao AI biết cách cho họ nói cả ngàn câu chưa từng nói?
+<StoryHook
+  level="Chuyên sâu"
+  question="Nếu chỉ quay được vỏn vẹn 5 đến 10 giây video của một nhân vật mới, làm sao AI biết cách để họ nói trôi chảy hàng nghìn âm tiết chưa từng xuất hiện trong clip?"
+  takeaways={[
+    '<strong>InsTaG (CVPR 2025)</strong> chuyển từ NeRF sang <strong>3D Gaussian Splatting</strong> và chia việc học thành 2 pha: <strong>Identity-Free Pretraining</strong> học quy luật chuyển động chung trên nhiều người, sau đó <strong>Motion-Aligned Adaptation</strong> căn chỉnh nhanh cho người mới.',
+    'Bốn cơ chế xương sống giữ hình khối không vỡ khi thiếu dữ liệu: <strong>Negative Contrast Loss</strong> đẩy tri thức chung về Universal Field, <strong>Motion Aligner</strong> chỉnh tọa độ & biên độ, <strong>Face-Mouth Hook</strong> khóa nhịp răng–môi và <strong>Geometry Regularization</strong> ràng buộc độ sâu.',
+    'Trên 727 frame test Obama sau khi thích nghi bằng đúng <strong>10 giây (250 frame)</strong>, mô hình lab đạt <strong>PSNR 33,63 dB</strong>, <strong>LPIPS 0,027</strong>, <strong>LMD 2,93</strong> (10 546 Gaussian mặt + 858 miệng); paper gốc trên cấu hình <strong>5 giây</strong> đạt tốc độ render <strong>~82,5 FPS</strong>.',
+  ]}
+  analogy="Thay vì bắt một diễn viên tập nói lại từ vỡ lòng chỉ qua một đoạn clip 10 giây, InsTaG cho họ học thuộc quyển 'từ điển cử động cơ miệng chung của loài người' từ 5 người khác trước — rồi chỉ cần 10 giây soi gương để chỉnh vừa khuôn cằm và biên độ mở miệng của riêng mình."
+/>
 
-Quay 10 giây video chỉ có vỏn vẹn vài chục âm tiết (`"a"`, `"o"`, vài cử động nghiêng đầu). Nếu bắt mạng neural học lại từ con số 0 trên 10 giây ít ỏi đó, khi ghép đoạn ghi âm mới có âm `"th"` hay `"ph"`, miệng nhân vật sẽ cứng đơ hoặc méo mó ngay!
+> Phần 2: [InsTaG từng bước](/du-an/instag-tung-buoc/) giải thích bằng hoạt cảnh vì sao motion prior giúp 10 giây video đủ dùng, cơ chế face–mouth hook và đặt kết quả thật cạnh SyncTalk.
 
-**InsTaG (CVPR 2025)** làm cực thông minh theo đúng tư duy **Pretrain → Few-shot Adaptation**:
-1. **Identity-free Pretraining:** Cho mạng học trước *"quy luật chuyển động chung của khuôn mặt người khi nói"* từ video của **5 người khác**.
-2. **Adaptation chỉ 10 giây (250 frame):** Khi có nhân vật mới (Obama trong demo), InsTaG giữ vốn chuyển động tổng quát vừa học trên 3D Gaussian Splatting (**10.546 Gaussian khuôn mặt + 858 Gaussian khoang miệng**) và chỉ tinh chỉnh diện mạo + độ khớp riêng — đạt PSNR **33,63 dB**, LPIPS **0,027**, LMD **2,93** trên 727 frame test!
+## 1. Bức tường 10 giây: vì sao học từ đầu chắc chắn gãy?
 
-*(Nhớ rõ: "Few-second video" là dữ liệu **adaptation**, không phải train toàn bộ hệ thống từ hư vô trong 10 giây!)*
+Hãy tưởng tượng khách hàng gửi cho bạn một đoạn clip tự quay chỉ dài **5 đến 10 giây** và yêu cầu dựng một nhân vật số 3D nói được bản tin dài năm phút. Ở tốc độ 25 FPS, 10 giây chỉ chứa **250 khung hình** — vỏn vẹn vài chục âm tiết rời rạc cùng một góc đầu gần như đứng yên.
 
-## Hai field: Giữ hình dạng và dự đoán chuyển động
+Nếu bắt mạng neural học lại hoàn toàn từ con số 0 trên 250 ảnh ít ỏi ấy, mô hình sẽ học thuộc lòng từng khung hình huấn luyện nhưng lập tức "đóng băng" hoặc méo miệng ngay khi gặp âm `"th"`, `"ph"` hay âm `"o"` tròn môi chưa từng thấy.
 
-InsTaG dựa trên 3DGS, không phải volume-rendered NeRF. **Structure field** giữ Gaussian primitives:
+**InsTaG (CVPR 2025)** giải bài toán bằng tư duy chuyển giao tri thức kinh điển **Pretrain → Few-shot Adaptation** trên nền [3D Gaussian Splatting](/kien-thuc/gaussian-splatting/). Cần ghi nhớ một điểm trung thực quan trọng: *"few-second video"* là dữ liệu **thích nghi (adaptation)** cho nhân vật mới, không phải đào tạo toàn bộ hệ thống từ hư vô trong 5–10 giây!
+
+<MetricStrip
+  title="Thông số thực nghiệm của InsTaG (Lab Obama 10s & Paper CVPR 2025 5s)"
+  items={[
+    {
+      value: '250 frame',
+      label: 'Dữ liệu thích nghi (10 giây)',
+      detail: 'Ít hơn SyncTalk 29×; paper gốc còn kiểm chứng cấu hình chỉ 5 giây (~13 phút adapt).',
+      accent: 'primary',
+    },
+    {
+      value: '11 404',
+      label: 'Hạt 3D Gaussian (Lab Obama)',
+      detail: '10 546 Gaussian nhánh khuôn mặt + 858 Gaussian nhánh khoang miệng.',
+      accent: 'slate',
+    },
+    {
+      value: '33,63 dB',
+      label: 'PSNR · LMD 2,93 (727 frame)',
+      detail: 'LPIPS 0,027 đo trực tiếp trên 727 frame test thật của bản Obama thích nghi 10 giây.',
+      accent: 'sage',
+    },
+    {
+      value: '~82,5 FPS',
+      label: 'Tốc độ render 3DGS (Paper)',
+      detail: 'Render thời gian thực siêu nhẹ; cấu hình 5 giây trên paper đạt LSE-C ~5,2–5,3+.',
+      accent: 'primary',
+    },
+  ]}
+  source="Mô hình huấn luyện thật của dự án (727 frame test Obama, 5 người pretrain) & Li và cộng sự, CVPR 2025"
+/>
+
+## 2. Cấu trúc hai trường 3DGS và Identity-Free Pretraining
+
+Khác với NeRF phải bắn tia lấy mẫu qua một hàm ẩn liên tục, InsTaG biểu diễn chân dung bằng hai trường phối hợp trực tiếp trên các hạt Gaussian:
+
+- **Structure Field** lưu trạng thái tĩnh của tập hạt $\theta = \{\boldsymbol{\mu}, \mathbf{s}, \mathbf{q}, \alpha, \mathbf{f}\}$ gồm tâm $\boldsymbol{\mu}$, kích thước $\mathbf{s}$, hướng quaternion $\mathbf{q}$, độ đục $\alpha$ và màu spherical harmonics $\mathbf{f}$.
+- **Motion Field** nhận tọa độ hạt qua mã hóa Tri-plane Hash $\mathcal{H}(\boldsymbol{\mu})$ nối với điều kiện $\mathbf{C}$ (gồm đặc trưng âm thanh $\mathbf{a}$ và biểu cảm vùng trên $\mathbf{e}$, có region attention) để dự đoán độ biến dạng $\delta = \{\Delta\boldsymbol{\mu}, \Delta\mathbf{s}, \Delta\mathbf{q}\}$.
+
+Biến dạng không chỉ dịch tâm hạt mà còn thay đổi hình dáng và góc xoay trước khi rasterizer chiếu xuống khung hình từ pose $[R, t]$.
+
+### Tách cái chung khỏi nét riêng bằng Negative Contrast Loss
+
+Hai người cùng đọc một từ nhưng độ rộng quai hàm và thói quen mím môi khác nhau. Nếu ép một mạng duy nhất gánh cả cử động chung lẫn thói quen cá nhân, hai mục tiêu lập tức xung đột.
+
+InsTaG huấn luyện trước trên video của nhiều người (trong lab là **5 người khác**) với một **Universal Motion Field** $\mathcal{U}$ dùng chung đi kèm một **Personalized Field** nhỏ riêng cho từng người $i$. Thế nhưng một cạm bẫy âm thầm xuất hiện ngay: nếu nhánh riêng của từng người tự tiện học luôn cả phần chuyển động chung thì $\mathcal{U}$ sẽ trở nên rỗng tuếch!
+
+Để chặn kẽ hở đó, InsTaG áp đặt <KeyTerm vi="hàm mất mát tương phản âm" en="Negative Contrast Loss" /> $\mathcal{L}_C$ phạt trực tiếp khi hai vector dịch chuyển cá nhân $\Delta\boldsymbol{\mu}_P^i$ và $\Delta\boldsymbol{\mu}_P^j$ ở cùng vị trí và điều kiện lại chỉ về **cùng một hướng**. Mọi chuyển động giống nhau giữa các nhân vật lập tức bị đẩy lên $\mathcal{U}$, chỉ để lại những nét cá tính khác biệt ở nhánh riêng.
+
+<Figure
+  src={figHero}
+  alt="Sơ đồ hai giai đoạn của InsTaG: Bên trái là Giai đoạn 1 Identity-Free Pretraining trên 5 người (ID 1 đến ID 5) đi vào Universal Motion Field dùng chung U và nhánh Personalized Residuals kèm cổng phạt Negative Contrast L_C đẩy chuyển động chung vào U; mũi tên ở giữa chuyển giao Prior U sang Giai đoạn 2 Few-Second Adaptation (5 đến 10 giây, 250 frame, 10.546 Gaussian mặt cộng 858 miệng) đi qua Motion Aligner chỉnh offset Δμ_A và scaler τ_A, cầu nối Face-Mouth Hook giảm sai lệch răng-môi từ 0,168 xuống 0,015, ràng buộc Geometry Prior (Depth và Normal) và kết quả thật PSNR 33,63 dB, LPIPS 0,027, LMD 2,93."
+  label="HÌNH 01 · KIẾN TRÚC HAI GIAI ĐOẠN CỦA INSTAG: PRETRAINING KHÔNG ĐỊNH DANH → THÍCH NGHI VÀI GIÂY"
+  caption="Đọc từ trái sang phải: ở Giai đoạn 1 (xanh lam), 5 người chia sẻ chung Universal Motion Field U trong khi cổng Negative Contrast phạt các residual cá nhân cùng hướng để ép quy luật chung dồn về U. Sang Giai đoạn 2 (xanh lá), chỉ với 5–10 giây của người mới, Motion Aligner dịch tọa độ truy vấn (Δμ_A) và co giãn biên độ (τ_A), Face-Mouth Hook khóa nhịp giữa 10.546 Gaussian mặt với 858 Gaussian khoang miệng, còn Geometry Prior giữ độ sâu 3D không sụp vỡ."
+/>
+
+<MathFold
+  title="Mở bộ phương trình Structure/Motion Field, Universal Prior & Negative Contrast"
+  hint="Xem công thức biến dạng Gaussian, lưu ý phép cộng shorthand và ví dụ số của truncated dot product"
+>
+
+**1. Biến dạng hạt Gaussian theo điều kiện $\mathbf{C} = \{\mathbf{a}, \mathbf{e}\}$** ($\oplus$ là phép nối vector):
 
 $$
-\theta=\{\boldsymbol{\mu},\mathbf{s},\mathbf{q},\alpha,\mathbf{f}\}.
-$$
-
-$\boldsymbol{\mu}$ là tâm, $\mathbf{s}$ scale, $\mathbf{q}$ quaternion, $\alpha$ opacity parameter, $\mathbf{f}$ appearance coefficients. Một scene là tập nhiều bộ parameters như vậy.
-
-**Motion field** nhận vị trí primitive và điều kiện $\mathbf{C}$:
-
-$$
-\delta=D(\boldsymbol{\mu},\mathbf{C})=
-\operatorname{MLP}\left(\mathcal{H}(\boldsymbol{\mu})\oplus\mathbf{C}\right),
+\theta=\{\boldsymbol{\mu},\mathbf{s},\mathbf{q},\alpha,\mathbf{f}\},
 \qquad
-\delta=\{\Delta\boldsymbol{\mu},\Delta\mathbf{s},\Delta\mathbf{q}\}.
+\delta=D(\boldsymbol{\mu},\mathbf{C})=
+\operatorname{MLP}\left(\mathcal{H}(\boldsymbol{\mu})\oplus\mathbf{C}\right)
+=\{\Delta\boldsymbol{\mu},\Delta\mathbf{s},\Delta\mathbf{q}\}.
 $$
 
-$\mathcal{H}$ là tri-plane hash encoding; $\mathbf{C}$ chứa audio feature $\mathbf{a}$ và upper-face expression $\mathbf{e}$, với region attention để điều kiện có tác động theo vùng. $\oplus$ là concatenation. Deformation không chỉ dịch tâm: shape/orientation cũng có thể thay đổi.
-
-Sau deformation, primitives được render từ pose $[R,t]$ bằng Gaussian rasterization. Để hiểu covariance projection và alpha compositing, xem [bài 3DGS](/kien-thuc/gaussian-splatting/).
-
-## Identity-Free Pretraining: Tách cái chung khỏi nét riêng
-
-Hai người cùng phát một âm nhưng cằm, môi và thói quen nói khác nhau. Nếu ép một motion field vừa học chuyển động chung vừa giữ mọi nét riêng, hai nhiệm vụ có thể xung đột.
-
-InsTaG dùng một **Universal Motion Field** $\mathcal{U}$ chia sẻ giữa nhiều video:
+**2. Tách Universal Field $\mathcal{U}$ và Personalized Field $D_P^i$ khi pretraining:**
 
 $$
 \delta_U=\mathcal{U}(\boldsymbol{\mu},\mathbf{C})=
-\operatorname{MLP}\left(\mathcal{H}_U(\boldsymbol{\mu})\oplus\mathbf{C}\right).
+\operatorname{MLP}\left(\mathcal{H}_U(\boldsymbol{\mu})\oplus\mathbf{C}\right),
+\qquad
+\delta_P^i=D_P^i(\boldsymbol{\mu}_P^i,\mathbf{C}),
 $$
 
-Mỗi identity $i$ có Personalized Field, gồm structure $\theta_P^i$ và motion field nhỏ hơn:
-
 $$
-\delta_P^i=D_P^i(\boldsymbol{\mu}_P^i,\mathbf{C}),\qquad
 \tilde{\theta}_P^i=\theta_P^i+\delta_U+\delta_P^i,
-$$
-
-$$
+\qquad
 \mathcal{R}\left([R,t],\tilde{\theta}_P^i\right)\longrightarrow I.
 $$
 
-Phép cộng là shorthand theo các parameter có deformation tương ứng; opacity và appearance không tự nhận một delta không tồn tại. Thực thi còn phải giữ scale hợp lệ và quaternion chuẩn hóa. Không cộng tùy tiện một vector chuyển động vào mọi thành phần Gaussian.
+*Lưu ý triển khai:* Phép cộng $\theta_P^i+\delta_U+\delta_P^i$ là cách viết rút gọn chỉ cộng lên các tham số có biến dạng tương ứng (không cộng tùy tiện vào opacity hay màu sắc, đồng thời phải giữ scale dương hợp lệ và chuẩn hóa lại quaternion). Ngoài ra, **identity-free là mục tiêu thiết kế và regularization**, không phải chứng minh toán học rằng trường học được đã xóa sạch mọi dấu vết định danh hay bảo đảm quyền riêng tư.
 
-Trực giác: universal field học “cách miệng thường chuyển động khi nói”; personalized field học phần khác biệt của một người. **Identity-free là mục tiêu thiết kế và regularization**, không chứng minh learned field đã xóa mọi thông tin nhận dạng hay bảo đảm privacy.
-
-## Negative contrast loss: Vì sao residual không nên giống nhau?
-
-Nếu personalized residuals của tất cả identities cùng học một chuyển động chung, universal field có thể không thu nhận phần kiến thức đáng lẽ phải chia sẻ. Paper hạn chế residuals giống hướng:
+**3. Negative Contrast Loss (Truncated Dot Product):**
 
 $$
 \mathcal{L}_C(\Delta\boldsymbol{\mu}_P^i,
@@ -81,56 +136,67 @@ $$
 \mathbb{I}_{trunc}
 \left(\Delta\boldsymbol{\mu}_P^i\cdot
 \Delta\boldsymbol{\mu}_P^j\right),
+\qquad
+\mathbb{I}_{trunc}(x)=\max(x,0),\quad i\neq j.
 $$
 
-$$
-\mathbb{I}_{trunc}(x)=\max(x,0),\qquad i\neq j.
-$$
+Hai nhánh riêng được truy vấn tại cùng tọa độ và điều kiện. Lưu ý đây là **tích vô hướng cắt ngưỡng**, không phải cosine similarity hay InfoNCE có cặp dương. Ví dụ: $\Delta\mu^i=(1,0,0)$ và $\Delta\mu^j=(0{,}5,0,0)$ tạo loss **0,5**; đổi $\Delta\mu^j=(-0{,}5,0,0)$ thì loss lập tức bằng **0** (nên không ép các residual phải đối ngược vô hạn mà phối hợp hài hòa với loss tái tạo ảnh).
 
-Hai personalized fields được query bằng cùng vị trí và condition để so sánh có ý nghĩa. Đây là **truncated dot product**, không phải cosine similarity, InfoNCE hay một loss contrastive có positive pair thông thường.
+</MathFold>
 
-Ví dụ $\Delta\mu^i=(1,0,0)$, $\Delta\mu^j=(0.5,0,0)$ tạo loss 0.5. Nếu residual thứ hai đổi thành $(-0.5,0,0)$, loss bằng 0. Nếu một residual gần 0, loss cũng nhỏ. Vì vậy loss không bắt residuals phải đối nhau vô hạn và không tự bảo đảm decomposition duy nhất; nó phối hợp với reconstruction objective.
+## 3. Thích nghi vài giây: Motion Aligner, Face-Mouth Hook & Geometry Prior
 
-## Motion-Aligned Adaptation: Kiến thức chung phải vừa khuôn mặt mới
+Đem trường chuyển động chung $\mathcal{U}$ sang một người hoàn toàn mới giống như mặc một bộ đồ may sẵn cỡ chuẩn: cỡ đầu, vị trí khóe môi và thói quen nói to hay nhỏ của người mới chắc chắn lệch so với hệ tọa độ lúc pretraining.
 
-Universal field chứa quan hệ chuyển động trong hệ tọa độ học từ pretraining. Người mới có kích thước và cấu trúc khác: query đúng một tọa độ chưa chắc tương ứng đúng vùng môi.
+### Motion-Aligned Adaptation: Chỉnh đúng chỗ hỏi và đúng biên độ
 
-**Motion Aligner** học coordinate offset:
+**Motion Aligner** giải bài toán khớp khuôn mặt mới bằng hai thông số tách bạch hoàn toàn về vai trò:
+
+1. **Độ lệch tọa độ ($\Delta\boldsymbol{\mu}_A \in \mathbb{R}^3$):** Dịch *nơi hỏi* trường chung $\mathcal{U}$ để điểm môi của người mới rơi trúng vùng môi của prior.
+2. **Hệ số co giãn theo trục ($\boldsymbol{\tau}_A \in \mathbb{R}^3$):** Điều chỉnh *độ lớn* của vector dịch chuyển trả về theo từng trục $X, Y, Z$.
+
+Chẳng hạn, nếu trường chung tại tọa độ đã căn chỉnh trả về dịch chuyển $(0;\ 0{,}02;\ 0)$ và scaler học được là $(1;\ 1{,}5;\ 1)$, dịch chuyển cuối cùng thành $(0;\ 0{,}03;\ 0)$ — chuyển động mở hàm theo trục đứng tăng **50%**. *(Đây là phóng đại biên độ dịch chuyển $\Delta\boldsymbol{\mu}'$, không phải làm phình kích thước hạt Gaussian $\Delta\mathbf{s}$; và nếu hỏi sai vị trí ngay từ đầu thì tăng scaler cũng không sửa nổi.)*
+
+### Face-Mouth Hook: Nối răng và khoang miệng đi theo nhịp môi
+
+Vùng miệng gồm hai thế giới rất khác nhau về vật lý: bề mặt môi bên ngoài và răng–lưỡi–khoang tối bên trong. InsTaG chia làm hai nhánh độc lập (**nhánh mặt gồm môi** và **nhánh khoang miệng**), nhưng với chỉ vài giây dữ liệu, hai nhánh tách rời dễ xảy ra lỗi rợn người: môi đã khép kín nhưng hàm răng vẫn thò ra ngoài, hoặc môi mở mà bên trong tối om.
+
+**Face-Mouth Hook** trích ngay phạm vi biến dạng lớn nhất/nhỏ nhất ($\varphi$) từ nhánh mặt để truyền sang làm điều kiện và hệ số co giãn $\boldsymbol{\tau}_M$ cho nhánh khoang miệng. Nhánh khoang miệng không nhận biểu cảm vùng mắt $\mathbf{e}$ và cũng không dự đoán biến dạng xoay/kích thước như nhánh mặt — nó chỉ dời tâm theo nhịp mở của đôi môi.
+
+<Callout type="analogy" title="Hình dung đời thường: Khớp bản lề cơ học giữa cánh cửa và ngăn kéo bên trong">
+
+Hãy xem **Face-Mouth Hook** như một thanh kéo nối liền cánh cửa tủ (môi ngoài) với chiếc khay trượt phía trong (răng và khoang miệng). Không cần một hàm phạt phức tạp nào ép hai bên tự đoán ý nhau: hễ cánh cửa mở ra bao nhiêu centimet thì thanh nối kéo chiếc khay trượt theo đúng bấy nhiêu — loại bỏ cảnh răng xuyên qua môi khi thiếu dữ liệu.
+
+</Callout>
+
+### Geometry Regularization: Ràng buộc 3D chống "vẽ bẹt lên tường"
+
+Với vài giây quay ở góc nhìn hạn hẹp, vô số hình khối 3D méo mó vẫn có thể cho ra cùng một bức ảnh 2D trông đẹp mắt — chỉ cần đầu hơi quay là khuôn mặt lập tức vỡ vụn. InsTaG mượn trước bản đồ độ sâu $\check D$ và pháp tuyến $\check N$ từ mô hình ước lượng đơn ảnh để phạt các bề mặt render $D, N$ sai lệch hình học, kết hợp với hàm mất mát ảnh L1 + D-SSIM quen thuộc của 3DGS.
+
+<MathFold
+  title="Mở bộ phương trình Adaptation: Motion Aligner, Face-Mouth Hook & Geometry Loss"
+  hint="Xem chi tiết công thức căn chỉnh, hook khoang miệng, scale-invariant depth loss và photometric loss"
+>
+
+**1. Motion-Aligned Adaptation** (nhân từng trục $\odot$ với $\boldsymbol{\tau}_A \in \mathbb{R}^3$):
 
 $$
 \Delta\boldsymbol{\mu}_A=
 \operatorname{MLP}\left(\mathcal{H}_A(\boldsymbol{\mu})\right)
-\in\mathbb{R}^3.
-$$
-
-Field chung được query tại tọa độ đã căn chỉnh:
-
-$$
+\in\mathbb{R}^3,
+\qquad
 \Delta\boldsymbol{\mu}\in
 \mathcal{U}(\boldsymbol{\mu}+\Delta\boldsymbol{\mu}_A,\mathbf{C}),
-\qquad
+$$
+
+$$
 \Delta\boldsymbol{\mu}'=
 \Delta\boldsymbol{\mu}\odot\boldsymbol{\tau}_A,
+\qquad
+\delta_U'=\{\Delta\boldsymbol{\mu}',\Delta\mathbf{s},\Delta\mathbf{q}\}.
 $$
 
-$$
-\delta_U'=\{\Delta\boldsymbol{\mu}',\Delta\mathbf{s},\Delta\mathbf{q}\},
-\qquad \boldsymbol{\tau}_A\in\mathbb{R}^3.
-$$
-
-Paper viết multiplication; vì scaler là vector ba chiều, hiểu theo từng trục. Offset chỉnh **nơi hỏi field**, scaler chỉnh **độ lớn displacement đã nhận**. Chúng không cùng tác dụng. Query sai vùng không phải lúc nào cũng sửa được bằng việc tăng scaler.
-
-### Ví dụ từng bước
-
-Giả sử field tại tọa độ đã căn chỉnh trả displacement $(0,0.02,0)$ và scaler $(1,1.5,1)$. Displacement cuối là $(0,0.03,0)$: chuyển động trục đứng lớn hơn 50%. Không có nghĩa scale của Gaussian tăng 50%; $\Delta\mathbf{s}$ là hạng khác.
-
-Trong demo, các vạch vàng ở bước Motion field là $\Delta\boldsymbol{\mu}$ thật do motion network đã train dự đoán. Hãy kéo slider Frame tới lúc AU25 lên cao: vạch quanh môi và cằm dài ra, còn vạch ở trán gần như không đổi. Thanh *Phóng đại vector* chỉ kéo dài vạch để dễ nhìn, không thay đổi model. Histogram $|\Delta\boldsymbol{\mu}|$ bên dưới tách riêng nhánh mặt và nhánh miệng.
-
-## Face-Mouth Hook: Môi và bên trong miệng phải đi cùng nhau
-
-Một ảnh miệng gồm môi ngoài, răng và khoang trong. InsTaG dùng hai branches: **face gồm môi** và **inside-mouth**. Nếu học độc lập với ít frame, môi có thể đóng nhưng khoang miệng vẫn mở hoặc răng đi sai nhịp.
-
-Từ face deformation $\delta^F$, paper lấy cues:
+**2. Face-Mouth Hook:** Từ biến dạng nhánh mặt $\delta^F$, rút bộ tín hiệu $\varphi$ để dẫn dắt và co giãn nhánh miệng:
 
 $$
 \boldsymbol{\mu}_{dist}=
@@ -139,19 +205,13 @@ $$
 \varphi=
 \{\Delta\boldsymbol{\mu}_{max},
 \Delta\boldsymbol{\mu}_{min},
-\boldsymbol{\mu}_{dist}\}.
+\boldsymbol{\mu}_{dist}\},
 $$
-
-Chúng phản ánh phạm vi biến dạng face để hướng dẫn inside-mouth. Mouth branch nhận audio và cues:
 
 $$
 \Delta\boldsymbol{\mu}^{M}=
-\mathcal{U}^{M}(\boldsymbol{\mu},\{\mathbf{a},\varphi\}).
-$$
-
-Branch này không lấy upper-face expression $\mathbf{e}$ và không dự đoán rotation/scale deformation như face branch. Hook điều chỉnh motion scale:
-
-$$
+\mathcal{U}^{M}(\boldsymbol{\mu},\{\mathbf{a},\varphi\}),
+\qquad
 \boldsymbol{\mu}_{hook}^{M}=
 \Delta\boldsymbol{\mu}^{M}\odot\boldsymbol{\tau}_M,
 \qquad
@@ -161,26 +221,16 @@ $$
 \boldsymbol{\mu}_{dist}\right).
 $$
 
-Ký hiệu $\mu_{hook}^{M}$ trong paper ở đây mô tả displacement đã scale, không phải tự nhiên trở thành tọa độ world tuyệt đối. Hook tạo liên hệ giữa hai branches thay vì chỉ thêm một loss “môi giống nhau”. Demo hiện không chạy learned inside-mouth branch hay hook của paper; không coi răng trong clip render là bằng chứng đã triển khai hook trong browser.
+*(Ký hiệu $\mu_{hook}^{M}$ theo paper biểu thị displacement sau khi scale, không phải tọa độ tuyệt đối trong không gian thế giới.)*
 
-## Geometry regularization: Video ngắn không đủ ràng buộc depth
-
-Một view có thể được giải thích bằng geometry sai nhưng texture đúng. InsTaG dùng estimated monocular depth $\check D$ và normals $\check N$ làm priors:
+**3. Geometry Regularization & Photometric Objective:**
 
 $$
 \mathcal{L}_{Geo}=
 \lambda_D\mathcal{L}_D(D,\check D)+
 \lambda_N\sum_{i,j}
-\left(1-N_{i,j}\cdot\check N_{i,j}\right).
+\left(1-N_{i,j}\cdot\check N_{i,j}\right),
 $$
-
-$D,N$ là maps từ rendering, $\mathcal{L}_D$ là **scale-invariant depth loss**, còn dot product normals đo độ cùng hướng khi normals đã chuẩn hóa. Hai normals giống nhau tạo hạng 0; ngược nhau tạo hạng 2. Ước lượng monocular depth không phải đo depth ground truth: nó có thể sai và có ambiguity về scale, nên prior giúp ràng buộc chứ không chứng nhận geometry đúng.
-
-Không thay $\mathcal{L}_D$ bằng raw depth MSE rồi gọi đó là cùng phương pháp. Công thức paper để hạng depth dưới dạng loss được định nghĩa theo phương pháp tham chiếu; khi tái lập phải theo implementation và conventions đó.
-
-## Training objectives và dữ liệu thực tế
-
-Photometric objective gồm L1 và D-SSIM:
 
 $$
 \mathcal{L}_I=
@@ -188,24 +238,86 @@ $$
 \lambda\mathcal{L}_{D\text{-}SSIM}(I,I_{GT}).
 $$
 
-Pretraining kết hợp image supervision với negative contrast loss; adaptation kết hợp image supervision và geometry regularizers. Không tự dùng cùng một trọng số cho mọi stage: loss weights, trainable parameters và lịch tối ưu cần theo code.
+*Cảnh báo tái lập:* $\mathcal{L}_D$ là **scale-invariant depth loss** (không được thay bừa bằng raw depth MSE vì monocular depth luôn mơ hồ về tỷ lệ tuyệt đối). Tích vô hướng pháp tuyến chuẩn hóa cho hạng bằng 0 khi cùng hướng và bằng 2 khi ngược hướng. Ngoài ra, pretraining kết hợp $\mathcal{L}_I + \mathcal{L}_C$, còn adaptation kết hợp $\mathcal{L}_I + \mathcal{L}_{Geo}$ với trọng số và danh sách tham số huấn luyện riêng theo mã nguồn.
 
-Dataset bạn cung cấp có các thành phần đúng kiểu pipeline: video/frames, audio features, camera transforms, OpenFace AU, point cloud và tracking parameters. Những file này **không hoán đổi được**:
+</MathFold>
 
-- Camera transforms phục vụ projection; phải biết camera-to-world hay world-to-camera.
-- Audio features là embedding theo thời gian, không phải file AU hay pixel ảnh.
-- AU là quan sát chuyển động mặt từ bộ detector; không tự bằng blendshape coefficients.
-- Point cloud khởi tạo geometry; không tự là tập Gaussian đã train với covariance, opacity và appearance.
-- Frame parsing/teeth masks giúp tách regions; lỗi mask có thể gây răng hoặc viền môi sai.
+<CompareGrid
+  leftBadge="SyncTalk · NeRF học từ đầu cho từng người"
+  leftTitle="Độ nét đỉnh cao nhưng đòi vài phút quay riêng"
+  leftItems={[
+    'Biểu diễn khuôn mặt bằng <strong>Tri-plane Hash NeRF</strong> và bắn tia volume rendering qua mạng MLP.',
+    'Cần <strong>vài phút video</strong> (7 272 frame ở lab Obama) để học chuyển động và diện mạo từ đầu.',
+    'Một trường đầu duy nhất cho cả mặt lẫn khoang miệng, không chia sẻ motion prior giữa các nhân vật.',
+  ]}
+  rightBadge="InsTaG · 3DGS + Shared Motion Prior"
+  rightTitle="Thích nghi chỉ trong 5–10 giây và render siêu nhanh"
+  rightItems={[
+    'Biểu diễn bằng <strong>3D Gaussian Splatting</strong> (10 546 hạt mặt + 858 hạt miệng), rasterize nhanh tới <strong>~82,5 FPS</strong> trên paper.',
+    'Chuyển giao <strong>Universal Motion Field</strong> từ 5 người nên chỉ cần <strong>5–10 giây</strong> video cho người mới (ít hơn <strong>29×</strong> ở lab Obama).',
+    'Tách hai nhánh mặt/miệng gắn kết bằng <strong>Face-Mouth Hook</strong> kèm ràng buộc độ sâu–pháp tuyến chống vỡ hình 3D.',
+  ]}
+  verdict="Hai phương pháp khác cả biểu diễn 3D lẫn chiến lược học: không thể gom gọn thành 'ai nhanh hơn' hay so trực tiếp số từ hai paper khác cấu hình; InsTaG tỏa sáng khi dữ liệu người mới cực ngắn và cần render thời gian thực."
+/>
 
-README hướng dẫn video 25 FPS, một người nhất quán trong frames và preprocessing thích hợp. Audio/video lệch index ngay đầu pipeline sẽ làm training học quan hệ sai; có prior tốt vẫn không sửa được mọi dữ liệu sai.
+## 4. Soi dữ liệu thật & đọc demo một cách trung thực
 
-## Đọc demo và đánh giá model một cách trung thực
+<Callout type="try" title="Thử ngay trên lab InsTaG phía trên">
 
-Bấm *Phát* để xem render của InsTaG chạy cạnh video gốc, cùng giọng nói thật. Đây đều là frame test, không dùng khi adapt. Chuyển *Lớp hiển thị* sang Alpha face và Alpha mouth để thấy hai nhánh render riêng trước khi ghép. Nhánh miệng chỉ là một mảng nhỏ phía sau môi. Mọi frame và vector trên trang đều là output của model, được tính sẵn trên GPU; browser không train hay suy luận.
+1. Bấm **Phát** để xem clip render InsTaG (đều là frame kiểm thử chưa từng dùng khi adapt) chạy cạnh video gốc trên cùng giọng nói thật.
+2. Đổi **Lớp hiển thị** sang **Alpha face** và **Alpha mouth**: bạn sẽ thấy rõ nhánh khoang miệng chỉ là một mảng gọn gàng ẩn ngay sau đôi môi trước khi ghép chồng.
+3. Chuyển sang bước **Motion field** và kéo thanh trượt **Frame** tới thời điểm **AU25** lên đỉnh: các vạch vàng ($\Delta\boldsymbol{\mu}$ thật do mạng dự đoán trên GPU) quanh môi và cằm kéo dài rõ rệt, trong khi vùng trán gần như đứng yên. Thanh *Phóng đại vector* chỉ nhân chiều dài nét vẽ để dễ nhìn; biểu đồ histogram $|\Delta\boldsymbol{\mu}|$ bên dưới tách riêng hai nhánh.
 
-Các con số ở cuối demo (PSNR 33,63 dB, LPIPS 0,027, LMD 2,93) đo trên 727 frame test của chính model này. LMD là khoảng cách landmark môi, càng thấp càng khớp nhịp. Muốn kết luận chắc hơn còn cần audio của người khác, góc camera mới và đo thời gian adaptation trên phần cứng cụ thể. PSNR cao vẫn có thể đi cùng môi sai nhịp, nên đừng đọc riêng một con số.
+</Callout>
 
-So với [SyncTalk](/du-an/synctalk/), InsTaG khác cả representation lẫn chiến lược học: Gaussian deformation cùng shared motion prior và alignment cho adaptation ít dữ liệu. Không đơn giản là “SyncTalk nhanh hơn” và không thể so các con số từ hai paper nếu settings không cùng nhau.
+<Callout type="warstory" title="Chuyện thực chiến: 5 tệp tiền xử lý tuyệt đối không được tráo nhầm & sự trung thực của bản demo">
 
-Đọc phương pháp: [InsTaG, CVPR 2025](https://openaccess.thecvf.com/content/CVPR2025/html/Li_InsTaG_Learning_Personalized_3D_Talking_Head_from_Few-Second_Video_CVPR_2025_paper.html). Excerpt ảnh, giọng nói và Gaussian PLY được công khai theo sự cho phép của chủ dataset; không đưa checkpoint đầy đủ lên browser.
+Khi tự chạy lại pipeline InsTaG trên video **25 FPS** (một nhân vật nhất quán), thư mục dữ liệu chứa 5 thành phần có vai trò hoàn toàn bất khả hoán đổi:
+
+- **Camera transforms:** Dùng cho phép chiếu 3D → 2D; phải kiểm tra kỹ quy ước `camera-to-world` hay `world-to-camera`.
+- **Audio features:** Là chuỗi embedding theo thời gian, không phải file AU hay ảnh.
+- **OpenFace AU:** Là quan sát chuyển động mặt từ detector, không đồng nghĩa trực tiếp với hệ số blendshape.
+- **Point cloud:** Chỉ là khung khởi tạo hình học ban đầu, chưa có hiệp phương sai, độ đục hay màu sắc của tập Gaussian đã huấn luyện.
+- **Frame parsing / teeth masks:** Dùng tách mặt và răng; chỉ cần mặt nạ lỗi là răng hoặc viền môi lập tức biến dạng.
+
+Một lưu ý minh bạch về bản demo trên trang: toàn bộ khung hình và vector $\Delta\boldsymbol{\mu}$ đều là output thật của checkpoint tính sẵn trên GPU (trình duyệt không train hay chạy suy luận), và bản demo web không tự chạy learned inside-mouth branch hay hook trực tiếp trong trình duyệt. Các chỉ số **PSNR 33,63 dB · LPIPS 0,027 · LMD 2,93** đo trên **727 frame test** của chính checkpoint Obama này; để kết luận toàn diện hơn trong sản phẩm thực tế cần thử thêm giọng nói người khác, góc máy mới và đo thời gian thích nghi trên phần cứng mục tiêu.
+
+</Callout>
+
+<QuizCheck
+  question="Trong giai đoạn Identity-Free Pretraining của InsTaG, nếu bỏ hoàn toàn hàm phạt Negative Contrast Loss (L_C) thì rủi ro lớn nhất nào có thể xảy ra?"
+  options={[
+    {
+      label: 'Tập hạt 3D Gaussian không thể chiếu xuống ảnh 2D được nữa vì thiếu ma trận hiệp phương sai.',
+      feedback: 'Phép chiếu 3DGS chỉ phụ thuộc vào cấu trúc hạt (tâm, scale, quaternion) và pose camera, không phụ thuộc vào L_C.',
+    },
+    {
+      label: 'Nhánh riêng (Personalized Field) của từng người sẽ tự học luôn cả phần chuyển động chung, khiến Universal Motion Field học được rất ít và mất tác dụng khi thích nghi cho người mới.',
+      correct: true,
+      feedback: 'Chuẩn xác! L_C = max(0, Δμ_P^i · Δμ_P^j) phạt các dịch chuyển cá nhân đi cùng hướng giữa hai nhân vật khác nhau — buộc mọi quy luật chung phải dồn vào Universal Motion Field U để mang sang dùng cho người mới.',
+    },
+    {
+      label: 'Hai nhánh mặt và khoang miệng sẽ mất liên kết làm hàm răng lộ xuyên qua môi.',
+      feedback: 'Việc khóa nhịp giữa nhánh mặt và khoang miệng là nhiệm vụ của Face-Mouth Hook, còn Negative Contrast Loss phục vụ việc tách chuyển động chung và riêng lúc pretraining.',
+    },
+  ]}
+/>
+
+## Ghi nhớ
+
+<Callout type="key">
+
+- **InsTaG (CVPR 2025)** thay NeRF bằng **3D Gaussian Splatting** có motion field điều kiện theo âm thanh và biểu cảm, chuyển giao **Universal Motion Field** học trước trên nhiều người sang người mới chỉ với **5–10 giây** video.
+- **Negative Contrast Loss** (truncated dot product) ép chuyển động chung tập trung vào $\mathcal{U}$ thay vì phân tán vào các nhánh riêng.
+- **Motion Aligner** học riêng hai vai trò: offset $\Delta\boldsymbol{\mu}_A$ chỉnh *vị trí truy vấn* và scaler $\boldsymbol{\tau}_A$ chỉnh *biên độ dịch chuyển*.
+- **Face-Mouth Hook** gắn nhánh khoang miệng vào biên độ biến dạng của nhánh mặt, còn **Geometry Regularization** (scale-invariant depth + normal) ngăn bề mặt 3D vỡ khi ít góc quay.
+- Kết quả lab Obama (250 frame adapt, 727 frame test): **PSNR 33,63 dB**, **LPIPS 0,027**, **LMD 2,93** trên **10 546** Gaussian mặt và **858** Gaussian miệng.
+
+</Callout>
+
+## Nguồn tham khảo
+
+- Đọc phương pháp gốc: [InsTaG, CVPR 2025](https://openaccess.thecvf.com/content/CVPR2025/html/Li_InsTaG_Learning_Personalized_3D_Talking_Head_from_Few-Second_Video_CVPR_2025_paper.html).
+- Phần 2 giải thích hoạt cảnh từng bước và so sánh trực diện với SyncTalk: [InsTaG từng bước](/du-an/instag-tung-buoc/).
+- Nền tảng đồ họa điểm: [3D Gaussian Splatting](/kien-thuc/gaussian-splatting/) và hệ thống tiền nhiệm [SyncTalk](/du-an/synctalk/).
+- Excerpt ảnh, giọng nói và Gaussian PLY trong demo được công khai theo sự cho phép của chủ dataset; không đưa checkpoint đầy đủ lên trình duyệt.

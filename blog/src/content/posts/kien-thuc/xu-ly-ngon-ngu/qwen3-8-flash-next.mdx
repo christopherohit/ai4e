@@ -10,23 +10,45 @@ order: 8
 date: 2026-10-09
 ---
 
-import { Image } from 'astro:assets';
 import Diagram from '../../../../assets/figures/qwen3-8-flash-next-architecture.png';
-
 import Callout from '../../../../components/Callout.astro';
 import QwenPipeline from '../../../../components/QwenPipeline.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import Figure from '../../../../components/Figure.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-## Trực giác Senior: Không có một động cơ nào giỏi tất cả mọi việc trên context 1 triệu token
+<StoryHook
+  level="Chuyên sâu"
+  question="Vì sao bản thiết kế tiền thân của Qwen4 phải ghép tới 5 cơ chế khác nhau — GDN, QSA, MoE, Gated Residual và bảng N-gram 51B — chỉ để phục vụ một token qua ngữ cảnh 1 triệu chữ?"
+  takeaways={[
+    '<strong>Chuyên môn hóa theo trục rõ ràng:</strong> Lịch hybrid <code>12 × [3 GDN + 1 QSA]</code> giải quyết chiều dài chuỗi, <strong>Gated Residual</strong> mở rộng xa lộ 4 làn qua 48 layer, còn <strong>MoE 512 expert</strong> chỉ đánh thức 10+1 chuyên gia mỗi token.',
+    '<strong>180B lưu trữ nhưng chỉ ~6B tính toán:</strong> Checkpoint gộp 125B backbone + 51B bảng n-gram (prefetch từ host RAM) + 4B đầu MTP, ép FLOPs về cỡ mô hình 6B dù vẫn cần ~360 GB lưu trọng số ở 2 byte/tham số.',
+    '<strong>Đồng thiết kế kiến trúc &amp; phần cứng:</strong> Từ QSA đọc đúng 2.048 token/query (nhanh hơn dense 7,6× prefill ở 1M) đến optimizer lai <strong>Muon + AdamW</strong>, mọi mảnh ghép đều sinh ra cho quy mô production.'
+  ]}
+  analogy="Qwen3.8-Flash-Next không cố nhét cả nhà máy vào một cỗ máy duy nhất: nó dùng sổ tay 1,5 MB (GDN) để nhớ luồng truyện, kính lúp (QSA) để soi chi tiết xa, từ điển tra nhanh trên RAM (N-gram) và đội 512 chuyên gia (MoE) chỉ gọi đúng 11 người mỗi lượt."
+/>
 
-Nếu đọc một repository khổng lồ cả triệu dòng code, đầu óc một lập trình viên giỏi sẽ không bao giờ làm mọi việc bằng đúng một kỹ năng:
-1. **Nhớ ý tổng thể các file vừa lướt qua** → dùng sổ tay gọn nhẹ (**Gated DeltaNet** — trạng thái cố định 1,5 MB/lớp, đọc dài bao nhiêu cũng không tốn thêm RAM).
-2. **Tra lại chính xác chữ ký hàm ở dòng 412 đầu file** → dùng kính lúp chọn lọc (**Qwen Sparse Attention** — chỉ bốc 2.048 token đáng ngờ thay vì scan 1 triệu token).
-3. **Nhận phản xạ tức thì những cụm code hay gặp** (`return self.`, `if __name__`) → dùng bảng tra từ điển tốc độ cao (**N-gram embedding** nằm trên RAM).
-4. **Suy luận chuyên sâu** → gọi đúng **10 trong số 512 chuyên gia (MoE)** thay vì đánh thức cả mô hình 180B!
+## 1. Khi một động cơ đơn lẻ gãy gánh ở mốc 1 triệu token
 
-Đó là lý do **Qwen3.8-Flash-Next** ghép cả bốn mảnh đó lại theo nhịp `3 GDN + 1 QSA` lặp 12 lần (= 48 layer), kết nối qua xa lộ nhiều làn **Gated Residual** và tăng tốc sinh chữ với **MTP (Multi-Token Prediction)**.
+Hãy đặt mình vào vị trí kỹ sư thiết kế kiến trúc cho một coding agent cần đọc trọn vẹn cả một repository 1 triệu dòng code. Nếu bạn vẫn trung thành với Dense Transformer thuần, mọi thứ sẽ đồng loạt tắc nghẽn: KV cache nuốt sạch VRAM, độ phức tạp $O(L^2)$ làm prefill đứng hình, còn MLP dày đặc bắt toàn bộ hàng trăm tỷ tham số phải thức dậy chỉ để sinh một dấu chấm phẩy.
 
-Bài viết dựa trên [model card](https://huggingface.co/Qwen/Qwen3.8-Flash-Next), [config.json](https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/main/config.json) và [báo cáo kỹ thuật ngày 26/08/2026](https://github.com/QwenLM/Qwen3.8-Flash-Next/blob/main/tech_report.pdf), đối chiếu ngày 09/10/2026. Nhóm Qwen mô tả đây là bản xem trước kiến trúc dự kiến dùng cho Qwen4 (`Qwen4ExpForConditionalGeneration`).
+Nhìn cách một lập trình viên lão luyện đọc codebase khổng lồ, bạn sẽ thấy bộ não không bao giờ dùng chung một kỹ năng cho mọi việc. Ta lướt nhanh để giữ ý tổng thể bằng một cuốn sổ tay gọn nhẹ (**Gated DeltaNet**), soi kính lúp vào đúng chữ ký hàm ở dòng 412 khi cần (**Qwen Sparse Attention**), bật phản xạ tức thì với các cụm code quen thuộc như `return self.` (**N-gram embedding**), và chỉ gọi đúng nhóm chuyên gia phù hợp khi suy luận sâu (**Mixture of Experts**).
+
+Đó chính là triết lý đằng sau **Qwen3.8-Flash-Next** — bản xem trước kiến trúc dự kiến cho Qwen4 (`Qwen4ExpForConditionalGeneration`). Toàn bộ thông số trong bài được đối chiếu ngày 09/10/2026 từ [model card](https://huggingface.co/Qwen/Qwen3.8-Flash-Next), [config.json](https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/main/config.json) và [báo cáo kỹ thuật ngày 26/08/2026](https://github.com/QwenLM/Qwen3.8-Flash-Next/blob/main/tech_report.pdf).
+
+<MetricStrip
+  title="Hồ sơ kỹ thuật checkpoint Qwen3.8-Flash-Next"
+  source="Qwen3.8-Flash-Next Model Card, config.json & Technical Report (26/08/2026)"
+  items={[
+    { value: '~180B / 6B', label: 'Tổng công bố / Active', detail: '125B backbone + 51B n-gram + 4B MTP', accent: 'primary' },
+    { value: '36 + 12', label: 'Lịch 48 lớp Hybrid', detail: '12 nhóm × [3 GDN + 1 QSA], đều kèm MoE', accent: 'slate' },
+    { value: '262K → 1M', label: 'Độ dài ngữ cảnh', detail: '262.144 native, mở rộng tới 1.000.000 token', accent: 'sage' },
+    { value: '7,6× / 4,9×', label: 'Tăng tốc kernel QSA (1M)', detail: 'Prefill / decode so với dense attention', accent: 'sage' },
+  ]}
+/>
 
 <Callout type="note">
 
@@ -34,45 +56,53 @@ Hoạt cảnh phía trên **không chạy trọng số Qwen**. Lịch layer, th�
 
 </Callout>
 
-### Đọc nhanh: sáu ý của bài
+### Bản đồ nhanh: Sáu mảnh ghép tạo nên toàn bộ hệ thống
 
-| Ý | Một câu | Chương hoạt cảnh |
+| Ý | Một câu tóm tắt | Chương hoạt cảnh |
 | --- | --- | --- |
-| Lịch layer | 48 layer = 12 lần [3 GDN + 1 QSA], layer nào cũng có MoE | **48 layer** |
-| Tham số | lưu ~180B (backbone 125B + n-gram 51B + MTP 4B), mỗi token tính ~6B | **Tham số** |
-| Ngữ cảnh dài | GDN giữ trạng thái cố định 1,5 MB/layer; QSA chỉ đọc 2 048 token/query | **Ngữ cảnh dài** |
-| MoE | router chọn 10 trong 512 expert, cộng 1 shared expert | **MoE routing** |
-| Gated Residual | residual stream là 4 nhánh: đọc bằng cổng theo kênh, ghi bằng hệ số theo nhánh | **Gated Residual** |
-| Quanh backbone | bảng n-gram 51B ở bộ nhớ host, MTP đề xuất token nháp | **N-gram & MTP** |
+| Lịch layer | 48 layer = 12 lần `[3 GDN + 1 QSA]`, layer nào cũng có MoE | **48 layer** |
+| Tham số | Lưu ~180B (backbone 125B + n-gram 51B + MTP 4B), mỗi token tính ~6B | **Tham số** |
+| Ngữ cảnh dài | GDN giữ trạng thái cố định 1,5 MB/layer; QSA chỉ đọc 2.048 token/query | **Ngữ cảnh dài** |
+| MoE | Router chọn 10 trong 512 expert, cộng 1 shared expert | **MoE routing** |
+| Gated Residual | Residual stream 4 nhánh: đọc bằng cổng theo kênh, ghi bằng hệ số theo nhánh | **Gated Residual** |
+| Quanh backbone | Bảng n-gram 51B ở bộ nhớ host, MTP đề xuất token nháp | **N-gram & MTP** |
 
-## Bản đồ kiến trúc: Theo một token từ đầu vào đến đầu ra
+## 2. Bản đồ kiến trúc: Theo chân một token qua 48 tầng
 
-<figure class="article-diagram">
-  <a href={Diagram.src} target="_blank" rel="noopener" aria-label="Mở sơ đồ ở kích thước đầy đủ">
-    <Image src={Diagram} alt="Kiến trúc Qwen3.8-Flash-Next gồm GDN/QSA, MoE, gated residual, n-gram embedding và MTP." widths={[640, 960, 1400]} sizes="(min-width: 1024px) 900px, 100vw" loading="lazy" />
-  </a>
-  <figcaption>Hình 1 từ <a href="https://github.com/QwenLM/Qwen3.8-Flash-Next/blob/main/tech_report.pdf">báo cáo kỹ thuật của Qwen Team</a>. Nhấp hình để xem đầy đủ.</figcaption>
-</figure>
+Trước khi mổ xẻ từng bánh răng, hãy đứng từ trên cao nhìn toàn bộ hành trình của một token trong sơ đồ chính thức của đội ngũ Qwen.
 
+<Figure
+  src={Diagram}
+  label="HÌNH 01 · BẢN ĐỒ KIẾN TRÚC TỔNG THỂ QWEN3.8-FLASH-NEXT"
+  alt="Sơ đồ tổng thể Qwen3.8-Flash-Next: Input Tokens đi qua Vocabulary Embedding và N-gram Embedding Layer tại Layer 2, vào stack 48 layer lặp 12 lần nhóm 3 GDN Layer và 1 QSA Layer. Mỗi sublayer dùng GR Read đọc từ 4 nhánh Expanded Residual, chạy GDN/QSA hoặc MoE, rồi GR Write ghi lại. Đỉnh stack là GR Read cuối ra Prediction Head và MTP Modules."
+  caption="Trục trái hiển thị chuỗi 48 layer lặp đều nhịp 3× GDN + 1× QSA. Khung phóng to bên phải hé lộ cấu trúc thật của mỗi layer: mọi sublayer (token mixer và MoE) đều giao tiếp qua xa lộ 4 nhánh Expanded Residual thông qua cặp cổng GR Read và GR Write; riêng bảng N-gram 51B chỉ bơm vào tại Layer 2."
+  credit="Hình 1, Báo cáo kỹ thuật Qwen3.8-Flash-Next (Qwen Team)"
+/>
 
-Luồng văn bản bắt đầu bằng tokenizer: văn bản được biến thành token ID, mỗi ID tra một vector embedding. Nếu có ảnh hoặc video, nhánh thị giác tạo các đặc trưng tương thích với chiều rộng của decoder. Backbone xử lý chuỗi đa phương thức và cuối cùng tạo phân phối cho token văn bản tiếp theo.
+Luồng văn bản bắt đầu bằng tokenizer đổi chữ thành token ID rồi tra vector embedding. Nếu đầu vào có ảnh hoặc video, nhánh thị giác chuyển các patch pixel thành đặc trưng đồng chiều với decoder, sau đó cả chuỗi đa phương thức cùng chảy qua backbone hybrid để dự đoán token kế tiếp.
 
 <QwenPipeline />
 
-GDN là **[Gated DeltaNet](/kien-thuc/gated-delta-net/)**; QSA là **Qwen Sparse Attention**, một biến thể của **[Sparse Attention](/kien-thuc/sparse-attention/)**; GR là **Gated Residual**; MoE là **Mixture of Experts**; MTP là **Multi-Token Prediction**. Trong sơ đồ, một layer gồm hai sublayer: token mixer và MoE. Vì vậy 48 layer chứa 48 token mixer và 48 MoE, không phải 48 phép xử lý đơn lẻ.
+Trong toàn bộ sơ đồ, hãy tách bạch 5 viết tắt chủ chốt: **GDN** là [Gated DeltaNet](/kien-thuc/gated-delta-net/), **QSA** là Qwen Sparse Attention (một biến thể [Sparse Attention](/kien-thuc/sparse-attention/)), **GR** là Gated Residual, **MoE** là Mixture of Experts và **MTP** là Multi-Token Prediction. Lưu ý rằng mỗi layer gồm **hai sublayer** nối tiếp nhau (token mixer rồi đến MoE), tức 48 layer chứa 48 token mixer và 48 khối MoE.
 
-| Thành phần | Cấu hình checkpoint | Ý nghĩa |
+| Thành phần | Cấu hình checkpoint | Ý nghĩa kiến trúc |
 | --- | --- | --- |
-| Backbone ngôn ngữ | 125B, khoảng 6B active/token | Nhiều trọng số tồn tại nhưng chỉ một phần tham gia tính cho mỗi token |
-| N-gram / MTP | Thêm 51B / 4B tham số | Được công bố riêng ngoài backbone 125B |
-| Hidden size | 2560 | Chiều vector mà mỗi sublayer xử lý |
+| Backbone ngôn ngữ | 125B, khoảng 6B active/token | Phần lớn trọng số ngủ yên trên mỗi bước sinh chữ |
+| N-gram / MTP | Thêm 51B / 4B tham số | Công bố riêng ngoài backbone 125B |
+| Hidden size | 2560 | Chiều vector mà mỗi sublayer nhận và trả về |
 | Lịch 48 layer | 36 GDN + 12 QSA | Ba GDN rồi một QSA, lặp 12 lần |
 | Residual stream | 4 nhánh, rank 320 | Mỗi token mang 4 vector 2560 chiều giữa các sublayer |
 | Vocabulary | 248.320, đã padding | Kích thước bảng embedding và đầu logit |
-| MoE mỗi layer | 512 routed expert; chọn 10, thêm 1 shared | Expert intermediate size 640 |
-| Context native | 262.144 token | Model card nêu có thể mở rộng tới 1.000.000 |
+| MoE mỗi layer | 512 routed expert; chọn 10 + 1 shared | Expert intermediate size 640 |
+| Context native | 262.144 token | Model card nêu mở rộng tới 1.000.000 |
 
-**6B active là thông số về lượng tính toán, không phải dung lượng model.** Expert chưa được chọn vẫn có trọng số cần lưu hoặc chuyển từ nơi khác tới. Chỉ cộng các phần công bố riêng đã được khoảng 180B tham số; đây không phải phép kiểm kê đầy đủ mọi tensor của model đa phương thức. Ở 2 byte/tham số, 180B tương ứng khoảng 360 GB trọng số trước KV cache, trạng thái GDN, activation và overhead. Quantization/offloading thay đổi yêu cầu bộ nhớ nhưng không biến checkpoint thành model 6B.
+<Callout type="warstory" title="Chuyện thực chiến: Bẫy '6B active' khi tính dung lượng GPU để deploy">
+
+Nhiều đội kỹ thuật thấy chữ *"6B active"* liền hí hửng chuẩn bị một card 24 GB để chạy Qwen3.8-Flash-Next — và ăn ngay lỗi `CUDA Out of Memory` trong tích tắc! **6B active chỉ là con số về FLOPs tính toán, tuyệt đối không phải kích thước bộ nhớ.**
+
+Chỉ cộng các phần công bố riêng (125B + 51B + 4B) đã thành khoảng **180B tham số** (chưa kiểm kê trọn vẹn mọi tensor thị giác). Ở chuẩn 2 byte/tham số (BF16), bạn cần khoảng **360 GB** chỉ để chứa trọng số — chưa tính KV cache, trạng thái GDN, activation và overhead. Quantization hay CPU offloading chỉ đổi cách đặt trọng số chứ không biến checkpoint 180B thành model 6B.
+
+</Callout>
 
 <Callout type="try">
 
@@ -80,155 +110,122 @@ Chương **48 layer** cho một token đi qua lưới 48 layer (xanh: GDN, hồn
 
 </Callout>
 
-## Token embedding và n-gram embedding: Hai phép tra cứu khác nhau
+## 3. Token Embedding & Bảng N-gram 51B: Tra từ điển ngay trên Host RAM
 
-### Token embedding: Một ID, một vector
+Ở tầng cửa ngõ, token embedding chuẩn ánh xạ mỗi ID $x_t$ sang một vector $E[x_t] \in \mathbb{R}^{2560}$. Vocabulary đã padding là **248.320** (không phải số từ tiếng Việt hay giới hạn độ dài prompt), và config đặt `tie_word_embeddings: false` để tách biệt bảng embedding đầu vào khỏi ma trận output head.
 
-Token embedding thông thường ánh xạ $x_t$ thành $E[x_t]\in\mathbb{R}^{2560}$. Token có thể là mảnh từ, dấu câu hoặc một phần mã nguồn. Vocabulary đã padding 248.320 không có nghĩa có đúng từng ấy từ tiếng Việt, cũng không phải số token tối đa của prompt. Config đặt `tie_word_embeddings: false`: bảng đầu vào và trọng số đầu ra không được buộc dùng chung.
+Nhưng đứng một mình, chữ `bank` vừa có thể là ngân hàng vừa có thể là bờ sông. Vì vậy Qwen3.8 bổ sung một **bảng tra N-gram 51B tham số** tại riêng **layer 2** (`ple_layer_ids=[2]`), đọc đồng thời bigram $(x_{t-1}, x_t)$ và trigram $(x_{t-2}, x_{t-1}, x_t)$ — tức **cụm token** liên tiếp chứ không nhất thiết là cụm từ trọn vẹn.
 
-### N-gram embedding: Tra theo cụm token gần nhất
+Config công bố `ngram_size=3`, `heads_per_ngram=8`, `ngram_vocab_size_base=20000000` và `ple_embed_dim=2560` (20 triệu là không gian bảng băm tra cứu, không phải số từ của tokenizer). Thiết kế đặt nó ở **layer 2** ẩn chứa một nước cờ hệ thống cực kỳ tinh tế: vì địa chỉ tra cứu chỉ phụ thuộc các token ID đã biết sẵn ngay từ đầu, hệ thống có thể để trọn 51B tham số này trên **bộ nhớ host (CPU RAM)** và **prefetch bất đồng bộ** qua PCIe trong lúc GPU đang bận tính layer 0 và layer 1!
 
-Một token như `bank` có thể xuất hiện trong nhiều ngữ cảnh. N-gram lookup bổ sung biểu diễn phụ thuộc cụm token ngay trước nó. Tại vị trí $t$, bigram là $(x_{t-1},x_t)$ và trigram là $(x_{t-2},x_{t-1},x_t)$; đây là **cụm token, không nhất thiết là cụm từ**.
+Tuy nhiên, đừng nhầm bảng N-gram này với RAG: nó là bảng vector học sẵn lúc pretraining, không lưu tài liệu trích dẫn và không thay thế được attention cho ngữ cảnh xa. Khả năng chồng lấp truyền dữ liệu thực tế vẫn phụ thuộc inference engine, băng thông và batching; hơn nữa ablation trong báo cáo cho thấy mở rộng vocab n-gram có thể làm giảm loss mà điểm benchmark đã bão hòa.
 
-Có thể viết sơ đồ khái niệm như sau:
+## 4. Động cơ ngữ cảnh dài: 3 lớp GDN nối tiếp 1 lớp QSA
 
-$$
-u_t=\operatorname{Lookup}_{2}(x_{t-1},x_t)
-\mathbin{\Vert}\operatorname{Lookup}_{3}(x_{t-2},x_{t-1},x_t).
-$$
+Điểm đắt giá nhất của Qwen3.8-Flash-Next nằm ở cặp bài trùng token mixer theo tỷ lệ **3 : 1**. Ba lớp đầu dùng **Gated DeltaNet** để nén luồng thông tin với bộ nhớ cố định; cứ đến lớp thứ tư, **Qwen Sparse Attention** lại xuất hiện để truy xuất chính xác những token then chốt nằm tít phía đầu chuỗi.
 
-$\Vert$ chỉ việc ghép các phần tra cứu trong biểu diễn khái niệm, không khẳng định đây là toàn bộ forward code. Config công bố `ngram_size=3`, `heads_per_ngram=8`, `ngram_vocab_size_base=20000000`, `ple_embed_dim=2560` và `ple_layer_ids=[2]`. Model card mô tả bigram/trigram tại layer 2. Con số 20 triệu là cấu hình không gian tra cứu, không phải 20 triệu từ trong tokenizer hay toàn bộ mọi tổ hợp của vocabulary.
+### Gated DeltaNet: Trạng thái 1,5 MB tự sửa lỗi
+Dense causal [attention](/kien-thuc/transformer-explainer/) buộc prefill tốn $O(L^2)$ và decode phải quét lại một KV cache phình mãi. GDN thay toàn bộ cache đó bằng một **ma trận trạng thái cố định 1,5 MB/lớp** cho mỗi head: đầu vào sau GR read đi qua phép chiếu Q/K/V, **depthwise convolution nhân quả ngắn (kernel 4)** và SiLU; Q và K được L2-normalize để ổn định biên độ.
 
-Bảng tra có **51B tham số bổ sung**, nhưng mỗi token chỉ đọc một số hàng. Địa chỉ tra cứu được xác định từ token ID nên hệ thống có thể biết trước dữ liệu cần lấy, giữ bảng ở bộ nhớ host và prefetch bất đồng bộ trong lúc layer đầu đang tính. Đó là lý do layer 2 có ích về triển khai. Khả năng chồng lấp truyền dữ liệu còn phụ thuộc engine, băng thông và batching.
+Mỗi lớp GDN có **16 head Q/K** và **48 head V**, chiều key và value đều là **128** (tách biệt hoàn toàn với 24 query head của QSA). Trạng thái cập nhật theo sai số delta có cổng quên $\alpha_t$ và cổng ghi $\beta_t$, rồi đi qua **zero-centered RMSNorm** (tham số hóa gain dạng $1+w$, không trừ trung bình như LayerNorm) và **sigmoid output gate** bị chặn trong $(0,1)$. Khi huấn luyện, recurrence tuyến tính này được chia khối (chunkwise) để tận dụng tối đa tensor core GPU.
 
-Bảng này được học khi train; nó không phải một kho tài liệu có đoạn văn và nguồn trích dẫn như RAG. Nó cũng không thay thế bộ nhớ ngữ cảnh xa của attention. Kết quả ablation trong báo cáo cho thấy tăng vocabulary n-gram có thể giảm loss mà điểm tác vụ đã bão hòa: thêm tham số chưa tự động bảo đảm thêm năng lực.
+### Qwen Sparse Attention: Kính lúp chọn micro-block 4 token
+Ba lớp GDN giúp đi nhanh, nhưng trạng thái nén hữu hạn có thể làm mờ một chi tiết chính xác ở xa. Lớp QSA thứ tư bù lại bằng hai hệ thống Q/K độc lập: một **lightweight indexer** tìm vùng đáng đọc và một **core attention** chỉ tính trên các token được chọn.
 
-## Gated DeltaNet: Nén lịch sử thành trạng thái có thể cập nhật
-
-### Vì sao dùng trạng thái thay vì đọc lại mọi token?
-
-Dense causal [attention](/kien-thuc/transformer-explainer/) cho vị trí $t$ truy xuất trực tiếp các token từ đầu đến $t$. Với chuỗi dài $L$, số cặp query–key ở prefill tăng theo $O(L^2)$. Khi decode, mỗi token mới vẫn phải đọc một KV cache dài dần.
-
-GDN duy trì **ma trận trạng thái cố định theo độ dài chuỗi** cho mỗi head. Mỗi token cập nhật trạng thái rồi đọc từ đó. Nó giống một bảng liên kết key–value liên tục, nơi thông tin cũ có thể bị suy giảm và thông tin mới sửa lại liên kết đã có. Kích thước trạng thái không tăng theo $L$, nhưng trạng thái hữu hạn không thể giữ nguyên mọi chi tiết lịch sử như KV cache.
-
-### Các component trong một GDN sublayer
-
-Đầu vào $x_t$ đã được GR read chuẩn hóa và phối trộn. Ba phép chiếu tuyến tính tạo Q, K và V. Chúng đi qua **depthwise convolution nhân quả ngắn**, kích thước kernel 4 trong config, rồi SiLU. Q và K được L2-normalize; V giữ biểu diễn giá trị. Convolution thêm ngữ cảnh cục bộ trước khi thông tin được nén vào trạng thái.
-
-GDN có 16 head Q/K và 48 head V; chiều key và value đều là 128. Không nên đồng nhất các head này với 24 query head của QSA. Phép chia head cho phép nhiều kênh lưu thông tin trong trạng thái với cùng nhóm Q/K.
-
-Theo quy ước của báo cáo, $S_t\in\mathbb{R}^{d_k\times d_v}$, $q_t,k_t\in\mathbb{R}^{d_k}$ và $v_t\in\mathbb{R}^{d_v}$:
-
-$$
-\widetilde S_{t-1}=\alpha_t S_{t-1},\qquad
-e_t=v_t-\widetilde S_{t-1}^{\top}k_t,
-$$
-
-$$
-S_t=\widetilde S_{t-1}+\beta_t k_t e_t^{\top},\qquad
-y_t=S_t^{\top}q_t.
-$$
-
-Ở đây $\alpha_t\in(0,1)$ là **decay gate**: quyết định giữ bao nhiêu trạng thái cũ. $\beta_t\in(0,1)$ là **write gate**: quyết định sửa liên kết hiện tại mạnh đến đâu. $\widetilde S^{\top}k_t$ là giá trị bộ nhớ đang dự đoán cho key ấy; $e_t$ là sai số so với value mới. GDN ghi phần sai số, thay vì cộng value mới vô điều kiện. Nếu cùng key lặp lại, phép cập nhật có thể sửa liên kết cũ.
-
-Ví dụ thu nhỏ một ô trạng thái: $S_{t-1}=0{,}8$, $k_t=1$, $v_t=0{,}2$, $\alpha_t=0{,}9$, $\beta_t=0{,}5$. Sau decay ta có $0{,}72$; sai số là $-0{,}52$; trạng thái mới là $0{,}46$. Ghi thông tin mới có thể **giảm** giá trị cũ. [Lab Gated DeltaNet](/kien-thuc/gated-delta-net/#cong-cu) chạy đúng phép cập nhật này trên một ma trận 4×4; model thật dùng nhiều head và gate phụ thuộc dữ liệu.
-
-### Output gate và normalization
-
-Sau khi đọc bộ nhớ, GDN dùng zero-centered RMSNorm, nhân một sigmoid output gate rồi chiếu về hidden size:
-
-$$
-o_t=W_o\left[\sigma(W_zx_t)\odot\operatorname{RMSNorm}(y_t)\right].
-$$
-
-$\odot$ là nhân theo từng phần tử. **Output gate khác decay gate và write gate**: nó điều chỉnh lượng thông tin được gửi ra sublayer, không trực tiếp quyết định cập nhật trạng thái. Qwen dùng sigmoid bị chặn trong khoảng $(0,1)$ cho output gate. Zero-centered RMSNorm thường tham số hóa gain quanh 1 thông qua $1+w$; “zero-centered” không có nghĩa trừ trung bình đầu vào như LayerNorm.
-
-Tính theo chiều dài chuỗi với kích thước head cố định, recurrence có chi phí tuyến tính. Kernel huấn luyện có thể xử lý theo chunk để tận dụng GPU, dù mô tả toán học được viết tuần tự. Ba layer GDN liên tiếp xử lý thông tin hiệu quả; layer QSA kế tiếp bổ sung khả năng tìm lại token cụ thể mà bộ nhớ nén khó giữ nguyên.
-
-## Qwen Sparse Attention: Chọn micro-block rồi mới đọc token
-
-### Hai hệ thống Q/K có hai nhiệm vụ
-
-QSA gồm **lightweight indexer** và **core attention**. Indexer tìm các vùng ngữ cảnh đáng đọc; core attention tính đầu ra thực tế trên các token được giữ. Q/K của indexer có trọng số và kích thước riêng, không phải Q/K của core được lấy dùng lại.
-
-| Nhánh | Query head | Key/value head | Head dimension | RoPE dimension |
+| Nhánh QSA | Query head | Key/Value head | Head dimension | RoPE dimension |
 | --- | --- | --- | --- | --- |
-| Indexer, MQA | 4 | 1 key head dùng chung | 128 | 64 |
-| Core, GQA | 24 | 2 KV head | 256 | 64 |
+| Indexer (MQA) | 4 | 1 key head dùng chung | 128 | 64 (50% head) |
+| Core (GQA) | 24 | 2 KV head (12 Q / 1 KV) | 256 | 64 (25% head) |
 
-Trong core, 12 query head dùng chung một KV head; chia sẻ K/V giảm bộ nhớ cache so với mỗi query head giữ K/V riêng. Partial RoPE chỉ xoay 64 chiều: 25% head core và 50% head indexer. RoPE đưa vị trí vào phép so khớp, còn những chiều khác giữ biểu diễn không xoay.
+Quy trình của QSA gói gọn trong ba bước mạch lạc:
+1. **Nén key thành micro-block 4 token ($r=4$):** Indexer average-pool từng nhóm 4 token không chồng lấn **trước khi gắn RoPE** (tránh trộn lẫn các vector mang pha vị trí khác nhau), RMS-normalize rồi xoay RoPE theo vị trí bắt đầu block $p_b = 4b$. Query tại $i$ chỉ chấm các block hoàn chỉnh ($p_b + r - 1 \le i$).
+2. **Chấm điểm & chọn top-k block:** Tổng độ tương đồng sau ReLU qua 4 head indexer lọc ra tối đa **512 complete block**, tương ứng ngân sách **$K = 2.048$ token** (nếu prefix ngắn hơn thì giữ hết).
+3. **Mở block về token & chạy Core Attention:** Mở 512 block ra token gốc và luôn cộng thêm phần đuôi chưa đủ một block (tối đa 3 token dư), sau đó chạy softmax attention chuẩn và nhân sigmoid output gate.
 
-### Bước 1: Nén key thành micro-block 4 token
+Cần nhớ kỹ hai điều để không hiểu nhầm QSA:
+- **Điểm indexer không phải trọng số attention:** Indexer chỉ chọn vùng đáng đọc; core softmax mới quyết định tỷ trọng trộn value.
+- **QSA giảm FLOPs chứ không làm KV cache biến mất:** Prefill indexing vẫn còn phần $O(L^2/4)$ (dù nhẹ hơn rất nhiều nhờ head nhỏ), core attention là $O(LK)$, và toàn bộ KV cache lịch sử vẫn phải nằm đó phòng khi query tương lai chọn lại token cũ. Con số nhanh hơn **7,6× prefill** và **4,9× decode** tại 1M là **số đo kernel** trong thiết lập thử nghiệm, không phải tốc độ cam kết cho toàn mô hình.
 
-Indexer chiếu hidden states thành key rồi average-pool từng nhóm 4 token không chồng lấn. Key đã nén được RMS-normalize và áp dụng RoPE theo **vị trí bắt đầu block**. Average pooling thực hiện **trước RoPE**, tránh trung bình các vector đã bị xoay với những pha vị trí khác nhau.
+Khi huấn luyện, QSA được đưa vào ở giai đoạn continued pretraining tại context 256K: đầu tiên distill phân phối attention dense sang indexer (dùng **max-pool** trên phân phối teacher để không đánh rơi token nổi bật, khác với average-pool ở key indexer) trong **1.000 bước warm-up**, rồi chạy **8.000 bước sparse training**. Trong `config.json`, các vị trí mang tên `full_attention` thực chất chạy mixer QSA theo báo cáo kỹ thuật.
 
-Với $r=4$, block $b$ bắt đầu ở $p_b=4b$. Một query tại $i$ chỉ chấm điểm block đã xuất hiện đầy đủ: $p_b+r-1\le i$. Như vậy bộ chọn không nhìn token tương lai.
+<MathFold
+  title="Bộ phương trình đầy đủ: N-gram, GDN, QSA, MoE & Gated Residual"
+  hint="Mở để đối chiếu công thức hình thức của cả 5 khối toán học trong Qwen3.8-Flash-Next"
+>
 
-### Bước 2: Indexer chấm điểm và chọn top-k block
-
-Điểm block là tổng similarity qua 4 query head sau ReLU:
-
-$$
-I_{ib}=\sum_{h=1}^{4}\operatorname{ReLU}
-\left(\langle q_{ih}^{\mathrm{idx}},\bar k_b^{\mathrm{idx}}\rangle\right).
-$$
-
-Những block chưa hoàn chỉnh không được đưa vào tập này. Checkpoint dùng budget $K=2048$ token và compression ratio $r=4$, tương ứng tối đa **512 complete block**. Nếu prefix ngắn, số block có thể ít hơn 512.
-
-### Bước 3: Mở block về token và thực hiện attention
-
-Các block được chọn mở lại thành chỉ số token gốc. Phần đuôi chưa đủ một block luôn được giữ: với block 4, có thể thêm tối đa 3 token ngoài budget 2048 complete-block token. Đừng hiểu 2048 là độ dài context hay giới hạn cứng của toàn bộ tập token core đọc.
-
-Core vẫn dùng softmax attention trên tập $\mathcal S_i$ được chọn:
+**1. N-gram lookup khái niệm (Layer 2):**
 
 $$
-a_{ij}=\frac{\exp(q_i^{\top}k_j/\sqrt{d_h})}
-{\sum_{u\in\mathcal S_i}\exp(q_i^{\top}k_u/\sqrt{d_h})},
-\qquad y_i=\sum_{j\in\mathcal S_i}a_{ij}v_j.
+u_t = \operatorname{Lookup}_{2}(x_{t-1}, x_t)
+\mathbin{\Vert} \operatorname{Lookup}_{3}(x_{t-2}, x_{t-1}, x_t)
 $$
 
-Công thức mô tả một core head, lược bỏ phép chuẩn hóa Q/K và chiếu. Sau core, sigmoid output gate điều chỉnh đầu ra trước phép chiếu tuyến tính. Điểm indexer dùng để **chọn vùng**; trọng số $a_{ij}$ dùng để **trộn value**. Chúng không phải cùng một đại lượng.
+**2. Gated DeltaNet & Output Gate:** Với $S_t \in \mathbb{R}^{d_k \times d_v}$, $q_t, k_t \in \mathbb{R}^{d_k}$, $v_t \in \mathbb{R}^{d_v}$ và $\alpha_t, \beta_t \in (0, 1)$:
+
+$$
+\widetilde S_{t-1} = \alpha_t S_{t-1}, \qquad
+e_t = v_t - \widetilde S_{t-1}^{\top} k_t, \qquad
+S_t = \widetilde S_{t-1} + \beta_t k_t e_t^{\top}, \qquad
+y_t = S_t^{\top} q_t
+$$
+
+$$
+o_t = W_o \left[\sigma(W_z x_t) \odot \operatorname{RMSNorm}(y_t)\right]
+$$
+
+*(Ví dụ 1 chiều: $S_{t-1} = 0{,}8$, $k_t = 1$, $v_t = 0{,}2$, $\alpha_t = 0{,}9$, $\beta_t = 0{,}5 \implies$ sau decay còn $0{,}72$, sai số $-0{,}52$, trạng thái mới là $0{,}46$ — xem trực quan trên ma trận 4×4 ở [Lab Gated DeltaNet](/kien-thuc/gated-delta-net/#cong-cu).)*
+
+**3. Qwen Sparse Attention (Indexer & Sparse Core):**
+
+$$
+I_{ib} = \sum_{h=1}^{4} \operatorname{ReLU}\left(\langle q_{ih}^{\mathrm{idx}}, \bar k_b^{\mathrm{idx}}\rangle\right),
+\qquad
+a_{ij} = \frac{\exp(q_i^{\top} k_j / \sqrt{d_h})}{\sum_{u \in \mathcal{S}_i} \exp(q_i^{\top} k_u / \sqrt{d_h})},
+\qquad
+y_i = \sum_{j \in \mathcal{S}_i} a_{ij} v_j
+$$
+
+**4. Mixture of Experts (10 routed + 1 shared):**
+
+$$
+\operatorname{MoE}(x) = \sum_{e \in \operatorname{Top10}(r(x))} p_e(x)\operatorname{Expert}_e(x) + \operatorname{Shared}(x),
+\qquad
+\operatorname{Expert}(x) = W_{\mathrm{down}}\left[\operatorname{SiLU}(W_{\mathrm{gate}} x) \odot W_{\mathrm{up}} x\right]
+$$
+
+**5. Gated Residual (4 nhánh $R_1, \dots, R_4 \in \mathbb{R}^{2560}$, rank 320):**
+
+$$
+\widehat R_i = \operatorname{RMSNorm}_i(R_i), \qquad
+x = \frac{1}{4}\sum_{i=1}^{4} G_i \odot \widehat R_i \quad \big(G_i \in (0, 1)^{2560}\big)
+$$
+
+$$
+s = 2\sigma\left(\tfrac{1}{4} W_w \operatorname{vec}(\widehat R)\right) \in (0, 2)^4, \qquad
+R'_i = R_i + s_i F(x)
+$$
+
+</MathFold>
 
 <Callout type="try">
 
-Chương **Ngữ cảnh dài** ở lab phía trên: kéo **Độ dài ngữ cảnh** từ 8K tới 1M. KV cache của hybrid vẫn tăng (QSA phải giữ mọi token để có thể chọn), nhưng số token mỗi query đọc dừng ở ~2 048. Ba bước của QSA trên ví dụ nhỏ và độ phủ đo trên attention thật nằm ở [bài Sparse Attention](/kien-thuc/sparse-attention/).
+Chương **Ngữ cảnh dài** ở lab phía trên: kéo **Độ dài ngữ cảnh** từ 8K tới 1M. KV cache của hybrid vẫn tăng (QSA phải giữ mọi token để có thể chọn), nhưng số token mỗi query đọc dừng ở ~2.048. Ba bước của QSA trên ví dụ nhỏ và độ phủ đo trên attention thật nằm ở [bài Sparse Attention](/kien-thuc/sparse-attention/).
 
 </Callout>
 
-### QSA giảm chi phí ở đâu?
+## 5. Mixture of Experts & Gated Residual: Chuyên gia thưa trên xa lộ 4 làn
 
-Indexer phải so query với khoảng $L/4$ key block, nên prefill indexing vẫn có thành phần **$O(L^2/4)$**. Core attention tính trên khoảng $K$ token mỗi query, chi phí theo $O(LK)$ khi budget cố định. Khi decode, indexer vẫn cần chấm điểm lịch sử đã nén và core đọc các token được chọn. **Toàn bộ QSA không trở thành recurrence có trạng thái cố định**, cũng không thể kết luận cache chỉ còn 2048 token: token cũ có thể được chọn ở bước tương lai.
+Nếu GDN và QSA trao đổi thông tin dọc theo **vị trí token**, thì hai khối còn lại của backbone lo việc xử lý đặc trưng và dẫn truyền qua **chiều sâu 48 tầng**.
 
-Báo cáo nêu kernel QSA tại context 1M nhanh hơn dense attention 7,6 lần ở prefill và 4,9 lần ở decode trong thiết lập thử nghiệm. Đây là **số đo kernel**, không phải cam kết tốc độ toàn model, mọi GPU hay toàn bộ một tác vụ agent. MoE, truyền trọng số, batch size và framework còn quyết định latency.
+### MoE 512 chuyên gia: Tham số thật sự nằm ở đâu?
+Sau mỗi token mixer là một lớp MoE thay cho MLP dày đặc. Router chấm điểm **512 routed experts** (mỗi expert có intermediate size 640 và trả về 2560 chiều), đánh thức đúng **10 expert cao điểm nhất** rồi cộng cùng **1 shared expert** luôn chạy (shared expert nằm ngoài top-10).
 
-QSA được đưa vào continued pretraining ở context 256K: trước hết distill phân phối attention dense sang indexer, rồi train backbone thích nghi với mask sparse. Teacher distribution được **max-pool** theo block để bảo toàn tín hiệu token nổi bật; việc này khác average-pool key khi xây indexer. Báo cáo mô tả 1.000 bước warm-up riêng indexer, sau đó 8.000 bước sparse training. Các vị trí tên `full_attention` trong config của checkpoint là vị trí mixer QSA theo báo cáo, không nên diễn giải rằng checkpoint phát hành vẫn chạy dense attention ở đó.
+Hãy làm một phép nhân nhanh để thấy nơi 125B backbone thực sự cư trú:
+- Mỗi expert tốn $3 \times 2560 \times 640 \approx \mathbf{4{,}92\text{ triệu}}$ tham số.
+- Nhân với 512 expert × 48 layer ra ngay **120,8 tỷ tham số** — gần như toàn bộ backbone 125B nằm ở đây!
+- Nhưng mỗi token chỉ chạy đúng **11 expert mỗi layer** (10 routed + 1 shared): $48 \times 11 \times 4{,}92\text{M} \approx \mathbf{2{,}6\text{ tỷ}}$; cộng thêm GDN, QSA, router và embedding mới thành khoảng **6B active**.
 
-## Mixture of Experts: Chọn mạng feed-forward theo token
-
-Sau token mixer, mỗi layer dùng MoE thay MLP dense. Attention/GDN trao đổi thông tin qua **các vị trí token**; MoE biến đổi **đặc trưng của một token** qua các mạng expert.
-
-Router nhận biểu diễn token và chấm điểm 512 routed expert. Mỗi token chọn 10 expert và kết hợp đầu ra của chúng với một shared expert. Có thể mô tả khái niệm:
-
-$$
-\operatorname{MoE}(x)=\sum_{e\in\operatorname{Top10}(r(x))}
-p_e(x)\operatorname{Expert}_e(x)+\operatorname{Shared}(x).
-$$
-
-Biểu thức lược bỏ chi tiết gate/chuẩn hóa của từng implementation. Dạng feed-forward gated thường dùng với activation SiLU trong config là:
-
-$$
-\operatorname{Expert}(x)=W_{\mathrm{down}}
-\left[\operatorname{SiLU}(W_{\mathrm{gate}}x)
-\odot W_{\mathrm{up}}x\right].
-$$
-
-Các expert có intermediate size 640 và trả vector 2560 chiều. **Shared expert không nằm trong 10 expert top-k**. Nó cung cấp nhánh xử lý dùng chung, bên cạnh các nhánh được router chọn.
-
-Expert không nhất thiết có nhãn sẵn “toán”, “code”, “tiếng Việt”. Sự chuyên biệt được học; một token có thể gọi nhiều expert và một expert có thể xử lý nhiều loại dữ liệu. Để train hiệu quả, router cần tránh dồn hầu hết token vào vài expert; config có `router_aux_loss_coef=0.001`. Triển khai nhiều GPU còn chịu chi phí chuyển token đến thiết bị giữ expert và gom kết quả.
-
-### Tham số nằm ở đâu?
-
-Một expert có $3 \times 2560 \times 640 \approx 4{,}92$ triệu tham số. 512 expert × 48 layer ≈ **120,8 tỷ**: gần như toàn bộ backbone 125B là expert. Mỗi token chạy 11 expert mỗi layer (10 được chọn + 1 shared): 48 × 11 × 4,92M ≈ **2,6 tỷ**; cộng GDN, QSA, router, embedding mới thành khoảng 6B kích hoạt. Vì vậy MoE cho “mô hình 125B với chi phí tính của mô hình 6B”, nhưng vẫn phải **lưu** đủ 125B (xem [bài Mixture of Experts](/kien-thuc/mixture-of-experts/) để thấy router huấn luyện thật và vì sao batch lớn chạm tới gần hết expert).
+Các expert không mang nhãn cố định "toán" hay "tiếng Việt"; sự phân công tự hình thành trong lúc train nhờ loss cân bằng tải (`router_aux_loss_coef=0.001`). Trên cụm đa GPU, chi phí thực tế còn nằm ở việc điều phối all-to-all token giữa các card (xem thêm [bài Mixture of Experts](/kien-thuc/mixture-of-experts/)).
 
 <Callout type="try">
 
@@ -236,63 +233,30 @@ Chương **MoE routing**: lưới 32 × 16 là 512 expert; 10 ô sáng là exper
 
 </Callout>
 
-## Gated Residual: Bốn nhánh nhớ, đọc theo kênh và ghi theo nhánh
+### Gated Residual: Mở rộng xa lộ truyền tín hiệu lên 4 làn
+Transformer chuẩn chỉ có đúng một làn residual $R' = R + F(\operatorname{Norm}(R))$ cho mọi loại thông tin chen chúc qua 48 tầng. Qwen3.8 nới rộng nó thành **4 nhánh song song** $R_1, \dots, R_4$, mỗi nhánh rộng 2560 chiều — không biến expert thành rộng 10.240 và cũng không phải 4 mô hình chạy riêng!
 
-### Từ kết nối tắt đến nhiều đường truyền
+<Callout type="analogy" title="Hình dung đời thường: Bàn trộn âm thanh 4 kênh của kỹ sư phòng thu">
 
-Transformer pre-norm thường có $R'=R+F(\operatorname{Norm}(R))$. Kết nối tắt giúp truyền tín hiệu qua nhiều layer, nhưng mọi đặc trưng phải đi chung một residual stream. Qwen mở rộng thành bốn vector $R_1,\dots,R_4$, mỗi vector vẫn rộng 2560.
-
-Điều này không biến mọi expert thành mạng rộng 10.240, cũng không phải bốn model chạy độc lập. Sublayer vẫn nhận một vector 2560; GR quyết định cách tạo vector ấy từ bốn nhánh, rồi phân phối output trở lại.
-
-### GR read: Chuẩn hóa riêng và gate từng phần tử
-
-Trước một sublayer, GR RMS-normalize từng nhánh với gain riêng. Từ toàn bộ bốn nhánh đã normalize, bottleneck hai phép chiếu có rank 320 tạo sigmoid gate cho mỗi cặp **nhánh × channel**:
-
-$$
-\widehat R_i=\operatorname{RMSNorm}_i(R_i),\qquad
-x=\frac{1}{4}\sum_{i=1}^{4}G_i\odot\widehat R_i.
-$$
-
-$G_i\in(0,1)^{2560}$, nên một nhánh có thể được đọc mạnh ở channel này và yếu ở channel khác. $\frac14$ là phép lấy trung bình có hệ số cố định; các gate **không cần cộng thành 1** như softmax. Rank 320 giảm chi phí dự đoán gate so với một ma trận full-rank trên toàn bộ stream.
-
-### GR write: Một hệ số cho mỗi nhánh
-
-Sublayer tính $y=F(x)$. Write operator dùng các nhánh đã normalize để dự đoán bốn scalar:
-
-$$
-s=2\sigma\left(\tfrac14W_w\operatorname{vec}(\widehat R)\right),
-\qquad R'_i=R_i+s_i y.
-$$
-
-Read gate nằm trong $(0,1)$; write gate này nằm trong $(0,2)$ và có thể lớn hơn 1. Khi ghi, toàn bộ vector $y$ được nhân cùng scalar $s_i$ cho nhánh $i$. Đây là khác biệt giữa **elementwise read** và **scalar write**.
-
-GR bỏ toán tử trộn nhánh $H_{\mathrm{res}}$ của thiết kế Hyper-Connections tổng quát. Mỗi nhánh giữ accumulator riêng; các nhánh tương tác qua phép read và output sublayer được write trở lại. Báo cáo dùng GR riêng cho token mixer và MoE của mỗi layer. Do read đã normalize, không cần chèn thêm một pre-norm độc lập như trong sơ đồ Transformer cũ.
-
-<Callout type="try">
-
-Chương **Gated Residual** chạy ba bước trên 8 kênh thay cho 2 560: bốn nhánh $R_i$, các cổng đọc $G_i$ theo từng kênh và vector $x$ đưa vào sublayer; output $y$; rồi $y$ được ghi vào từng nhánh với hệ số $s_i$ riêng (1,4; 0,6; 1,0; 0,3), nên nhánh có $s$ lớn thay đổi nhiều nhất.
+Gated Residual hoạt động như một bàn mixer 4 track song song. Trước khi đưa tín hiệu vào hiệu ứng (sublayer), **GR Read** dùng bộ chỉnh cực mịn (gate theo từng phần tử trong $(0,1)^{2560}$ qua bottleneck rank 320) để lấy một ít bass ở track 1, chút vocal ở track 3 gộp thành đúng một đường âm thanh 2560 chiều. Xử lý xong, **GR Write** gạt 4 cần âm lượng tổng (scalar $s_i \in (0,2)$, có thể khuếch đại lớn hơn 1) để trộn kết quả ngược lại vào từng track.
 
 </Callout>
 
-## Vision encoder: Đưa ảnh và video vào cùng decoder
+Thiết kế này bỏ hẳn toán tử trộn nhánh trực tiếp $H_{\mathrm{res}}$ của Hyper-Connections tổng quát; các nhánh giữ bộ tích lũy riêng và chỉ giao thoa qua sublayer. Vì GR Read đã áp dụng RMSNorm riêng cho từng nhánh từ đầu, mỗi layer dùng hai khối GR (một cho token mixer, một cho MoE) mà không cần chèn thêm pre-norm độc lập nữa.
 
-Checkpoint là **causal language model có vision encoder**, không chỉ text-only. Config công bố encoder 27 block, hidden size 1152, 16 head và intermediate size 4304. Patch size không gian là 16, temporal patch size là 2, spatial merge size là 2; đầu ra được ánh xạ sang hidden size **2560** của decoder.
+<Callout type="try">
 
-Về luồng chức năng: processor chuẩn bị pixel/khung hình và các vị trí token thị giác; encoder biến patch thành feature; bước merge/projection đưa feature tới không gian của language model. Chuỗi văn bản và vị trí feature thị giác cùng đi qua backbone hybrid. Các token đặc biệt đánh dấu đầu/cuối vùng vision và loại ảnh/video giúp processor tổ chức chuỗi.
+Chương **Gated Residual** chạy ba bước trên 8 kênh thay cho 2.560: bốn nhánh $R_i$, các cổng đọc $G_i$ theo từng kênh và vector $x$ đưa vào sublayer; output $y$; rồi $y$ được ghi vào từng nhánh với hệ số $s_i$ riêng (1,4; 0,6; 1,0; 0,3), nên nhánh có $s$ lớn thay đổi nhiều nhất.
 
-Ở mức khái niệm, merge 2×2 giảm số vị trí không gian sau mã hóa. Không nên lấy kích thước ảnh tùy ý rồi suy ra chính xác số visual token chỉ từ `patch_size`: preprocessing, resizing, padding và cách đóng gói video cũng tham gia. `temporal_patch_size=2` không nói rằng engine luôn lấy video ở 2 FPS. Config có `deepstack_visual_indexes=[]`; vì vậy bài không gán thêm đường DeepStack injection từ model Qwen khác.
+</Callout>
 
-Lab không có phần vision và không chạy nhận diện ảnh. Bài không đưa ảnh dataset hay video của người thật vào demo.
+## 6. Vòng ngoài Backbone: Vision Encoder, MTP & Công thức huấn luyện
 
-## Đầu dự đoán, sampling và Multi-Token Prediction
+Quanh trục xương sống 48 tầng là ba mảnh ghép hoàn thiện trải nghiệm đa phương thức, tốc độ sinh chữ và chất lượng hội tụ:
 
-Sau backbone, phép đọc residual cuối tạo hidden state cho prediction head. Đầu này chiếu sang 248.320 logits. Softmax chuyển logits thành phân phối; temperature, top-k hoặc top-p điều chỉnh cách lấy mẫu như trong bài Transformer. Token đã chọn được nối vào chuỗi để sinh tiếp; EOS hoặc giới hạn sinh có thể kết thúc.
-
-**MTP là module phụ với 1 layer và khoảng 4B tham số được công bố riêng**, train cho nhiều bước dự đoán. Một layer MTP không có nghĩa chỉ sinh một token nháp hay chỉ có thể dự đoán một bước. Nó có thể được dùng nhiều bước trong speculative decoding.
-
-Luồng speculative decoding là: MTP đề xuất một chuỗi draft → backbone kiểm tra → chấp nhận một prefix phù hợp → xử lý phần bị từ chối theo thuật toán của engine. Muốn bảo toàn phân phối target cần cơ chế acceptance/correction đúng; chọn token nháp trùng top-1 đơn thuần không thay thế thuật toán này.
-
-Báo cáo thay attention của MTP bằng QSA và tái sử dụng top-k index qua các bước draft. Chia sẻ này diễn ra **giữa các bước MTP**, không có nghĩa tất cả QSA layer backbone dùng chung index. Framework cần hỗ trợ và bật MTP thì mới tận dụng được; tốc độ tăng phụ thuộc acceptance rate và chi phí kiểm tra.
+- **Vision Encoder tích hợp sẵn:** Checkpoint là mô hình đa phương thức gốc với bộ mã hóa thị giác **27 block**, hidden size **1152**, **16 head**, intermediate size **4304**. Nó dùng patch không gian 16, `temporal_patch_size=2` (không đồng nghĩa luôn lấy mẫu video ở 2 FPS) và spatial merge **2×2** trước khi chiếu sang chiều 2560 của decoder. Lưu ý `deepstack_visual_indexes=[]` nên kiến trúc này không dùng đường DeepStack injection; số visual token thực tế còn tùy bước resize/padding của processor, và phần lab phía trên không chạy demo nhận diện ảnh/video.
+- **Prediction Head & Multi-Token Prediction (MTP):** Phép GR Read cuối chiếu sang **248.320 logits** để sampling (temperature, top-k, top-p). Song hành bên cạnh là module **MTP** (1 layer, ~**4B tham số** công bố riêng) chuyên đề xuất nhiều token nháp cho speculative decoding để backbone xác minh trong một lượt. Điểm khéo léo là báo cáo thay attention của MTP bằng QSA và **tái sử dụng top-k index giữa các bước draft MTP** (chứ không phải các lớp QSA của backbone dùng chung index).
+- **Training Recipe (Muon + AdamW):** Kiến trúc mới đi kèm optimizer lai: **Muon** tối ưu các ma trận 2D đóng vai trò linear map (cần tách các ma trận gộp đúng cách trước bước orthogonalization), còn **AdamW** tiếp tục đảm nhiệm embedding, bảng n-gram, output head, MoE router và low-rank projection của GR. Nhóm Qwen cũng refit scaling laws và bỏ **batch-size warm-up** để chạy thẳng ở batch mục tiêu (vẫn giữ warm-up cho learning rate và warm-up distillation indexer QSA).
 
 <Callout type="try">
 
@@ -300,38 +264,67 @@ Chương **N-gram & MTP**: cụm 2–3 token được băm thành địa chỉ t
 
 </Callout>
 
-## Khi ghép các component: Prefill và decode khác nhau
+## 7. Khi ghép tất cả lại: Prefill, Decode & Đánh đổi từng cơ chế
 
-**Prefill** xử lý prompt đã biết. Token embedding và n-gram address có thể chuẩn bị cho nhiều token; GDN dựng trạng thái qua chuỗi; QSA indexer chọn block cho các query; MoE xử lý các token theo expert. Prompt dài khiến công việc attention và indexing nổi bật.
+Ở thực tế vận hành, **prefill** và **decode** có bản chất nút thắt hoàn toàn khác nhau — đó cũng là lý do phiên bản đám mây **Qwen3.8-Flash** (mặc định 1M context kèm tính năng production) có thể khác khá xa checkpoint mở tự chạy local.
 
-**Decode** nối từng token mới. GDN cập nhật trạng thái cùng bộ nhớ convolution ngắn. QSA cập nhật K/V và key block nén, rồi chọn lại ngữ cảnh cho query mới. N-gram lookup dùng token mới và lịch sử cục bộ. MoE chỉ gọi expert được chọn cho token ấy. Khi batch nhỏ, đọc trọng số và truyền dữ liệu thường trở thành nút thắt; số FLOPs thấp chưa đủ bảo đảm latency thấp.
+<CompareGrid
+  leftBadge="Pha Prefill · Xử lý prompt dài"
+  leftTitle="Compute-bound & Indexing-heavy"
+  leftItems={[
+    'Token embedding và địa chỉ n-gram chuẩn bị đồng loạt cho cả prompt dài.',
+    'GDN chạy thuật toán chunkwise trên tensor core để dựng nhanh ma trận trạng thái.',
+    'QSA indexer chấm điểm theo khối ở độ phức tạp <strong>O(L² / 4)</strong> rồi core chạy trên 2.048 token/query.'
+  ]}
+  rightBadge="Pha Decode · Sinh từng token mới"
+  rightTitle="Memory-bandwidth bound ở batch nhỏ"
+  rightItems={[
+    'GDN cập nhật ma trận trạng thái và cửa sổ conv 4 token với chi phí <strong>O(1)</strong>.',
+    'QSA ghi thêm K/V mới, cập nhật block nén và chọn lại top-512 block cho query mới.',
+    'Dù chỉ tính ~6B FLOPs/token, khi batch nhỏ thì tốc độ đọc trọng số MoE/N-gram và giao tiếp GPU mới là nút thắt chính.'
+  ]}
+  verdict="FLOPs thấp (6B active) giúp mở khóa throughput lớn ở batch cao, nhưng độ trễ từng user vẫn bị chi phối bởi băng thông đọc trọng số, mức hỗ trợ MTP và tỷ lệ chấp nhận nháp."
+/>
 
-| Cơ chế | Lưu hoặc truy xuất gì? | Có thể bỏ sót điều gì? |
+| Cơ chế | Lưu hoặc truy xuất gì? | Có thể bỏ sót hoặc chịu đánh đổi gì? |
 | --- | --- | --- |
-| GDN | Liên kết được nén trong trạng thái | Chi tiết token cũ có thể bị ghi đè/suy giảm |
-| QSA | Token gốc ở block được indexer chọn | Block quan trọng có thể không vào top-k |
-| N-gram | Vector học từ cụm token ngắn | Không cung cấp truy xuất toàn bộ prompt |
-| MoE | Các phép biến đổi tham số hóa | Routing không lý tưởng; giao tiếp expert tốn chi phí |
-| GR | Đặc trưng truyền qua các layer | Bốn nhánh không phải bốn bản sao lịch sử nguyên vẹn |
+| GDN | Liên kết nén trong trạng thái 1,5 MB | Chi tiết token rất cũ có thể bị ghi đè/suy giảm |
+| QSA | Token gốc ở 512 block indexer chọn | Block quan trọng có thể lọt khỏi top-k; vẫn giữ KV cache |
+| N-gram | Vector học từ cụm 2–3 token gần nhất | Không thay thế truy xuất ngữ cảnh xa như RAG/attention |
+| MoE | Phép biến đổi qua 10+1 expert | Routing lệch tải; tốn chi phí giao tiếp đa GPU |
+| GR | Đặc trưng chảy qua 4 làn residual | Không phải 4 bản sao nguyên vẹn của toàn bộ lịch sử |
 
-Ngữ cảnh native là 262.144 token; model card nói mở rộng tới 1M. Dịch vụ **Qwen3.8-Flash** được mô tả có 1M mặc định và thêm tính năng production. Không nên mặc định checkpoint mở, engine local và dịch vụ cloud có cùng cấu hình context, công cụ hoặc latency.
+<QuizCheck
+  question="Vì sao Qwen3.8-Flash-Next đặt bảng N-gram 51B tham số ở riêng Layer 2 thay vì chèn ngay ở Layer 0 cùng lúc với Token Embedding?"
+  options={[
+    {
+      label: 'Vì Layer 0 và Layer 1 không hỗ trợ vector 2560 chiều.',
+      correct: false,
+      feedback: 'Cả 48 layer đều có hidden size 2560 đồng nhất; lý do đặt ở Layer 2 đến từ bài toán tối ưu hệ thống bộ nhớ.'
+    },
+    {
+      label: 'Vì địa chỉ băm của cụm 2–3 token đã biết từ đầu, đặt ở Layer 2 giúp hệ thống giữ bảng 51B trên CPU RAM và prefetch bất đồng bộ trong lúc GPU đang tính Layer 0–1.',
+      correct: true,
+      feedback: 'Chính xác! Đây là một ví dụ kinh điển của hardware-software co-design: ẩn trọn độ trễ truyền dữ liệu qua PCIe dưới thời gian tính toán của hai lớp đầu tiên.'
+    },
+    {
+      label: 'Vì sau Layer 2 thì mô hình mới đổi từ Gated DeltaNet sang Qwen Sparse Attention.',
+      correct: false,
+      feedback: 'Trong chu kỳ 3 GDN + 1 QSA, QSA nằm ở Layer 4 (và các bội số của 4), không phải Layer 2.'
+    }
+  ]}
+/>
 
-## Training recipe: Kiến trúc và optimizer được thiết kế cùng nhau
+## Tự kiểm tra nhanh 6 hiểu nhầm phổ biến
 
-Báo cáo dùng **Muon** cho trọng số hai chiều đóng vai trò linear map; embedding đầu vào, n-gram table, output head, MoE router và low-rank projection của GR tiếp tục dùng **AdamW**. Những ma trận gộp cần tách phù hợp trước bước orthogonalization của Muon. Đây là quyết định train, không phải một layer xuất hiện trong forward inference.
+1. **Ở layer 4, token mixer là gì?** Là **QSA** (layer 1–3 là GDN), và cả bốn layer đều đi kèm MoE.
+2. **Tăng decay gate GDN lên gần 1 có đảm bảo bộ nhớ giữ nguyên?** **Không** — delta write vẫn sửa liên kết nếu phát hiện sai số mới.
+3. **QSA chọn 512 block nghĩa là core chỉ đọc 512 token?** **Không** — mỗi block chứa 4 token (= 2.048 token), cộng thêm tối đa 3 token ở phần đuôi chưa đủ block.
+4. **Có 512 expert thì mỗi token chạy cả 512?** **Không** — chỉ chạy 10 routed expert cộng 1 shared expert.
+5. **Bốn nhánh Gated Residual có làm hidden size của expert tăng lên 10.240?** **Không** — GR Read gộp cả bốn nhánh về đúng một vector 2560 chiều.
+6. **Bảng N-gram 51B có phải RAG nhúng sẵn?** **Không** — đó là bảng vector học theo cụm token ngắn, không truy xuất tài liệu nguồn.
 
-Nhóm refit scaling laws cho kiến trúc mới để chọn learning rate và batch size lớn hơn. Họ bỏ **batch-size warm-up**, bắt đầu ngay tại batch mục tiêu; điều này không đồng nghĩa bỏ mọi warm-up của learning rate hay warm-up distillation indexer QSA. Các stress test và ablation được thực hiện ở những scale, dữ liệu và thiết lập riêng. Bài học hữu ích là cần xem đồng thời loss, benchmark, hiệu suất và độ ổn định, thay vì coi một chỉ số duy nhất chứng minh mọi cải tiến.
-
-## Tự kiểm tra sau khi khám phá
-
-1. Ở layer 4, token mixer là gì? **QSA**; layer 1–3 là GDN, và cả bốn đều có MoE.
-2. Tăng decay gate GDN có khiến bộ nhớ chắc chắn giữ nguyên? **Không**: delta write vẫn có thể sửa liên kết.
-3. QSA chọn 512 block có nghĩa đọc 512 token? **Không**: mỗi block có 4 token, thêm đuôi chưa hoàn chỉnh.
-4. Có 512 expert thì mỗi token chạy cả 512? **Không**: 10 routed expert cộng 1 shared.
-5. Bốn nhánh residual có làm hidden size của expert thành 10.240? **Không**: GR read đưa về 2560.
-6. N-gram table 51B có phải RAG? **Không**: đó là bảng vector học, tra theo cụm token.
-
-Khi quay lại bản đồ tổng quan, hãy phân biệt ba trục: **token mixer truyền thông tin qua vị trí**, **GR truyền thông tin qua layer**, còn **MoE chọn phép biến đổi đặc trưng**. N-gram và vision cung cấp biểu diễn bổ sung; prediction head và MTP phục vụ sinh token. Phân biệt các nhiệm vụ ấy giúp đọc kiến trúc mà không đánh đồng mọi chữ “gate”, “head” hay “memory”.
+Hãy giữ trong đầu ba trục tọa độ khi đọc bất kỳ kiến trúc LLM hiện đại nào: **token mixer (GDN/QSA) truyền tin qua vị trí**, **GR truyền tin qua chiều sâu layer**, còn **MoE chọn hàm biến đổi đặc trưng**. Phân tách rạch ròi ba trục ấy giúp bạn đọc mọi paper mới mà không bao giờ lẫn lộn giữa "gate", "head" hay "memory".
 
 ## Nguồn để đọc tiếp
 

@@ -11,65 +11,75 @@ date: 2026-10-26
 ---
 
 import Callout from '../../../../components/Callout.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import Figure from '../../../../components/Figure.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import figHero from '../../../../assets/figures/editorial/naive-bayes-evidence.svg';
 
-## Trực giác Senior: Làm thám tử đếm chữ trước khi dựng deep neural net
+<StoryHook
+  level="Cơ bản"
+  question="Làm sao một mô hình chỉ biết 'đếm chữ' và mang một giả định sai bét về ngôn ngữ lại chặn được 98,6% tin nhắn rác chỉ trong vài mili-giây — và vì sao bạn không bao giờ nên tin vào con số xác suất 99,9999% của nó?"
+  takeaways={[
+    '<strong>Huấn luyện chỉ là đếm, dự đoán chỉ là cộng log:</strong> Naive Bayes lật ngược câu hỏi bằng định lý Bayes rồi tách xác suất cả câu thành tích từng từ riêng lẻ — chạy trong mili-giây và cực khó overfit khi ít dữ liệu.',
+    '<strong>Sức mạnh thật trên 1.115 tin SMS chưa từng thấy:</strong> Học từ <strong>4.457 tin nhắn</strong> (từ vựng 3.672 từ, làm trơn Laplace <code>α = 1</code>), mô hình đạt <strong>98,6% accuracy</strong>, <strong>97,8% precision</strong> (chỉ 3 tin bị chặn nhầm) và <strong>91,3% recall</strong>.',
+    '<strong>Cái giá của sự “ngây thơ”:</strong> Vì đếm trùng các từ hay đi thành cụm (<code>claim</code>, <code>prize</code>, <code>call</code>), tới <strong>82%</strong> tin nhắn bị đẩy sát 0% hoặc 100% — có cả <strong>2 tin spam</strong> bị chấm dưới <code>10⁻⁶</code>!',
+  ]}
+  analogy="Naive Bayes giống một vị thám tử cầm cân đòn chấm điểm từng từ độc lập như tung từng đồng xu riêng: chữ <code>prize</code> bỏ thêm cục tạ nặng sang đĩa Spam, chữ <code>lol</code> bỏ cục tạ sang đĩa Tin thường — bên nào nặng hơn thì thắng!"
+/>
 
-Khi nhận bài toán phân loại văn bản (như chặn tin nhắn rác, lọc ticket hỗ trợ khách hàng), đừng vội lôi BERT hay LLM ra ngay từ ngày đầu tiên. Hãy nghe câu chuyện của Senior: **Naive Bayes** huấn luyện chỉ mất vài mili-giây bằng đúng một phép **đếm từ**, dự đoán chỉ bằng **cộng log**, nhưng thường chạy tốt đến bất ngờ làm baseline chuẩn công nghiệp!
+## 1. Ngày đầu tiên làm bài toán phân loại văn bản: Đừng vội rút đại bác LLM!
 
-Tên gọi **"Ngây thơ" (Naive)** thực ra là một câu nói đùa tự trào trong toán học: mô hình giả vờ rằng các từ trong câu xuất hiện **độc lập với nhau** như ném từng đồng xu riêng lẻ (thực tế `"trúng"` và `"thưởng"` hay đi kèm với nhau!). Dù giả định đó sai bét về mặt ngữ pháp, nó lại giúp biến bảng xác suất khổng lồ thành một bảng đếm siêu nhẹ, khó bị overfit khi dữ liệu còn ít.
+Khi nhận dự án lọc tin nhắn rác hay phân loại ticket hỗ trợ khách hàng, phản xạ của nhiều người mới là tải ngay BERT hoặc gọi API LLM ngay từ giờ đầu tiên. Nhưng bất kỳ Senior nào cũng sẽ khuyên bạn dựng một baseline **Naive Bayes** trước trong đúng 5 phút.
 
-Lab bên trên chạy trên **4.457 tin nhắn huấn luyện** của bộ **SMS Spam Collection** thật để cho bạn thấy từng từ kéo cán cân nghiêng về *Spam* hay *Tin thường* như thế nào.
+Lý do thật khó tin: Naive Bayes không hề chạy gradient descent, không cần GPU, huấn luyện chỉ bằng **một lượt đếm từ** và dự đoán chỉ bằng **cộng các số log**. Thế nhưng trên bộ dữ liệu thật **SMS Spam Collection** (học từ **4.457 tin nhắn** và chấm trên **1.115 tin chưa từng thấy** trong lab phía trên), nó vẫn dễ dàng chạm mốc **98,6% độ chính xác**!
 
-## Định lý Bayes: lật ngược câu hỏi
+Bí mật nằm ngay trong cái tên đầy tính tự trào **"Ngây thơ" (Naive)**: mô hình cố tình giả vờ rằng mọi từ trong câu xuất hiện **độc lập với nhau** khi đã biết nhãn lớp — dù ngoài đời `"claim"` và `"prize"` rõ ràng luôn rủ nhau đi chung trong tin spam.
 
-Ta muốn biết $P(\text{spam} \mid \text{tin})$: đã đọc tin nhắn, xác suất nó là spam là bao nhiêu? Đại lượng này khó ước lượng trực tiếp vì mỗi tin nhắn gần như là duy nhất. **Định lý Bayes** lật ngược câu hỏi:
+<MetricStrip
+  title="Bảng thành tích thật của Multinomial Naive Bayes trên 1.115 tin SMS kiểm tra (α = 1)"
+  items={[
+    {
+      value: '98,6%',
+      label: 'Độ chính xác (Accuracy)',
+      detail: 'Đoán đúng 1.099 / 1.115 tin chưa từng thấy; khớp 100% MultinomialNB.',
+      accent: 'sage',
+    },
+    {
+      value: '97,8%',
+      label: 'Precision (Chỉ 3 chặn nhầm)',
+      detail: '136 / 139 tin bị chặn là spam thật; bảo vệ tốt hộp thư của người dùng.',
+      accent: 'slate',
+    },
+    {
+      value: '91,3%',
+      label: 'Recall (Bắt 136/149 spam)',
+      detail: 'Chỉ để lọt 13 tin spam; hạ α = 0,1 còn tăng lên 98,9% acc / 93,3% recall.',
+      accent: 'sage',
+    },
+    {
+      value: '82%',
+      label: 'Xác suất rơi về hai cực',
+      detail: 'Dưới 0,1% hoặc trên 99,9% — hệ quả trực tiếp của giả định độc lập.',
+      accent: 'primary',
+    },
+  ]}
+  source="UCI SMS Spam Collection (Almeida et al., 2011) — 4.457 tin train (598 spam, 3.859 thường) / 1.115 tin test"
+/>
 
-$$
-P(c \mid \mathbf{x}) = \frac{P(\mathbf{x} \mid c)\,P(c)}{P(\mathbf{x})}.
-$$
+## 2. Định lý Bayes, bảng đếm 3.672 từ và phép cứu sinh Làm trơn Laplace
 
-Bốn thành phần có tên riêng:
+Ta muốn biết $P(\text{spam} \mid \text{tin nhắn})$: đọc xong nội dung tin, khả năng nó là spam bao nhiêu? Nhưng mỗi tin nhắn gần như là duy nhất trên đời — bạn không thể tra bảng đếm xem có bao nhiêu người từng nhắn đúng từng chữ y hệt vậy!
 
-- $P(c)$: **prior**, xác suất của lớp $c$ trước khi nhìn dữ liệu.
-- $P(\mathbf{x} \mid c)$: **likelihood**, nếu tin nhắn thuộc lớp $c$ thì khả năng thấy nội dung $\mathbf{x}$ là bao nhiêu.
-- $P(c \mid \mathbf{x})$: **posterior**, xác suất của lớp sau khi đã thấy dữ liệu.
-- $P(\mathbf{x})$: hằng số chuẩn hóa, giống nhau cho mọi lớp nên khi so sánh có thể bỏ qua.
+**Định lý Bayes** lật ngược câu hỏi: thay vì hỏi từ tin nhắn ra nhãn, ta hỏi ngược lại — *nếu là spam thì khả năng sinh ra từng từ này lớn cỡ nào?* Nhờ giả định độc lập "ngây thơ", xác suất cả câu tách gọn thành tích xác suất từng từ riêng lẻ, biến toàn bộ mô hình thành một **bảng đếm siêu nhẹ**.
 
-Để phân loại, ta chọn lớp có posterior lớn nhất:
+Trên 4.457 tin huấn luyện, ta có **598 spam** ($\approx 13{,}4\%$) và **3.859 tin thường** ($\approx 86{,}6\%$). Tổng số từ thuộc từ vựng ($|V| = 3\,672$ từ xuất hiện ít nhất 2 lần) là **14.263 từ** trong spam và **53.133 từ** trong tin thường.
 
-$$
-\hat c = \arg\max_c\; P(c)\,P(\mathbf{x} \mid c).
-$$
+Nhưng khoan: chuyện gì xảy ra nếu một từ như `"claim"` xuất hiện **94 lần** trong spam và **0 lần** trong tin thường? Nếu không xử lý, $P(\text{claim} \mid \text{thường}) = 0$, và vì likelihood là một **phép nhân**, chỉ một số 0 duy nhất sẽ xóa sạch mọi bằng chứng khác — khiến câu hoàn toàn bình thường `"did you claim your bag?"` bị phán 100% là spam! Tệ hơn, gặp tin có cả `"claim"` lẫn `"lor"` (0 lần trong spam), cả hai lớp đều ra xác suất `0`, dẫn tới tỷ số $0/0$ bó tay!
 
-## Giả định "ngây thơ"
-
-Vấn đề còn lại là $P(\mathbf{x} \mid c)$. Một tin nhắn có thể chứa vài chục từ trong từ vựng hàng nghìn từ; số tổ hợp là khổng lồ, không thể đếm từng tổ hợp. Naive Bayes đưa ra giả định đơn giản hóa mạnh: **khi đã biết lớp, các từ xuất hiện độc lập với nhau**.
-
-$$
-P(x_1, x_2, \dots, x_n \mid c) = \prod_{i=1}^{n} P(x_i \mid c).
-$$
-
-Giả định này gần như luôn sai. "claim" và "prize" thường đi cùng nhau trong spam; "ok" và "lor" trong tin nhắn bạn bè cũng vậy. Nhưng nhờ nó, thay vì ước lượng một phân phối trên mọi tổ hợp từ, ta chỉ cần ước lượng $P(\text{từ} \mid \text{lớp})$ cho từng từ riêng lẻ: một bảng đếm.
-
-## Huấn luyện là đếm
-
-### Prior
-
-$P(c)$ là tỉ lệ tin nhắn của lớp $c$ trong dữ liệu huấn luyện:
-
-$$
-P(\text{spam}) = \frac{598}{4\,457} \approx 13{,}4\%, \qquad P(\text{thường}) = \frac{3\,859}{4\,457} \approx 86{,}6\%.
-$$
-
-### Likelihood và làm trơn Laplace
-
-Với **Multinomial Naive Bayes** (biến thể cho văn bản), $P(w \mid c)$ là tỉ lệ lần xuất hiện của từ $w$ trong tổng số từ của lớp $c$. Thêm **làm trơn Laplace** với tham số $\alpha$:
-
-$$
-P(w \mid c) = \frac{\text{đếm}(w, c) + \alpha}{\sum_{w'} \text{đếm}(w', c) + \alpha\,|V|}.
-$$
-
-Trong tập huấn luyện, các tin spam có tổng cộng 14 263 từ thuộc từ vựng, tin thường có 53 133 từ, và từ vựng có $|V| = 3\,672$ từ (những từ xuất hiện ít nhất hai lần). Với $\alpha = 1$:
+Giải pháp kinh điển là **Làm trơn Laplace (Laplace smoothing)**: cộng sẵn một lượng nhỏ $\alpha$ (mặc định $\alpha = 1$) vào mọi ô đếm để không xác suất nào bằng 0. Dưới đây là bảng đếm thật trên SMS Spam Collection với $\alpha = 1$:
 
 | Từ | trong spam | trong tin thường | $P(w \mid \text{spam})$ | $P(w \mid \text{thường})$ | Tỉ số |
 | --- | --- | --- | --- | --- | --- |
@@ -82,7 +92,45 @@ Trong tập huấn luyện, các tin spam có tổng cộng 14 263 từ thuộc 
 | lor | 0 | 132 | 0,0056% | 0,23% | 1/42 |
 | later | 0 | 109 | 0,0056% | 0,19% | 1/35 |
 
-Đáng chú ý: "call" xuất hiện nhiều ở cả hai lớp, nhưng vẫn nghiêng về spam ("call now to claim…"). "you" là từ phổ biến nhất nhì ở cả hai lớp nên gần như không giúp phân loại.
+Nhìn bảng thật ta thấy ngay hai chi tiết thú vị: `"call"` xuất hiện dày đặc ở cả hai bên nhưng vẫn nghiêng về spam 4,4 lần (`"call now to claim..."`), còn `"you"` phổ biến khắp mọi nơi nên hầu như không giúp phân biệt. Chú ý vai trò của $\alpha$: kéo $\alpha$ xuống rất nhỏ (`0,01`) đẩy tỉ số của `"claim"` vọt lên khoảng **35.000 lần** (thay vì 301 lần); ngược lại đặt $\alpha$ quá lớn (`10`) kéo mọi xác suất về gần $1/|V|$, làm mờ dấu hiệu spam và khiến recall tụt thẳng xuống **76,5%**!
+
+<MathFold
+  title="Mở bộ công thức: Định lý Bayes, Giả định độc lập, Prior & Làm trơn Laplace"
+  hint="Xem đầy đủ 4 thành phần Bayes và công thức Multinomial Naive Bayes"
+>
+
+Định lý Bayes lật ngược câu hỏi phân loại thành bốn thành phần:
+
+$$
+P(c \mid \mathbf{x}) = \frac{P(\mathbf{x} \mid c)\,P(c)}{P(\mathbf{x})},
+\qquad
+\hat c = \arg\max_c\; P(c)\,P(\mathbf{x} \mid c).
+$$
+
+- $P(c)$: **prior**, xác suất lớp $c$ trước khi đọc tin.
+- $P(\mathbf{x} \mid c)$: **likelihood**, khả năng xuất hiện nội dung $\mathbf{x}$ nếu biết thuộc lớp $c$.
+- $P(c \mid \mathbf{x})$: **posterior**, xác suất hậu nghiệm sau khi đọc tin.
+- $P(\mathbf{x})$: hằng số chuẩn hóa giống nhau cho mọi lớp nên có thể bỏ qua khi so sánh.
+
+Giả định độc lập có điều kiện ("ngây thơ") tách likelihood thành tích từng từ:
+
+$$
+P(x_1, x_2, \dots, x_n \mid c) = \prod_{i=1}^{n} P(x_i \mid c).
+$$
+
+Ước lượng **Prior** từ 4.457 tin huấn luyện:
+
+$$
+P(\text{spam}) = \frac{598}{4\,457} \approx 13{,}4\%, \qquad P(\text{thường}) = \frac{3\,859}{4\,457} \approx 86{,}6\%.
+$$
+
+Và công thức **Likelihood có làm trơn Laplace** (tham số $\alpha \gt 0$) cho Multinomial Naive Bayes:
+
+$$
+P(w \mid c) = \frac{\text{đếm}(w, c) + \alpha}{\sum_{w'} \text{đếm}(w', c) + \alpha\,|V|}.
+$$
+
+</MathFold>
 
 <Callout type="try">
 
@@ -90,39 +138,46 @@ Chương **Đếm từ** cho thấy toàn bộ "mô hình" chỉ là bảng đ�
 
 </Callout>
 
-### Vì sao cần làm trơn?
-
-Không làm trơn ($\alpha = 0$), "claim" chưa từng xuất hiện trong tin thường nên $P(\text{claim} \mid \text{thường}) = 0$. Vì likelihood là một **tích**, chỉ một thừa số bằng 0 là cả tích bằng 0. Một tin nhắn bình thường lỡ có chữ "claim" ("did you claim your bag?") sẽ bị coi là spam chắc chắn 100%, bất kể các từ còn lại.
-
-Tệ hơn, một tin chứa vừa "claim" (chưa gặp trong tin thường) vừa "lor" (chưa gặp trong spam) khiến cả hai lớp đều có likelihood bằng 0: posterior thành $0/0$ và mô hình không quyết định được.
-
-Cộng $\alpha$ vào mọi ô đếm loại bỏ vấn đề này. Với $\alpha$ rất nhỏ (0,01), từ có số đếm 0 vẫn bị đẩy ra rất xa: tỉ số của "claim" lên tới khoảng 35 000 lần, thay vì 301 lần với $\alpha = 1$. $\alpha$ lớn kéo mọi xác suất về gần $1/|V|$, làm từ kém phân biệt hơn.
-
 <Callout type="try">
 
 Ở chương **Bản đồ từ**, kéo $\alpha$ về 0,01: các từ có số đếm 0 ở một lớp bị dồn ra rìa của bản đồ, cách đường chéo hàng chục nghìn lần. Thẻ chi tiết bên phải tính lại $P(\text{claim} \mid \text{spam})$ và $P(\text{claim} \mid \text{thường})$ theo $\alpha$.
 
 </Callout>
 
-## Dự đoán là cộng log
+## 3. Dự đoán là cộng Log-odds: Ba tin nhắn, ba trận kéo co
 
-Nhân nhiều xác suất nhỏ dễ gây tràn số dưới (underflow). Vì vậy người ta lấy log, biến tích thành tổng. Với hai lớp, cách đọc trực quan nhất là **log-odds**:
+Nhân hàng chục xác suất cỡ $10^{-3}$ với nhau rất dễ gây **tràn số dưới (underflow)** thành 0 trong máy tính. Lấy logarit giải quyết triệt để chuyện đó và biến phép nhân thành phép **cộng** cực kỳ trong sáng — gọi là **log-odds**!
+
+Điểm xuất phát (prior) của mọi tin nhắn là $\log(0{,}134/0{,}866) \approx -1{,}86$ (ưu tiên tin thường trước khi đọc chữ nào). Đọc tới đâu, mỗi từ cộng thêm điểm bằng chứng của nó: dương đẩy về Spam, âm kéo về Tin thường. Tổng lớn hơn 0 thì kết luận Spam; muốn quy ra xác suất, chỉ cần đưa tổng qua hàm sigmoid $P(\text{spam} \mid \mathbf{x}) = 1/(1 + e^{-\text{log-odds}})$.
+
+Hãy xem ba tin nhắn mẫu chạy qua cân bằng chứng ở $\alpha = 1$:
+- **"WINNER! You have won a guaranteed £1000 cash prize. To claim call now"**: từ nào cũng hét lên là spam — `claim` +5,71, `prize` +5,37, `guaranteed` +4,79, `£1000` +4,55, `winner` +3,79. Tổng log-odds vọt lên **+29,7** ($P(\text{spam}) \approx 1 - 1{,}3 \times 10^{-13}$).
+- **"Ok lor, I will call you later when I get home"**: `lor` −3,74, `later` −3,55, `home` −3,07, `i` −2,74 (hai lần), `ok` −2,63; chỉ mỗi `"call"` (+1,48) kéo ngược lại. Tổng **−22,4** ($P(\text{spam}) \approx 1{,}8 \times 10^{-10}$).
+- **"Did you claim the prize at the office party? Call me later lol"**: chứa hẳn hai "vũ khí hạng nặng" của spam là `"claim"` và `"prize"`, nhưng giọng bạn bè (`later` −3,55, `lol` −2,87, `did` −2,40, `me` −2,10) vẫn kéo thắng ngoạn mục! Tổng **−6,5** ($P(\text{spam}) \approx 0{,}15\%$) — **Tin thường**!
+
+<Figure
+  src={figHero}
+  label="HÌNH 01 · CÂN BẰNG CHỨNG LOG-ODDS TỪNG TỪ VÀ HIỆN TƯỢNG QUÁ TỰ TIN"
+  alt="Sơ đồ hai cột cho Multinomial Naive Bayes trên SMS Spam Collection: bên trái là biểu đồ thanh cộng log-odds cho câu chứa cả claim (+5,71), prize (+5,37) lẫn later (−3,55), lol (−2,87), did và me (−4,50) chốt ở tổng −6,5 (P(spam) ≈ 0,15%, tin thường); bên phải tóm tắt kết quả trên 1.115 tin test (98,6% accuracy, 97,8% precision, 91,3% recall) cùng biểu đồ hình chữ U cho thấy 82% xác suất rơi sát 0% hoặc 100% và 2 tin spam bị chấm dưới 10^-6."
+  caption="Bên trái: ngay cả khi chứa hai từ khóa spam cực mạnh ('claim' và 'prize'), tổng điểm bằng chứng từ giọng bạn bè vẫn kéo tổng log-odds xuống −6,5 (tin thường). Bên phải: mô hình đếm từ đạt 98,6% độ chính xác trên 1.115 tin chưa từng thấy, nhưng giả định độc lập đẩy 82% xác suất ra hai cực sát 0 và 1 — bao gồm 2 tin spam bị chấm sai dưới 10⁻⁶."
+/>
+
+Lưu ý hai đặc điểm của túi từ (*bag-of-words*): **thứ tự từ hoàn toàn không ảnh hưởng** (chỉ tính tổng), và từ chưa từng xuất hiện trong từ vựng huấn luyện bị bỏ qua.
+
+<MathFold
+  title="Mở phương trình Log-odds cộng dồn của Naive Bayes"
+  hint="Biến tích các xác suất nhỏ thành tổng tuyến tính cực dễ diễn giải (biểu đồ thác nước)"
+>
+
+Lấy log tỷ số xác suất hậu nghiệm giữa hai lớp:
 
 $$
 \log\frac{P(\text{spam} \mid \mathbf{x})}{P(\text{thường} \mid \mathbf{x})} = \underbrace{\log\frac{P(\text{spam})}{P(\text{thường})}}_{\text{prior}} + \sum_{w} n_w \underbrace{\left[\log P(w \mid \text{spam}) - \log P(w \mid \text{thường})\right]}_{\text{bằng chứng của từ } w}.
 $$
 
-$n_w$ là số lần từ $w$ xuất hiện. Prior là điểm xuất phát: $\log(0{,}134/0{,}866) \approx -1{,}86$. Mỗi từ cộng thêm bằng chứng của nó: dương đẩy về spam, âm kéo về tin thường. Tổng dương thì kết luận spam. Muốn có xác suất, chỉ cần đưa log-odds qua hàm sigmoid: $P(\text{spam} \mid \mathbf{x}) = 1/(1 + e^{-\text{log-odds}})$.
+Trong đó $n_w$ là số lần từ $w$ xuất hiện trong tin nhắn. Nhìn vào dạng cộng tuyến tính này, ta còn phát hiện ra một sự thật bất ngờ: **Naive Bayes thực chất là một bộ phân loại tuyến tính trong không gian đếm từ!**
 
-### Ba tin nhắn, ba kết luận
-
-Với $\alpha = 1$, lab chấm điểm ba tin nhắn tự viết theo phong cách SMS:
-
-- **"WINNER! You have won a guaranteed £1000 cash prize. To claim call now"**. Gần như từ nào cũng là bằng chứng spam: claim +5,71, prize +5,37, guaranteed +4,79, £1000 +4,55, winner +3,79. Tổng log-odds là +29,7, tức $P(\text{spam}) \approx 1 - 1{,}3 \times 10^{-13}$.
-- **"Ok lor, I will call you later when I get home"**. lor −3,74, later −3,55, home −3,07, i −2,74 (hai lần), ok −2,63. Chỉ "call" (+1,48) kéo ngược lại. Tổng là −22,4, $P(\text{spam}) \approx 1{,}8 \times 10^{-10}$.
-- **"Did you claim the prize at the office party? Call me later lol"**. Có "claim" và "prize", hai từ spam mạnh nhất, nhưng các từ mang giọng bạn bè (later −3,55, lol −2,87, did −2,40, me −2,10) thắng. Tổng là −6,5, $P(\text{spam}) \approx 0{,}15\%$: tin thường.
-
-Thứ tự từ không ảnh hưởng gì: chỉ có tổng. Từ không có trong từ vựng huấn luyện bị bỏ qua.
+</MathFold>
 
 <Callout type="try">
 
@@ -130,35 +185,31 @@ Thứ tự từ không ảnh hưởng gì: chỉ có tổng. Từ không có tro
 
 </Callout>
 
-## Kết quả thật trên 1 115 tin chưa từng thấy
+## 4. Kết quả thật trên 1.115 tin nhắn — và cái giá "quá tự tin" của sự ngây thơ
 
-Chạy mô hình ($\alpha = 1$) trên tập kiểm tra gồm 149 spam và 966 tin thường:
+Trên tập kiểm tra gồm **149 spam** và **966 tin thường**, ma trận nhầm lẫn của mô hình ($\alpha = 1$) gọn gàng đến ấn tượng:
 
 | | Dự đoán: thường | Dự đoán: spam |
 | --- | --- | --- |
 | **Thật: thường** | 963 | 3 |
 | **Thật: spam** | 13 | 136 |
 
-- **Độ chính xác** 98,6%: đúng 1 099 trên 1 115 tin.
-- **Precision** 97,8%: trong 139 tin bị chặn, 136 thật sự là spam. Chỉ 3 tin thường bị chặn nhầm.
-- **Recall** 91,3%: bắt được 136 trên 149 tin spam; 13 tin lọt qua.
+Chỉ 3 tin nhắn thường bị chặn nhầm (**Precision 97,8%**), bắt gọn 136/149 spam (**Recall 91,3%**), tổng độ chính xác **98,6%** (1.099/1.115). Nếu tinh chỉnh $\alpha = 0{,}1$, độ chính xác còn nhích lên **98,9%** (recall **93,3%**).
 
-Với một mô hình chỉ là bảng đếm, đây là kết quả rất tốt. $\alpha$ cũng ảnh hưởng: $\alpha = 0{,}1$ cho độ chính xác 98,9% (recall 93,3%), còn $\alpha = 10$ làm recall tụt xuống 76,5% vì làm trơn quá mạnh làm mờ các từ đặc trưng của spam. Các số liệu này được tính bằng chính công thức ở trên và khớp hoàn toàn với `MultinomialNB` của scikit-learn.
+Thế nhưng, khi nhìn vào **con số xác suất** mà mô hình phát ra trên chính 1.115 tin này, ta phát hiện ra điểm yếu lớn nhất của giả định độc lập:
+- Tới **82%** số tin nhắn bị chấm cực đoan: dưới **0,1%** hoặc trên **99,9%**.
+- **105 tin spam** nhận điểm trên $1 - 10^{-6}$, và **432 tin thường** nhận điểm dưới $10^{-6}$.
+- Nguy hiểm nhất: có **2 tin spam** bị chấm $P(\text{spam}) \lt 10^{-6}$ — tức mô hình **đoán sai với sự tự tin gần như 100%!**
 
-## Cái giá của giả định độc lập: quá tự tin
+<Callout type="analogy" title="Hình dung đời thường: Phiên tòa đếm trùng cùng một nhân chứng 4 lần">
 
-Độ chính xác cao, nhưng **xác suất** mà mô hình đưa ra thì không đáng tin. Trên tập kiểm tra:
+Giả sử có 4 người kể cùng một câu chuyện, nhưng thực ra họ đều nghe lại từ cùng một tin đồn. Thay vì nhận ra 4 người đó là *cùng một nguồn*, Naive Bayes lại ngây thơ cộng dồn lời khai của cả 4 như 4 bằng chứng độc lập!
 
-- **82%** số tin nhắn nhận $P(\text{spam})$ dưới 0,1% hoặc trên 99,9%.
-- 105 tin spam được chấm trên $1 - 10^{-6}$, và 432 tin thường dưới $10^{-6}$.
-- Nhưng có **2 tin spam** bị chấm $P(\text{spam}) < 10^{-6}$: mô hình sai, và sai với độ tự tin cực đoan.
+Y hệt vậy, `"claim"`, `"prize"`, `"call"`, `"now"` là 4 mảnh của **cùng một ý "mời nhận thưởng"** — Naive Bayes cộng bằng chứng 4 lần khiến log-odds vọt lên tận +29,7. Và khi một kẻ gửi spam khéo léo viết bằng giọng tin nhắn thường, chính cơ chế cộng dồn ấy lại đẩy nó tụt thảm xuống dưới $10^{-6}$!
 
-Nguyên nhân chính là giả định độc lập. Các từ trong cùng một tin không độc lập: "claim", "prize", "call", "now" thường đi thành cụm, là các mặt của cùng một ý "mời nhận thưởng". Naive Bayes cộng bằng chứng của từng từ như thể chúng là những quan sát riêng rẽ, nên cùng một ý bị đếm nhiều lần và log-odds bị đẩy ra rất xa. Khi một tin spam viết theo giọng tin nhắn thường, cùng cơ chế đó đẩy nó cực đoan về phía sai.
+</Callout>
 
-Hai hệ quả thực tế:
-
-- **Thứ tự lớp thường vẫn đúng.** Dù xác suất sai, lớp có điểm cao nhất thường vẫn là lớp đúng, nên độ chính xác phân loại tốt. Domingos và Pazzani (1997) phân tích vì sao Naive Bayes vẫn tối ưu cho phân loại trong nhiều trường hợp giả định độc lập bị vi phạm.
-- **Đừng đọc xác suất như độ tin cậy.** Nếu cần xác suất đáng tin (ví dụ để đặt ngưỡng theo chi phí của việc chặn nhầm), nên hiệu chỉnh lại bằng Platt scaling hoặc isotonic regression.
+Điều tuyệt vời là **Domingos và Pazzani (1997)** đã chứng minh toán học: dù xác suất bị kéo lệch cực đoan, **thứ tự lớp dẫn đầu vẫn thường xuyên đúng**, nên Naive Bayes vẫn phân loại cực tốt! Chỉ cần nhớ đúng một nguyên tắc vàng: **đừng đọc xác suất thô của Naive Bayes như độ tin cậy thật** — nếu cần đặt ngưỡng theo chi phí kinh doanh, hãy hiệu chỉnh lại bằng **Platt scaling** hoặc **isotonic regression**.
 
 <Callout type="try">
 
@@ -166,9 +217,9 @@ Chương **Kết quả thật** vẽ ma trận nhầm lẫn và phân bố $P(\t
 
 </Callout>
 
-## Các biến thể của Naive Bayes
+## 5. Bốn biến thể, khi nào dùng Naive Bayes và 8 dòng code chuẩn
 
-Công thức Bayes và giả định độc lập giữ nguyên; chỉ cách mô hình hóa $P(x_i \mid c)$ thay đổi theo kiểu dữ liệu:
+Công thức Bayes và giả định độc lập luôn giữ nguyên — chỉ cách mô hình hóa $P(x_i \mid c)$ thay đổi cho khớp từng kiểu dữ liệu:
 
 | Biến thể | Kiểu đặc trưng | $P(x_i \mid c)$ | Dùng cho |
 | --- | --- | --- | --- |
@@ -177,7 +228,25 @@ Công thức Bayes và giả định độc lập giữ nguyên; chỉ cách mô
 | Gaussian NB | Số thực | Phân phối chuẩn với trung bình và phương sai riêng mỗi lớp | Đo lường liên tục (chiều cao, cảm biến) |
 | Complement NB | Đếm | Ước lượng từ các lớp *còn lại* | Văn bản có lớp mất cân bằng |
 
-## Trong code
+<CompareGrid
+  leftBadge="Điểm mạnh · Baseline số 1 cho văn bản"
+  leftTitle="Siêu nhanh, học tăng dần, tỏa sáng khi ít dữ liệu"
+  leftItems={[
+    'Huấn luyện chỉ duyệt qua dữ liệu <strong>đúng 1 lượt</strong> — độ phức tạp tuyến tính theo số mẫu và số từ.',
+    'Ít tham số nên <strong>khó bị overfitting</strong>; kết quả của <strong>Ng &amp; Jordan (2001)</strong> chỉ ra Naive Bayes hội tụ nhanh hơn Logistic Regression khi dữ liệu còn ít.',
+    '<strong>Học tăng dần dễ dàng</strong> (có tin mới chỉ cần cộng thêm vào bảng đếm) và <strong>dễ giải thích tuyệt đối</strong> qua log-odds từng từ.',
+  ]}
+  rightBadge="Giới hạn · Lúc nào cần nâng cấp mô hình?"
+  rightTitle="Bỏ qua ngữ cảnh, thứ tự từ và kém hiệu chỉnh xác suất"
+  rightItems={[
+    'Bỏ qua hoàn toàn thứ tự từ: <code>"not good"</code> và <code>"good, not"</code> nhìn giống hệt nhau trong túi từ.',
+    'Từ ngoài từ vựng huấn luyện (OOV) bị bỏ qua hoàn toàn; xác suất đầu ra quá cực đoan nếu không hiệu chỉnh.',
+    'Khi dữ liệu đủ lớn, các mô hình phân biệt (Logistic Regression, SVM, Transformer) thường đạt sai số tiệm cận thấp hơn.',
+  ]}
+  verdict="Luôn chạy Naive Bayes làm baseline trong 5 phút đầu tiên: nếu nó đã đạt 98% thì bạn biết tiêu chuẩn cần vượt qua; nếu cần hiểu phủ định sâu và ngữ cảnh phức tạp khi dữ liệu lớn, lúc đó mới đầu tư mô hình nặng!"
+/>
+
+Và đây chính là đoạn code `scikit-learn` tái tạo y hệt cấu hình, cách chia và con số của lab phía trên:
 
 ```python
 import pandas as pd
@@ -195,23 +264,32 @@ model = MultinomialNB(alpha=1.0).fit(vectorizer.fit_transform(X_train), y_train)
 print(classification_report(y_test, model.predict(vectorizer.transform(X_test))))
 ```
 
-Đây đúng là cấu hình của lab: cùng cách chia, cùng cách tách từ, cùng $\alpha$. Với tiếng Việt, bước tách từ (ví dụ ghép "khuyến mãi" thành một token) ảnh hưởng nhiều tới chất lượng.
+<Callout type="warstory" title="Chuyện thực chiến: Hai lưu ý sống còn khi dùng Naive Bayes cho tiếng Việt và Production">
 
-## Ưu và nhược điểm
+**1. Tách từ tiếng Việt quyết định chất lượng:** Trong tiếng Anh, cắt theo khoảng trắng đã tạm ổn; nhưng trong tiếng Việt, nếu tách rời `"khuyến"` và `"mãi"` thành hai token độc lập, bạn vừa phá mất cụm từ đặc trưng vừa làm trầm trọng thêm lỗi đếm trùng! Dùng bộ tách từ (như `underthesea` hoặc thêm n-gram `ngram_range=(1, 2)` trong `CountVectorizer`) thường cải thiện F1 rõ rệt ngay lập tức.
 
-**Ưu điểm**
+**2. Không bao giờ lấy thẳng `predict_proba()` của Naive Bayes để định giá rủi ro:** Nếu hệ thống gửi tin có xác suất từ `0,3–0,7` cho nhân viên kiểm duyệt thủ công, Naive Bayes sẽ khiến hàng đợi kiểm duyệt gần như trống trơn (vì 82% tin bị ném thẳng về sát 0% hoặc 100%)! Hãy bọc mô hình trong `CalibratedClassifierCV(MultinomialNB(), method='isotonic')` trước khi dùng xác suất để ra quyết định ngưỡng!
 
-- Huấn luyện một lượt qua dữ liệu, độ phức tạp tuyến tính theo số mẫu và số đặc trưng.
-- Cần ít dữ liệu để có kết quả dùng được; ít bị overfitting vì số tham số nhỏ.
-- Học tăng dần dễ dàng: có tin nhắn mới thì cộng thêm vào bảng đếm.
-- Dễ giải thích: có thể chỉ ra từ nào đẩy kết luận về lớp nào, như biểu đồ thác nước.
+</Callout>
 
-**Nhược điểm**
-
-- Giả định độc lập làm xác suất kém hiệu chỉnh và bỏ qua tương tác giữa các đặc trưng.
-- Bỏ qua thứ tự từ ("not good" và "good, not" giống nhau với túi từ).
-- Từ không có trong từ vựng huấn luyện bị bỏ qua hoàn toàn.
-- Khi dữ liệu nhiều, các mô hình phân biệt (logistic regression, SVM, mạng nơ-ron) thường chính xác hơn. Ng và Jordan (2001) cho thấy Naive Bayes tiến tới sai số tiệm cận nhanh hơn với ít dữ liệu, còn logistic regression đạt sai số tiệm cận thấp hơn khi dữ liệu đủ lớn.
+<QuizCheck
+  question="Bạn xây bộ lọc tin nhắn bằng Multinomial Naive Bayes nhưng quên bật làm trơn Laplace (đặt α = 0). Một khách hàng thân thiết gửi tin nhắn hoàn toàn bình thường dài 30 từ, trong đó vô tình có đúng 1 chữ 'voucher' chưa từng xuất hiện trong tập huấn luyện tin thường (nhưng từng xuất hiện 12 lần trong tập spam). Mô hình sẽ kết luận thế nào?"
+  options={[
+    {
+      label: 'Vẫn đoán là tin thường vì 29 từ còn lại đều là từ ngữ lịch sự, áp đảo 1 từ "voucher".',
+      feedback: 'Cái bẫy của phép nhân! Khi α = 0, P("voucher" | thường) = 0; nhân con số 0 này với xác suất của 29 từ lịch sự còn lại vẫn kéo toàn bộ tích về đúng 0!',
+    },
+    {
+      label: 'Phán chắc chắn 100% là SPAM vì thừa số P("voucher" | thường) = 0 xóa sổ toàn bộ likelihood của lớp tin thường.',
+      correct: true,
+      feedback: 'Chính xác tuyệt đối! Vì likelihood là tích các xác suất từng từ, chỉ một ô đếm bằng 0 cũng triệt tiêu mọi bằng chứng của 29 từ còn lại. Đó chính là lý do làm trơn Laplace (α > 0) bắt buộc phải có!',
+    },
+    {
+      label: 'Tự động bỏ qua từ "voucher" vì nó không xuất hiện trong lớp tin thường.',
+      feedback: 'Naive Bayes chỉ bỏ qua những từ hoàn toàn không có trong từ vựng huấn luyện (tức bằng 0 ở CẢ HAI lớp). Vì "voucher" có mặt 12 lần trong tập spam nên nó vẫn nằm trong từ vựng và mang xác suất bằng 0 ở lớp tin thường.',
+    },
+  ]}
+/>
 
 ## Ghi nhớ
 
@@ -219,7 +297,7 @@ print(classification_report(y_test, model.predict(vectorizer.transform(X_test)))
 
 - Naive Bayes chọn lớp có $P(c)\prod_i P(x_i \mid c)$ lớn nhất, dựa trên định lý Bayes và giả định các đặc trưng độc lập khi biết lớp.
 - Huấn luyện là đếm; dự đoán là cộng log-odds của prior và của từng từ.
-- Làm trơn Laplace ($\alpha > 0$) tránh xác suất bằng 0 cho từ chưa gặp.
+- Làm trơn Laplace ($\alpha \gt 0$) tránh xác suất bằng 0 cho từ chưa gặp.
 - Trên SMS thật: 98,6% chính xác, nhưng 82% xác suất nằm ở hai cực. Phân loại tốt không có nghĩa là xác suất đáng tin.
 
 </Callout>

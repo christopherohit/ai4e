@@ -10,55 +10,137 @@ order: 5
 date: 2026-10-06
 ---
 
-> Phần 2: [SyncTalk từng bước](/du-an/synctalk-tung-buoc/) giải thích từng module bằng hoạt cảnh, từ đồng bộ âm–môi đo trên tín hiệu thật tới tri-plane hash và ghép portrait.
+import Callout from '../../../../components/Callout.astro';
+import KeyTerm from '../../../../components/KeyTerm.astro';
+import StoryHook from '../../../../components/StoryHook.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+import Figure from '../../../../components/Figure.astro';
+import figHero from '../../../../assets/figures/editorial/talking-head-pipeline.jpg';
 
-## Trực giác Senior: Khẩu hình nét căng nhưng mắt vô hồn hoặc đầu rung lắc thì não người phát hiện "hàng giả" trong 0,2 giây!
+<StoryHook
+  level="Chuyên sâu"
+  question="Vì sao một nhân vật AI có ảnh tĩnh nét trên 35 dB nhưng vừa ghép thành video 25 FPS là mắt vô hồn, đầu rung và não người phát hiện giả chỉ trong 0,2 giây?"
+  takeaways={[
+    '<strong>SyncTalk (CVPR 2024)</strong> xử lý bài toán talking-head như một hệ điều khiển <strong>3 luồng đồng bộ riêng biệt</strong>: môi từ Audio-Visual Encoder (<code>f_l</code>), mắt–mày từ blendshape/AU (<code>f_e</code>) và tư thế đầu từ 3DMM + Optical Flow.',
+    'Cơ chế <strong>Disentangle Attention</strong> dùng mặt nạ vùng ngăn âm thanh làm méo lông mày hay chớp mắt, chạy trên <strong>Tri-plane Hash NeRF</strong> rồi ghép tóc và xử lý khe cổ bằng <strong>Portrait-Sync Generator</strong>.',
+    'Mô hình SyncTalk gốc huấn luyện thật trên video Obama đạt <strong>PSNR 35,49 dB</strong>, <strong>LPIPS 0,018</strong>, <strong>LMD 2,73</strong> trên 728 frame kiểm tra; paper gốc còn ghi nhận <strong>LSE-C 6,67</strong> và tốc độ render <strong>~52 FPS</strong> trên RTX 3090.',
+  ]}
+  analogy="Nếu làm nhân vật số bằng một tín hiệu âm thanh duy nhất giống như bắt một nghệ sĩ múa rối kéo chung một sợi dây cho cả miệng, mí mắt và cổ, thì SyncTalk tách hẳn ba người điều khiển độc lập nhưng cùng nhìn một chiếc đồng hồ 25 nhịp mỗi giây."
+/>
 
-Khi làm Digital Human (Talking-Head Synthesis), một lỗi Junior hay mắc nhất là tối ưu cho từng tấm ảnh tĩnh đẹp lung linh (`FID`, `PSNR` cao), nhưng ghép lại thành video 25 FPS thì thấy **môi lệch nhịp âm thanh**, **lông mi nhòe**, hoặc **đầu giật giật như video cũ**!
+> Đọc tiếp phần 2: [SyncTalk từng bước](/du-an/synctalk-tung-buoc/) đi chậm qua từng module kèm 5 hoạt cảnh đo trực tiếp trên tín hiệu thật.
 
-**SyncTalk (CVPR 2024)** giải bài toán dưới góc nhìn hệ thống điều khiển đồng bộ 3 luồng riêng biệt trên nền **Tri-plane Hash NeRF**: tách riêng feature điều khiển môi ($f_l$) để không làm méo biểu cảm mắt ($f_e$), khóa ổn định chuyển động đầu bằng optical-flow tracking, rồi mới dựng portrait!
+## 1. Cú lừa của ảnh tĩnh đẹp: khi não người phát hiện "hàng giả" trong 0,2 giây
 
-Demo dùng **SyncTalk gốc train trên video Obama** (60.000 bước + 100.000 bước fine-tune môi; 728 frame test đạt PSNR **35,49 dB**, LPIPS **0,018**, LMD **2,73**) kèm 25 frame ray trace thật từ tri-plane field đã train. *(Bài viết tập trung vào [SyncTalk gốc, CVPR 2024](https://github.com/ziqiaopeng/SyncTalk) dùng NeRF, không phải bản SyncTalk_2D.)*
+Một sai lầm kinh điển khi kỹ sư mới bước vào bài toán <KeyTerm vi="nhân vật nói chuyện 3D" en="3D talking-head synthesis" /> là tối ưu điên cuồng cho các chỉ số ảnh tĩnh như `PSNR` hay `FID`. Từng khung hình chụp riêng trông sắc nét không tì vết, nhưng vừa nhấn nút phát ở **25 FPS**, người xem lập tức thấy rờn rợn.
 
-## Pipeline: Ba nguồn điều khiển, một portrait
+Môi mở trễ hơn tiếng một phần năm giây, lông mi bỗng nháy theo từng âm tiết, còn chiếc đầu thì rung nhẹ tách rời khỏi chiếc cổ. Não người tiến hóa hàng triệu năm để đọc đồng thời ba tín hiệu giao tiếp — khẩu hình, ánh mắt và chuyển động đầu — nên chỉ cần một trong ba lệch nhịp là cảm giác giả tạo lộ ngay lập tức.
 
-Luồng chính gồm:
+**SyncTalk (CVPR 2024)** nhìn thẳng vào nguyên nhân gốc rễ ấy: thay vì nhồi tất cả vào một vector điều khiển duy nhất, hệ thống tách bạch ba nguồn đồng bộ trên nền **Tri-plane Hash NeRF**. *(Bài viết tập trung vào [SyncTalk gốc, CVPR 2024](https://github.com/ziqiaopeng/SyncTalk) dùng NeRF, không phải bản SyncTalk_2D.)*
 
-1. **Facial-Sync Controller:** trích lip feature từ audio và expression feature từ facial capture, đồng thời hạn chế chúng ảnh hưởng sai vùng.
-2. **Head-Sync Stabilizer:** tìm và tinh chỉnh camera/head pose bằng landmarks và optical-flow tracking.
-3. **Dynamic Portrait Renderer:** field nhận vị trí, hướng nhìn và các features để tạo màu cùng density.
-4. **Portrait-Sync Generator:** kết hợp mặt render với thông tin từ ảnh gốc để giữ chi tiết như tóc.
+<MetricStrip
+  title="Hiệu năng thực nghiệm của SyncTalk (Lab Obama & Paper CVPR 2024)"
+  items={[
+    {
+      value: '35,49 dB',
+      label: 'PSNR (Lab Obama · 728 frame)',
+      detail: 'Train 60k bước đầu + 100k bước fine-tune môi; paper đạt tới 37,40 dB với Portrait-Sync.',
+      accent: 'primary',
+    },
+    {
+      value: '2,73',
+      label: 'LMD môi · LPIPS 0,018',
+      detail: 'Khoảng cách landmark môi và sai lệch cảm nhận đo trực tiếp trên 728 frame test thật.',
+      accent: 'sage',
+    },
+    {
+      value: '6,67 / 6,26',
+      label: 'LSE-C đồng bộ môi (Paper)',
+      detail: 'Độ tin cậy SyncNet trên hai giọng thử nghiệm Audio A và Audio B của paper CVPR 2024.',
+      accent: 'slate',
+    },
+    {
+      value: '~52 FPS',
+      label: 'Tốc độ render (Paper · RTX 3090)',
+      detail: 'Render thời gian thực nhờ Tri-plane Hash NeRF; demo blog phát 25 frame ray-trace thật.',
+      accent: 'primary',
+    },
+  ]}
+  source="Mô hình huấn luyện thật của dự án trên tập test Obama (728 frame) & Peng và cộng sự, CVPR 2024"
+/>
 
-Ta có thể viết cấu trúc điều kiện của field:
+## 2. Kiến trúc bốn mắt xích: Ba nguồn điều khiển, một chân dung thống nhất
+
+Dòng dữ liệu trong SyncTalk đi qua bốn trạm gác phân công rõ ràng, bảo đảm mỗi bộ phận khuôn mặt nhận đúng nguồn tín hiệu thuộc về mình:
+
+1. **Facial-Sync Controller:** Trích đặc trưng môi ($f_l$) từ âm thanh và đặc trưng biểu cảm ($f_e$) từ tín hiệu mắt–mày, đồng thời khóa vùng ảnh hưởng để chúng không dẫm chân nhau.
+2. **Head-Sync Stabilizer:** Ước lượng tiêu cự camera rồi tinh chỉnh tư thế đầu $(R, T)$ bằng landmark kết hợp optical-flow tracking.
+3. **Dynamic Portrait Renderer:** Trường 3D Tri-plane Hash NeRF nhận tọa độ $\mathbf{x}$, hướng nhìn $\mathbf{d}$ cùng $(f_l, f_e)$ để dự đoán màu $\mathbf{c}$ và mật độ $\sigma$.
+4. **Portrait-Sync Generator:** Hòa trộn khuôn mặt vừa render với chi tiết tóc và nền từ ảnh gốc, đồng thời lấp kín khe tối vùng cổ.
+
+<Figure
+  src={figHero}
+  alt="Sơ đồ tổng quan pipeline tạo nhân vật nói chuyện 3D: sóng âm thanh đầu vào (0.0s đến 2.0s) chuyển thành đặc trưng âm thanh, điều khiển mô hình đầu 3D trong hệ trục X-Y-Z với hai luồng đồng bộ là tư thế đầu Head Pose (R, t) và đồng bộ môi Lip Synchronization, sau đó render ra khung hình chân dung tổng hợp Output Frame (t)."
+  label="HÌNH 01 · TỔNG QUAN PIPELINE TẠO NHÂN VẬT NÓI CHUYỆN 3D TỪ ÂM THANH"
+  caption="Mọi hệ thống talking-head 3D hiện đại đều chia chung xương sống từ trái sang phải: trích đặc trưng từ cửa sổ âm thanh, lái đồng thời khẩu hình và tư thế đầu (R, t) bên trong không gian tọa độ X–Y–Z, rồi dựng ảnh chân dung cho từng thời điểm t. SyncTalk hiện thực khối 3D ở giữa bằng Tri-plane Hash NeRF trên ba mặt phẳng XY/YZ/XZ, trong khi thế hệ sau như InsTaG chuyển sang các hạt 3D Gaussian."
+/>
+
+Ở cốt lõi hình học, trường bức xạ động của SyncTalk mang cấu trúc hàm điều kiện:
 
 $$
 \mathcal{F}^{H}:(\mathbf{x},\mathbf{d},f_l,f_e;\mathcal{H}^{3})
 \longrightarrow(\mathbf{c},\sigma).
 $$
 
-$f_l$ điều khiển vùng môi, $f_e$ điều khiển expression; pose thay cách camera/rays đi qua field. Audio không tự xác định duy nhất expression hoặc head pose: cùng một câu có thể được nói vui, nghiêm túc, cúi đầu hoặc nhìn thẳng.
+Điểm cốt yếu cần nắm là **âm thanh không tự quyết định duy nhất biểu cảm hay tư thế đầu**. Cùng một câu nói có thể được phát âm lúc vui vẻ, nghiêm túc, hơi cúi đầu hay nhìn thẳng camera — tách $f_l$, $f_e$ và pose $(R, T)$ ngay từ hàm nền $\mathcal{F}^H$ giúp mô hình không bị ép học những mối tương quan giả.
 
-## Audio-visual encoder: Học quan hệ giữa tiếng và môi
+<Callout type="try" title="Thử ngay trên lab SyncTalk phía trên">
 
-Một phoneme không tương ứng một hình môi cố định: hình môi còn chịu ảnh hưởng các âm trước và sau. Vì vậy model học trên audio và các cửa sổ frame liên tiếp, thay vì gán một âm thành một ảnh.
+Bấm **Phát** để xem 10 giây render thật của mô hình Obama chạy đồng bộ ngay cạnh video gốc trên cùng một đồng hồ phát. Chuyển qua từng bước kiểm tra để soi đường biểu cảm chớp mắt **AU45**, độ mở môi và các tia sáng thực sự đi qua trường **Tri-plane Hash NeRF** trên 25 frame đã kết xuất sẵn từ GPU.
 
-Trong sync discriminator của paper, gọi $F,A$ là embeddings của cửa sổ mặt và audio:
+</Callout>
+
+## 3. Đồng bộ âm–môi và bài toán tách bạch biểu cảm mắt
+
+### Audio-Visual Encoder: Học cửa sổ thời gian thay vì ghép từng âm rời
+
+Một âm vị (*phoneme*) không bao giờ tương ứng một hình môi cố định: khẩu hình lúc phát âm `"b"` trước âm `"o"` khác hẳn trước âm `"i"` do hiện tượng đồng phát âm. Vì thế SyncTalk huấn luyện trước bộ mã hóa âm–hình trên **các cửa sổ thời gian liên tiếp** của cả khuôn mặt lẫn âm thanh bằng hai hàm mất mát phối hợp: đồng bộ tương phản ($\mathcal{L}_{sync}$) và tái tạo vùng miệng ($\mathcal{L}_{recon}$).
+
+Ở chuẩn **25 FPS**, mỗi khung hình dài đúng **40 ms**. Chỉ cần đường ống tiền xử lý lệch 5 frame là tiếng đã trượt khỏi môi tới **200 ms** ($\Delta t = \Delta k / \mathrm{FPS}$) — đủ để người xem khó chịu ngay lập tức. Trong demo của bài, video gốc đóng vai trò đồng hồ chung khóa chặt cả bản render, âm thanh và thanh trượt frame, nên mọi độ lệch bạn thấy đều phản ánh trung thực sai số của mô hình chứ không do trình duyệt phát lệch.
+
+### Expression Capture & Disentangle Attention: Ngăn âm thanh "chiếm quyền" đôi mắt
+
+Để đôi mắt và chân mày giữ được sức sống tự nhiên, SyncTalk xuất phát từ bộ **52 hệ số blendshape** của khuôn mặt rồi lọc đúng **7 hệ số vùng trán, lông mày và mắt** ít dính dáng tới cử động miệng. *(Bản huấn luyện trong demo dùng tín hiệu chớp mắt **AU45** của OpenFace vì video Obama không có dữ liệu bắt blendshape; bạn sẽ thấy đường AU45 bật vọt đúng khoảnh khắc mắt nhắm mà không hề ăn theo âm lượng tiếng nói.)*
+
+Tuy nhiên, chỉ cung cấp hai vector đầu vào vẫn chưa đủ: nếu mạng tùy tiện dùng đặc trưng âm thanh để chỉnh luôn chân mày hay tóc cho khớp tập train, khi đổi sang giọng nói mới khuôn mặt sẽ co giật kỳ dị. SyncTalk giải quyết bằng **Disentangle Attention** — nhân thêm hai mặt nạ không gian $M_{lip}$ và $M_{exp}$ vào bản đồ chú ý $V$ để khoanh vùng ranh giới ảnh hưởng.
+
+<Callout type="analogy" title="Hình dung đời thường: Bàn trộn âm thanh có hai thanh gạt cách ly kênh">
+
+Hãy hình dung **Disentangle Attention** như hai công tắc cách ly trên bàn mixer phòng thu: đường tiếng nói ($f_{lip}$) chỉ được nối dây tới nhóm cơ quanh môi nhờ mặt nạ $M_{lip}$, còn đường biểu cảm ($f_{exp}$) chỉ cấp tín hiệu cho vùng mắt và chân mày nhờ $M_{exp}$. Đây không phải một chứng minh thống kê về độc lập tuyệt đối, nhưng nó cắt mạnh tình trạng "rò tín hiệu" khiến lông mày giật theo từng từ.
+
+</Callout>
+
+<MathFold
+  title="Mở bộ phương trình đầy đủ: Audio-Visual Encoder, Blendshape & Disentangle Attention"
+  hint="Xem công thức L_sync, L_recon, lưu ý miền log(s), mô hình blendshape tuyến tính và mặt nạ attention"
+>
+
+**1. Sync Discriminator & Reconstruction Loss của AVE:** Gọi $F, A$ là vector đặc trưng của cửa sổ mặt và cửa sổ âm thanh, $y=1$ khi trùng nhịp và $y=0$ khi lệch nhịp:
 
 $$
 s=\operatorname{sim}(F,A)=
 \frac{F\cdot A}{\|F\|_2\|A\|_2},
-$$
-
-$$
+\qquad
 \mathcal{L}_{sync}=
 -\left[y\log s+(1-y)\log(1-s)\right].
 $$
 
-$y=1$ nếu hai cửa sổ trùng thời gian, $y=0$ nếu không trùng. Loss nhỏ khi cặp đồng bộ được đánh giá giống nhau và cặp lệch nhịp được đánh giá khác nhau.
+*Lưu ý điều kiện toán học:* Cosine của hai vector bất kỳ nằm trong $[-1,1]$, không tự động là xác suất. Để biểu thức BCE trong paper hợp lệ về mặt số học, cài đặt thực tế phải dùng activation phù hợp (chẳng hạn đặc trưng không âm sau ReLU và ổn định số) để giữ $s \in (0,1)$ — không bao giờ đưa cosine âm trực tiếp vào logarithm.
 
-**Chú ý điều kiện toán học:** cosine của vector bất kỳ nằm trong $[-1,1]$, không tự là probability. Biểu thức BCE này theo ký hiệu paper yêu cầu similarity dùng trong discriminator nằm trong miền hợp lệ $(0,1)$; implementation phải có đặc trưng/activation và ổn định số phù hợp. Không đưa cosine âm trực tiếp vào logarithm, cũng không gọi độ lệch thanh trượt trong demo là sync confidence.
-
-Encoder còn học reconstruction:
+Song song đó, nhánh giải mã tái tạo lại vùng miệng ($\oplus$ là phép nối vector, không phải phép cộng; $F$ ở đây chỉ đích ảnh mặt theo ký hiệu ngữ cảnh của paper):
 
 $$
 \mathcal{L}_{recon}=
@@ -66,33 +148,17 @@ $$
 \left(\operatorname{Conv}(A)\oplus\operatorname{Conv}(F)\right)\right\|_1.
 $$
 
-$\oplus$ là concatenation, không phải cộng số. Trong biểu thức reconstruction, $F$ chỉ facial input/target theo ngữ cảnh paper, không phải giữ nguyên kiểu dữ liệu embedding ở công thức cosine. Sau pretraining, phần audio $\operatorname{Conv}(A)$ cung cấp lip-related feature. Loss buộc audio mang thông tin hữu ích cho reconstruction, còn sync supervision khuyến khích đúng nhịp.
+Sau pretraining, chỉ nhánh âm thanh $\operatorname{Conv}(A)$ được giữ lại để cấp đặc trưng môi $f_{lip}$.
 
-### Lệch một vài frame có nghĩa gì?
-
-Ở 25 FPS, một frame là 40 ms. Lệch 5 frame tương ứng 200 ms:
+**2. Minh họa trực giác Blendshape tuyến tính** (phương trình hình học tổng quát, không phải nguyên văn mạng encoder của SyncTalk):
 
 $$
-\Delta t=\frac{\Delta k}{\mathrm{FPS}}.
+\mathbf{v}=\mathbf{v}_0+\sum_k b_k\Delta\mathbf{v}_k,
 $$
 
-Đây là phép đổi đơn vị để hiểu lỗi căn chỉnh, không phải công thức loss của SyncTalk. Trong demo, video gốc là đồng hồ chung: render của SyncTalk, audio và slider frame đều bám theo nó. Nhờ vậy, khi môi trong hai video lệch nhau, lỗi đó nằm ở model chứ không phải do phát lệch.
+trong đó $\mathbf{v}_0$ là lưới mặt trung tính và $\Delta\mathbf{v}_k$ là hướng biến dạng ngữ nghĩa (nhướn mày, nheo mắt…); chúng không phải "bảy loại cảm xúc rời rạc" và cũng khác với tín hiệu AU25 trong demo.
 
-## Expression capture: Không ép audio quyết định mọi cơ mặt
-
-SyncTalk dùng prior gồm **52 facial blendshape coefficients**, rồi chọn **bảy controls** liên quan vùng lông mày, trán và mắt, có tính độc lập với chuyển động môi. Blendshape có thể hình dung là các hướng biến đổi khuôn mặt: nhướn mày, nheo mắt… Hệ số cho biết dùng mỗi hướng bao nhiêu.
-
-Mô hình blendshape tuyến tính minh họa, không phải nguyên văn phương trình encoder của SyncTalk:
-
-$$
-\mathbf{v}=\mathbf{v}_0+\sum_k b_k\Delta\mathbf{v}_k.
-$$
-
-$\mathbf{v}_0$ là mesh trung tính, $\Delta\mathbf{v}_k$ là biến dạng của một blendshape. Facial capture chuyển frame thành coefficients có ý nghĩa ngữ nghĩa; chúng không phải “bảy loại cảm xúc” rời rạc và cũng không phải AU25 trong demo.
-
-## Disentangle Attention: Thông tin đúng phải đi vào đúng vùng
-
-Nếu một feature audio thay cả lông mày và tóc, model có thể khớp ảnh training nhưng chuyển động không tự nhiên. Paper thêm masks cho attention:
+**3. Disentangle Attention có mặt nạ vùng** ($\odot$ là nhân từng phần tử):
 
 $$
 V_{lip}=V\odot M_{lip},\qquad
@@ -104,64 +170,63 @@ f_l=f_{lip}\odot V_{lip},\qquad
 f_e=f_{exp}\odot V_{exp}.
 $$
 
-$\odot$ là element-wise multiplication. $V$ là region attention; masks hạn chế vùng ảnh hưởng. Đây không phải một chứng minh rằng hai features hoàn toàn độc lập về thống kê, mà là thiết kế giảm coupling không mong muốn.
+</MathFold>
 
-Bản train trong demo dùng AU45 (chớp mắt) của OpenFace cho vùng mắt, vì video Obama không kèm blendshape capture. Trên đồ thị, đường AU45 nhảy lên đúng lúc mắt trong video gốc nhắm lại, và audio không điều khiển phần này.
+## 4. Head-Sync Stabilizer & Tri-plane Hash NeRF
 
-## Head pose: Vì sao landmarks đúng mà đầu vẫn giật?
+### Vì sao landmark từng frame đúng mà đầu vẫn giật?
 
-Landmark detection thay đổi nhỏ qua từng frame có thể làm rotation và translation bị nhiễu. Camera focal length sai cũng bị model “bù” bằng pose sai.
+Một sai lệch nhỏ chỉ 1–2 pixel của bộ dò landmark 2D giữa hai frame liên tiếp cũng đủ làm góc xoay $R$ và độ tịnh tiến $T$ nhảy cóc. Tệ hơn nữa, nếu đoán sai **tiêu cự camera** $f$, mô hình sẽ tự "bù" bằng cách đẩy đầu tiến lùi sai lệch, khiến phần đầu lúc ghép lên cổ bị lệch khớp.
 
-SyncTalk tìm focal phù hợp bằng lỗi reprojection:
+SyncTalk khắc phục triệt để bằng chuỗi hai lớp khóa hình học: trước hết tìm tiêu cự tối ưu $f_{opt}$ giảm cực tiểu sai số chiếu lại giữa landmark 2D và landmark 3D chiếu xuống ảnh; sau đó theo dõi các điểm đặc trưng trên đầu xuyên suốt chuỗi video bằng **optical flow** rồi tối ưu hai giai đoạn (bundle adjustment) để tinh chỉnh đồng thời điểm 3D và pose $(R, T)$. Cách này phân biệt rạch ròi giữa chuyển động quay đầu thật với nhiễu từng frame — khác hẳn cách làm mượt trung bình trượt vốn dễ xóa mất các cú gật đầu tự nhiên.
+
+### Tri-plane Hash NeRF và Portrait-Sync Generator
+
+Lưu cả một lưới voxel 3D độ phân giải cao cho khuôn mặt sẽ đốt hàng gigabyte bộ nhớ. Thay vào đó, SyncTalk chiếu mỗi điểm 3D lên **ba mặt phẳng băm đa độ phân giải** $XY, YZ, XZ$ (lấy cảm hứng từ Instant-NGP), ghép đặc trưng rồi đưa qua một MLP gọn nhẹ và tích phân màu theo công thức volume rendering của [NeRF](/kien-thuc/nerf/).
+
+Renderer học theo lịch thô-đến-tinh: khởi đầu với sai số màu từng pixel, sau đó bật thêm mất mát cảm nhận **LPIPS** theo mảng ảnh (patch) để bảo toàn nếp da và răng, rồi tinh chỉnh sâu riêng vùng môi. Cuối cùng, vì NeRF vẫn hay làm mờ từng sợi tóc mỏng và nền động, **Portrait-Sync Generator** phối hợp mặt render $F_r$, bản làm mờ Gaussian $G(F_r)$ và ảnh gốc $F_o$ theo pose đã đồng bộ; nếu vùng chuyển tiếp giữa đầu và thân hở ra khe tối, hệ thống tự động trám bằng màu cổ trung bình $C_n$.
+
+<MathFold
+  title="Mở phương trình Head-Sync, Tri-plane Hash & Volume Rendering của SyncTalk"
+  hint="Xem công thức tối ưu tiêu cự, optical-flow bundle adjustment, truy vấn tri-plane và hàm loss tổng"
+>
+
+**1. Tối ưu tiêu cự và pose khởi tạo** ($L_{3D}$ là landmark 3D *đã chiếu lên mặt phẳng ảnh*, đánh giá bằng MSE reprojection):
 
 $$
 f_{opt}=\arg\min_{f_i}
 E_i\left(L_{2D},L_{3D}(f_i,R_i,T_i)\right),
-$$
-
-$$
+\qquad
 (R_{opt},T_{opt})=\arg\min_{R,T}
 E\left(L_{2D},L_{3D}(f_{opt},R,T)\right).
 $$
 
-$L_{3D}$ trong ký hiệu này là landmarks 3D **đã chiếu lên ảnh**; không trừ trực tiếp tọa độ pixel với tọa độ world. Paper dùng MSE reprojection để đánh giá focal candidates.
-
-Sau khởi tạo bằng 3DMM, optical flow theo dõi head keypoints giữa các frame. Hai giai đoạn tối ưu dùng:
+**2. Tối ưu optical-flow hai giai đoạn** ($K_j$ là keypoint theo dõi bởi optical flow, $P_j$ là hình chiếu 2D; giai đoạn hai tinh chỉnh cả điểm 3D lẫn pose):
 
 $$
 \mathcal{L}_{init}=\sum_j\|P_j-K_j\|_2,\qquad
 \mathcal{L}_{sec}=\sum_j\|P_j(R,T)-K_j\|_2.
 $$
 
-$K_j$ là keypoint được tracking, $P_j$ là projection; bước sau tinh chỉnh cả keypoint 3D và pose. Đây không phải chỉ lấy trung bình pose của các frame. Làm mượt quá mạnh có thể xóa head motion thật; tracking và geometric alignment giúp phân biệt chuyển động với nhiễu tốt hơn, nhưng vẫn chịu lỗi khi bị che hay optical flow drift.
-
-## Tri-plane hash và volume rendering
-
-Thay vì giữ một grid 3D lớn, field dùng ba planar hash encoders:
+**3. Ba mặt phẳng băm và tích phân màu dọc tia:**
 
 $$
 \mathcal{H}^{AB}:(a,b)\longmapsto f^{AB}_{ab},
 \qquad AB\in\{XY,YZ,XZ\}.
 $$
 
-Một vị trí 3D được truy vấn ở ba phép chiếu và kết hợp features. Multi-resolution hash representations tiết kiệm và biểu diễn chi tiết hiệu quả; đây không phải ba ảnh camera thật hay ba lớp mesh.
-
-Màu được render theo NeRF:
-
 $$
 \hat{\mathbf{C}}(\mathbf{r})=
 \int_{t_n}^{t_f}
 T(t)\sigma(\mathbf{r}(t))
 \mathbf{c}(\mathbf{r}(t),\mathbf{d},f_l,f_e)\,dt,
-$$
-
-$$
+\qquad
 T(t)=\exp\left[-\int_{t_n}^{t}\sigma(\mathbf{r}(s))\,ds\right].
 $$
 
-Bản rời rạc dùng $\alpha_i=1-e^{-\sigma_i\delta_i}$ và $w_i=\alpha_i\prod_{j<i}(1-\alpha_j)$ như [bài NeRF](/kien-thuc/nerf/). Các features làm field thay đổi theo thời gian; không phải dịch một ảnh môi lên trên ảnh mặt cố định.
+Dạng rời rạc dùng $\alpha_i=1-e^{-\sigma_i\delta_i}$ và $w_i=\alpha_i\prod_{j<i}(1-\alpha_j)$.
 
-Renderer học coarse-to-fine: đầu tiên sai số màu, sau đó thêm patch perceptual loss. Phương trình (13) của paper được viết:
+**4. Hàm mục tiêu tổng hợp** (phương trình 13 trong paper):
 
 $$
 \mathcal{L}_{total}=
@@ -169,21 +234,76 @@ $$
 +\lambda\mathcal{L}_{LPIPS}(\hat{\mathcal{P}},\mathcal{P}).
 $$
 
-Phần mô tả gọi color loss là MSE, nhưng phương trình in dùng norm không có bình phương; hai biểu thức không hoàn toàn tương đương. Khi tái lập training cần đối chiếu code, không tự coi công thức norm trên là định nghĩa MSE. LPIPS so features của patches để chú ý chi tiết mà sai số pixel đơn thuần có thể bỏ qua.
+*Chú ý khi tái lập từ code:* Phần văn bản của paper gọi hạng đầu là MSE nhưng công thức in dùng chuẩn $\ell_2$ không có dấu bình phương; hai biểu thức không hoàn toàn giống nhau về gradient nên khi cài đặt luôn cần đối chiếu trực tiếp mã nguồn chính thức.
 
-## Portrait-Sync Generator: Tóc không chỉ là “làm nét”
+</MathFold>
 
-NeRF khó tái tạo sợi tóc và nền động thật sắc. SyncTalk dùng mặt render $F_r$, Gaussian blur $G(F_r)$, synchronized head pose và ảnh gốc $F_o$ để phối hợp mặt mới với chi tiết portrait. Khi kết hợp head và torso tạo dark gap, phương pháp điền bằng average neck color $C_n$.
+<CompareGrid
+  leftBadge="Pipeline cũ · Chỉnh 2D / NeRF một luồng"
+  leftTitle="Đẹp từng frame tĩnh nhưng dễ vỡ khi chuyển động"
+  leftItems={[
+    'Gộp chung audio vào toàn bộ khuôn mặt khiến mắt chớp lung tung hoặc lông mày co giật theo âm tiết.',
+    'Ước lượng tư thế đầu độc lập từng frame làm đầu rung lắc nhẹ và lệch khớp với phần cổ.',
+    'Render trực tiếp tóc và nền bằng NeRF dễ tạo viền mờ hoặc để lộ đường ghép tối giữa cằm và cổ.',
+  ]}
+  rightBadge="SyncTalk · 3 luồng đồng bộ + Portrait-Sync"
+  rightTitle="Khớp khẩu hình, giữ ánh mắt và khóa vững tư thế"
+  rightItems={[
+    '<strong>Facial-Sync + Disentangle Attention</strong> tách biệt môi (<code>f_l</code>) khỏi mắt–mày (<code>f_e</code>) bằng mặt nạ không gian.',
+    '<strong>Head-Sync Stabilizer</strong> kết hợp tiêu cự tối ưu và optical-flow bundle adjustment giúp đầu bám mượt theo chuyển động thật.',
+    '<strong>Portrait-Sync Generator</strong> giữ sắc nét sợi tóc từ ảnh gốc <code>F_o</code> và trám khe cổ bằng màu trung bình <code>C_n</code>.',
+  ]}
+  verdict="SyncTalk thắng ở tư duy hệ thống: không cố sửa mọi bệnh bằng một mạng lớn hơn, mà đặt đúng công cụ hình học vào đúng điểm lỗi (môi, mắt, cổ, tóc)."
+/>
 
-Vì pipeline dùng thông tin ảnh gốc, đừng hiểu bước này là khôi phục toàn bộ tóc 3D từ audio, hoặc một bộ temporal smoothing chung. Camera và pose lệch vẫn có thể làm đường ghép không tự nhiên.
+## 5. Kiểm chứng thực chiến thay vì chỉ ngắm một đoạn demo đẹp
 
-## Cách kiểm tra thay vì chỉ xem một video đẹp
+<Callout type="warstory" title="Chuyện thực chiến: 4 bước kiểm định một mô hình Talking-Head trước khi đưa vào sản phẩm">
 
-- Kiểm tra alignment audio/frame trước khi train. Với dataset AU đang dùng, timestamps cách 0.04 s; index ảnh và audio feature cần cùng quy ước.
-- Đánh giá lip-sync riêng với chất lượng ảnh: LSE-C/LSE-D và landmark distance không đo cùng thứ với PSNR/LPIPS.
-- Xem biểu cảm upper-face và head jitter qua chuỗi frame, không chọn riêng frame đẹp.
-- Thử audio ngoài training và các pose phù hợp phạm vi quan sát; view quá xa dữ liệu dễ bị suy diễn sai.
+Đừng bao giờ chốt một mô hình nhân vật số chỉ vì một đoạn video demo dài 5 giây trông lung linh. Khi đánh giá hệ thống theo tiêu chuẩn kỹ sư, hãy luôn kiểm tra đủ 4 mặt trận:
 
-SyncTalk không phải “một ảnh + một file tiếng là chắc chắn có portrait hoàn chỉnh”. Phương pháp gốc học portrait riêng từ video và dùng các module pretrained. Để triển khai thật còn cần preprocessing, checkpoint và GPU; demo trên blog không thay thế pipeline đó.
+1. **Soi căn chỉnh chỉ số audio/frame trước khi train:** Với dữ liệu 25 FPS, mỗi bước cách nhau đúng **0,04 giây**. Chỉ cần lệch chỉ số giữa file âm thanh và chuỗi ảnh ở bước tiền xử lý là mạng sẽ học một độ trễ cố định không thể cứu vãn.
+2. **Đọc riêng chỉ số khớp môi và chỉ số ảnh:** `PSNR` và `LPIPS` chỉ chấm độ sắc nét từng khung hình; phải soi kèm `LMD` hoặc `LSE-C / LSE-D` (SyncNet) để chắc chắn môi đang đọc đúng chữ.
+3. **Kiểm tra chuỗi frame liên tục ở vùng mắt và viền cổ:** Giật đầu (*head jitter*), lệch đường ghép tóc–cổ hay mắt chết cứng chỉ hiện nguyên hình khi xem chuỗi dài, không lộ trên ảnh tĩnh.
+4. **Thử giọng nói ngoài tập huấn luyện và góc nghiêng khó:** Portrait-Sync dựa vào thông tin ảnh gốc $F_o$ nên đừng nhầm nó là phép dựng lại toàn bộ tóc 3D từ âm thanh; góc nhìn quá xa dữ liệu huấn luyện hoặc bị che khuất vẫn làm mô hình suy diễn sai.
 
-Đọc chi tiết: [paper SyncTalk, CVPR 2024](https://openaccess.thecvf.com/content/CVPR2024/html/Peng_SyncTalk_The_Devil_is_in_the_Synchronization_for_Talking_Head_CVPR_2024_paper.html). [InsTaG](/du-an/instag/) chuyển sang Gaussian primitives và dùng motion prior để adaptation với ít video hơn.
+</Callout>
+
+SyncTalk cũng không phải chiếc đũa thần biến *"1 tấm ảnh + 1 file ghi âm"* thành video hoàn chỉnh: phương pháp gốc phải học riêng từng nhân vật từ vài phút video, kèm tiền xử lý, checkpoint và GPU rời. Nếu bạn muốn rút thời gian quay nhân vật mới xuống chỉ còn vài giây nhờ chuyển giao tri thức chuyển động, hãy xem tiếp [InsTaG](/du-an/instag/) ở bài kế tiếp.
+
+<QuizCheck
+  question="Bạn nhận được hai mô hình Talking-Head kiểm thử trên cùng 728 frame video: Mô hình A có PSNR = 36,2 dB nhưng LMD = 4,8; Mô hình B có PSNR = 35,49 dB và LMD = 2,73. Nhận xét nào đúng nhất về mặt kỹ thuật?"
+  options={[
+    {
+      label: 'Mô hình A chắc chắn tốt hơn hẳn vì PSNR cao hơn gần 0,7 dB nên video nhìn tự nhiên hơn.',
+      feedback: 'Cẩn thận cái bẫy PSNR! PSNR cao chỉ nói rằng nền, da và áo khớp từng pixel tốt — hoàn toàn có thể đạt PSNR trên 36 dB dù miệng đang há sai hoàn toàn so với lời nói.',
+    },
+    {
+      label: 'Mô hình B khớp khẩu hình chính xác hơn đáng kể (LMD thấp hơn), còn PSNR vẫn cao nên trải nghiệm video đáng tin hơn; luôn cần đánh giá song song ảnh và đồng bộ môi.',
+      correct: true,
+      feedback: 'Chuẩn kỹ sư! LMD đo trực tiếp sai lệch khoảng cách landmark vùng môi (càng thấp càng khớp nhịp). Khi làm Talking-Head, độ đồng bộ âm–môi (LMD, LSE-C/LSE-D) quan trọng ngang hàng — thậm chí nhạy hơn — so với vài phần mười dB PSNR.',
+    },
+    {
+      label: 'Chỉ số LMD cao hơn ở mô hình A nghĩa là độ tin cậy khớp môi cao hơn.',
+      feedback: 'Ngược lại! LMD là khoảng cách (Landmark Distance) giữa môi render và môi thật nên càng thấp càng tốt; chỉ có LSE-C (Confidence) mới là càng cao càng tốt.',
+    },
+  ]}
+/>
+
+## Ghi nhớ
+
+<Callout type="key">
+
+- **SyncTalk (CVPR 2024)** tách bài toán talking-head thành 4 khối ăn khớp: **Facial-Sync** (AVE + blendshape/AU + Disentangle Attention), **Head-Sync** (tiêu cự + 3DMM + optical-flow bundle adjustment), **Tri-plane Hash NeRF** và **Portrait-Sync Generator**.
+- Chú ý điều kiện số học: hàm mất mát $\mathcal{L}_{sync}$ yêu cầu similarity nằm trong $(0,1)$, còn $\mathcal{L}_{recon}$ dùng phép nối vector $\oplus$ để buộc đặc trưng audio giữ thông tin hình môi.
+- Trên 728 frame test thật của Obama, bản huấn luyện SyncTalk gốc đạt **PSNR 35,49 dB**, **LPIPS 0,018**, **LMD 2,73**; paper gốc ghi nhận **LSE-C 6,67 / 6,26** và render thời gian thực **~52 FPS** trên RTX 3090.
+- Luôn kiểm tra đồng bộ audio/frame từ đầu và đánh giá song song cả chất lượng ảnh (`PSNR/LPIPS`) lẫn độ khớp khẩu hình (`LMD/LSE-C`) trên toàn chuỗi video.
+
+</Callout>
+
+## Nguồn tham khảo
+
+- Đọc chi tiết: [paper SyncTalk, CVPR 2024](https://openaccess.thecvf.com/content/CVPR2024/html/Peng_SyncTalk_The_Devil_is_in_the_Synchronization_for_Talking_Head_CVPR_2024_paper.html) · [Mã nguồn chính thức](https://github.com/ziqiaopeng/SyncTalk).
+- Phần 2 đi sâu hoạt cảnh từng bước: [SyncTalk từng bước](/du-an/synctalk-tung-buoc/).
+- Nền tảng trường bức xạ 3D: [NeRF](/kien-thuc/nerf/).
+- Thế hệ kế tiếp học từ vài giây video bằng 3D Gaussian Splatting: [InsTaG](/du-an/instag/).
