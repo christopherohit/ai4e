@@ -1,9 +1,11 @@
 import { glassLab, type Scene } from '../../_shared/glass-lab/engine';
 import { C, alpha, seg, split, vn } from '../../_shared/glass-lab/gfx';
 import { barChart } from '../../_shared/glass-lab/views';
-import { ASR_STAGES, GGUF_PROFILES, TRANSCRIBEPSY2_GAINS, transcribeSeconds } from './model';
+import { GGUF_PROFILES, TRANSCRIBEPSY2_GAINS, transcribeSeconds } from './model';
 
 export const explainerKind = 'analytical-simulation';
+const vis = (t: number, a: number, b: number) => 0.62 + 0.38 * seg(t, a, b);
+const fast = (t: number, d = 0.8) => 0.84 + 0.16 * seg(t, 0, d);
 
 const state = { quantIdx: 3, audioHours: 10 };
 const qNow = () => GGUF_PROFILES[state.quantIdx]!;
@@ -19,35 +21,87 @@ const chapter1: Scene = {
   formula: 'Audio (16 kHz) → Mel (100 Hz) → CTC Encoder → Downsample Adapter (12–25 Hz) → Pretrained LLM Decoder',
   render(f) {
     const { g, t, narrow } = f;
-    g.panel(f.safe.x, f.safe.y, f.safe.w, f.safe.h, 'Luồng dữ liệu Speech-to-LLM (Frontier LLM-based ASR, ~1B tham số)', C.cyan);
+    g.panel(f.safe.x, f.safe.y, f.safe.w, f.safe.h, 'Luồng Speech-to-LLM: Sóng âm → Mel-Spectrogram 100 Hz → Nén 4–8× → LLM', C.cyan);
+    const pad = 16;
+    const topY = f.safe.y + 42;
+    const specH = Math.max(58, f.safe.h * 0.3);
+
+    // Top animated strip: Waveform -> Mel-Spectrogram Heatmap -> Downsampled Audio Tokens
+    const stripW = f.safe.w - pad * 2;
+    const w1 = stripW * 0.28, w2 = stripW * 0.38, w3 = stripW * 0.28;
+    const x1 = f.safe.x + pad, x2 = x1 + w1 + stripW * 0.03, x3 = x2 + w2 + stripW * 0.03;
+
+    // 1) Raw 16 kHz waveform
+    const wavePts = Array.from({ length: 48 }, (_, i) => {
+      const px = x1 + (i / 47) * w1;
+      const env = Math.sin((i / 47) * Math.PI);
+      const val = Math.sin(i * 0.65 + t * 3.2) * 0.55 + Math.cos(i * 1.45 - t * 2) * 0.35;
+      return [px, topY + specH * 0.5 + val * env * (specH * 0.38)] as const;
+    });
+    g.ctx.fillStyle = alpha(C.violet, 0.08);
+    g.ctx.strokeStyle = alpha(C.violet, 0.45);
+    g.ctx.beginPath(); g.ctx.roundRect(x1, topY, w1, specH, 8); g.ctx.fill(); g.ctx.stroke();
+    g.line(wavePts, C.violet, { width: 1.8, glow: 6 });
+    g.text('Audio 16 kHz', x1 + w1 / 2, topY + specH - 9, { size: 9.5, color: C.violet, align: 'center', mono: true });
+
+    // 2) Mel-Spectrogram 100 Hz heatmap cells
+    g.ctx.strokeStyle = alpha(C.cyan, 0.45);
+    g.ctx.beginPath(); g.ctx.roundRect(x2, topY, w2, specH, 8); g.ctx.stroke();
+    const mCols = 24, mRows = 6;
+    const mcW = (w2 - 8) / mCols, mcH = (specH - 18) / mRows;
+    for (let r = 0; r < mRows; r++) {
+      for (let c = 0; c < mCols; c++) {
+        const energy = 0.2 + 0.8 * Math.max(0, Math.sin(c * 0.45 + r * 0.9 - t * 1.6) * Math.cos(r * 0.55 - 0.4));
+        const col = energy > 0.72 ? C.amber : energy > 0.45 ? C.cyan : C.violet;
+        g.ctx.fillStyle = alpha(col, 0.2 + energy * 0.65);
+        g.ctx.fillRect(x2 + 4 + c * mcW, topY + 4 + r * mcH, Math.max(1.5, mcW - 1), Math.max(2, mcH - 1));
+      }
+    }
+    g.text('Mel 100 frame/s', x2 + w2 / 2, topY + specH - 9, { size: 9.5, color: C.cyan, align: 'center', mono: true });
+
+    // 3) Downsampled Audio Tokens (stride 4-8x -> 12.5-25 Hz)
+    g.ctx.fillStyle = alpha(C.lime, 0.08);
+    g.ctx.strokeStyle = alpha(C.lime, 0.45);
+    g.ctx.beginPath(); g.ctx.roundRect(x3, topY, w3, specH, 8); g.ctx.fill(); g.ctx.stroke();
+    const nTok = 6;
+    const tw = (w3 - 18 - (nTok - 1) * 4) / nTok;
+    for (let i = 0; i < nTok; i++) {
+      const a = vis(t, 2 + i * 0.45, 3.2 + i * 0.45);
+      const tx = x3 + 9 + i * (tw + 4);
+      g.ctx.fillStyle = alpha(C.lime, 0.22 + 0.38 * a);
+      g.ctx.strokeStyle = alpha(C.lime, 0.85 * a);
+      g.ctx.fillRect(tx, topY + 12, tw, specH - 32);
+      g.ctx.strokeRect(tx, topY + 12, tw, specH - 32);
+      g.text(`a${i + 1}`, tx + tw / 2, topY + 12 + (specH - 32) / 2, { size: 9.5, color: C.ink, align: 'center', mono: true, alpha: a });
+    }
+    g.text('Audio Tokens (12–25 Hz)', x3 + w3 / 2, topY + specH - 9, { size: 9.5, color: C.lime, align: 'center', mono: true });
+
+    // Bottom 4-stage architecture cards
     const stages = [
       { title: '1. Sóng âm & Mel', sub: '16 kHz · 100 frame/s', col: C.violet },
       { title: '2. Acoustic Encoder', sub: 'Pretrain bằng CTC', col: C.cyan },
-      { title: '3. Audio Adapter', sub: 'Downsample + Linear', col: C.amber },
+      { title: '3. Audio Adapter', sub: 'Downsample 4–8×', col: C.amber },
       { title: '4. LLM Decoder', sub: 'SFT → GRPO (WER)', col: C.lime },
     ];
-    const pad = 16;
     const cols = narrow ? 2 : 4;
     const bw = (f.safe.w - pad * (cols + 1)) / cols;
-    const bh = narrow ? 78 : 112;
+    const bh = narrow ? 62 : Math.min(82, f.safe.h - specH - 98);
+    const stageTop = topY + specH + 18;
     stages.forEach((st, i) => {
       const col = i % cols, row = Math.floor(i / cols);
       const x = f.safe.x + pad + col * (bw + pad);
-      const y = f.safe.y + (narrow ? 56 : f.safe.h * 0.34) + row * (bh + 24);
-      const on = seg(t, i * 1.6, i * 1.6 + 1.5);
+      const y = stageTop + row * (bh + 12);
+      const on = vis(t, i * 1.4, i * 1.4 + 1.4);
       g.ctx.fillStyle = alpha(st.col, 0.14 * on);
-      g.ctx.fillRect(x, y, bw, bh);
       g.ctx.strokeStyle = alpha(st.col, 0.85 * on);
-      g.ctx.strokeRect(x, y, bw, bh);
-      g.text(st.title, x + bw / 2, y + bh * 0.4, { size: 12.5, color: C.ink, align: 'center', weight: 700, alpha: on });
-      g.text(st.sub, x + bw / 2, y + bh * 0.68, { size: 11, color: st.col, align: 'center', alpha: on });
+      g.ctx.beginPath(); g.ctx.roundRect(x, y, bw, bh, 8); g.ctx.fill(); g.ctx.stroke();
+      g.text(st.title, x + bw / 2, y + bh * 0.36, { size: 12, color: C.ink, align: 'center', weight: 700, alpha: on });
+      g.text(st.sub, x + bw / 2, y + bh * 0.68, { size: 10.5, color: st.col, align: 'center', alpha: on });
       if (!narrow && i < 3) {
         g.arrow(x + bw + 2, y + bh / 2, x + bw + pad - 2, y + bh / 2, alpha(C.muted, on), { width: 1.8 });
       }
     });
-    if (t > 6) {
-      g.text('Tỉ lệ nén khung (stride 4–8×) quyết định trực tiếp TTFT & độ chính xác khi ghép với LLM!', f.safe.x + f.safe.w / 2, f.safe.y + f.safe.h - 24, { size: 11.5, color: C.amber, align: 'center' });
-    }
+    g.text('Adapter nén 100 Hz → 12–25 Hz giúp cắt 4–8× chuỗi audio token vào LLM mà vẫn giữ âm vị!', f.safe.x + f.safe.w / 2, f.safe.y + f.safe.h - 16, { size: 11, color: C.amber, align: 'center', alpha: vis(t, 2.5, 5.5) });
   },
   metrics: () => [
     { label: 'Lớp kích thước', value: '~1B tham số', tone: 'cyan' },
@@ -78,7 +132,7 @@ const chapter2: Scene = {
     cols.forEach((c, j) => g.text(c, left.x + 122 + j * cw + cw / 2, left.y + 52, { size: 11, color: C.muted, align: 'center', weight: 650 }));
     rows.forEach((r, i) => {
       const y = left.y + 68 + i * rh;
-      const a = seg(t, i * 2.2, i * 2.2 + 1.5);
+      const a = vis(t, i * 2.2, i * 2.2 + 1.5);
       g.text(r.name, left.x + 12, y + rh / 2, { size: 11.5, color: C.ink, weight: 650, alpha: a });
       r.states.forEach((s, j) => {
         const x = left.x + 122 + j * cw + 4;
@@ -90,14 +144,25 @@ const chapter2: Scene = {
         g.text(s, x + (cw - 8) / 2, y + rh / 2, { size: 11, color: col, align: 'center', weight: 650, alpha: a });
       });
     });
-    barChart(
-      f,
-      right,
-      'Mức giảm lỗi tương đối theo từng stage (minh họa xu hướng ablation)',
-      ASR_STAGES.map(s => s.id.toUpperCase()),
-      ASR_STAGES.map(s => s.relativeWerDropPct),
-      { max: 40, reveal: seg(t, 2, 7.5), format: v => `−${vn(v, 0)}%`, colors: [C.cyan, C.amber, C.lime], highlight: 2 },
-    );
+    // Right: GRPO Group Rollout (G=4 candidates scored by −WER, no separate critic!)
+    g.panel(right.x, right.y, right.w, right.h, 'Stage 3 · GRPO Group Rollout (G=4, thưởng = −WER)', C.lime);
+    const rollouts = [
+      { txt: 'y₁: "patient needs 50 mg dose"', wer: 0.0, adv: '+1,28', col: C.lime },
+      { txt: 'y₂: "patient need 50 mg dose"', wer: 0.16, adv: '+0,12', col: C.cyan },
+      { txt: 'y₃: "patience needs 15 mg dose"', wer: 0.33, adv: '−0,48', col: C.amber },
+      { txt: 'y₄: "patient needs fifty..." (ảo giác)', wer: 0.50, adv: '−0,92', col: C.red },
+    ];
+    const rPad = 14, rH = (right.h - 84) / rollouts.length;
+    rollouts.forEach((ro, i) => {
+      const y = right.y + 44 + i * rH;
+      const a = vis(t, 2.4 + i * 1.1, 3.8 + i * 1.1);
+      g.ctx.fillStyle = alpha(ro.col, (i === 0 ? 0.2 : 0.1) * a);
+      g.ctx.strokeStyle = alpha(ro.col, 0.72 * a);
+      g.ctx.beginPath(); g.ctx.roundRect(right.x + rPad, y + 3, right.w - rPad * 2, rH - 8, 8); g.ctx.fill(); g.ctx.stroke();
+      g.text(ro.txt, right.x + rPad + 10, y + rH * 0.36, { size: 10.8, color: C.ink, alpha: a });
+      g.text(`WER ${vn(ro.wer * 100, 0)}%  ·  Aᵢ = ${ro.adv}`, right.x + rPad + 10, y + rH * 0.72, { size: 10.5, color: ro.col, weight: 700, mono: true, alpha: a });
+    });
+    g.text('Chuẩn hóa lợi thế theo nhóm → không cần Value Critic, đẩy thẳng bản chuẩn WER!', right.x + right.w / 2, right.y + right.h - 14, { size: 10, color: C.lime, align: 'center' });
   },
   metrics: () => [
     { label: 'Hàm thưởng RL', value: 'GRPO (−WER)', tone: 'lime' },
@@ -123,7 +188,7 @@ const chapter3: Scene = {
       'Mức giảm lỗi WER của TranscribePsy2 so với baseline (%)',
       TRANSCRIBEPSY2_GAINS.map(x => x.label),
       TRANSCRIBEPSY2_GAINS.map(x => x.reductionPct),
-      { max: 32, reveal: seg(t, 0.3, 4), format: v => `−${vn(v, 0)}%`, colors: [C.cyan, C.cyan, C.violet, C.lime, C.lime], highlight: 3 },
+      { max: 32, reveal: fast(t, 0.9), format: v => `−${vn(v, 0)}%`, colors: [C.cyan, C.cyan, C.violet, C.lime, C.lime], highlight: 3 },
     );
     g.panel(right.x, right.y, right.w, right.h, `Phiên âm ${state.audioHours} giờ audio mất bao lâu?`, C.amber);
     const sRealtime = state.audioHours * 3600;
@@ -136,7 +201,7 @@ const chapter3: Scene = {
     ];
     items.forEach((it, i) => {
       const y = right.y + 58 + i * 64;
-      const a = seg(t, 2.5 + i * 1.4, 4 + i * 1.4);
+      const a = vis(t, 2.5 + i * 1.4, 4 + i * 1.4);
       g.ctx.fillStyle = alpha(it.col, 0.12 * a);
       g.ctx.fillRect(right.x + 14, y, right.w - 28, 48);
       g.ctx.strokeStyle = alpha(it.col, 0.65 * a);
@@ -175,7 +240,7 @@ const chapter4: Scene = {
       'Dung lượng ước tính TranscribePsy2-0.6B (MB)',
       GGUF_PROFILES.map(p => p.name.split(' ')[0]!),
       GGUF_PROFILES.map(p => p.sizeMb06B),
-      { max: 1400, highlight: state.quantIdx, reveal: seg(t, 0.3, 4), format: v => `${vn(v, 0)}M`, colors: GGUF_PROFILES.map((_, i) => (i === state.quantIdx ? C.amber : C.cyan)) },
+      { max: 1400, highlight: state.quantIdx, reveal: fast(t, 0.9), format: v => `${vn(v, 0)}M`, colors: GGUF_PROFILES.map((_, i) => (i === state.quantIdx ? C.amber : C.cyan)) },
     );
     barChart(
       f,
@@ -183,7 +248,7 @@ const chapter4: Scene = {
       'Dung lượng ước tính TranscribePsy2-250M (MB)',
       GGUF_PROFILES.map(p => p.name.split(' ')[0]!),
       GGUF_PROFILES.map(p => p.sizeMb250M),
-      { max: 600, highlight: state.quantIdx, reveal: seg(t, 2, 5.5), format: v => `${vn(v, 0)}M`, colors: GGUF_PROFILES.map((_, i) => (i === state.quantIdx ? C.amber : C.lime)) },
+      { max: 600, highlight: state.quantIdx, reveal: fast(t, 1.0), format: v => `${vn(v, 0)}M`, colors: GGUF_PROFILES.map((_, i) => (i === state.quantIdx ? C.amber : C.lime)) },
     );
   },
   metrics: () => {

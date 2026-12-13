@@ -4,6 +4,7 @@ import { barChart, lossChart } from '../../_shared/glass-lab/views';
 import { LORA, bestAccuracy, finalAccuracy, lowRankParams, smoothLosses, trainablePct } from './model';
 
 export const explainerKind = 'measured-replay';
+const vis = (t: number, a: number, b: number) => 0.72 + 0.28 * seg(t, a, b);
 
 const state = { runIdx: 1, rank: 8 };
 const runNow = () => LORA.results[state.runIdx]!;
@@ -39,7 +40,7 @@ const chapter1: Scene = {
     g.text('W₀ (đóng băng)', x0 + sq / 2, cy - 8, { size: 11.5, color: C.ink, align: 'center', weight: 650 });
     g.text('4096 × 4096', x0 + sq / 2, cy + 12, { size: 10.5, color: C.cyan, align: 'center', mono: true });
 
-    const reveal = seg(t, 2.5, 5.5);
+    const reveal = vis(t, 2.5, 5.5);
     const xPlus = x0 + sq + 18;
     g.text('+', xPlus, cy, { size: 18, color: C.amber, align: 'center', weight: 700, alpha: reveal });
 
@@ -66,7 +67,7 @@ const chapter1: Scene = {
     const ranks = [1, 4, 8, 16, 32, 64];
     const pcts = ranks.map(r => lowRankParams(4096, 4096, r).ratioPct);
     barChart(f, right, '% Tham số huấn luyện theo rank r (d = k = 4096)', ranks.map(r => `r=${r}`), pcts, {
-      reveal: seg(t, 3.5, 6.5),
+      reveal: vis(t, 3.5, 6.5),
       format: v => `${vn(v, 2)}%`,
       highlight: ranks.reduce((best, r, i) => (Math.abs(r - state.rank) < Math.abs(ranks[best] - state.rank) ? i : best), 0),
       colors: ranks.map(r => (r === state.rank ? C.amber : C.cyan)),
@@ -102,7 +103,7 @@ const chapter2: Scene = {
     const { t } = f;
     const r = runNow();
     const qlora = LORA.results.find(x => x.name.includes('QLoRA'))!;
-    const cursor = Math.max(2, Math.floor(seg(t, 0.3, 9) * (LORA.steps - 1)));
+    const cursor = Math.max(2, Math.floor(vis(t, 0.3, 9) * (LORA.steps - 1)));
     const sSel = smoothLosses(r.losses, 7);
     const sQ = smoothLosses(qlora.losses, 7);
     const series = r === qlora
@@ -145,7 +146,7 @@ const chapter3: Scene = {
       {
         max: 100,
         highlight: state.runIdx,
-        reveal: seg(t, 0.3, 3.5),
+        reveal: vis(t, 0.3, 3.5),
         format: v => `${vn(v, 1)}%`,
         colors: LORA.results.map((x, i) => (i === state.runIdx ? C.amber : finalAccuracy(x) >= 0.93 ? C.lime : finalAccuracy(x) >= 0.91 ? C.cyan : C.red)),
       },
@@ -159,7 +160,7 @@ const chapter3: Scene = {
       {
         max: 48,
         highlight: state.runIdx,
-        reveal: seg(t, 3.5, 6.5),
+        reveal: vis(t, 3.5, 6.5),
         format: v => `${vn(v, 1)}s`,
         colors: LORA.results.map((x, i) => (i === state.runIdx ? C.amber : x.seconds > 38 ? C.red : C.violet)),
       },
@@ -204,14 +205,14 @@ const chapter4: Scene = {
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1, 1], narrow);
     barChart(f, left, 'Phổ SVD của LoRA r=8 (σ₁..σ₈)', lora8.map((_, i) => `σ${i + 1}`), lora8, {
       max: 0.16,
-      reveal: seg(t, 0.4, 3.5),
+      reveal: vis(t, 0.4, 3.5),
       format: v => vn(v, 3),
       colors: lora8.map(() => C.cyan),
     });
     g.panel(right.x, right.y, right.w, right.h, 'So sánh biên độ σ₁..σ₈: PiSSA vs LoRA vs DoRA', C.amber);
     const plot = new Plot(g, right, [1, 8], [0, 2.7], { l: 46, r: 16, t: 42, b: 32 });
     plot.axes({ xTicks: [1, 2, 4, 6, 8], yTicks: [0, 0.5, 1.0, 1.5, 2.0, 2.5], fx: v => `σ${v}`, fy: v => vn(v, 1) });
-    const k = Math.max(1, Math.round(seg(t, 2, 7.5) * 8));
+    const k = Math.max(1, Math.round(vis(t, 2, 7.5) * 8));
     plot.line(pissa8.slice(0, k).map((v, i) => [i + 1, v] as const), C.amber, { width: 2.8, glow: 10 });
     plot.line(lora8.slice(0, k).map((v, i) => [i + 1, v] as const), C.cyan, { width: 2.2, glow: 6 });
     plot.line(dora8.slice(0, k).map((v, i) => [i + 1, v] as const), C.lime, { width: 2.0, dash: [4, 3] });
@@ -247,7 +248,7 @@ const chapter5: Scene = {
     cards.forEach((c, i) => {
       const col = i % 2, row = Math.floor(i / 2);
       const x = f.safe.x + pad + col * (cw + pad), y = f.safe.y + 46 + row * (ch + pad);
-      const a = seg(t, i * 1.4, i * 1.4 + 1.5);
+      const a = vis(t, i * 1.4, i * 1.4 + 1.5);
       g.ctx.fillStyle = alpha(c.col, 0.1 * a);
       g.ctx.fillRect(x, y, cw, ch);
       g.ctx.strokeStyle = alpha(c.col, 0.65 * a);

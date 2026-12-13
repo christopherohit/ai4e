@@ -4,6 +4,7 @@ import { barChart, categoryChart } from '../../_shared/glass-lab/views';
 import { HEALING_PROFILES, blockCompressionRatio, estimatedSlowdown, kvMemoryGb } from './model';
 
 export const explainerKind = 'analytical-simulation';
+const vis = (t: number, a: number, b: number) => 0.72 + 0.28 * seg(t, a, b);
 
 const state = { ctxK: 256, blockLayers: 16, latentDim: 768 };
 
@@ -25,7 +26,7 @@ const chapter1: Scene = {
     const labels = ['Full 1×', 'Prior 20×', 'Heal 27×', 'Heal 47×'];
     const vals = ratios.map(r => kvMemoryGb(state.ctxK * 1000, r));
     barChart(f, left, `VRAM KV Cache tại ${state.ctxK}K token (GB)`, labels, vals, {
-      reveal: seg(t, 0.2, 3),
+      reveal: vis(t, 0.2, 3),
       format: v => `${vn(v, 1)}G`,
       colors: [C.red, C.amber, C.cyan, C.lime],
       highlight: 3,
@@ -35,7 +36,7 @@ const chapter1: Scene = {
     plot.axes({ xTicks: [128, 256, 512, 1024], yTicks: [0, 40, 80, 120], fx: v => `${v}K`, fy: v => `${v}G` });
     plot.line([[32, 80], [1024, 80]], alpha(C.red, 0.5), { width: 1.5, dash: [4, 4] });
     g.text('Giới hạn 1 GPU 80 GB', plot.px(680), plot.py(85), { size: 10.5, color: C.red });
-    const k = seg(t, 3, 7);
+    const k = vis(t, 3, 7);
     const xs = [32, 128, 256, 512, 768, 1024].filter(x => x <= 32 + (1024 - 32) * k + 1);
     plot.line(xs.map(x => [x, kvMemoryGb(x * 1000, 1)] as const), C.red, { width: 2.4, glow: 8 });
     plot.line(xs.map(x => [x, kvMemoryGb(x * 1000, 27)] as const), C.cyan, { width: 2.4, glow: 8 });
@@ -64,7 +65,7 @@ const chapter2: Scene = {
     const leftX = x + 36, midX = x + w * 0.48, rightX = x + w - 180;
     const slotH = Math.min(20, (h - 90) / nShow);
     const startY = y + 54;
-    const flow = seg(t, 1, 6);
+    const flow = vis(t, 1, 6);
     for (let i = 0; i < nShow; i++) {
       const ly = startY + i * slotH;
       g.ctx.fillStyle = alpha(C.cyan, 0.45);
@@ -111,13 +112,13 @@ const chapter3: Scene = {
     categoryChart(
       f, left, 'Điểm LongBench trung bình (%)', cats,
       [{ label: 'LongBench %', values: HEALING_PROFILES.map(p => p.longBenchPct), color: C.lime, format: v => `${vn(v, 1)}%` }],
-      [88, 101], 3, seg(t, 0.2, 5), v => `${v}%`,
+      [88, 101], 3, vis(t, 0.2, 5), v => `${v}%`,
     );
     barChart(
       f, right, 'Chi phí đánh đổi: Độ trễ decode (×) & Rớt multi-doc',
       ['Full 1×', '20× cũ', 'Heal 27×', 'Heal 47×'],
       HEALING_PROFILES.map(p => p.slowdownMax),
-      { reveal: seg(t, 3, 7), format: v => `${vn(v, 1)}×`, colors: [C.cyan, C.amber, C.amber, C.magenta], highlight: 3 },
+      { reveal: vis(t, 3, 7), format: v => `${vn(v, 1)}×`, colors: [C.cyan, C.amber, C.amber, C.magenta], highlight: 3 },
     );
   },
   metrics: () => [

@@ -15,7 +15,7 @@ describe('project structure', () => {
     expect(validToolName('du-an', 'synctalk')).toBe(true);
   });
   it('keeps native visualization entries in tools with knowledge naming conventions', () => {
-    expect(Object.keys(nativeTools)).toHaveLength(34);
+    expect(Object.keys(nativeTools)).toHaveLength(35);
     for (const [slug, tool] of Object.entries(nativeTools)) {
       expect(tool.source).toBe(`tools/${tool.category}/${slug}`);
       if (tool.category === 'kien-thuc') expect(slug).toMatch(/-explainer$/);

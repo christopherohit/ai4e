@@ -56,6 +56,18 @@ export const CANDIDATES: readonly KernelCandidate[] = [
   },
 ];
 
+export const H100_ROOFLINE = {
+  peakBandwidthTBps: 3.35, // HBM3 bandwidth (TB/s)
+  peakComputeTflops: 989, // Dense FP16/BF16 Tensor Core peak (TFLOP/s, without 2:4 sparsity)
+  ridgePoint: Number((989 / 3.35).toFixed(1)), // ~295.2 FLOPs/byte
+} as const;
+
+/** Hardware Speed-of-Light ceiling (TFLOP/s) on NVIDIA H100 SXM5 at a given arithmetic intensity (FLOPs/byte). */
+export function rooflineCeilingTflops(arithmeticIntensity: number): number {
+  const memBound = H100_ROOFLINE.peakBandwidthTBps * arithmeticIntensity;
+  return Number(Math.min(H100_ROOFLINE.peakComputeTflops, memBound).toFixed(2));
+}
+
 export function meanCoverageSol(c: KernelCandidate): number {
   return Number((c.shapeSol.reduce((s, v) => s + v, 0) / c.shapeSol.length).toFixed(1));
 }

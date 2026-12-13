@@ -1,9 +1,11 @@
 import { glassLab, type Scene } from '../../_shared/glass-lab/engine';
-import { C, alpha, seg, split, vn } from '../../_shared/glass-lab/gfx';
+import { C, Plot, alpha, seg, split, vn } from '../../_shared/glass-lab/gfx';
 import { barChart } from '../../_shared/glass-lab/views';
-import { CANDIDATES, SHAPES, meanCoverageSol, minCoverageSol, passesProductionGate } from './model';
+import { CANDIDATES, H100_ROOFLINE, SHAPES, meanCoverageSol, minCoverageSol, passesProductionGate, rooflineCeilingTflops } from './model';
 
 export const explainerKind = 'analytical-simulation';
+const vis = (t: number, a: number, b: number) => 0.58 + 0.42 * seg(t, a, b);
+const fast = (t: number, d = 0.8) => 0.84 + 0.16 * seg(t, 0, d);
 
 const state = { candIdx: 3, tolExp: -3 }; // tol = 10^tolExp
 const cand = () => CANDIDATES[state.candIdx]!;
@@ -31,7 +33,7 @@ const chapter1: Scene = {
       {
         max: 4.5,
         highlight: state.candIdx,
-        reveal: seg(t, 0.3, 4),
+        reveal: fast(t, 0.9),
         format: v => `×${vn(v, 1)}`,
         colors: CANDIDATES.map((c, i) => (i === state.candIdx ? C.amber : c.naiveSpeedup > 3 ? C.violet : C.muted)),
       },
@@ -45,7 +47,7 @@ const chapter1: Scene = {
       {
         max: 100,
         highlight: state.candIdx,
-        reveal: seg(t, 3.5, 7.5),
+        reveal: fast(t, 1.1),
         format: v => (v === 0 ? 'FAIL' : `${vn(v, 0)}%`),
         colors: CANDIDATES.map((c, i) => (c.maxAbsErrEdge > tol() ? C.red : i === state.candIdx ? C.lime : C.cyan)),
       },
@@ -62,33 +64,89 @@ const chapter1: Scene = {
 };
 
 const chapter2: Scene = {
-  title: 'Objective 1 · Capability: Đo bằng % Speed-of-Light phần cứng thật',
-  duration: 10,
+  title: 'Objective 1 · Capability: Đường Roofline NVIDIA H100 & % Speed-of-Light',
+  duration: 11,
   idle: false,
   beats: () => [
-    { at: 0, text: 'Thay vì so với một baseline PyTorch bấp bênh, Auto-KForge đo tỷ lệ % Speed-of-Light (% SOL): kernel đang tận dụng bao nhiêu % băng thông HBM hoặc đỉnh Tensor Core của GPU đích.' },
-    { at: 3.5, text: 'Ví dụ một kernel RMSNorm / Softmax là memory-bound: Speed-of-Light = tổng byte đọc+ghi ÷ băng thông HBM (ví dụ 3,35 TB/s trên H100).' },
-    { at: 7, text: `Đích % SOL chuẩn hóa trên phần cứng thật giúp agent biết ngay: 24% SOL (baseline) còn cực nhiều dư địa tối ưu, còn 84% SOL (Auto-KForge) đã tiệm cận giới hạn vật lý!` },
+    { at: 0, text: `Thay vì so với baseline PyTorch bấp bênh (bài báo chỉ ra kernel khoe 4,6× speedup nhưng chỉ đạt 4% SOL!), Auto-KForge đo theo trần vật lý H100 SXM5: HBM3 3,35 TB/s & FP16 989 TFLOP/s.` },
+    { at: 3.8, text: `Điểm gãy (Ridge Point) của H100 nằm ở I* = 989 / 3,35 ≈ ${vn(H100_ROOFLINE.ridgePoint, 1)} FLOPs/byte: bên trái là Memory-Bound (LLM decode, RMSNorm), bên phải là Compute-Bound (GEMM prefill).` },
+    { at: 7.4, text: `Nhìn lên biểu đồ Roofline log-log: Eager Baseline nằm tít dưới đáy (~24% trần), còn "${cand().name}" đạt đỉnh ${cand().solPct}% SOL (TB ${meanCoverageSol(cand())}% trên 6 shape)!` },
   ],
-  formula: '% Speed-of-Light = (Thời gian lý tưởng vật lý / Thời gian đo thực trên GPU) × 100%',
+  formula: () => `H100 SXM5 Roofline: min(3,35 TB/s × I, 989 TFLOP/s)  |  Ridge I* ≈ 295,2 FLOPs/byte  |  ${cand().name}: ${cand().solPct}% SOL`,
   render(f) {
-    const { t } = f;
+    const { g, t, narrow } = f;
+    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.3, 1], narrow);
+
+    // Left: Log-Log NVIDIA H100 SXM5 Hardware Roofline Plot
+    g.panel(left.x, left.y, left.w, left.h, 'NVIDIA H100 SXM5 Roofline (Log₁₀ TFLOP/s vs FLOPs/byte)', C.cyan);
+    const plot = new Plot(g, left, [0, 3.2], [0.5, 3.2], { l: 48, r: 16, t: 44, b: 36 });
+    plot.axes({
+      xTicks: [0, 1, 2, 3],
+      yTicks: [1, 2, 3],
+      fx: v => `${10 ** v}`,
+      fy: v => `${10 ** v}`,
+      xLabel: 'Cường độ tính toán (FLOPs/byte)',
+      yLabel: 'TFLOP/s',
+    });
+    const rev = fast(t, 1.0);
+    const ridgeLogX = Math.log10(H100_ROOFLINE.ridgePoint);
+    const roofPts: [number, number][] = [];
+    for (let i = 0; i <= 40; i++) {
+      const lx = (i / 40) * 3.15 * rev;
+      const ai = 10 ** lx;
+      roofPts.push([lx, Math.log10(rooflineCeilingTflops(ai))]);
+    }
+    plot.line(roofPts, C.cyan, { width: 2.8, glow: 10 });
+    // Ridge vertical marker
+    if (rev > 0.78) {
+      const rx = plot.px(ridgeLogX), ry = plot.py(Math.log10(989));
+      g.line([[rx, ry], [rx, plot.box.y + plot.box.h]], alpha(C.amber, 0.55), { width: 1.4, dash: [4, 4] });
+      g.circle(rx, ry, 4.5, C.amber, { glow: 8 });
+      g.text('Ridge 295 F/B', rx - 6, ry - 12, { size: 10, color: C.amber, align: 'right', weight: 650 });
+    }
+    // Plot candidate kernels at Memory-Bound workload (I = 16 FLOPs/byte, ceiling = 53.6 TFLOP/s)
+    const aiSample = 16;
+    const lxSample = Math.log10(aiSample);
+    const ceilAt16 = rooflineCeilingTflops(aiSample);
+    {
+      const aPts = vis(t, 0.6, 2.4);
+      // Weak baseline trap point from paper (4.6x speedup = only 4% SOL)
+      const trapY = Math.log10(ceilAt16 * 0.04);
+      g.circle(plot.px(lxSample - 0.25), plot.py(Math.max(0.58, trapY)), 4.5, C.red, { alpha: aPts });
+      g.text('Bẫy 4,6× = 4% SOL', plot.px(lxSample - 0.16), plot.py(Math.max(0.6, trapY)), { size: 9.5, color: C.red, alpha: aPts });
+      CANDIDATES.forEach((c, i) => {
+        const yVal = Math.log10(Math.max(3.5, ceilAt16 * (c.solPct / 100)));
+        const px = plot.px(lxSample + i * 0.14);
+        const py = plot.py(yVal);
+        const sel = i === state.candIdx;
+        const col = sel ? C.amber : c.verdict === 'accept' ? C.lime : C.violet;
+        g.circle(px, py, sel ? 6.5 : 4.5, col, { glow: sel ? 12 : 4, alpha: aPts });
+        if (sel) {
+          g.text(`${c.solPct}% SOL`, px + 8, py - 2, { size: 10.5, color: C.amber, weight: 700, alpha: aPts });
+        }
+      });
+    }
+    g.text('Memory-Bound (3,35 TB/s)', plot.px(0.15), plot.py(2.85), { size: 10, color: C.cyan });
+    g.text('Compute-Bound (989 TF)', plot.px(3.1), plot.py(2.85), { size: 10, color: C.lime, align: 'right' });
+
+    // Right: Mean SOL comparison bars
     barChart(
       f,
-      f.safe,
-      'Capability: % Speed-of-Light trung bình trên 6 shape sản xuất',
-      CANDIDATES.map(c => c.name),
+      right,
+      'Capability TB trên 6 shape (% SOL)',
+      CANDIDATES.map(c => c.id),
       CANDIDATES.map(c => meanCoverageSol(c)),
       {
         max: 100,
         highlight: state.candIdx,
-        reveal: seg(t, 0.3, 5.5),
-        format: v => `${vn(v, 1)}% SOL`,
+        reveal: fast(t, 1.0),
+        format: v => `${vn(v, 1)}%`,
         colors: CANDIDATES.map((c, i) => (i === state.candIdx ? C.amber : meanCoverageSol(c) >= 75 ? C.lime : meanCoverageSol(c) >= 40 ? C.cyan : C.red)),
       },
     );
   },
   metrics: () => [
+    { label: 'Ridge H100', value: '295,2 F/B', tone: 'cyan' },
     { label: 'Đỉnh SOL', value: `${cand().solPct}%`, tone: 'amber' },
     { label: 'TB 6 shape', value: `${meanCoverageSol(cand())}%`, tone: meanCoverageSol(cand()) >= 75 ? 'lime' : 'red' },
   ],
@@ -113,7 +171,7 @@ const chapter3: Scene = {
     const tolX = xOf(tol());
     g.line([[tolX, topY - 12], [tolX, f.safe.y + f.safe.h - 32]], C.red, { width: 2, dash: [5, 4] });
     g.text(`Ngưỡng ${tol().toExponential(0)}`, tolX, topY - 20, { size: 11, color: C.red, align: 'center', weight: 650 });
-    const rev = seg(t, 0.3, 4.5);
+    const rev = fast(t, 0.9);
     CANDIDATES.forEach((c, i) => {
       const y = topY + i * rowH + rowH * 0.45;
       const fail = c.maxAbsErrEdge > tol();
@@ -145,17 +203,41 @@ const chapter4: Scene = {
   ],
   formula: () => `${cand().name}: Min = ${minCoverageSol(cand())}% SOL · Mean = ${meanCoverageSol(cand())}% SOL trên 6 shape`,
   render(f) {
-    const { t } = f;
+    const { g, t, narrow } = f;
     const c = cand();
+    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.15, 1], narrow);
+
+    // Left: 2x3 Shape Coverage Heatmap (Batch × SeqLen)
+    g.panel(left.x, left.y, left.w, left.h, `Bản đồ nhiệt độ phủ 6 Production Shape — ${c.name}`, C.lime);
+    const cols = 3, rows = 2, gap = 10, pad = 16;
+    const cw = (left.w - pad * 2 - gap * (cols - 1)) / cols;
+    const ch = (left.h - 86 - gap * (rows - 1)) / rows;
+    const rev = fast(t, 1.0);
+    c.shapeSol.forEach((sol, idx) => {
+      const col = idx % cols, row = Math.floor(idx / cols);
+      const x = left.x + pad + col * (cw + gap);
+      const y = left.y + 44 + row * (ch + gap);
+      const a = Math.min(1, Math.max(0.15, rev * 6 - idx * 0.5));
+      const colHex = sol >= 70 ? C.lime : sol >= 45 ? C.amber : C.red;
+      g.ctx.fillStyle = alpha(colHex, (0.14 + (sol / 100) * 0.34) * a);
+      g.ctx.strokeStyle = alpha(colHex, 0.85 * a);
+      g.ctx.lineWidth = 1.5;
+      g.ctx.beginPath(); g.ctx.roundRect(x, y, cw, ch, 10); g.ctx.fill(); g.ctx.stroke();
+      g.text(SHAPES[idx]!, x + cw / 2, y + ch * 0.34, { size: 11, color: C.ink, align: 'center', weight: 650, mono: true, alpha: a });
+      g.text(`${sol}% SOL`, x + cw / 2, y + ch * 0.66, { size: 15, color: colHex, align: 'center', weight: 700, mono: true, alpha: a });
+    });
+    g.text('Xanh ≥70% (Đạt) · Vàng 45–69% · Đỏ <45% (Sụp hiệu năng)', left.x + left.w / 2, left.y + left.h - 16, { size: 10, color: C.muted, align: 'center' });
+
+    // Right: Bar profile across the 6 shapes
     barChart(
       f,
-      f.safe,
-      `Độ phủ hiệu năng (% Speed-of-Light) trên 6 tensor shape — ${c.name}`,
+      right,
+      'So sánh biên độ % SOL từng shape',
       [...SHAPES],
       [...c.shapeSol],
       {
         max: 100,
-        reveal: seg(t, 0.3, 5),
+        reveal: fast(t, 1.0),
         format: v => `${vn(v, 0)}%`,
         colors: c.shapeSol.map(v => (v >= 70 ? C.lime : v >= 45 ? C.amber : C.red)),
       },

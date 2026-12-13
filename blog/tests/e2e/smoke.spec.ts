@@ -44,6 +44,7 @@ const vizSelectors: Record<string, string> = {
   'lora-dora-pissa-vera-qlora': '.glass-screen canvas',
   'llm-asr-speech-va-ctc-grpo': '.glass-screen canvas',
   'agentic-kernel-generation-auto-kforge': '.glass-screen canvas',
+  'moe-tpu-open-data-va-multimodal-code': '.glass-screen canvas',
   'sdvx-modeler': '.pipe',
   bswmd: '.bswmd-pipeline',
 };

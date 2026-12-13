@@ -33,6 +33,7 @@ export const nativeTools = {
   'lora-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/lora-explainer', article: 'lora-dora-pissa-vera-qlora' },
   'speech-asr-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/speech-asr-explainer', article: 'llm-asr-speech-va-ctc-grpo' },
   'kernel-eval-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/kernel-eval-explainer', article: 'agentic-kernel-generation-auto-kforge' },
+  'moe-tpu-multimodal-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/moe-tpu-multimodal-explainer', article: 'moe-tpu-open-data-va-multimodal-code' },
 };
 
 export function validToolName(category, slug) {
