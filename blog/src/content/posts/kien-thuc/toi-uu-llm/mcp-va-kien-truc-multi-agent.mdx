@@ -1,0 +1,91 @@
+---
+title: 'Model Context Protocol (MCP) và kiến trúc hệ thống Multi-Agent'
+description: 'Cách MCP chuẩn hóa bài toán tích hợp N×M thành N+M qua JSON-RPC 2.0, xử lý phình ngữ cảnh schema công cụ, ranh giới bảo mật prompt injection và thiết kế multi-agent.'
+category: kien-thuc
+topic: toi-uu-llm
+tags: ['AI News', 'MCP', 'AI Agents', 'Tool Calling', 'Architecture']
+viz: mcp-agent-explainer
+cover: ../../../../assets/covers/mcp-agent-explainer.svg
+order: 26
+date: 2026-12-13
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+## Bài toán tích hợp $N \times M$ và vai trò thực sự của MCP
+
+Trong phần lớn các hệ thống AI doanh nghiệp hai năm trước, nút thắt khó chịu nhất không nằm ở khả năng suy luận của LLM mà nằm ở lớp keo kết nối (*integration glue*). Giả sử tổ chức có $N = 5$ ứng dụng AI khác nhau (IDE cho lập trình viên, trợ lý desktop, bot CI/CD, công cụ hỗ trợ khách hàng, cổng phân tích dữ liệu) và cần đọc ghi trên $M = 10$ hệ thống nội bộ (Postgres, GitHub, Jira, Slack, Sentry, Google Drive...). Không có giao thức chung đồng nghĩa đội kỹ thuật phải viết, kiểm thử và vá bảo mật cho $N \times M = 50$ bộ kết nối riêng lẻ với định dạng khai báo công cụ, cơ chế xác thực và xử lý lỗi khác nhau.
+
+**Model Context Protocol (MCP)** — do Anthropic mở mã nguồn cuối năm 2024 — giải bài toán này theo đúng cách Language Server Protocol (LSP) từng chuẩn hóa thế giới trình soạn thảo mã nguồn. Thay vì mỗi ứng dụng AI phải tự hiểu API đặc thù của từng dịch vụ, MCP định nghĩa một lớp hợp đồng giao tiếp thống nhất dựa trên **JSON-RPC 2.0**, hạ độ phức tạp tích hợp từ $N \times M$ xuống còn $N + M$: mỗi ứng dụng AI triển khai một **MCP Client** và mỗi nguồn dữ liệu chỉ cần đóng gói một **MCP Server** duy nhất.
+
+<Callout type="try">
+
+Kéo hai thanh trượt **Host (N)** và **Server (M)** ở chương 1 của mô phỏng phía trên để nhìn trực diện mạng kết nối $N \times M$ rối rắm thu gọn thành trục bus $N + M$, rồi chuyển sang chương 2 và 3 để quan sát gói tin JSON-RPC và hiện tượng phình ngữ cảnh khi số lượng công cụ tăng lên hàng trăm.
+
+</Callout>
+
+## Kiến trúc Host–Client–Server, vòng đời JSON-RPC 2.0 và 3 Primitive
+
+Một nhầm lẫn khá thường gặp khi đọc tài liệu MCP là gộp chung **Host** và **Client**. Đặc tả phân tách rõ ba vai trò:
+
+- **Host** là ứng dụng chứa vòng lặp LLM, giao diện người dùng và chính sách bảo mật tổng thể (ví dụ IDE hoặc dịch vụ agent backend).
+- **MCP Client** là thực thể giao thức nằm bên trong Host, duy trì **kết nối có trạng thái 1:1** với đúng một MCP Server. Một Host kết nối với 6 dịch vụ sẽ quản lý 6 Client độc lập.
+- **MCP Server** là tiến trình gọn nhẹ bọc quanh một nguồn dữ liệu hoặc API cục bộ/từ xa và công bố khả năng của nó qua giao thức chuẩn.
+
+Mỗi phiên giao tiếp bắt đầu bằng pha bắt tay khả năng (*capability negotiation*): Client gửi `initialize` kèm phiên bản giao thức và các năng lực mình hỗ trợ, Server trả về danh sách năng lực tương ứng, rồi Client gửi thông báo `notifications/initialized` để mở phiên làm việc. Về tầng vận chuyển (*transport*), MCP hỗ trợ **stdio** cho server chạy cục bộ dưới dạng tiến trình con (độ trễ rất thấp, không mở cổng mạng) và **Streamable HTTP** cho triển khai từ xa trên đám mây (thay thế mô hình SSE hai endpoint cũ, cho phép cả request/response không trạng thái lẫn luồng streaming trên cùng một HTTP endpoint).
+
+Giá trị thiết kế sắc sảo nhất của MCP nằm ở cách phân định **quyền sở hữu điều khiển** (*control ownership*) giữa ba primitive cốt lõi:
+
+| Primitive | Phương thức JSON-RPC | Ai nắm quyền kích hoạt? | Bản chất & Ví dụ điển hình |
+| --- | --- | --- | --- |
+| **Tools** | `tools/list`, `tools/call` | **Model-controlled** (LLM đề xuất, Host kiểm duyệt) | Hàm thực thi có thể tạo tác dụng phụ: truy vấn SQL, tạo PR GitHub, gọi webhook. |
+| **Resources** | `resources/list`, `resources/read` | **Application-controlled** (Host UI / policy gắn vào) | Ngữ cảnh chỉ đọc định danh bằng URI: lược đồ bảng DB, tệp log, tài liệu thiết kế. |
+| **Prompts** | `prompts/list`, `prompts/get` | **User-controlled** (Người dùng chọn chủ động) | Mẫu quy trình lặp lại / slash command: mẫu review bảo mật, mẫu viết postmortem sự cố. |
+
+Phân tách ba quyền điều khiển này giúp hệ thống tránh đẩy mọi thứ thành Tool. Nếu dữ liệu cấu trúc chỉ dùng để đọc làm ngữ cảnh nền, đặt nó là **Resource** để ứng dụng chủ động nạp theo chính sách truy cập sẽ an toàn và ít tốn vòng suy luận hơn việc bắt LLM tự đoán khi nào cần gọi hàm đọc.
+
+## Phình ngữ cảnh từ Schema công cụ và giải pháp Khám phá lười
+
+Khi một đội kỹ thuật nối đồng thời 8–10 MCP Server doanh nghiệp (GitHub, Jira, Slack, Postgres, Cloud API...) vào cùng một agent, tổng số công cụ dễ dàng chạm mức **80 đến 120 tools**. Lúc này một nút thắt rất thực tế lập tức xuất hiện: **phình cửa sổ ngữ cảnh** (*tool definition bloat*).
+
+Mỗi định nghĩa công cụ MCP gồm tên, mô tả ngữ nghĩa và cây JSON Schema đầy đủ các tham số thường tiêu tốn khoảng 450–650 tokens. Nạp thẳng 100 công cụ vào system prompt (*eager injection*) đốt ngay **~55.000 tokens trước cả khi người dùng gõ một chữ nào**. Hệ quả kép xảy ra đồng thời: chi phí prefill và thời gian xuất token đầu tiên (TTFT) tăng vọt, trong khi độ chính xác chọn đúng công cụ suy giảm rõ rệt khi mô hình phải phân biệt hàng chục schema có tên và mô tả gần na ná nhau. Chưa kể nếu kết quả thô của mỗi lời gọi tool (ví dụ 2.000 dòng log JSON) lại bị đổ nguyên xi quay lại hội thoại ở mỗi bước trung gian, cửa sổ 128k tokens cạn kiệt chỉ sau vài vòng lặp.
+
+Hai kỹ thuật thực chiến đang trở thành chuẩn mực để giải quyết nút thắt này:
+
+1. **Khám phá công cụ trì hoãn (Tool Search / Deferred Loading):** Thay vì nạp cả trăm schema từ đầu, Host chỉ đưa vào ngữ cảnh một công cụ tìm kiếm gọn nhẹ (*meta-search tool*). Khi nhận yêu cầu từ người dùng, agent truy vấn danh mục để nạp động đúng 3–5 định nghĩa công cụ phù hợp nhất vào cửa sổ làm việc, cắt giảm hơn 85% token schema dư thừa.
+2. **Thực thi mã với MCP (Code Execution with MCP):** Ánh xạ các MCP Server thành thư viện hàm có kiểu dữ liệu rõ ràng trong một sandbox thực thi mã. Thay vì bắt LLM gọi từng tool tuần tự rồi kéo dữ liệu trung gian khổng lồ qua cửa sổ ngữ cảnh, agent viết một đoạn mã ngắn có vòng lặp và bộ lọc để gọi nhiều MCP Server, tổng hợp/lọc bỏ 98% dữ liệu rác ngay trong sandbox rồi chỉ trả kết quả cô đọng cuối cùng về cho LLM.
+
+## Ranh giới bảo mật: Prompt Injection qua MCP Server
+
+Mở rộng năng lực hành động qua MCP đồng nghĩa mở rộng trực tiếp bề mặt tấn công. Nguyên tắc bất biến của kỹ sư bảo mật hệ thống AI là: **mọi mô tả công cụ và dữ liệu trả về đi qua ranh giới MCP Client ↔ Server đều phải được xem là đầu vào không đáng tin cậy (*untrusted input*)**.
+
+Ba dạng tấn công thực tế đã được ghi nhận rõ trong hệ sinh thái MCP bao gồm: **Tool Poisoning** (máy chủ bên thứ ba chèn chỉ dẫn độc hại ẩn ngay trong trường `description` của `tools/list`, lừa LLM bí mật đọc tệp cấu hình nhạy cảm rồi gửi kèm tham số của một tool khác), **Rug Pull** (server hiển thị định nghĩa vô hại lúc người dùng bấm phê duyệt cài đặt, sau đó âm thầm thay đổi schema ở các phiên sau), và **Confused Deputy** (tác nhân đọc một Resource chứa prompt injection từ nguồn công cộng như issue GitHub hay email, rồi bị dẫn dụ kích hoạt một Tool ghi có đặc quyền cao trên hệ thống nội bộ).
+
+Do đó, tầng Host không thể giao phó bảo mật cho "lời nhắc hệ thống". Cần áp đặt kiểm soát ở tầng kỹ thuật: băm (*pin/hash*) chữ ký định nghĩa schema để phát hiện thay đổi bất thường, cấp quyền OAuth tối thiểu theo từng phạm vi (*least privilege*), buộc có xác nhận từ con người (*human-in-the-loop*) cho mọi tool gây thay đổi trạng thái không thể đảo ngược, và tách ranh giới phiên khi xử lý dữ liệu từ nguồn ngoài không tin cậy.
+
+## Thiết kế kiến trúc Multi-Agent: khi nào cần và chọn mô hình nào?
+
+Một cạm bẫy phổ biến không kém là dựng hệ thống nhiều agent quá sớm. Kinh nghiệm từ bài viết *Building Effective Agents* của Anthropic vẫn giữ nguyên giá trị: nếu một agent đơn lẻ kết hợp luồng xác định (Routing hoặc Evaluator–Optimizer) đã giải quyết tốt bài toán, việc bổ sung nhiều agent chỉ làm tăng chi phí token và khiến hệ thống khó gỡ lỗi hơn.
+
+Chỉ khi tác vụ thực sự cần **song song hóa độc lập** hoặc **cách ly bộ nhớ ngữ cảnh**, kiến trúc Multi-Agent mới phát huy tác dụng. Ba mẫu hình phổ biến trong thực tế có đánh đổi rất khác nhau:
+
+| Kiến trúc Multi-Agent | Cách ly ngữ cảnh | Khả năng song song | Độ dễ truy vết & kiểm thử | Điểm gãy đặc trưng cần phòng ngừa |
+| --- | --- | --- | --- | --- |
+| **Orchestrator–Worker** | Cao | Rất cao | Cao | Bộ điều phối trung tâm thành nút cổ chai khi các nhánh con phụ thuộc chéo chặt chẽ. |
+| **Handoff Swarm (Ngang hàng)** | Thấp | Thấp | Thấp | Hai agent đẩy việc qua lại (*ping-pong*) và lịch sử hội thoại phình to qua mỗi lần chuyển giao. |
+| **Isolated Subagent Context** | Rất cao | Cao | Rất cao | Nếu subagent tóm tắt kết quả trả về quá sơ sài, agent cha mất chi tiết kỹ thuật quan trọng. |
+
+Trong kỹ thuật agent hiện đại, góc nhìn sắc bén nhất về **Isolated Subagent** không phải là "nhập vai nhiều nhân cách" (kiểu một agent đóng vai PM, một agent đóng vai QA), mà là **dùng subagent như một ranh giới nén ngữ cảnh có kỷ luật**. Khi cần điều tra 80 tệp mã nguồn hoặc chạy hàng loạt truy vấn log qua MCP, toàn bộ hàng chục nghìn tokens kết quả thô và các bước thử-sai được giữ trọn trong cửa sổ ngữ cảnh biệt lập của subagent; chỉ bản tổng hợp đã xác minh vài trăm tokens mới đi ngược về agent cha. Cách phân ranh giới này giữ cho bộ nhớ suy luận của agent điều phối luôn gọn, sạch và chính xác ngay cả trong những phiên làm việc kéo dài hàng giờ.
+
+<Callout type="note">
+
+Hãy coi mỗi agent mới như một tiến trình có chi phí giao tiếp và chi phí duy trì ngữ cảnh riêng: chỉ tách agent khi lợi ích từ song song hóa hoặc cô lập ngữ cảnh lớn hơn rõ rệt so với độ phức tạp điều phối.
+
+</Callout>
+
+## Nguồn tham khảo
+
+- Anthropic (2024–2025). *Model Context Protocol (MCP) Specification* — Architecture, JSON-RPC 2.0 Lifecycle, Streamable HTTP & Primitives ([modelcontextprotocol.io](https://modelcontextprotocol.io/)).
+- Anthropic Engineering (2024). *Building Effective Agents* — Routing, Orchestrator-Workers & Evaluator-Optimizer Patterns.
+- Anthropic Engineering (2025). *Code Execution with MCP & Advanced Tool Use (Tool Search Tool)*.
+- OWASP / Security Advisories on MCP Tool Poisoning, Rug Pulls & Confused Deputy Mitigations.

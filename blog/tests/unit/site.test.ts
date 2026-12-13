@@ -22,12 +22,13 @@ describe('categories', () => {
 });
 
 describe('navigation', () => {
-  it('has the five main items with trailing slashes', () => {
-    expect(NAV_ITEMS.map((n) => n.href)).toEqual(['/', '/kien-thuc/', '/du-an/', '/chu-de/', '/gioi-thieu/']);
+  it('has the six main items with trailing slashes including AI News', () => {
+    expect(NAV_ITEMS.map((n) => n.href)).toEqual(['/', '/ai-news/', '/kien-thuc/', '/du-an/', '/chu-de/', '/gioi-thieu/']);
   });
 
   it('computes active state', () => {
     expect(isActivePath('/', '/')).toBe(true);
+    expect(isActivePath('/ai-news/', '/ai-news/')).toBe(true);
     expect(isActivePath('/kien-thuc/', '/')).toBe(false);
     expect(isActivePath('/kien-thuc/cnn-explainer/', '/kien-thuc/')).toBe(true);
     expect(isActivePath('/kien-thuc', '/kien-thuc/')).toBe(true);

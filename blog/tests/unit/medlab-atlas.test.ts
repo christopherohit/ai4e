@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { decodeOct, dequantize, explodeOffset, FEMALE_SCALE, groupCenters, inAtlas, parseParts, rank, sideOf, warp, widthAt, type Manifest } from '../../../tools/du-an/medlab-body-atlas/atlas';
+import { decodeOct, dequantize, explodeOffset, FEMALE_SCALE, groupCenters, inAtlas, knollingOffsets, knollingStepOffset, parseParts, rank, sideOf, warp, widthAt, type Manifest } from '../../../tools/du-an/medlab-body-atlas/atlas';
 import { DEFAULT_SYSTEMS, ORGANS, QUIZ, REGION_INFO, SYSTEM_INFO, TOUR } from '../../../tools/du-an/medlab-body-atlas/organs';
 
 const dir = resolve('../tools/du-an/medlab-body-atlas/data');
@@ -120,6 +120,30 @@ describe('MedLab atlas helpers', () => {
     const ribs = manifest.organs.ribcage.parts.map(movedCenter);
     const minX = Math.min(...ribs.map(c => c[0])), maxX = Math.max(...ribs.map(c => c[0]));
     expect(maxX - minX).toBeGreaterThan(0.75);
+  });
+
+  it('packs all visible structures into a zero-overlap museum knolling wall at 100% explode', () => {
+    const visible = parts.filter(p => inAtlas(p, 'male') && DEFAULT_SYSTEMS.includes(p.system)).map(p => p.index);
+    const map = knollingOffsets(parts, visible, 0, 1.72);
+    expect(map.size).toBe(visible.length);
+    const boxes = visible.map(idx => {
+      const p = parts[idx];
+      const off = knollingStepOffset(p, map.get(idx)!, 1);
+      expect(knollingStepOffset(p, map.get(idx)!, 0)).toEqual([0, 0, 0]);
+      const cx = p.center[0] + off[0], cy = p.center[1] + off[1], cz = p.center[2] + off[2];
+      expect(cz).toBeCloseTo(0, 6);
+      return { cx, cy, hx: p.half[0], hy: p.half[1] };
+    });
+    // Strictly zero 2D XY bounding-box overlap between ANY two of the 825 structures!
+    let overlaps = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      const a = boxes[i];
+      for (let j = i + 1; j < boxes.length; j++) {
+        const b = boxes[j];
+        if (Math.abs(a.cx - b.cx) < (a.hx + b.hx) - 1e-6 && Math.abs(a.cy - b.cy) < (a.hy + b.hy) - 1e-6) overlaps++;
+      }
+    }
+    expect(overlaps).toBe(0);
   });
 
   it('searches Vietnamese names without diacritics', () => {

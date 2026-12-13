@@ -1,0 +1,139 @@
+---
+title: 'Speculative Decoding, Medusa và EAGLE-2: Tăng tốc suy luận LLM gấp 3–5 lần mà không đổi một bit phân phối'
+description: 'Cách Speculative Decoding khai thác sức tính toán dư thừa khi decode memory-bound, chứng minh rejection sampling không mất chất lượng và cơ chế cây động EAGLE-2.'
+category: kien-thuc
+topic: toi-uu-llm
+tags: ['AI News', 'Inference', 'Speculative Decoding', 'EAGLE', 'LLM']
+viz: speculative-decoding-explainer
+cover: ../../../../assets/covers/speculative-decoding-explainer.svg
+order: 28
+date: 2026-12-13
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+Khi triển khai một mô hình 70B ở độ chính xác BF16, toàn bộ trọng số nặng khoảng **140 GB**. Trong pha decode sinh từng token một (batch = 1), mỗi token mới buộc GPU phải đọc trọn 140 GB trọng số đó từ HBM vào SRAM chỉ để thực hiện $2P \approx 140 \times 10^9$ phép nhân-cộng với đúng một vector kích hoạt duy nhất. Trên H100 SXM (băng thông HBM 3,35 TB/s, sức tính toán 989 TFLOP/s BF16), cường độ số học lúc này rơi xuống quanh **1 FLOP/byte** — nhỏ hơn điểm gãy Roofline (~295 FLOP/byte) gần 300 lần. Nói ngắn gọn: hơn 99% lõi Tensor Core trên GPU ngồi nhàn rỗi chờ bộ nhớ tải xong trọng số.
+
+Chính sự mất cân đối vật lý này mở ra một nghịch lý cực kỳ hữu ích: trên cùng một lần đọc trọng số từ HBM, GPU xác minh song song **6 hay 32 token cùng lúc** tốn thời gian thực gần như tương đương với việc chạy **1 token duy nhất** (miễn là tổng kích thước batch vẫn nằm sâu dưới điểm gãy Roofline). **Speculative Decoding** khai thác trực tiếp khoảng trống tính toán "miễn phí" đó để phá vỡ giới hạn tuần tự của giải mã autoregressive mà **không hề đánh đổi chất lượng mô hình**.
+
+## Draft-Then-Verify: mượn mô hình nhỏ đoán trước, dùng mô hình lớn chốt sổ song song
+
+Đề xuất độc lập bởi Yaniv Leviathan và cộng sự trong [*Fast Inference from Transformers via Speculative Decoding*](https://arxiv.org/abs/2211.17192) và Charlie Chen và cộng sự (DeepMind), cơ chế gốc vận hành theo chu kỳ hai pha:
+
+1. **Pha Draft (đoán nhanh):** Một mô hình xấp xỉ $M_q$ nhỏ hơn rất nhiều (ví dụ nhỏ hơn $10\times$–$50\times$, phân phối $q$) chạy tuần tự $\gamma$ bước (hay ký hiệu $K$) để đề xuất trước $\gamma$ token ứng viên $\tilde{x}_1, \tilde{x}_2, \dots, \tilde{x}_\gamma$.
+2. **Pha Verify (xác minh song song):** Toàn bộ chuỗi $\gamma$ token ứng viên được ghép nối tiếp vào tiền tố và đưa qua mô hình đích lớn $M_p$ (phân phối $p$) trong **đúng một lượt forward pass song song** (giống hệt pha prefill ngắn). Ta thu đồng thời tất cả $\gamma + 1$ phân phối điều kiện $p(\cdot \mid x_{\le t}), \dots, p(\cdot \mid x_{\le t}, \tilde{x}_1, \dots, \tilde{x}_\gamma)$.
+
+Gọi $\alpha \in [0, 1]$ là xác suất trung bình một token do Draft đề xuất được Target chấp nhận. Nếu giả định xác suất chấp nhận độc lập giữa các bước, số token được chấp nhận theo phân phối hình học bị cắt cụt tại $\gamma$, cộng thêm **1 token miễn phí** luôn sinh được từ phân phối đích (token sửa lỗi ngay tại vị trí bị từ chối đầu tiên, hoặc token thưởng $\tilde{x}_{\gamma+1}$ nếu cả $\gamma$ token đều vượt qua). Theo Định lý 3.8 của Leviathan et al., kỳ vọng số token xuất ra trong một chu kỳ là:
+
+$$
+\mathbb{E}[\#\text{tokens}] = \frac{1 - \alpha^{\gamma + 1}}{1 - \alpha}
+$$
+
+Gọi $c = T_{\text{draft}} / T_{\text{target}}$ là tỷ số thời gian chạy một bước Draft so với một bước Target. Một chu kỳ tốn $\gamma c + 1$ đơn vị thời gian $T_{\text{target}}$ (bỏ qua chi phí lấy mẫu nhỏ), nên hệ số tăng tốc thực theo đồng hồ tường (wall-time speedup) bằng:
+
+$$
+\text{Speedup}(\alpha, \gamma, c) = \frac{1 - \alpha^{\gamma + 1}}{(1 - \alpha)(\gamma c + 1)}
+$$
+
+Trong thực nghiệm gốc của Leviathan et al. trên **T5-XXL (11B)** dùng **T5-small (77M)** làm Draft cho tác vụ dịch Anh–Đức và tóm tắt, phương pháp đạt mức tăng tốc **2×–3×** hoàn toàn không mất chất lượng.
+
+<Callout type="try">
+
+Ở chương **Draft-Then-Verify**, kéo thanh **Lookahead (K)** và **Tỷ lệ chấp nhận (α)** để so sánh trực tiếp dòng thời gian giữa Autoregressive (mỗi token một lần đọc HBM) và Speculative Decoding (`K` bước Draft nhẹ + 1 lượt Target Verify song song), đồng thời theo dõi từng token được giữ lại, sửa bằng phần dư hay nhận thêm token thưởng.
+
+</Callout>
+
+## Chứng minh Lossless: vì sao Rejection Sampling bảo toàn chính xác phân phối $p(x)$
+
+Rất nhiều kỹ sư lần đầu nghe về Speculative Decoding đặt câu hỏi hợp lý: với decoding có nhiệt độ $T > 0$ (lấy mẫu ngẫu nhiên thay vì greedy argmax), việc dùng một mô hình nhỏ yếu hơn $M_q$ đề xuất trước liệu có làm méo phân phối xác suất đầu ra khỏi $M_p$ hay không?
+
+Quy tắc **Speculative Rejection Sampling** bảo đảm kết quả **đồng nhất toán học tuyệt đối** với việc lấy mẫu trực tiếp từ $M_p$:
+
+- Với từng vị trí $i = 1, \dots, \gamma$, ta rút một số ngẫu nhiên đều $u \sim U[0, 1]$.
+- Nếu $q(\tilde{x}_i) \le p(\tilde{x}_i)$, chấp nhận ngay $\tilde{x}_i$.
+- Nếu $q(\tilde{x}_i) > p(\tilde{x}_i)$, chỉ chấp nhận $\tilde{x}_i$ với xác suất $\frac{p(\tilde{x}_i)}{q(\tilde{x}_i)}$ (tức là gộp chung cả hai trường hợp thành điều kiện $u \le \min\!\big(1, \frac{p(\tilde{x}_i)}{q(\tilde{x}_i)}\big)$).
+- Ngay tại vị trí đầu tiên bị từ chối, ta hủy mọi token nháp đứng sau nó và lấy mẫu lại token thay thế từ **phân phối phần dư chuẩn hóa**:
+  $$
+  p'(x) = \operatorname{norm}\!\big(\max(0,\, p(x) - q(x))\big) = \frac{\max(0,\, p(x) - q(x))}{\sum_{x'} \max(0,\, p(x') - q(x'))}
+  $$
+
+Kiểm chứng chứng minh chỉ mất ba dòng đại số. Tổng xác suất chấp nhận một token bất kỳ từ Draft là $\beta = \sum_{x'} q(x') \min\!\big(1, \frac{p(x')}{q(x')}\big) = \sum_{x'} \min(p(x'), q(x'))$. Từ đó suy ra tổng xác suất từ chối bằng đúng phần khối lượng xác suất mà $p$ vượt trên $q$:
+
+$$
+1 - \beta = \sum_{x'} \big(p(x') - \min(p(x'), q(x'))\big) = \sum_{x'} \max(0,\, p(x') - q(x'))
+$$
+
+Do đó, xác suất cuối cùng để một token $x$ bất kỳ được xuất ra từ thuật toán bằng tổng của hai nhánh không giao nhau (được Draft chọn và chấp nhận, cộng với bị từ chối rồi rút lại từ $p'$):
+
+$$
+P_{\text{spec}}(x) = q(x)\min\!\left(1, \frac{p(x)}{q(x)}\right) + (1 - \beta)\,p'(x) = \min(p(x), q(x)) + \max(0,\, p(x) - q(x)) \equiv p(x)
+$$
+
+Đẳng thức đúng với **mọi** phân phối $p, q$ — ngay cả khi mô hình Draft tệ đến mức chỉ trùng 20% với Target. Mô hình Draft kém chỉ làm giảm tốc độ (do $\alpha$ thấp), tuyệt đối không bao giờ làm hỏng phân phối đầu ra.
+
+<Callout type="try">
+
+Ở chương **Lossless Rejection Math**, chuyển qua lại giữa ba mức độ lệch phân phối (`Khớp tốt`, `Lệch vừa`, `Lệch mạnh`). Dù khối chấp nhận $\beta$ tụt từ `88%` xuống `48%`, phân phối phần dư màu hồng tự động bù đúng phần thiếu $(p - q)_+$ cho các token mà Draft đánh giá thấp, giữ tổng sai số biến thiên $TV(P_{\text{spec}}, p) = 0,0000$.
+
+</Callout>
+
+## Từ Draft ngoài sang Medusa, EAGLE-1 và cây động EAGLE-2
+
+Dù thuật toán gốc rất thanh lịch, triển khai một cặp Target + Draft rời trong production lại kéo theo không ít phiền toái vận hành: phải tìm mô hình nhỏ cùng đúng bộ tokenizer, quản lý hai KV cache độc lập và đồng bộ định tuyến trên nhiều GPU. Ba thế hệ kiến trúc nối tiếp nhau đã giải quyết từng nút thắt này.
+
+### Medusa: gắn thêm nhiều đầu giải mã ngay trên thân mô hình
+
+Trong [*Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads*](https://arxiv.org/abs/2401.10774), Tianle Cai và cộng sự bỏ hoàn toàn mô hình Draft rời. Thay vào đó, họ gắn trực tiếp $k$ head MLP siêu nhẹ lên hidden state cuối cùng $h_t$ của mô hình gốc để dự đoán song song các vị trí $t+2, t+3, \dots, t+k+1$.
+
+Nhược điểm cố hữu của các head song song là chúng dự đoán **độc lập nhau**: head dự đoán token $t+3$ không biết head $t+2$ vừa chọn token nào. Để giảm sụt giảm tỷ lệ chấp nhận, Medusa lấy top-$m$ ứng viên từ mỗi head rồi ghép tích Đề-các thành một **cây ứng viên (draft tree)** và dùng **Tree Attention Mask** để Target LLM xác minh toàn bộ cây trong 1 lượt forward. Với backbone đóng băng (**Medusa-1**), tốc độ tăng khoảng **2,2×**; khi tinh chỉnh chung cùng backbone (**Medusa-2**), mức tăng tốc đạt **2,3×–3,6×**.
+
+### EAGLE-1: tự hồi quy ở không gian đặc trưng áp chót
+
+Yuhui Li và cộng sự đặt câu hỏi nền tảng hơn trong [*EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty*](https://arxiv.org/abs/2401.15077): vì sao đoán ở tầng token rời rạc lại khó? Theo phân tích của nhóm, vector đặc trưng ở lớp áp chót (**second-to-top-layer feature** $f_t$, ngay trước lớp `lm_head`) tiến hóa mượt mà và có quy luật hơn nhiều so với chuỗi token rời rạc. Tuy nhiên, việc tự hồi quy chỉ từ đặc trưng lại gặp "bất định đặc trưng" (*feature uncertainty*) vì từ cùng một $f_t$, mô hình có thể lấy mẫu ra nhiều token khác nhau dẫn đến trạng thái kế tiếp phân nhánh mạnh.
+
+Giải pháp của **EAGLE** là đưa cả chuỗi đặc trưng $f_t$ lẫn embedding của token đã lấy mẫu ở bước dịch trước $e_{t+1}$ vào một lớp Transformer siêu nhẹ duy nhất (1 decoder layer, chi phí $c$ cực nhỏ) để dự đoán đặc trưng kế tiếp $\hat{f}_{t+1}$, rồi dùng lại chính `lm_head` đóng băng của mô hình Target. Cách thiết kế này vừa giữ tính tự hồi quy (khắc phục điểm yếu dự đoán độc lập của Medusa), vừa đạt mức tăng tốc **2,7×–3,5×** trên LLaMA2-Chat 70B với tính lossless tuyệt đối.
+
+### EAGLE-2: cây dự đoán động theo ngữ cảnh
+
+Cả Medusa lẫn EAGLE-1 đều còn chung một điểm lãng phí: chúng dùng **cây xác minh tĩnh (static draft tree)** — tức là luôn cấp phát cùng một hình dạng nhánh cố định bất kể ngữ cảnh đang dễ hay khó đoán. Trên thực tế, khi sinh mã nguồn Python (`def fib(n): if n <= 1:`), xác suất token kế tiếp có thể lên tới 0,95+ và cây nên đi thật sâu theo một nhánh; ngược lại, khi viết văn sáng tạo, xác suất trải phẳng trên 4–5 từ đồng nghĩa và cây nên trải rộng theo chiều ngang.
+
+Trong [*EAGLE-2: Faster Inference of Language Models with Dynamic Draft Trees*](https://arxiv.org/abs/2406.16858), nhóm tác giả chứng minh một tính chất thực nghiệm quan trọng: độ tin cậy (confidence score) từ lớp Draft của EAGLE được **hiệu chỉnh rất tốt** — xấp xỉ sát xác suất chấp nhận thật của Target LLM mà không cần thêm tham số nào. Từ đó, EAGLE-2 xây dựng cây theo hai pha:
+
+1. **Mở rộng động (Expansion):** Ở mỗi tầng, chỉ mở tiếp top-$k$ nút có xác suất tích lũy $V_i = \prod_{j \in \text{path}(i)} q(x_j)$ cao nhất thay vì mở đều theo mẫu cố định.
+2. **Xếp hạng lại toàn cục (Reranking):** Sau khi cây đạt độ sâu định trước, mọi nút trên toàn cây được sắp xếp lại theo $V_i$ và giữ đúng top-$m$ nút có kỳ vọng đóng góp lớn nhất (một nút nông nhưng xác suất 0,30 có thể thắng một nút sâu xác suất 0,05).
+
+Nhóm $m$ nút thắng cuộc được trải phẳng thành một chuỗi 1D duy nhất kèm theo **Tree-Masked Causal Attention** (ô $(i, j) = 1$ nếu và chỉ nếu nút $j$ là tổ tiên của nút $i$, chặn hoàn toàn tương tác giữa các nhánh anh em) để Target LLM kiểm tra đồng thời trong đúng 1 forward pass. Nhờ tái phân bổ ngân sách nút theo ngữ cảnh, EAGLE-2 đạt **3,05×–4,26×** trên 6 bộ chuẩn (lên tới **5,0×** trên HumanEval), nhanh hơn EAGLE-1 thêm 20%–40% và nâng độ dài chấp nhận trung bình lên $\tau = 4,98$ trên Vicuna-7B MT-Bench (so với $3,94$ của EAGLE-1).
+
+| Phương pháp | Nguồn Draft | Cấu trúc xác minh | Tăng tốc điển hình (Lossless) | Đặc điểm vận hành |
+| --- | --- | --- | --- | --- |
+| **Speculative gốc** ([2211.17192](https://arxiv.org/abs/2211.17192)) | Mô hình nhỏ rời | Chuỗi tuyến tính $\gamma$ bước | 2,0×–3,0× | Cần cùng tokenizer; quản lý 2 KV cache |
+| **Medusa-1 / 2** ([2401.10774](https://arxiv.org/abs/2401.10774)) | $k$ MLP heads song song | Cây tĩnh (Static Tree) | 2,2×–3,6× | Không cần Draft rời; các head đoán độc lập |
+| **EAGLE-1** ([2401.15077](https://arxiv.org/abs/2401.15077)) | 1 lớp tự hồi quy trên feature | Cây tĩnh | 2,7×–3,5× | Tái sử dụng `lm_head`; độ chính xác đoán cao |
+| **EAGLE-2** ([2406.16858](https://arxiv.org/abs/2406.16858)) | 1 lớp tự hồi quy + Rerank | Cây động theo ngữ cảnh | 3,05×–4,26× *(tới 5,0× code)* | Nhanh hơn EAGLE-1 20%–40%, $\tau \approx 4,0\text{–}5,5$ |
+
+<Callout type="try">
+
+Mở chương **EAGLE-2 Tree Mask** để chuyển giữa **EAGLE-2 Dynamic Tree** và **Static Tree**, đồng thời đổi ngữ cảnh giữa **Code (Entropy thấp)** và **Sáng tạo (Entropy cao)**. Quan sát cách hình dạng cây tự kéo sâu tới 5 tầng trên code và đối chiếu trực tiếp với ma trận **Tree-Masked Attention** $9\times 9$ ở khung phải.
+
+</Callout>
+
+## Giới hạn sản xuất: khi nào Speculative Decoding bị phản tác dụng?
+
+Bất kỳ tối ưu hóa hệ thống nào cũng có ranh giới hoạt động. Nhìn thẳng vào phương trình Định lý 3.8 và mô hình Roofline cho thấy ba tình huống mà bật Speculative Decoding có thể làm hệ thống **chậm đi**:
+
+1. **Batch lớn chạm trần Compute-Bound:** Lợi thế của pha Verify đến từ việc GPU đang dư sức tính toán ở batch nhỏ ($B = 1\text{–}16$). Khi lưu lượng phục vụ rất cao (batch lớn $B = 64\text{–}256$), nhân thêm $K+1$ vị trí ứng viên khiến tổng số token xác minh $B \cdot (K+1)$ đẩy GPU vượt qua điểm gãy Roofline vào vùng compute-bound — lúc đó pha Verify không còn "miễn phí" nữa mà tốn thời gian tỷ lệ thuận với $K+1$. Đây là lý do các engine như vLLM và SGLang thường bật speculative decoding cho nhóm phục vụ độ trễ thấp (low-latency / interactive coding / reasoning CoT dài) và tự động tắt hoặc thu hẹp $K$ khi hàng đợi batch tăng cao.
+2. **Chi phí Draft quá lớn hoặc $\alpha$ thấp do lệch miền:** Nếu dùng một mô hình Draft quá nặng ($c > 0,15$) trên bài toán suy luận toán học khó hoặc dịch thuật sáng tạo ($\alpha < 0,55$), hệ số tốc độ rơi xuống dưới đường hòa vốn $1,0\times$.
+3. **Chọn Lookahead $K$ quá tham lam:** Khi tăng $K$, mẫu số $(Kc + 1)$ tăng tuyến tính trong khi tử số $(1 - \alpha^{K+1})$ tiệm cận hằng số $1$ theo hàm mũ. Luôn tồn tại một giá trị tối ưu $K^*$ nhỏ gọn (thường trong khoảng $3\text{–}7$ tùy $(\alpha, c)$); đoán quá dài chỉ làm phình thời gian chờ của pha Draft mà hiếm khi được chấp nhận trọn vẹn.
+
+<Callout type="try">
+
+Ở chương **Bề mặt Speedup (α, c)**, kéo đồng thời ba thanh trượt **K**, **α** và **c** để xem điểm vận hành trượt qua các đường đồng mức trên bản đồ nhiệt bên trái (chú ý đường hòa vốn đỏ `1,0×`), và đọc điểm đỉnh tối ưu **K\*** trên đồ thị lồi bên phải.
+
+</Callout>
+
+## Tài liệu tham khảo
+
+- Leviathan, Y., Kalman, M., & Matias, Y. (2023). [*Fast Inference from Transformers via Speculative Decoding*](https://arxiv.org/abs/2211.17192). ICML 2023 / arXiv:2211.17192.
+- Cai, T. và cộng sự (2024). [*Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads*](https://arxiv.org/abs/2401.10774). ICML 2024 / arXiv:2401.10774.
+- Li, Y., Wei, F., Zhang, C., & Zhang, H. (2024). [*EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty*](https://arxiv.org/abs/2401.15077). ICML 2024 / arXiv:2401.15077.
+- Li, Y., Wei, F., Zhang, C., & Zhang, H. (2024). [*EAGLE-2: Faster Inference of Language Models with Dynamic Draft Trees*](https://arxiv.org/abs/2406.16858). EMNLP 2024 / arXiv:2406.16858.

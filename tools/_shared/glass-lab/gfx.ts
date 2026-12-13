@@ -1,11 +1,12 @@
-// Drawing kit for the glass labs: a dark "screen" palette, glow strokes, glass panels, 2D plots (axes, contours, heat
-// fields) and a small orbit camera for 3D surfaces. Everything works in CSS pixels; the canvas is DPR-scaled once.
+// Drawing kit for the interactive scientific labs: dark matte architectural graphite canvas, high-contrast scientific
+// palette, crisp hairline panels, 2D plots (axes, contours, heat fields) and an orbit camera for 3D surfaces.
+// Everything works in CSS pixels; the canvas is DPR-scaled once.
 export type Point = readonly [number, number];
 export type Point3 = readonly [number, number, number];
 
 export const C = {
-  bg0: '#060913', bg1: '#0d1530', ink: '#e8eefb', muted: '#8d9ab8', faint: 'rgba(160,178,220,0.14)', glass: 'rgba(255,255,255,0.045)', edge: 'rgba(255,255,255,0.10)',
-  cyan: '#4fd6ff', magenta: '#ff5fa8', amber: '#ffb648', lime: '#7af0a0', violet: '#a98bff', red: '#ff6b6b', white: '#ffffff',
+  bg0: '#141518', bg1: '#1A1C20', ink: '#F2EFE9', muted: '#9A968D', faint: 'rgba(240,235,225,0.09)', glass: 'rgba(245,242,235,0.035)', edge: 'rgba(245,242,235,0.12)',
+  cyan: '#66A7DB', magenta: '#DA7E94', amber: '#E4A951', lime: '#69C292', violet: '#A89CDF', red: '#DF6D62', white: '#F5F2EB',
 } as const;
 export type Tone = 'cyan' | 'magenta' | 'amber' | 'lime' | 'violet' | 'red' | 'white';
 
@@ -21,8 +22,8 @@ export function alpha(color: string, a: number) {
   return `rgba(${r},${g},${b},${clamp(a)})`;
 }
 
-const RAMP = [[0, [32, 28, 92]], [0.28, [96, 62, 214]], [0.55, [47, 198, 255]], [0.8, [122, 240, 160]], [1, [255, 209, 102]]] as const;
-/** Height / value colour ramp: deep indigo → violet → cyan → lime → amber. */
+const RAMP = [[0, [34, 42, 62]], [0.28, [56, 84, 114]], [0.55, [76, 134, 144]], [0.8, [152, 174, 118]], [1, [228, 178, 96]]] as const;
+/** Height / value colour ramp: deep slate → steel blue → muted teal → sage → archival ochre. */
 export function ramp(t: number, a = 1) {
   const x = clamp(t);
   let i = 0;
@@ -35,16 +36,24 @@ export function ramp(t: number, a = 1) {
 export interface LineStyle { width?: number; glow?: number; alpha?: number; dash?: number[]; cap?: CanvasLineCap }
 export interface TextStyle { size?: number; color?: string; align?: CanvasTextAlign; base?: CanvasTextBaseline; weight?: number; mono?: boolean; alpha?: number; shadow?: boolean }
 
+const SANS_STACK = "'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif";
+const MONO_STACK = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
+
 export class Gfx {
   constructor(readonly ctx: CanvasRenderingContext2D, readonly w: number, readonly h: number) {}
 
   background() {
     const { ctx, w, h } = this;
-    const g = ctx.createRadialGradient(w * 0.5, h * 0.35, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
-    g.addColorStop(0, C.bg1); g.addColorStop(1, C.bg0);
-    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(160,180,230,0.07)';
-    for (let x = 12; x < w; x += 28) for (let y = 12; y < h; y += 28) ctx.fillRect(x, y, 1, 1);
+    ctx.fillStyle = C.bg0;
+    ctx.fillRect(0, 0, w, h);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(240,235,225,0.04)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 24.5; x < w; x += 32) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+    for (let y = 24.5; y < h; y += 32) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+    ctx.stroke();
+    ctx.restore();
   }
 
   line(points: readonly Point[], color: string, style: LineStyle = {}) {
@@ -57,7 +66,6 @@ export class Gfx {
     ctx.setLineDash(style.dash ?? []);
     ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-    if (style.glow) { ctx.shadowColor = color; ctx.shadowBlur = style.glow; }
     ctx.strokeStyle = color; ctx.lineWidth = style.width ?? 2; ctx.stroke();
     ctx.restore();
   }
@@ -68,9 +76,7 @@ export class Gfx {
     ctx.save();
     ctx.globalAlpha = opts.alpha ?? 1;
     ctx.beginPath(); ctx.arc(x, y, Math.max(0.1, r), 0, Math.PI * 2);
-    if (opts.glow && fill) { ctx.shadowColor = fill; ctx.shadowBlur = opts.glow; }
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-    ctx.shadowBlur = 0;
     if (opts.stroke) { ctx.strokeStyle = opts.stroke; ctx.lineWidth = opts.width ?? 1.5; ctx.stroke(); }
     ctx.restore();
   }
@@ -78,9 +84,7 @@ export class Gfx {
   square(x: number, y: number, s: number, fill: string, opts: { glow?: number; stroke?: string; alpha?: number } = {}) {
     const { ctx } = this;
     ctx.save(); ctx.globalAlpha = opts.alpha ?? 1;
-    if (opts.glow) { ctx.shadowColor = fill; ctx.shadowBlur = opts.glow; }
-    ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x - s, y - s, 2 * s, 2 * s, s * 0.3); ctx.fill();
-    ctx.shadowBlur = 0;
+    ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x - s, y - s, 2 * s, 2 * s, s * 0.22); ctx.fill();
     if (opts.stroke) { ctx.strokeStyle = opts.stroke; ctx.lineWidth = 1.5; ctx.stroke(); }
     ctx.restore();
   }
@@ -103,7 +107,6 @@ export class Gfx {
     this.line([[x1, y1], [x2 - ux * head * 0.6, y2 - uy * head * 0.6]], color, style);
     const { ctx } = this;
     ctx.save(); ctx.globalAlpha = style.alpha ?? 1;
-    if (style.glow) { ctx.shadowColor = color; ctx.shadowBlur = style.glow; }
     this.polygon([[x2, y2], [x2 - ux * head + uy * head * 0.5, y2 - uy * head - ux * head * 0.5], [x2 - ux * head - uy * head * 0.5, y2 - uy * head + ux * head * 0.5]], color);
     ctx.restore();
   }
@@ -112,43 +115,43 @@ export class Gfx {
     const { ctx } = this;
     ctx.save();
     ctx.globalAlpha = style.alpha ?? 1;
-    ctx.font = `${style.weight ?? 500} ${style.size ?? 13}px ${style.mono ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : 'Inter, ui-sans-serif, system-ui, sans-serif'}`;
+    ctx.font = `${style.weight ?? 500} ${style.size ?? 13}px ${style.mono ? MONO_STACK : SANS_STACK}`;
     ctx.textAlign = style.align ?? 'left'; ctx.textBaseline = style.base ?? 'middle';
-    if (style.shadow !== false) { ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 6; }
+    if (style.shadow === true) { ctx.shadowColor = 'rgba(12,13,16,0.75)'; ctx.shadowBlur = 3; }
     ctx.fillStyle = style.color ?? C.ink; ctx.fillText(value, x, y);
     ctx.restore();
   }
 
   measure(value: string, size = 13, weight = 500) {
-    this.ctx.font = `${weight} ${size}px Inter, ui-sans-serif, system-ui, sans-serif`;
+    this.ctx.font = `${weight} ${size}px ${SANS_STACK}`;
     return this.ctx.measureText(value).width;
   }
 
-  /** Frosted glass card with an optional title, the frame for every sub-plot. */
+  /** Matte architectural panel with crisp 1px hairline border and optional title, the frame for every sub-plot. */
   panel(x: number, y: number, w: number, h: number, title?: string, accent: string = C.cyan) {
     const { ctx } = this;
     ctx.save();
-    const g = ctx.createLinearGradient(x, y, x, y + h);
-    g.addColorStop(0, 'rgba(255,255,255,0.06)'); g.addColorStop(1, 'rgba(255,255,255,0.02)');
-    ctx.fillStyle = g; ctx.strokeStyle = C.edge; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 14); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#1D1F24';
+    ctx.strokeStyle = C.edge;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke();
     ctx.restore();
     if (title) {
-      this.circle(x + 16, y + 17, 3.5, accent, { glow: 10 });
-      this.text(title, x + 27, y + 17, { size: 12.5, weight: 600, color: C.ink });
+      this.circle(x + 15, y + 17, 3, accent);
+      this.text(title, x + 25, y + 17, { size: 12, weight: 600, color: C.ink });
     }
   }
 
-  /** A rounded value tag drawn on the canvas (for in-scene annotations). */
+  /** A crisp rectangular data annotation drawn on the canvas (for in-scene callouts). */
   tag(value: string, x: number, y: number, color: string = C.cyan, align: 'left' | 'center' | 'right' = 'center') {
-    const width = this.measure(value, 12, 600) + 16;
+    const width = this.measure(value, 11.5, 600) + 14;
     const left = align === 'left' ? x : align === 'right' ? x - width : x - width / 2;
     const { ctx } = this;
     ctx.save();
-    ctx.fillStyle = 'rgba(8,12,26,0.82)'; ctx.strokeStyle = alpha(color, 0.7); ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.roundRect(left, y - 11, width, 22, 11); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(20,21,24,0.92)'; ctx.strokeStyle = alpha(color, 0.55); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(left, y - 10.5, width, 21, 4); ctx.fill(); ctx.stroke();
     ctx.restore();
-    this.text(value, left + width / 2, y, { size: 12, weight: 600, color, align: 'center', shadow: false });
+    this.text(value, left + width / 2, y, { size: 11.5, weight: 600, color, align: 'center', shadow: false });
   }
 
   clip(x: number, y: number, w: number, h: number, draw: () => void) {
@@ -198,7 +201,7 @@ export class Plot {
       g.text(fy(t), box.x - 7, this.py(t), { size: 10.5, color: C.muted, align: 'right', shadow: false });
     }
     if (spec.xLabel) g.text(spec.xLabel, box.x + box.w, box.y + box.h + 27, { size: 11, color: C.muted, align: 'right', shadow: false });
-    if (spec.yLabel) g.text(spec.yLabel, box.x + 6, box.y + 11, { size: 11, color: C.muted, align: 'left' });
+    if (spec.yLabel) g.text(spec.yLabel, box.x + 6, box.y + 11, { size: 11, color: C.muted, align: 'left', shadow: false });
   }
 
   clip(draw: () => void) { this.g.clip(this.box.x, this.box.y, this.box.w, this.box.h, draw); }
@@ -231,8 +234,7 @@ export class Plot {
       const segments = march(grid, level);
       const { ctx } = this.g;
       ctx.save();
-      ctx.strokeStyle = color(level, index); ctx.lineWidth = style.width ?? 1.2; ctx.globalAlpha = style.alpha ?? 1;
-      if (style.glow) { ctx.shadowColor = color(level, index); ctx.shadowBlur = style.glow; }
+      ctx.strokeStyle = color(level, index); ctx.lineWidth = style.width ?? 1.15; ctx.globalAlpha = style.alpha ?? 1;
       ctx.beginPath();
       for (const [a, b] of segments) { ctx.moveTo(this.px(a[0]), this.py(a[1])); ctx.lineTo(this.px(b[0]), this.py(b[1])); }
       ctx.stroke(); ctx.restore();
@@ -297,17 +299,17 @@ export function surface(g: Gfx, cam: Camera, fn: (u: number, v: number) => numbe
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) quads.push({ d: (P[i][j][2] + P[i + 1][j][2] + P[i][j + 1][2] + P[i + 1][j + 1][2]) / 4, i, j });
   quads.sort((a, b) => b.d - a.d);
   const { ctx } = g;
-  ctx.save(); ctx.lineWidth = 0.6;
+  ctx.save(); ctx.lineWidth = 0.55;
   for (const { i, j } of quads) {
     const h = (z[i][j] + z[i + 1][j] + z[i][j + 1] + z[i + 1][j + 1]) / 4;
     const du = (z[i + 1][j] - z[i][j]) * n / 2, dv = (z[i][j + 1] - z[i][j]) * n / 2;
-    const light = clamp(0.62 + 0.38 * (-du * 0.5 + dv * 0.3 + 1) / Math.hypot(du, dv, 1), 0.35, 1);
+    const light = clamp(0.64 + 0.36 * (-du * 0.5 + dv * 0.3 + 1) / Math.hypot(du, dv, 1), 0.38, 1);
     const pts = [P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1]];
     ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
     for (let k = 1; k < 4; k++) ctx.lineTo(pts[k][0], pts[k][1]);
     ctx.closePath();
     ctx.fillStyle = shade(h, light, opacity); ctx.fill();
-    ctx.strokeStyle = `rgba(200,225,255,${0.06 + 0.12 * light})`; ctx.stroke();
+    ctx.strokeStyle = `rgba(245,242,235,${0.05 + 0.08 * light})`; ctx.stroke();
   }
   ctx.restore();
 }
@@ -319,7 +321,7 @@ function shade(h: number, light: number, a: number) {
 /** Floor plane frame of the 3D box with optional axis names. */
 export function floor(g: Gfx, cam: Camera, labels?: [string, string]) {
   const corners: Point3[] = [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]];
-  g.polygon(corners.map(c => cam.project(c).slice(0, 2) as unknown as Point), 'rgba(120,150,255,0.05)', 'rgba(150,175,255,0.22)', 1);
+  g.polygon(corners.map(c => cam.project(c).slice(0, 2) as unknown as Point), 'rgba(245,242,235,0.03)', 'rgba(245,242,235,0.16)', 1);
   if (labels) {
     const a = cam.project([0, -1.18, 0]), b = cam.project([1.18, 0, 0]);
     g.text(labels[0], a[0], a[1], { size: 11.5, color: C.muted, align: 'center' });

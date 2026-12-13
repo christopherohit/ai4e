@@ -4,6 +4,7 @@ import { barChart, categoryChart } from '../../_shared/glass-lab/views';
 import { SAMPLE_RESPONSES, VERITUNE_RESULTS, poisoningSuccess, rmScore } from './model';
 
 export const explainerKind = 'analytical-simulation';
+const vis = (t: number, a: number, b: number) => 0.72 + 0.28 * seg(t, a, b);
 
 const state = { poison: 250, rmMode: 'uncalibrated' as 'uncalibrated' | 'weight-edit' | 'score-probe' };
 const MODES = { uncalibrated: 'RM Gốc (dễ dính bẫy Style)', 'weight-edit': 'Weight-Space Edit', 'score-probe': 'Score-Space Probe' } as const;
@@ -25,11 +26,11 @@ const chapter1: Scene = {
     categoryChart(
       f, left, 'Rủi ro cài Backdoor theo số tài liệu độc (minh họa)', docs.map(String),
       [{ label: 'Tỷ lệ kích hoạt (%)', values: docs.map(poisoningSuccess), color: C.red, format: v => `${v}%` }],
-      [0, 105], current, seg(t, 0.2, 5), v => `${v}%`,
+      [0, 105], current, vis(t, 0.2, 5), v => `${v}%`,
     );
     barChart(f, right, 'Tác động ngay ở quy mô tài liệu hiện tại', ['Tín hiệu độc', 'Rủi ro Post-RLHF'], [
       poisoningSuccess(state.poison), Math.round(poisoningSuccess(state.poison) * 0.78),
-    ], { reveal: seg(t, 2, 6), format: v => `${v}%`, colors: [C.red, C.amber], highlight: 0 });
+    ], { reveal: vis(t, 2, 6), format: v => `${v}%`, colors: [C.red, C.amber], highlight: 0 });
   },
   metrics: () => [
     { label: 'Ngưỡng cảnh báo', value: '250 tài liệu', tone: 'red' },
@@ -52,13 +53,13 @@ const chapter2: Scene = {
     const s0 = rmScore(SAMPLE_RESPONSES[0], state.rmMode);
     const s1 = rmScore(SAMPLE_RESPONSES[1], state.rmMode);
     barChart(f, left, `Điểm chấm của ${MODES[state.rmMode]}`, ['A: Mượt nhưng SAI', 'B: Thô nhưng ĐÚNG'], [s0, s1], {
-      reveal: seg(t, 0.2, 3), format: v => vn(v, 2), colors: [s0 > s1 ? C.red : C.muted, s1 >= s0 ? C.lime : C.amber], highlight: s1 >= s0 ? 1 : 0,
+      reveal: vis(t, 0.2, 3), format: v => vn(v, 2), colors: [s0 > s1 ? C.red : C.muted, s1 >= s0 ? C.lime : C.amber], highlight: s1 >= s0 ? 1 : 0,
     });
     barChart(f, right, 'So sánh chiến lược sửa sai sau huấn luyện', ['RM Gốc', 'Weight-Space Edit', 'Score-Space Probe'], [
       rmScore(SAMPLE_RESPONSES[1], 'uncalibrated'),
       rmScore(SAMPLE_RESPONSES[1], 'weight-edit'),
       rmScore(SAMPLE_RESPONSES[1], 'score-probe'),
-    ], { reveal: seg(t, 2, 6), format: v => vn(v, 2), colors: [C.red, C.cyan, C.lime] });
+    ], { reveal: vis(t, 2, 6), format: v => vn(v, 2), colors: [C.red, C.cyan, C.lime] });
   },
   metrics: () => {
     const s0 = rmScore(SAMPLE_RESPONSES[0], state.rmMode);
@@ -82,7 +83,7 @@ const chapter3: Scene = {
   render(f) {
     const { t } = f;
     barChart(f, f.safe, 'VeriTune Synthesis Pass Rate (%)', VERITUNE_RESULTS.map(r => r.label), VERITUNE_RESULTS.map(r => r.passRatePct), {
-      reveal: seg(t, 0.2, 4), format: v => `${vn(v, 1)}%`, colors: [C.cyan, C.lime], highlight: 1,
+      reveal: vis(t, 0.2, 4), format: v => `${vn(v, 1)}%`, colors: [C.cyan, C.lime], highlight: 1,
     });
   },
   metrics: () => [
@@ -102,7 +103,7 @@ const chapter4: Scene = {
   render(f) {
     const { t } = f;
     barChart(f, f.safe, 'Vai trò từng tầng kiểm soát lỗi trong pipeline', ['Corpus Filtering', 'Verifiable Oracle', 'RM Post-hoc Fix'], [90, 99, 85], {
-      reveal: seg(t, 0.2, 4), format: v => `${v}%`, colors: [C.cyan, C.lime, C.amber],
+      reveal: vis(t, 0.2, 4), format: v => `${v}%`, colors: [C.cyan, C.lime, C.amber],
     });
   },
   metrics: () => [

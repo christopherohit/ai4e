@@ -4,6 +4,7 @@ import { barChart, lossChart } from '../../_shared/glass-lab/views';
 import { LOOPBIT_STAGES, adapterOverheadPct, residualErrorTrace } from './model';
 
 export const explainerKind = 'analytical-simulation';
+const vis = (t: number, a: number, b: number) => 0.72 + 0.28 * seg(t, a, b);
 
 const state = { loops: 3, rank: 32 };
 
@@ -18,7 +19,7 @@ const chapter1: Scene = {
   render(f) {
     const { t } = f;
     barChart(f, f.safe, 'Dung lượng file trọng số (GB)', LOOPBIT_STAGES.map(s => s.name), LOOPBIT_STAGES.map(s => s.sizeGb), {
-      reveal: seg(t, 0.2, 4), format: v => `${vn(v, 2)} GB`, colors: [C.red, C.amber, C.cyan, C.lime], highlight: 3,
+      reveal: vis(t, 0.2, 4), format: v => `${vn(v, 2)} GB`, colors: [C.red, C.amber, C.cyan, C.lime], highlight: 3,
     });
   },
   metrics: () => [
@@ -40,10 +41,10 @@ const chapter2: Scene = {
     const { t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1.2, 1], narrow);
     const trace = residualErrorTrace(state.loops, state.rank);
-    const cursor = seg(t, 0.5, 6) * state.loops;
+    const cursor = vis(t, 0.5, 6) * state.loops;
     lossChart(f, left, [{ values: trace, color: C.lime }], cursor, 1.05, 0, 'Sai số lượng tử hóa còn lại sau mỗi vòng Loop', 'Vòng Loop');
     barChart(f, right, 'Chi phí adapter 16-bit (%)', trace.map((_, i) => `L${i}`), trace.map((_, i) => adapterOverheadPct(i, state.rank)), {
-      reveal: seg(t, 2, 6), format: v => `${vn(v, 1)}%`, color: C.cyan,
+      reveal: vis(t, 2, 6), format: v => `${vn(v, 1)}%`, color: C.cyan,
     });
   },
   metrics: () => {

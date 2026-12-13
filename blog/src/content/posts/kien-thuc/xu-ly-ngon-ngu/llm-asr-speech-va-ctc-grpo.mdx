@@ -1,0 +1,61 @@
+---
+title: 'LLM-based ASR & TranscribePsy2: Công thức 3 giai đoạn CTC → SFT → GRPO và phiên âm 17.000× Real-Time'
+description: 'Giải mã công thức huấn luyện Speech-to-LLM đầy đủ từ CTC pretraining đến GRPO (arXiv:2612.15931) và mô hình open-weights TranscribePsy2 đạt >17.000× real-time trên H100.'
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ['ASR', 'Speech-to-LLM', 'CTC', 'GRPO', 'GGUF']
+viz: speech-asr-explainer
+cover: ../../../../assets/covers/speech-asr-explainer.svg
+order: 7
+date: 2026-12-13
+---
+
+import Callout from '../../../../components/Callout.astro';
+
+## Câu chuyện Senior: Gắn "đôi tai" vào LLM sao cho vừa chính xác từng chữ vừa chạy nhanh trên Edge?
+
+Trước đây, các hệ thống nhận dạng giọng nói (ASR) tách rời hoàn toàn với LLM: một model chuyên âm thanh xuất ra text thô (hay sai tên riêng, thiếu dấu câu), rồi mới gửi qua LLM sửa lại. Thế hệ **LLM-based ASR** mới gộp thẳng hai thế giới: gắn một **Acoustic Encoder** ("đôi tai") nối qua **Audio Adapter** vào thẳng **Pretrained LLM** ("bộ não ngôn ngữ").
+
+Cái khó nhất với kỹ sư đi làm là các báo cáo kỹ thuật SoTA thường giấu sạch phần **ablation** — không nói rõ nên đóng băng tầng nào ở bước nào, giảm nhịp khung âm thanh mấy lần, hay vì sao SFT xong vẫn hay sai từ chuyên ngành. Hai công bố nổi bật trong bản tin kỹ thuật 11/12/2026 vừa lấp đúng hai mảnh ghép lớn nhất của mảng Speech AI:
+
+1. [**How to Train a Frontier LLM-based ASR Model (arXiv:2612.15931)**](https://arxiv.org/abs/2612.15931): công khai trọn bộ ablation qua đúng **3 giai đoạn** để đạt SoTA English ASR ở lớp ~1 tỷ tham số.
+2. [**TranscribePsy2 (Hugging Face / QVAC)**](https://huggingface.co/blog/qvac/transcribepsy2): bộ open-weights ASR đa ngôn ngữ phá vỡ đường biên Pareto (tốc độ vs độ chính xác vs dung lượng), hỗ trợ GGUF từ 16-bit tới 4-bit và đạt hơn **17.000× real-time** trên 1 GPU H100.
+
+<Callout type="try">
+
+Khám phá 4 chương tương tác phía trên: từ kiến trúc 4 khối Speech-to-LLM, ma trận đóng băng/mở khóa trọng số qua 3 stage CTC → SFT → GRPO, máy tính thời gian phiên âm 17.000× real-time đến dung lượng GGUF 16-bit → 4-bit!
+
+</Callout>
+
+## Công thức 3 giai đoạn cho LLM-based ASR (arXiv:2612.15931)
+
+Thay vì đổ thẳng dữ liệu audio-text vào fine-tune 1 lèo (rất dễ khiến encoder mất định vị thời gian và LLM sinh ảo giác), bài báo chứng minh lộ trình 3 stage chuẩn mực:
+
+1. **Stage 1 — CTC Pre-training cho Acoustic Encoder:** Huấn luyện riêng bộ mã hóa âm thanh bằng hàm mất mát **CTC (Connectionist Temporal Classification)**. Mục tiêu là ép mỗi khung Mel-spectrogram (100 khung/giây) học cách nhận diện âm vị và căn chỉnh thời gian thật chắc trước khi ghép với LLM.
+2. **Stage 2 — SFT cho Adapter và LM Decoder:** Dùng một **Downsampler / Linear Adapter** nén số khung âm thanh (ví dụ giảm 4–8× xuống còn ~12–25 token âm thanh/giây để không làm phình KV cache của LLM), rồi SFT đồng bộ adapter với LLM decoder để ánh xạ tín hiệu âm thanh sang văn bản có ngữ cảnh.
+3. **Stage 3 — RL Post-training cho Decoder bằng GRPO:** Đây là bước đột phá quan trọng nhất. Cross-entropy trong SFT phạt mọi sai lệch token như nhau, nhưng người dùng lại chấm điểm ASR bằng **WER (Word Error Rate)**! Vì WER là một thước đo **xác minh tự động hoàn toàn (deterministic / verifiable reward)**, bài báo dùng **GRPO** sinh nhiều bản phiên âm ứng viên cho cùng một đoạn âm thanh và thưởng trực tiếp theo `−WER` — đẩy chất lượng lên mức SoTA cho nhóm ~1 tỷ tham số.
+
+## TranscribePsy2: Điểm Pareto mới cho Production & On-Device ASR
+
+Nếu bài toán của bạn là **serving mật độ cao (call center, podcast, họp trực tuyến)** hoặc **chạy ngoại tuyến trên thiết bị người dùng**, bộ open-weights [TranscribePsy2](https://huggingface.co/blog/qvac/transcribepsy2) (phát hành dưới Apache 2.0 cho nghiên cứu & giáo dục) đưa ra hai mốc chuẩn đáng chú ý:
+
+| Mô hình | Tham số | Ngôn ngữ | Cải thiện WER so với baseline | Tốc độ & Định dạng |
+| --- | --- | --- | --- | --- |
+| **TranscribePsy2-0.6B** | 627M | 25 ngôn ngữ châu Âu | **−19%** EN · **−17%** multilingual (trên cả 25 tập Open ASR Leaderboard vs Parakeet-TDT-0.6B-v3) · **−20%** trên 24 tập Common Voice | Nhanh hơn NVIDIA NeMo **2,5–3,3×** với `fast-gpu-asr` |
+| **TranscribePsy2-250M-EU-sub** | 254M | 8 ngôn ngữ | **−27%** EN · **−25%** multilingual so với thế hệ trước | **>17.000× real-time** (EN) trên 1 GPU H100 |
+
+- **Hệ sinh thái triển khai đầy đủ:** Có sẵn PyTorch (NeMo) checkpoint, mẫu build **TensorRT**, và dải **GGUF từ 16-bit đến 4-bit** để kỹ sư đánh đổi trực tiếp VRAM/RAM lấy độ chính xác (bản `250M` ở 4-bit chỉ khoảng ~155 MB!).
+
+<Callout type="note">
+
+**Lời khuyên Senior khi chọn kiến trúc ASR:**
+- Cần **hiểu ngữ cảnh phức tạp, thuật ngữ chuyên ngành, chỉnh dấu câu/format thông minh** và có ngân sách GPU ~1B–8B: dùng **LLM-based ASR (CTC → SFT → GRPO)**.
+- Cần **chi phí siêu rẻ, thông lượng cực lớn (hàng nghìn giờ audio/giờ trên 1 GPU)** hoặc chạy **on-device (GGUF 4–8 bit)**: dùng kiến trúc chuyên dụng gọn nhẹ như **TranscribePsy2** kèm `fast-gpu-asr` / TensorRT.
+
+</Callout>
+
+## Nguồn tham khảo
+
+- *How to Train a Frontier LLM-based ASR Model* ([arXiv:2612.15931](https://arxiv.org/abs/2612.15931)).
+- *TranscribePsy2: Open-Weights Multilingual ASR* ([Hugging Face Blog](https://huggingface.co/blog/qvac/transcribepsy2)).
+- Đọc liên kết: [Quantization](/kien-thuc/quantization/), [Pretraining Misalignment & Verifiable Oracle](/kien-thuc/pretraining-misalignment-va-verifiable-oracle/).

@@ -3,6 +3,10 @@ import { blockCompressionRatio, estimatedSlowdown, kvMemoryGb, LLAMA_8B_KV_BYTES
 import { adapterOverheadPct, residualErrorTrace } from '../../../tools/kien-thuc/looped-llm-explainer/model';
 import { MEMORY_PUZZLE_DELTA, totalTrajectoryTokens } from '../../../tools/kien-thuc/latent-agent-explainer/model';
 import { poisoningSuccess, rmScore, SAMPLE_RESPONSES } from '../../../tools/kien-thuc/alignment-verifier-explainer/model';
+import { bestAccuracy, finalAccuracy, LORA, lowRankParams } from '../../../tools/kien-thuc/lora-explainer/model';
+import { GGUF_PROFILES, transcribeSeconds } from '../../../tools/kien-thuc/speech-asr-explainer/model';
+import { CANDIDATES, H100_ROOFLINE, minCoverageSol, passesProductionGate, rooflineCeilingTflops } from '../../../tools/kien-thuc/kernel-eval-explainer/model';
+import { activeParamsForTopK, computeSavingsVsDense32B, mdctFidelityPct, tpuWallClockDays } from '../../../tools/kien-thuc/moe-tpu-multimodal-explainer/model';
 
 describe('digest 11/12/2026 explainers', () => {
   it('computes cross-layer KV memory and slowdown curves cleanly', () => {
@@ -32,5 +36,42 @@ describe('digest 11/12/2026 explainers', () => {
     expect(rmScore(rightPlain, 'weight-edit')).toBeGreaterThan(rmScore(wrongPolished, 'weight-edit'));
     expect(rmScore(rightPlain, 'score-probe')).toBeGreaterThan(rmScore(wrongPolished, 'score-probe'));
     expect(poisoningSuccess(250)).toBeGreaterThan(90);
+  });
+
+  it('verifies measured NVIDIA L4 LoRA/PEFT runs and low-rank parameter savings', () => {
+    expect(LORA.results).toHaveLength(10);
+    expect(lowRankParams(4096, 4096, 8).ratioPct).toBeLessThan(0.5);
+    const vera = LORA.results.find(r => r.name.startsWith('VeRA'))!;
+    const qlora = LORA.results.find(r => r.name.startsWith('QLoRA'))!;
+    expect(vera.trainable).toBeLessThan(100_000);
+    expect(finalAccuracy(vera)).toBeGreaterThanOrEqual(0.93);
+    expect(bestAccuracy(qlora)).toBeGreaterThan(qlora.evals[0]!.accuracy + 0.3);
+  });
+
+  it('computes TranscribePsy2 17,000x real-time duration and GGUF size reduction', () => {
+    expect(transcribeSeconds(600, 17000)).toBeCloseTo(2.118, 2);
+    expect(GGUF_PROFILES[3]!.sizeMb06B).toBeLessThan(GGUF_PROFILES[0]!.sizeMb06B / 3);
+  });
+
+  it('rejects overfit or numerically drifted kernels while accepting Auto-KForge production kernels', () => {
+    const overfit = CANDIDATES.find(c => c.id === 'overfit')!;
+    const drifted = CANDIDATES.find(c => c.id === 'drifted')!;
+    const prod = CANDIDATES.find(c => c.id === 'autokforge')!;
+    expect(passesProductionGate(overfit, 1e-3)).toBe(false);
+    expect(passesProductionGate(drifted, 1e-3)).toBe(false);
+    expect(passesProductionGate(prod, 1e-3)).toBe(true);
+    expect(minCoverageSol(prod)).toBeGreaterThanOrEqual(70);
+    expect(H100_ROOFLINE.ridgePoint).toBeCloseTo(295.2, 0);
+    expect(rooflineCeilingTflops(10)).toBeCloseTo(33.5, 1);
+    expect(rooflineCeilingTflops(500)).toBe(989);
+  });
+
+  it('models Olmo MoE 72.6B/4.1B, 3,072 TPU v4 scaling, and Qwen-SVG MDCT reconstruction', () => {
+    expect(activeParamsForTopK(8)).toBeCloseTo(4.1, 1);
+    expect(computeSavingsVsDense32B(8)).toBeCloseTo(70, 0);
+    expect(tpuWallClockDays(3072)).toBeCloseTo(17.8, 1);
+    expect(tpuWallClockDays(1536)).toBeGreaterThan(tpuWallClockDays(3072) * 1.8);
+    expect(mdctFidelityPct(16, true)).toBe(100);
+    expect(mdctFidelityPct(12, true)).toBeGreaterThan(mdctFidelityPct(3, false));
   });
 });

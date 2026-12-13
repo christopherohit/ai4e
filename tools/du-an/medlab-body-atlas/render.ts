@@ -4,7 +4,7 @@
 import manifestUrl from './data/atlas.json?url';
 import coreUrl from './data/core.bin?url';
 import extraUrl from './data/extra.bin?url';
-import { explodeOffset, groupCenters, inAtlas, parseParts, rank, sideOf, warp, type Manifest, type RegionId, type Sex, type SystemId, type Vec3 } from './atlas';
+import { explodeOffset, groupCenters, inAtlas, knollingOffsets, knollingStepOffset, parseParts, rank, sideOf, warp, type Manifest, type RegionId, type Sex, type SystemId, type Vec3 } from './atlas';
 import { AtlasRenderer, MODE, OrbitCamera, project } from './gl';
 import { DEFAULT_SYSTEMS, ORGANS, QUIZ, REGION_INFO, SYSTEM_INFO, TOUR } from './organs';
 
@@ -100,57 +100,80 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   };
   const modes = new Uint8Array(parts.length);
   const offsets: Vec3[] = parts.map(() => [0, 0, 0]);
+  let knollCacheKey = '';
+  let knollTargets = new Map<number, Vec3>();
 
   // ---- per-part state -----------------------------------------------------------------------------------------------
   const visibleSex = () => (state.female > 0.5 ? 'female' : 'male') as Sex;
-  const organParts = (key: string) => organs[key].parts.filter(i => inAtlas(parts[i], state.sex));
-  const selectedParts = (): number[] => {
+  const organParts = (key: string, sex: Sex = state.sex) => organs[key].parts.filter(i => inAtlas(parts[i], sex));
+  const selectedParts = (sex: Sex = state.sex): number[] => {
     const s = state.selection;
     if (!s) return [];
-    return s.kind === 'organ' ? organParts(s.key) : [s.index];
+    return s.kind === 'organ' ? organParts(s.key, sex) : [s.index];
   };
   function updateParts() {
-    const sex = visibleSex(), selected = new Set(selectedParts());
-    let count = 0;
+    const sex = visibleSex(), sel = selectedParts(state.sex), selected = new Set(sel);
+    const activeIndices: number[] = [];
     for (const p of parts) {
       const base = loaded[p.file] && inAtlas(p, sex) && state.systems.has(p.system);
       let mode: number = MODE.hidden;
-      if (selected.size) mode = selected.has(p.index) && loaded[p.file] && inAtlas(p, sex) ? MODE.focus : state.isolate || !base ? MODE.hidden : MODE.ghost;
-      else if (state.region) mode = !base ? MODE.hidden : p.region === state.region ? MODE.solid : MODE.ghost;
+      if (selected.size) mode = selected.has(p.index) && loaded[p.file] && inAtlas(p, state.sex) ? MODE.focus : state.isolate || state.explode >= 0.45 || !base ? MODE.hidden : MODE.ghost;
+      else if (state.region) mode = !base ? MODE.hidden : p.region === state.region ? MODE.solid : state.explode >= 0.45 ? MODE.hidden : MODE.ghost;
       else mode = base ? MODE.solid : MODE.hidden;
       modes[p.index] = mode;
-      if (mode === MODE.solid || mode === MODE.focus) count++;
-      offsets[p.index] = state.explode ? explodeOffset(p, groups[p.index], state.explode) : [0, 0, 0];
+      if (mode === MODE.solid || mode === MODE.focus) activeIndices.push(p.index);
+    }
+    if (state.explode > 0) {
+      const wallAspect = Math.max(1.2, Math.min(2.1, (stage.clientWidth || 1200) / Math.max(360, (stage.clientHeight || 680) - 110)));
+      const key = `${sex}|${activeIndices.length}|${activeIndices[0] ?? -1}|${activeIndices[activeIndices.length - 1] ?? -1}|${Math.round(wallAspect * 10)}`;
+      if (key !== knollCacheKey) {
+        knollCacheKey = key;
+        knollTargets = knollingOffsets(parts, activeIndices, state.femaleGoal, wallAspect);
+      }
+    }
+    for (const p of parts) {
+      const mode = modes[p.index];
+      if (!state.explode) {
+        offsets[p.index] = [0, 0, 0];
+      } else {
+        const target = knollTargets.get(p.index);
+        offsets[p.index] = target ? knollingStepOffset(p, target, state.explode) : explodeOffset(p, groups[p.index], state.explode);
+      }
       renderer.setPart(p.index, offsets[p.index], mode, baseColor[p.index]);
     }
     renderer.commit();
-    $('[data-visible-count]').textContent = nf.format(count);
+    $('[data-visible-count]').textContent = nf.format(activeIndices.length);
     invalidate();
   }
 
   // Where a part is drawn now (explode offset + female warp), for labels and camera fitting.
   const placed = (i: number, blend = state.female): Vec3 => { const w = warp(parts[i].center, blend); const o = offsets[i]; return [w[0] + o[0], w[1] + o[1], w[2] + o[2]]; };
-  function sphereOf(list: number[], blend = state.female) {
-    if (!list.length) return { center: [0, 0.86, 0] as Vec3, radius: 0.95 };
+  function boundsOf(list: number[], blend = state.female) {
+    if (!list.length) return { center: [0, 0.86, 0] as Vec3, half: [0.45, 0.9, 0.25] as Vec3, radius: 0.95 };
     const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
     for (const i of list) {
       const c = placed(i, blend), h = parts[i].half;
       for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], c[a] - h[a]); max[a] = Math.max(max[a], c[a] + h[a]); }
     }
     const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
-    return { center, radius: Math.max(0.03, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2) };
+    const half: Vec3 = [(max[0] - min[0]) / 2, (max[1] - min[1]) / 2, (max[2] - min[2]) / 2];
+    return { center, half, radius: Math.max(0.03, Math.hypot(half[0], half[1], half[2])) };
   }
+  const sphereOf = (list: number[], blend = state.female) => { const b = boundsOf(list, blend); return { center: b.center, radius: b.radius }; };
   const aspect = () => canvas.width / Math.max(1, canvas.height);
   // Fit a set of parts into the band of the stage left free by the top chips and the bottom bar.
   function fitView(list: number[], yaw: number, pitch: number) {
-    const { center, radius } = sphereOf(list, state.femaleGoal);
+    const { center, half, radius } = boundsOf(list, state.femaleGoal);
     const h = Math.max(1, stage.clientHeight), w = Math.max(1, stage.clientWidth);
     const top = 50, bottom = $('.ml-bottom').offsetHeight + 24, usable = Math.max(0.35, (h - top - bottom) / h);
     // On medium widths the detail panel floats over the right of the stage.
     const info = $('.ml-info'), covered = state.selection && getComputedStyle(info).position === 'absolute' ? info.offsetWidth : 0;
     const usableW = Math.max(0.35, (w - covered) / w);
     const t = Math.tan(camera.fov / 2);
-    const distance = Math.max(radius / (usable * t), radius / (t * usableW * w / h)) * 1.02;
+    const useRect = state.explode > 0.25 && Math.abs(yaw) < 0.35 && Math.abs(pitch) < 0.35;
+    const distance = useRect
+      ? Math.max(half[1] / (usable * t), half[0] / (t * usableW * w / h)) * 1.12 + half[2]
+      : Math.max(radius / (usable * t), radius / (t * usableW * w / h)) * 1.02;
     const px = 2 * distance * t / h, shift = (bottom - top) / 2 * px, side = covered / 2 * px;
     const up: Vec3 = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
     const right: Vec3 = [Math.cos(yaw), 0, -Math.sin(yaw)];
@@ -163,7 +186,8 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     invalidate();
   }
   const visibleList = () => parts.filter(p => modes[p.index] === MODE.solid || modes[p.index] === MODE.focus).map(p => p.index);
-  const frameBody = (view?: { yaw: number; pitch: number }) => frame(parts.filter(p => inAtlas(p, visibleSex()) && p.system === 'skeletal').map(p => p.index), view);
+  const frameBody = (view?: { yaw: number; pitch: number }) =>
+    frame(state.explode > 0 ? visibleList() : parts.filter(p => inAtlas(p, visibleSex()) && p.system === 'skeletal').map(p => p.index), view);
 
   // ---- render loop --------------------------------------------------------------------------------------------------
   let dirty = true, raf = 0, last = performance.now(), pulseUntil = 0;
@@ -181,7 +205,10 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     if (state.female !== state.femaleGoal) {
       const before = visibleSex();
       state.female += Math.sign(state.femaleGoal - state.female) * Math.min(Math.abs(state.femaleGoal - state.female), dt / 0.7);
-      if (visibleSex() !== before) updateParts();
+      if (visibleSex() !== before) {
+        updateParts();
+        counts();
+      }
       moving = true;
     }
     const pulsing = now < pulseUntil;
@@ -219,12 +246,20 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
       else add(key, [Number(key.slice(2))], parts[Number(key.slice(2))].name, undefined, false);
     }
     if (state.labels && !s) for (const key of LABEL_ORGANS) if (inAtlasOrgan(key) && !items.some(it => it.key === `o:${key}`)) add(`o:${key}`, organParts(key), ORGANS[key].name, undefined, false);
-    // Lay labels out in two columns beside the body, sorted by height, with a minimum gap.
-    const cx = w / 2, gap = 30, left = items.filter(it => it.x < cx).sort((a, b) => a.y - b.y), right = items.filter(it => it.x >= cx).sort((a, b) => a.y - b.y);
+    // Lay labels out in two columns beside the body, sorted by height, clamped above the bottom control bar.
+    const cx = w / 2, gap = 28, bottomReserve = $('.ml-bottom').offsetHeight + 28, maxY = Math.max(80, h - bottomReserve);
+    const left = items.filter(it => it.x < cx).sort((a, b) => a.y - b.y), right = items.filter(it => it.x >= cx).sort((a, b) => a.y - b.y);
     const place = (list: typeof items, side: -1 | 1) => {
-      let y = 40;
+      if (!list.length) return [];
       const edge = side < 0 ? Math.min(...list.map(it => it.x - it.reach), cx) - 40 : Math.max(...list.map(it => it.x + it.reach), cx) + 40;
-      return list.map(it => { y = Math.max(y, Math.min(h - 90, it.y)); const out = { ...it, lx: Math.max(120, Math.min(w - 120, edge)), ly: y }; y += gap; return out; });
+      const lx = Math.max(115, Math.min(w - 115, edge));
+      const ys = list.map(it => Math.max(40, Math.min(maxY, it.y)));
+      for (let i = 1; i < ys.length; i++) if (ys[i] < ys[i - 1] + gap) ys[i] = ys[i - 1] + gap;
+      if (ys[ys.length - 1] > maxY) {
+        ys[ys.length - 1] = maxY;
+        for (let i = ys.length - 2; i >= 0; i--) if (ys[i] > ys[i + 1] - gap) ys[i] = Math.max(36, ys[i + 1] - gap);
+      }
+      return list.map((it, i) => ({ ...it, lx, ly: ys[i] }));
     };
     const laid = [...place(left, -1), ...place(right, 1)];
     leaders.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -275,7 +310,7 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     moved += Math.abs(dx) + Math.abs(dy);
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinch) camera.distance = Math.max(0.08, Math.min(8, camera.distance * pinch / d));
+      if (pinch) camera.distance = Math.max(0.08, Math.min(24, camera.distance * pinch / d));
       pinch = d;
     } else if (e.buttons === 2 || e.shiftKey) {
       const k = camera.distance * 0.0012, cy = Math.cos(camera.yaw), sy = Math.sin(camera.yaw);
@@ -300,7 +335,7 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
     camera.stop();
-    camera.distance = Math.max(0.08, Math.min(8, camera.distance * Math.exp(e.deltaY * 0.0012)));
+    camera.distance = Math.max(0.08, Math.min(24, camera.distance * Math.exp(e.deltaY * 0.0012)));
     invalidate();
   }, { passive: false });
 
@@ -333,7 +368,8 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     if (i < 0) return;
     const organ = organOf.get(i);
     const s = state.selection;
-    if (s?.kind === 'organ' && organs[s.key].parts.includes(i)) select({ kind: 'part', index: i }, false);
+    if (state.explode >= 0.5) select({ kind: 'part', index: i }, false);
+    else if (s?.kind === 'organ' && organs[s.key].parts.includes(i)) select({ kind: 'part', index: i }, false);
     else if (!s && organ && ORGANS[organ]) select({ kind: 'organ', key: organ }, true);
     else select({ kind: 'part', index: i }, false);
   }
@@ -344,6 +380,10 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     state.selection = sel;
     state.isolate = false;
     if (sel?.kind === 'organ' && ORGANS[sel.key].sex && ORGANS[sel.key].sex !== state.sex) setSex(ORGANS[sel.key].sex!);
+    else if (sel?.kind === 'part' && parts[sel.index].sex === 2 && state.sex !== 'female') setSex('female');
+    else if (sel?.kind === 'part' && parts[sel.index].sex === 1 && state.sex !== 'male') setSex('male');
+    const needExtra = selectedParts().some(i => parts[i].file === 1 && !loaded[1]);
+    if (needExtra) status('Đang tải cơ và mạch máu…');
     updateParts();
     renderDetail();
     if (sel) { pulseUntil = performance.now() + 900; if (reframe) frame(selectedParts(), undefined, 1.45); invalidate(); }
@@ -439,9 +479,16 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   for (const [k, o] of Object.entries(ORGANS)) bySystem.set(o.system, [...(bySystem.get(o.system) ?? []), k]);
   organList.innerHTML = [...bySystem].map(([sys, keys]) => `<li class="ml-group"><p style="--tone:${SYSTEM_INFO[sys].color}">${esc(SYSTEM_INFO[sys].label)}</p><ul>${keys.map(k => `<li><button type="button" data-organ="${k}"><span>${esc(ORGANS[k].name)}</span><small>${ORGANS[k].sex === 'female' ? 'Nữ · ' : ORGANS[k].sex === 'male' ? 'Nam · ' : ''}${organs[k].parts.length} cấu trúc</small></button></li>`).join('')}</ul></li>`).join('');
   function counts() {
-    const sex = visibleSex();
+    const sex = state.sex;
     for (const r of REGION_ORDER) $(`[data-region-count="${r}"]`).textContent = nf.format(parts.filter(p => p.region === r && inAtlas(p, sex) && state.systems.has(p.system)).length);
     for (const s of manifest.systems) $(`[data-system-count="${s}"]`).textContent = nf.format(parts.filter(p => p.system === s && inAtlas(p, sex)).length);
+    for (const [k, o] of Object.entries(ORGANS)) {
+      const btn = root.querySelector(`[data-organ-list] [data-organ="${k}"] small`);
+      if (btn) {
+        const n = o.sex ? organs[k].parts.length : organParts(k, sex).length;
+        btn.textContent = `${o.sex === 'female' ? 'Nữ · ' : o.sex === 'male' ? 'Nam · ' : ''}${n} cấu trúc`;
+      }
+    }
   }
 
   root.addEventListener('click', e => {
@@ -521,39 +568,83 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   });
   results.addEventListener('click', e => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-hit]'); if (t) choose(Number(t.dataset.hit)); });
   document.addEventListener('keydown', e => {
-    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-    if (e.key === '/' && !typing && root.getBoundingClientRect().bottom > 0 && root.getBoundingClientRect().top < innerHeight) { e.preventDefault(); search.focus(); }
-    else if (e.key === 'Escape' && !typing && root.contains(document.activeElement ?? null)) { if (!$('[data-credits-panel]').hidden) closeCredits(); else if (state.selection) back(); }
+    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable);
+    if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('dialog[open]') && root.getBoundingClientRect().bottom > 0 && root.getBoundingClientRect().top < innerHeight) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      search.focus();
+    } else if (e.key === 'Escape') {
+      if (!menu.hidden) { closeMenu(); return; }
+      if (!results.hidden) { results.hidden = true; return; }
+      if (!typing && root.contains(document.activeElement ?? null)) { if (!$('[data-credits-panel]').hidden) closeCredits(); else if (state.selection) back(); }
+    }
+  }, { capture: true });
+  document.addEventListener('pointerdown', e => {
+    const target = e.target as Node;
+    if (!results.hidden && !root.querySelector('.ml-search-wrap')?.contains(target)) results.hidden = true;
+    if (!menu.hidden && !root.querySelector('.ml-menu-wrap')?.contains(target)) closeMenu();
   });
 
   // ---- bottom bar: views, sex, explode; zoom ---------------------------------------------------------------------------
+  function setViewPressed(viewName: keyof typeof VIEWS | null) {
+    $$('[data-view]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.view === viewName)));
+  }
   $$('[data-view]').forEach(b => b.addEventListener('click', () => {
-    $$('[data-view]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-    const view = VIEWS[b.dataset.view as keyof typeof VIEWS];
+    const name = b.dataset.view as keyof typeof VIEWS;
+    setViewPressed(name);
+    const view = VIEWS[name];
     if (state.selection) frame(selectedParts(), view, 1.45); else if (state.region) frame(visibleList(), view); else frameBody(view);
   }));
+  let sexTimer = 0;
   function setSex(sex: Sex) {
     state.sex = sex;
     state.femaleGoal = sex === 'female' ? 1 : 0;
     $$('[data-sex]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.sex === sex)));
     root.dataset.sex = sex;
-    setTimeout(() => { counts(); if (state.selection?.kind === 'organ' && !organParts(state.selection.key).length) back(); }, 750);
+    counts();
+    if (sexTimer) clearTimeout(sexTimer);
+    if (state.selection && !selectedParts(sex).some(i => inAtlas(parts[i], sex))) {
+      back();
+    } else {
+      updateParts();
+      if (state.selection?.kind === 'organ') renderDetail();
+    }
+    sexTimer = window.setTimeout(() => { sexTimer = 0; counts(); updateParts(); }, 750);
     invalidate();
   }
   $$('[data-sex]').forEach(b => b.addEventListener('click', () => setSex(b.dataset.sex as Sex)));
   const explode = $<HTMLInputElement>('[data-explode]'), explodeValue = $('[data-explode-value]');
-  explode.addEventListener('input', () => { state.explode = Number(explode.value) / 100; explodeValue.textContent = `${explode.value}%`; updateParts(); });
+  explode.addEventListener('input', () => {
+    const wasExploded = state.explode > 0;
+    state.explode = Number(explode.value) / 100;
+    explodeValue.textContent = `${explode.value}%`;
+    updateParts();
+    const view = state.explode >= 0.35 ? { yaw: 0, pitch: 0 } : wasExploded && state.explode === 0 ? VIEWS.perspective : undefined;
+    if (state.explode >= 0.35) setViewPressed('front');
+    else if (state.explode === 0) setViewPressed('perspective');
+    if (state.selection) frame(selectedParts(), view, state.explode >= 0.35 ? 1.08 : 1.45);
+    else if (state.region) frame(visibleList(), view);
+    else frameBody(view);
+  });
   $('[data-explode-reset]').addEventListener('click', () => { explode.value = '0'; explode.dispatchEvent(new Event('input')); });
   $$('[data-zoom]').forEach(b => b.addEventListener('click', () => {
     const z = Number(b.dataset.zoom);
-    if (z === 0) { if (state.selection) frame(selectedParts(), undefined, 1.45); else frameBody(VIEWS.perspective); return; }
-    camera.animateTo({ distance: Math.max(0.08, Math.min(8, camera.distance * (z > 0 ? 0.78 : 1.28))) });
+    if (z === 0) {
+      if (state.selection) frame(selectedParts(), undefined, 1.45);
+      else if (state.region) frame(visibleList());
+      else { setViewPressed('perspective'); frameBody(VIEWS.perspective); }
+      return;
+    }
+    camera.animateTo({ distance: Math.max(0.08, Math.min(24, camera.distance * (z > 0 ? 0.78 : 1.28))) });
     invalidate();
   }));
 
   // ---- footer buttons: guided tour, smart labels, credits; header: quiz, fullscreen ------------------------------------
   const tourPanel = $('[data-tour-panel]');
   function showTour(i: number) {
+    closeMenu();
+    if (state.explode > 0) { state.explode = 0; explode.value = '0'; explodeValue.textContent = '0%'; }
+    state.region = null;
     state.tour = i;
     tourPanel.hidden = false;
     const [key, text] = TOUR[i];
@@ -573,7 +664,12 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     else if (t.matches('[data-tour-close]')) stopTour();
   });
   const labelsButton = $('[data-labels]');
-  labelsButton.addEventListener('click', () => { state.labels = !state.labels; labelsButton.setAttribute('aria-pressed', String(state.labels)); invalidate(); });
+  labelsButton.addEventListener('click', () => {
+    state.labels = !state.labels;
+    labelsButton.setAttribute('aria-pressed', String(state.labels));
+    if (state.labels && state.selection) back();
+    else invalidate();
+  });
 
   const credits = $('[data-credits-panel]');
   const openCredits = () => { credits.hidden = false; credits.querySelector<HTMLElement>('[data-credits-close]')!.focus(); };
@@ -592,13 +688,18 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     quizPanel.querySelector<HTMLButtonElement>('[data-quiz-next]')!.hidden = true;
   }
   function startQuiz() {
+    closeMenu();
     stopTour();
     state.quiz = { i: 0, score: 0, answered: false };
     state.selection = null;
     state.region = null;
+    state.isolate = false;
+    state.systems = new Set(DEFAULT_SYSTEMS);
     state.explode = 0; explode.value = '0'; explodeValue.textContent = '0%';
+    syncSystems();
     renderDetail();
-    updateParts();
+    syncActive();
+    setViewPressed('front');
     frameBody(VIEWS.front);
     quizQuestion();
   }
@@ -648,16 +749,24 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   fullscreen.addEventListener('click', () => { if (document.fullscreenElement) void document.exitFullscreen(); else void root.requestFullscreen?.(); });
   document.addEventListener('fullscreenchange', () => { fullscreen.setAttribute('aria-pressed', String(document.fullscreenElement === root)); requestAnimationFrame(resize); });
   const menu = $('[data-menu-list]');
-  $('[data-menu]').addEventListener('click', () => { menu.hidden = !menu.hidden; $('[data-menu]').setAttribute('aria-expanded', String(!menu.hidden)); });
+  const closeMenu = () => { menu.hidden = true; $('[data-menu]').setAttribute('aria-expanded', 'false'); };
+  $('[data-menu]').addEventListener('click', () => {
+    const nextHidden = !menu.hidden;
+    menu.hidden = nextHidden;
+    $('[data-menu]').setAttribute('aria-expanded', String(!nextHidden));
+  });
   menu.addEventListener('click', e => {
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
     if (!t) return;
-    menu.hidden = true;
+    closeMenu();
     if (t.dataset.action === 'reset') {
       stopQuiz(); stopTour();
-      state.region = null; state.selection = null; state.isolate = false; state.pinned.clear(); state.systems = new Set(DEFAULT_SYSTEMS);
-      explode.value = '0'; explode.dispatchEvent(new Event('input'));
-      syncSystems(); renderDetail(); syncActive(); setSex('male'); frameBody(VIEWS.perspective);
+      state.region = null; state.selection = null; state.isolate = false; state.pinned.clear();
+      state.labels = false; labelsButton.setAttribute('aria-pressed', 'false');
+      search.value = ''; results.hidden = true;
+      state.systems = new Set(DEFAULT_SYSTEMS);
+      state.explode = 0; explode.value = '0'; explodeValue.textContent = '0%';
+      syncSystems(); renderDetail(); syncActive(); setSex('male'); setViewPressed('perspective'); frameBody(VIEWS.perspective);
     } else if (t.dataset.action === 'credits') openCredits();
   });
 
@@ -685,6 +794,7 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   loaded[1] = true;
   status('');
   updateParts();
+  if (state.selection && selectedParts().some(i => parts[i].file === 1)) frame(selectedParts(), undefined, 1.45);
 
   // Organ thumbnails for the cards, rendered one per frame with the organ alone in a three-quarter view.
   async function thumbnails() {
@@ -692,11 +802,18 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     const keys = [...new Set(canvases.map(c => (c.closest('[data-organ]') as HTMLElement).dataset.organ!))];
     for (const key of keys) {
       await new Promise(r => requestAnimationFrame(r));
-      const list = organParts(key);
+      const list = organParts(key, 'male');
       for (const p of parts) renderer.setPart(p.index, [0, 0, 0], MODE.hidden, baseColor[p.index]);
       for (const i of list) renderer.setPart(i, [0, 0, 0], MODE.solid, baseColor[i]);
       renderer.commit();
-      const { center, radius } = sphereOf(list);
+      // Compute unexploded male bounds directly so early user interactions never crop thumbnails.
+      const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+      for (const i of list) {
+        const c = parts[i].center, h = parts[i].half;
+        for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], c[a] - h[a]); max[a] = Math.max(max[a], c[a] + h[a]); }
+      }
+      const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+      const radius = Math.max(0.03, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2);
       const cam = new OrbitCamera();
       cam.yaw = key === 'kidneys' ? 0.4 : 0.35; cam.pitch = 0.12; cam.target = center; cam.distance = cam.fitDistance(radius * 0.92, 152 / 112);
       const image = renderer.snapshot(cam.matrix(152 / 112), cam.eye(), 0, 152, 112);

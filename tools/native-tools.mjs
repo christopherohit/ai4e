@@ -30,6 +30,20 @@ export const nativeTools = {
   'looped-llm-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/looped-llm-explainer', article: 'loopbit-nen-low-bit-tu-sua-loi' },
   'latent-agent-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/latent-agent-explainer', article: 'suy-luan-tiem-an-va-activation-contexts' },
   'alignment-verifier-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/alignment-verifier-explainer', article: 'pretraining-misalignment-va-verifiable-oracle' },
+  'lora-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/lora-explainer', article: 'lora-dora-pissa-vera-qlora' },
+  'speech-asr-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/speech-asr-explainer', article: 'llm-asr-speech-va-ctc-grpo' },
+  'kernel-eval-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/kernel-eval-explainer', article: 'agentic-kernel-generation-auto-kforge' },
+  'moe-tpu-multimodal-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/moe-tpu-multimodal-explainer', article: 'moe-tpu-open-data-va-multimodal-code' },
+  'flash-attention-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/flash-attention-explainer', article: 'flash-attention-3-hopper' },
+  'mla-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/mla-explainer', article: 'multi-head-latent-attention-mla' },
+  'diff-attention-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/diff-attention-explainer', article: 'differential-attention-va-sink' },
+  'rope-yarn-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/rope-yarn-explainer', article: 'rope-yarn-long-context' },
+  'graphrag-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/graphrag-explainer', article: 'graphrag-knowledge-graph-retrieval' },
+  'agentic-rag-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/agentic-rag-explainer', article: 'agentic-rag-adaptive-retrieval' },
+  'mcp-agent-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/mcp-agent-explainer', article: 'mcp-va-kien-truc-multi-agent' },
+  'test-time-scaling-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/test-time-scaling-explainer', article: 'test-time-compute-va-grpo' },
+  'speculative-decoding-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/speculative-decoding-explainer', article: 'speculative-decoding-eagle' },
+  'flow-matching-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/flow-matching-explainer', article: 'dit-va-flow-matching' },
 };
 
 export function validToolName(category, slug) {

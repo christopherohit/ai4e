@@ -2,10 +2,10 @@
 
 export const SITE = {
   name: 'AI4E',
-  tagline: 'Học AI qua trực quan hóa tương tác',
+  tagline: 'Ấn phẩm học thuật & mô phỏng tương tác về AI',
   description:
-    'Blog tiếng Việt giải thích các khái niệm trí tuệ nhân tạo bằng những trực quan hóa tương tác: CNN, Transformer, Diffusion, GAN và nhiều hơn nữa.',
-  author: 'AI4E',
+    'Tạp chí kỹ thuật tiếng Việt giải phẫu cơ chế hoạt động của Transformer, Attention, GraphRAG, hệ thống suy luận và các mô hình sinh bằng mô phỏng trực quan.',
+  author: 'Nhan Huynh (AI4E)',
   year: 2026,
 } as const;
 
@@ -56,6 +56,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { label: 'Trang chủ', href: '/' },
+  { label: 'AI News', href: '/ai-news/' },
   { label: 'Kiến thức', href: '/kien-thuc/' },
   { label: 'Dự án', href: '/du-an/' },
   { label: 'Chủ đề', href: '/chu-de/' },

@@ -4,6 +4,7 @@ import { barChart } from '../../_shared/glass-lab/views';
 import { ACTIVATION_CONTEXT_BENCH, MEMORY_PUZZLE_DELTA, PLAR_BENCHMARKS, totalTrajectoryTokens } from './model';
 
 export const explainerKind = 'analytical-simulation';
+const vis = (t: number, a: number, b: number) => 0.72 + 0.28 * seg(t, a, b);
 
 const state = { steps: 20, latents: 10 };
 
@@ -20,9 +21,9 @@ const chapter1: Scene = {
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1, 1.1], narrow);
     barChart(f, left, `Tổng đơn vị suy luận cho ${state.steps} bước`, ['Text CoT (token)', `PLAR (${state.latents} latents)`], [
       totalTrajectoryTokens(state.steps, 486), totalTrajectoryTokens(state.steps, state.latents),
-    ], { reveal: seg(t, 0.2, 3), format: v => vn(v, 0), colors: [C.red, C.lime], highlight: 1 });
+    ], { reveal: vis(t, 0.2, 3), format: v => vn(v, 0), colors: [C.red, C.lime], highlight: 1 });
     barChart(f, right, 'Tỷ lệ thành công trên Qwen3-VL-4B (%)', PLAR_BENCHMARKS.map(b => b.name.split(' (')[0]), PLAR_BENCHMARKS.map(b => b.successPct), {
-      reveal: seg(t, 2, 6), format: v => `${v}%`, colors: [C.red, C.amber, C.cyan, C.lime], highlight: 3,
+      reveal: vis(t, 2, 6), format: v => `${v}%`, colors: [C.red, C.amber, C.cyan, C.lime], highlight: 3,
     });
   },
   metrics: () => [
@@ -59,7 +60,7 @@ const chapter2: Scene = {
     g.ctx.beginPath(); g.ctx.roundRect(x3, midY - 36, bw, 72, 12); g.ctx.fill(); g.ctx.stroke();
     g.text('Action', x3 + bw / 2, midY, { size: 12, color: C.amber, align: 'center', weight: 700 });
 
-    if (seg(t, 1, 5) > 0.1) {
+    if (vis(t, 1, 5) > 0.1) {
       g.arrow(x1 + bw + 4, midY, x2 - 6, midY, C.cyan, { width: 2.5 });
       g.arrow(x2 + bw + 18, midY, x3 - 6, midY, C.lime, { width: 2.5 });
     }
@@ -68,7 +69,7 @@ const chapter2: Scene = {
 
     barChart(f, right, 'Memory Puzzles: Có vs Không có Memory Latents', ['Không Memory Latent', 'Có Memory Latents'], [
       MEMORY_PUZZLE_DELTA.baseline, MEMORY_PUZZLE_DELTA.withMemoryLatents,
-    ], { reveal: seg(t, 2, 7), format: v => `${v}%`, colors: [C.magenta, C.lime], highlight: 1 });
+    ], { reveal: vis(t, 2, 7), format: v => `${v}%`, colors: [C.magenta, C.lime], highlight: 1 });
   },
   metrics: () => [
     { label: 'Memory Puzzle', value: '34% → 72%', tone: 'lime' },
@@ -90,10 +91,10 @@ const chapter3: Scene = {
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1, 1], narrow);
     barChart(f, left, 'LongHealth QA (10× ít token hơn Full Text)', ['Cartridges', 'Full Text (1×)', 'Activation Ctx (10×)'], [
       ACTIVATION_CONTEXT_BENCH.cartridgesBaselinePct, ACTIVATION_CONTEXT_BENCH.longHealthFullTextPct, ACTIVATION_CONTEXT_BENCH.longHealth10xTrainedPct,
-    ], { reveal: seg(t, 0.2, 4), format: v => `${vn(v, 1)}%`, colors: [C.amber, C.cyan, C.lime], highlight: 2 });
+    ], { reveal: vis(t, 0.2, 4), format: v => `${vn(v, 1)}%`, colors: [C.amber, C.cyan, C.lime], highlight: 2 });
     barChart(f, right, 'Multi-Agent Synthesis trên DeepMath-103K (%)', ['Text Synthesis (TB)', 'Activation Contexts'], [
       ACTIVATION_CONTEXT_BENCH.deepMathTextPct, ACTIVATION_CONTEXT_BENCH.deepMathActivationPct,
-    ], { reveal: seg(t, 3, 7), format: v => `${vn(v, 1)}%`, colors: [C.amber, C.lime], highlight: 1 });
+    ], { reveal: vis(t, 3, 7), format: v => `${vn(v, 1)}%`, colors: [C.amber, C.lime], highlight: 1 });
   },
   metrics: () => [
     { label: 'Token tiết kiệm', value: '9–19×', tone: 'lime' },
@@ -115,7 +116,7 @@ const chapter4: Scene = {
     barChart(f, f.safe, 'Lợi thế định lượng của giao tiếp bằng Latent / KV',
       ['Tiết kiệm Token (×)', 'Tốc độ nén Resume (×)', 'Độ chính xác DeepMath (%)'],
       [14, ACTIVATION_CONTEXT_BENCH.resumeSpeedupVsText, ACTIVATION_CONTEXT_BENCH.deepMathActivationPct],
-      { reveal: seg(t, 0.2, 4), format: v => vn(v, 1), colors: [C.cyan, C.amber, C.lime] },
+      { reveal: vis(t, 0.2, 4), format: v => vn(v, 1), colors: [C.cyan, C.amber, C.lime] },
     );
   },
   metrics: () => [
