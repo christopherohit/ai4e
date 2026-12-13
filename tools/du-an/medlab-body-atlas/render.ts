@@ -4,7 +4,7 @@
 import manifestUrl from './data/atlas.json?url';
 import coreUrl from './data/core.bin?url';
 import extraUrl from './data/extra.bin?url';
-import { explodeOffset, groupCenters, inAtlas, parseParts, rank, sideOf, warp, type Manifest, type RegionId, type Sex, type SystemId, type Vec3 } from './atlas';
+import { explodeOffset, groupCenters, inAtlas, knollingOffsets, knollingStepOffset, parseParts, rank, sideOf, warp, type Manifest, type RegionId, type Sex, type SystemId, type Vec3 } from './atlas';
 import { AtlasRenderer, MODE, OrbitCamera, project } from './gl';
 import { DEFAULT_SYSTEMS, ORGANS, QUIZ, REGION_INFO, SYSTEM_INFO, TOUR } from './organs';
 
@@ -100,6 +100,8 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   };
   const modes = new Uint8Array(parts.length);
   const offsets: Vec3[] = parts.map(() => [0, 0, 0]);
+  let knollCacheKey = '';
+  let knollTargets = new Map<number, Vec3>();
 
   // ---- per-part state -----------------------------------------------------------------------------------------------
   const visibleSex = () => (state.female > 0.5 ? 'female' : 'male') as Sex;
@@ -111,46 +113,67 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   };
   function updateParts() {
     const sex = visibleSex(), sel = selectedParts(state.sex), selected = new Set(sel);
-    let count = 0;
+    const activeIndices: number[] = [];
     for (const p of parts) {
       const base = loaded[p.file] && inAtlas(p, sex) && state.systems.has(p.system);
       let mode: number = MODE.hidden;
-      if (selected.size) mode = selected.has(p.index) && loaded[p.file] && inAtlas(p, state.sex) ? MODE.focus : state.isolate || !base ? MODE.hidden : MODE.ghost;
-      else if (state.region) mode = !base ? MODE.hidden : p.region === state.region ? MODE.solid : MODE.ghost;
+      if (selected.size) mode = selected.has(p.index) && loaded[p.file] && inAtlas(p, state.sex) ? MODE.focus : state.isolate || state.explode >= 0.45 || !base ? MODE.hidden : MODE.ghost;
+      else if (state.region) mode = !base ? MODE.hidden : p.region === state.region ? MODE.solid : state.explode >= 0.45 ? MODE.hidden : MODE.ghost;
       else mode = base ? MODE.solid : MODE.hidden;
       modes[p.index] = mode;
-      if (mode === MODE.solid || mode === MODE.focus) count++;
-      offsets[p.index] = state.explode ? explodeOffset(p, groups[p.index], state.explode) : [0, 0, 0];
+      if (mode === MODE.solid || mode === MODE.focus) activeIndices.push(p.index);
+    }
+    if (state.explode > 0) {
+      const wallAspect = Math.max(1.2, Math.min(2.1, (stage.clientWidth || 1200) / Math.max(360, (stage.clientHeight || 680) - 110)));
+      const key = `${sex}|${activeIndices.length}|${activeIndices[0] ?? -1}|${activeIndices[activeIndices.length - 1] ?? -1}|${Math.round(wallAspect * 10)}`;
+      if (key !== knollCacheKey) {
+        knollCacheKey = key;
+        knollTargets = knollingOffsets(parts, activeIndices, state.femaleGoal, wallAspect);
+      }
+    }
+    for (const p of parts) {
+      const mode = modes[p.index];
+      if (!state.explode) {
+        offsets[p.index] = [0, 0, 0];
+      } else {
+        const target = knollTargets.get(p.index);
+        offsets[p.index] = target ? knollingStepOffset(p, target, state.explode) : explodeOffset(p, groups[p.index], state.explode);
+      }
       renderer.setPart(p.index, offsets[p.index], mode, baseColor[p.index]);
     }
     renderer.commit();
-    $('[data-visible-count]').textContent = nf.format(count);
+    $('[data-visible-count]').textContent = nf.format(activeIndices.length);
     invalidate();
   }
 
   // Where a part is drawn now (explode offset + female warp), for labels and camera fitting.
   const placed = (i: number, blend = state.female): Vec3 => { const w = warp(parts[i].center, blend); const o = offsets[i]; return [w[0] + o[0], w[1] + o[1], w[2] + o[2]]; };
-  function sphereOf(list: number[], blend = state.female) {
-    if (!list.length) return { center: [0, 0.86, 0] as Vec3, radius: 0.95 };
+  function boundsOf(list: number[], blend = state.female) {
+    if (!list.length) return { center: [0, 0.86, 0] as Vec3, half: [0.45, 0.9, 0.25] as Vec3, radius: 0.95 };
     const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
     for (const i of list) {
       const c = placed(i, blend), h = parts[i].half;
       for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], c[a] - h[a]); max[a] = Math.max(max[a], c[a] + h[a]); }
     }
     const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
-    return { center, radius: Math.max(0.03, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2) };
+    const half: Vec3 = [(max[0] - min[0]) / 2, (max[1] - min[1]) / 2, (max[2] - min[2]) / 2];
+    return { center, half, radius: Math.max(0.03, Math.hypot(half[0], half[1], half[2])) };
   }
+  const sphereOf = (list: number[], blend = state.female) => { const b = boundsOf(list, blend); return { center: b.center, radius: b.radius }; };
   const aspect = () => canvas.width / Math.max(1, canvas.height);
   // Fit a set of parts into the band of the stage left free by the top chips and the bottom bar.
   function fitView(list: number[], yaw: number, pitch: number) {
-    const { center, radius } = sphereOf(list, state.femaleGoal);
+    const { center, half, radius } = boundsOf(list, state.femaleGoal);
     const h = Math.max(1, stage.clientHeight), w = Math.max(1, stage.clientWidth);
     const top = 50, bottom = $('.ml-bottom').offsetHeight + 24, usable = Math.max(0.35, (h - top - bottom) / h);
     // On medium widths the detail panel floats over the right of the stage.
     const info = $('.ml-info'), covered = state.selection && getComputedStyle(info).position === 'absolute' ? info.offsetWidth : 0;
     const usableW = Math.max(0.35, (w - covered) / w);
     const t = Math.tan(camera.fov / 2);
-    const distance = Math.max(radius / (usable * t), radius / (t * usableW * w / h)) * 1.02;
+    const useRect = state.explode > 0.25 && Math.abs(yaw) < 0.35 && Math.abs(pitch) < 0.35;
+    const distance = useRect
+      ? Math.max(half[1] / (usable * t), half[0] / (t * usableW * w / h)) * 1.12 + half[2]
+      : Math.max(radius / (usable * t), radius / (t * usableW * w / h)) * 1.02;
     const px = 2 * distance * t / h, shift = (bottom - top) / 2 * px, side = covered / 2 * px;
     const up: Vec3 = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
     const right: Vec3 = [Math.cos(yaw), 0, -Math.sin(yaw)];
@@ -163,7 +186,8 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     invalidate();
   }
   const visibleList = () => parts.filter(p => modes[p.index] === MODE.solid || modes[p.index] === MODE.focus).map(p => p.index);
-  const frameBody = (view?: { yaw: number; pitch: number }) => frame(parts.filter(p => inAtlas(p, visibleSex()) && p.system === 'skeletal').map(p => p.index), view);
+  const frameBody = (view?: { yaw: number; pitch: number }) =>
+    frame(state.explode > 0 ? visibleList() : parts.filter(p => inAtlas(p, visibleSex()) && p.system === 'skeletal').map(p => p.index), view);
 
   // ---- render loop --------------------------------------------------------------------------------------------------
   let dirty = true, raf = 0, last = performance.now(), pulseUntil = 0;
@@ -286,7 +310,7 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     moved += Math.abs(dx) + Math.abs(dy);
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinch) camera.distance = Math.max(0.08, Math.min(8, camera.distance * pinch / d));
+      if (pinch) camera.distance = Math.max(0.08, Math.min(24, camera.distance * pinch / d));
       pinch = d;
     } else if (e.buttons === 2 || e.shiftKey) {
       const k = camera.distance * 0.0012, cy = Math.cos(camera.yaw), sy = Math.sin(camera.yaw);
@@ -311,7 +335,7 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
     camera.stop();
-    camera.distance = Math.max(0.08, Math.min(8, camera.distance * Math.exp(e.deltaY * 0.0012)));
+    camera.distance = Math.max(0.08, Math.min(24, camera.distance * Math.exp(e.deltaY * 0.0012)));
     invalidate();
   }, { passive: false });
 
@@ -344,7 +368,8 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     if (i < 0) return;
     const organ = organOf.get(i);
     const s = state.selection;
-    if (s?.kind === 'organ' && organs[s.key].parts.includes(i)) select({ kind: 'part', index: i }, false);
+    if (state.explode >= 0.5) select({ kind: 'part', index: i }, false);
+    else if (s?.kind === 'organ' && organs[s.key].parts.includes(i)) select({ kind: 'part', index: i }, false);
     else if (!s && organ && ORGANS[organ]) select({ kind: 'organ', key: organ }, true);
     else select({ kind: 'part', index: i }, false);
   }
@@ -590,12 +615,16 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
   $$('[data-sex]').forEach(b => b.addEventListener('click', () => setSex(b.dataset.sex as Sex)));
   const explode = $<HTMLInputElement>('[data-explode]'), explodeValue = $('[data-explode-value]');
   explode.addEventListener('input', () => {
+    const wasExploded = state.explode > 0;
     state.explode = Number(explode.value) / 100;
     explodeValue.textContent = `${explode.value}%`;
     updateParts();
-    if (state.selection) frame(selectedParts(), undefined, 1.45);
-    else if (state.region) frame(visibleList());
-    else frameBody();
+    const view = state.explode >= 0.35 ? { yaw: 0, pitch: 0 } : wasExploded && state.explode === 0 ? VIEWS.perspective : undefined;
+    if (state.explode >= 0.35) setViewPressed('front');
+    else if (state.explode === 0) setViewPressed('perspective');
+    if (state.selection) frame(selectedParts(), view, state.explode >= 0.35 ? 1.08 : 1.45);
+    else if (state.region) frame(visibleList(), view);
+    else frameBody(view);
   });
   $('[data-explode-reset]').addEventListener('click', () => { explode.value = '0'; explode.dispatchEvent(new Event('input')); });
   $$('[data-zoom]').forEach(b => b.addEventListener('click', () => {
@@ -606,7 +635,7 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
       else { setViewPressed('perspective'); frameBody(VIEWS.perspective); }
       return;
     }
-    camera.animateTo({ distance: Math.max(0.08, Math.min(8, camera.distance * (z > 0 ? 0.78 : 1.28))) });
+    camera.animateTo({ distance: Math.max(0.08, Math.min(24, camera.distance * (z > 0 ? 0.78 : 1.28))) });
     invalidate();
   }));
 

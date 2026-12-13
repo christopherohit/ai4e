@@ -154,6 +154,94 @@ export function explodeOffset(part: Part, group: Vec3, amount: number): Vec3 {
   ];
 }
 
+/**
+ * Museum knolling / shelf-packed flat-lay layout at explode = 100%:
+ * sorts every active structure descending by vertical height (tall femurs/tibias on the top shelf,
+ * organs/ribs in upper rows, vertebrae and small structures neatly ordered down to the bottom row)
+ * and packs them left-to-right onto the front Z = 0 plane with strictly zero 2D bounding-box overlap.
+ */
+export function knollingOffsets(
+  parts: readonly Part[],
+  activeIndices: readonly number[],
+  femaleBlend = 0,
+  targetAspect = 1.72,
+): Map<number, Vec3> {
+  const out = new Map<number, Vec3>();
+  if (!activeIndices.length) return out;
+  const scale = femaleBlend > 0.5 ? FEMALE_SCALE : 1;
+
+  const items = activeIndices.map(idx => {
+    const p = parts[idx];
+    const c = warp(p.center, femaleBlend);
+    const w = Math.max(0.014, p.half[0] * 2 * scale);
+    const h = Math.max(0.014, p.half[1] * 2 * scale);
+    return { idx, p, c, w, h };
+  });
+
+  // Tallest structures on top row, then widest, then deterministic name order.
+  items.sort((a, b) => (b.h - a.h) || (b.w - a.w) || a.p.name.localeCompare(b.p.name));
+
+  const heights = items.map(it => it.h).sort((a, b) => a - b);
+  const medianH = heights[Math.floor(heights.length * 0.5)] ?? 0.04;
+  const padX = Math.max(0.012, Math.min(0.032, medianH * 0.42));
+  const padY = Math.max(0.014, Math.min(0.038, medianH * 0.48));
+
+  let totalArea = 0;
+  let maxW = 0;
+  for (const it of items) {
+    totalArea += (it.w + padX) * (it.h + padY);
+    if (it.w > maxW) maxW = it.w;
+  }
+  const targetWidth = Math.max(maxW * 1.45, Math.sqrt(totalArea * Math.max(1.1, targetAspect) * 1.14));
+
+  const rows: { items: typeof items; width: number; height: number }[] = [];
+  let rowItems: typeof items = [];
+  let rowW = 0;
+  let rowH = 0;
+  for (const it of items) {
+    const nextW = rowItems.length ? rowW + padX + it.w : it.w;
+    if (rowItems.length && nextW > targetWidth) {
+      rows.push({ items: rowItems, width: rowW, height: rowH });
+      rowItems = [it];
+      rowW = it.w;
+      rowH = it.h;
+    } else {
+      rowItems.push(it);
+      rowW = nextW;
+      rowH = Math.max(rowH, it.h);
+    }
+  }
+  if (rowItems.length) rows.push({ items: rowItems, width: rowW, height: rowH });
+
+  const wallW = Math.max(...rows.map(r => r.width));
+  const wallH = rows.reduce((s, r) => s + r.height, 0) + padY * Math.max(0, rows.length - 1);
+  const startX = -wallW / 2;
+  let cursorY = 0.92 + wallH / 2;
+
+  for (const row of rows) {
+    const rowCenterY = cursorY - row.height / 2;
+    let cursorX = startX;
+    for (const it of row.items) {
+      const tx = cursorX + it.w / 2;
+      const ty = rowCenterY;
+      out.set(it.idx, [tx - it.c[0], ty - it.c[1], -it.c[2]]);
+      cursorX += it.w + padX;
+    }
+    cursorY -= row.height + padY;
+  }
+  return out;
+}
+
+/** Smoothly interpolate a part from its anatomical position (amount = 0) into its knolling wall slot (amount = 1). */
+export function knollingStepOffset(part: Part, targetOffset: Vec3, amount: number): Vec3 {
+  if (amount <= 0) return [0, 0, 0];
+  const t = Math.max(0, Math.min(1, amount));
+  // Smooth ease with a slight mid-flight Z arc so structures glide around each other before landing flat on Z = 0.
+  const s = t * t * (3 - 2 * t);
+  const arcZ = Math.sin(Math.PI * t) * 0.14 * (part.center[2] >= 0 ? 1 : -1);
+  return [targetOffset[0] * s, targetOffset[1] * s, targetOffset[2] * s + arcZ];
+}
+
 // ---- search -------------------------------------------------------------------------------------------------------
 export const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
 
