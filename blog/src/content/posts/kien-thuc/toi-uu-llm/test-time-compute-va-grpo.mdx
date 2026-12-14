@@ -17,6 +17,7 @@ import MetricStrip from '../../../../components/MetricStrip.astro';
 import MathFold from '../../../../components/MathFold.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 import Figure from '../../../../components/Figure.astro';
+import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/grpo-group-reward.jpg';
 
 <StoryHook
@@ -30,27 +31,38 @@ import figHero from '../../../../assets/figures/editorial/grpo-group-reward.jpg'
   analogy="Thay vì chi bộn tiền thuê một giáo sư trả lời trong 1 giây, bạn đưa cho sinh viên giỏi tờ giấy nháp và 5 phút tự kiểm chứng — rồi chấm bài bằng cách so kết quả giữa cả tổ chứ không cần thuê thêm giám khảo kèm riêng."
 />
 
-## Khi hóa đơn pre-training chạm trần — và một cú rẽ của cả ngành AI
+## 1. Khi hóa đơn pre-training chạm trần — và một cú rẽ của cả ngành AI
 
-Hãy đặt mình vào vị trí một trưởng nhóm hạ tầng AI cuối năm 2024 nhìn lên hai biểu đồ đầy ám ảnh. Chi phí huấn luyện một thế hệ mô hình nền mới đã vượt hàng chục triệu USD trước khi nó kịp trả lời câu hỏi đầu tiên, trong khi kho văn bản sạch công khai trên internet đang dần cạn đáy.
+Hãy đặt mình vào vị trí một trưởng nhóm hạ tầng AI cuối năm 2024 nhìn lên hai biểu đồ đầy ám ảnh. Chi phí huấn luyện ban đầu (**pre-training** — giai đoạn cho AI đọc hàng nghìn tỷ từ để học kiến thức nền) cho một thế hệ mô hình mới đã vượt hàng chục triệu USD trước khi nó kịp trả lời câu hỏi đầu tiên, trong khi kho văn bản sạch công khai trên internet đang dần cạn đáy.
 
 Ở một góc khác của hệ thống sản xuất, bạn lại chứng kiến một cảnh tượng kỳ lạ. Một mô hình cỡ nhỏ trả lời sai một bài toán nhiều bước chỉ vì nhầm dấu trong lượt chạy đầu tiên — nhưng ngay khi bạn bảo nó dừng lại rà soát từng dòng, chính mô hình đó lại tự phát hiện lỗi sai và chốt đúng đáp án.
 
-Khoảnh khắc đó tóm gọn cú dịch chuyển lớn nhất sau kỷ nguyên mở rộng tham số $N$ và dữ liệu $D$ ở pha **pre-training**: trục mở rộng thứ hai mang tên **Test-Time Compute Scaling**. Thay vì ép LLM nhả đáp án sau một lượt forward duy nhất, ta phân bổ thêm FLOPs ngay lúc *suy luận* để mô hình tìm kiếm, tự kiểm chứng và sửa sai.
+Khoảnh khắc đó tóm gọn cú dịch chuyển lớn nhất sau kỷ nguyên mở rộng số tham số $N$ và dữ liệu $D$ ở pha **pre-training**: trục mở rộng thứ hai mang tên **Test-Time Compute Scaling** (mở rộng ngân sách tính toán ngay lúc làm bài / lúc suy luận). Thay vì ép LLM nhả đáp án sau một lượt chạy duy nhất (**forward pass**), ta cấp thêm **FLOPs** (số phép tính toán) ngay lúc *suy luận* để mô hình tìm kiếm, tự kiểm chứng và sửa sai.
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy tưởng tượng một cuộc thi giải toán giữa hai đội:
+
+- **Đội 1 (mô hình khổng lồ trả lời tức thì):** Một giáo sư siêu thông minh nhưng bị trói tay **không được dùng giấy nháp**, vừa nghe xong đề phải đọc to đáp số ngay trong 1 giây! Gặp bài toán dài nhiều bước, ngay cả giáo sư cũng rất dễ tính nhầm dấu.
+- **Đội 2 (mô hình nhỏ được nghĩ kỹ):** Một bạn học sinh khá giỏi được phát hẳn **tờ giấy nháp và 5 phút** để thử vài cách giải, tự kiểm tra lại từng dòng, thấy chỗ nào vô lý thì gạch đi làm lại. Kết quả là ở những bài toán hóc búa, bạn học sinh có giấy nháp có thể **đánh bại cả giáo sư**!
+
+Nhưng chú ý nhé: nếu đề bài chỉ hỏi *"2 cộng 3 bằng mấy?"* mà bắt bạn học sinh ngồi nháp kín 3 trang giấy thì vừa phí thời gian, vừa dễ khiến bạn tự nghi ngờ rồi... sửa đáp án đúng thành sai! Bí quyết nằm ở chỗ **bài dễ trả lời nhanh, bài khó mới dồn giấy nháp**.
+
+</Callout>
 
 Nhưng câu hỏi của một kỹ sư thực thụ không phải là "cứ cho mô hình viết thật dài có tốt hơn không?". Câu hỏi đúng là: **phân bổ ngân sách suy luận theo độ khó bài toán như thế nào, và huấn luyện ra sao để mô hình tự biết tìm kiếm trong đầu mình mà không làm nổ tung dàn GPU?**
 
-## Đường biên Compute-Optimal: đừng vác dao mổ trâu đi gọt táo
+## 2. Đường biên Compute-Optimal: đừng vác dao mổ trâu đi gọt táo
 
-Trong công trình [*Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters*](https://arxiv.org/abs/2408.03314), Charlie Snell và cộng sự (UC Berkeley & Google DeepMind) biến bài toán suy luận thành bài toán tối ưu nguồn lực. Với cùng một đề bài $q$ và ngân sách compute cố định $N$, mô hình có hai cách tiêu FLOPs:
+Trong công trình [*Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters*](https://arxiv.org/abs/2408.03314), Charlie Snell và cộng sự (UC Berkeley & Google DeepMind) biến bài toán suy luận thành bài toán tối ưu nguồn lực. Với cùng một đề bài $q$ và ngân sách tính toán cố định $N$, mô hình có hai cách tiêu FLOPs:
 
-1. **Tìm kiếm song song với bộ chấm điểm (Verifier Search):** sinh nhiều nhánh lời giải rồi chọn lọc bằng Majority Voting, Best-of-$N$ với Outcome Reward Model (ORM), hoặc Beam Search / Lookahead Search dưới sự dẫn đường của Process Reward Model (PRM).
-2. **Chỉnh sửa tuần tự (Sequential Revision):** để mô hình tự đọc lại bản nháp trước đó của mình và gọt giũa qua nhiều vòng.
+1. **Tìm kiếm song song với bộ chấm điểm (*Verifier Search*):** sinh nhiều nhánh lời giải rồi chọn lọc bằng **Majority Voting** (bỏ phiếu số đông — đáp án nào xuất hiện nhiều nhất thì chọn), **Best-of-$N$** với **ORM** (*Outcome Reward Model* — bộ chấm điểm chỉ nhìn đáp án cuối), hoặc **Beam Search / Lookahead Search** (tìm kiếm chùm — luôn giữ lại vài nhánh sáng giá nhất qua từng bước) dưới sự dẫn đường của **PRM** (*Process Reward Model* — bộ chấm điểm từng bước giải).
+2. **Chỉnh sửa tuần tự (*Sequential Revision*):** để mô hình tự đọc lại bản nháp trước đó của mình và gọt giũa qua nhiều vòng.
 
-Nhóm nghiên cứu chia bộ đề toán MATH thành 5 cấp độ khó dựa trên tỷ lệ giải đúng `pass@1` của mô hình nền. Kết quả thực nghiệm đập tan niềm tin rằng một chiến lược duy nhất luôn thống trị mọi câu hỏi:
+Nhóm nghiên cứu chia bộ đề toán **MATH** thành 5 cấp độ khó dựa trên tỷ lệ giải đúng ngay lần đầu **`pass@1`** của mô hình nền. Kết quả thực nghiệm đập tan niềm tin rằng một chiến lược duy nhất luôn thống trị mọi câu hỏi:
 
 - **Ở câu hỏi dễ**, mô hình đã đi đúng hướng ngay từ lượt đầu. Chạy Beam Search với PRM thực tế còn kém hiệu quả hơn Best-of-$N$ hay tự sửa ngắn, vì bạn trả thêm phí chạy bộ chấm điểm trong khi độ chính xác đã chạm trần.
-- **Ở câu hỏi trung bình và khó** — nơi `pass@1` thấp nhưng vẫn lớn hơn 0 — **PRM Beam Search** bứt phá hoàn toàn. Khi gắn thêm bộ phân loại độ khó để chọn chiến lược phù hợp (*compute-optimal allocation*), hiệu suất dùng compute tăng **hơn 4×** so với Best-of-$N$ thuần.
+- **Ở câu hỏi trung bình và khó** — nơi `pass@1` thấp nhưng vẫn lớn hơn 0 — **PRM Beam Search** bứt phá hoàn toàn. Khi gắn thêm bộ phân loại độ khó để chọn chiến lược phù hợp (**compute-optimal allocation** — phân bổ tính toán tối ưu), hiệu suất dùng compute tăng **hơn 4×** so với Best-of-$N$ thuần.
 
 Con số gây chấn động nhất xuất hiện khi so khớp tổng FLOPs: một mô hình nhỏ dùng phân bổ compute-optimal lúc suy luận có thể **đánh bại mô hình lớn hơn gấp 14 lần** chỉ chạy suy luận một lượt. Điều kiện duy nhất là bài toán phải nằm trong vùng mô hình nhỏ có xác suất giải đúng khác 0 — nếu nó hoàn toàn mù tịt kiến thức nền, có tìm kiếm cả ngày cũng không ra đáp án.
 
@@ -91,9 +103,9 @@ Con số gây chấn động nhất xuất hiện khi so khớp tổng FLOPs: m�
 
 </Callout>
 
-## PRM và ORM: bắt lỗi ngay bước 2 thay vì chờ vỡ trận ở bước 10
+## 3. PRM và ORM: bắt lỗi ngay bước 2 thay vì chờ vỡ trận ở bước 10
 
-Tại sao dẫn đường bằng PRM lại vượt xa ORM đến vậy? Câu trả lời nằm trong nghiên cứu kinh điển [*Let's Verify Step by Step*](https://arxiv.org/abs/2305.20050) của Hunter Lightman và cộng sự (OpenAI) trên bộ dữ liệu **PRM800K** gồm 800.000 nhãn cấp bước từ 75.000 lời giải toán.
+Tại sao dẫn đường bằng **PRM** lại vượt xa **ORM** đến vậy? Câu trả lời nằm trong nghiên cứu kinh điển [*Let's Verify Step by Step*](https://arxiv.org/abs/2305.20050) của Hunter Lightman và cộng sự (OpenAI) trên bộ dữ liệu **PRM800K** gồm 800.000 nhãn chấm từng bước từ 75.000 lời giải toán.
 
 Khi chọn lọc Best-of-$N$ trên tập kiểm thử đại diện của MATH, độ chính xác nhảy từ **72,4% (ORM)** lên **78,2% (PRM)**. Khoảng cách gần 6 điểm phần trăm này đến từ cách hai bộ chấm điểm xử lý lỗi sai giữa đường.
 
@@ -104,6 +116,34 @@ Khi chọn lọc Best-of-$N$ trên tập kiểm thử đại diện của MATH, 
 **PRM** lại giống thầy giáo đi tuần trong phòng thi. Vừa thấy dòng 2 lệch dấu, thầy gõ nhẹ lên bàn dừng ngay nhánh sai đó lại để học sinh xoay sang hướng đúng, không tốn thêm một giọt mực nào cho ngõ cụt.
 
 </Callout>
+
+Hãy cầm giấy bút chấm thử hai bài giải ngắn của một bài toán tìm $x$ để thấy rõ sự khác biệt giữa **ORM** và **PRM** bằng con số cụ thể!
+
+<ToyExample
+  title="Tự tay chấm điểm hai bài toán tìm x bằng ORM và PRM"
+  subtitle="Đề bài: Tìm x biết 2x − 6 = 4 (đáp án đúng: x = 5) — xem PRM lật mặt bài giải 'ăn may' như thế nào"
+>
+
+So sánh hai lời giải của học sinh trên cùng đề toán `2x − 6 = 4`:
+
+- **Lời giải A (chuẩn từng bước):**
+  - Bước 1: $2x = 4 + 6 = 10$ $\to$ PRM chấm xác suất đúng **`0,95`**
+  - Bước 2: $x = 10 / 2$ $\to$ PRM chấm **`0,95`**
+  - Bước 3: $x = 5$ $\to$ PRM chấm **`1,00`**
+- **Lời giải B (sai ở Bước 1 nhưng vẫn nhảy ra đúng đáp số — "ăn may"):**
+  - Bước 1: $2x = 4 - 6 = 10$ *(sai phép tính rõ ràng!)* $\to$ PRM chấm **`0,05`**
+  - Bước 2: $x = 10 / 2$ $\to$ PRM chấm **`0,95`**
+  - Bước 3: $x = 5$ $\to$ PRM chấm **`1,00`**
+
+**So sánh điểm chấm giữa hai bộ giám khảo:**
+
+1. **Giám khảo ORM (chỉ nhìn dòng cuối `x = 5`):**
+   - $R_{\text{ORM}}(A) = \mathbf{1{,}00}$ và $R_{\text{ORM}}(B) = \mathbf{1{,}00}$ — ORM **bó tay không phân biệt nổi**, chấm bài ăn may cao ngang bài chuẩn!
+2. **Giám khảo PRM (nhân dồn xác suất hợp lệ từng bước):**
+   - $R_{\text{PRM}}(A) = 0{,}95 \times 0{,}95 \times 1{,}00 = \mathbf{0{,}9025}$ (rất cao, xứng đáng giữ lại!).
+   - $R_{\text{PRM}}(B) = 0{,}05 \times 0{,}95 \times 1{,}00 = \mathbf{0{,}0475}$ (thấp hơn Bài A đúng **19 lần** — thậm chí ngay khi thấy Bước 1 tụt xuống `0,05`, hệ thống đã cắt bỏ nhánh B lập tức mà chẳng tốn công viết Bước 2 và Bước 3!).
+
+</ToyExample>
 
 <CompareGrid
   leftBadge="Chấm đáp án cuối · ORM"
@@ -118,7 +158,7 @@ Khi chọn lọc Best-of-$N$ trên tập kiểm thử đại diện của MATH, 
   rightItems={[
     '<strong>Cắt nhánh lỗi tức thì:</strong> Điểm rơi xuống dưới ngưỡng ngay ở bước 1–2 sẽ bị tỉa bỏ, tái cấp FLOPs cho nhánh sáng cửa.',
     '<strong>Khóa chặt logic từng bước:</strong> Ép chuỗi lập luận nhất quán từ đầu đến cuối, nâng MATH từ 72,4% lên 78,2%.',
-    '<strong>Cái giá sản xuất đắt đỏ:</strong> Gán nhãn thủ công 800.000 bước cực tốn kém và dễ bị <em>reward hacking</em> khi đưa vào vòng lặp RL.'
+    '<strong>Cái giá sản xuất đắt đỏ:</strong> Gán nhãn thủ công 800.000 bước cực tốn kém và dễ bị <em>reward hacking</em> (mô hình học mẹo lách bộ chấm điểm) khi đưa vào vòng lặp RL.'
   ]}
   verdict="PRM là vũ khí lợi hại khi chạy tìm kiếm trên cây lúc suy luận, nhưng chi phí gán nhãn và nguy cơ reward hacking đã thúc đẩy ngành AI tìm sang học tăng cường với phần thưởng kiểm chứng được (RLVR) và GRPO."
 />
@@ -126,6 +166,7 @@ Khi chọn lọc Best-of-$N$ trên tập kiểm thử đại diện của MATH, 
 <MathFold
   title="Mở công thức so sánh hàm chấm điểm ORM và PRM"
   hint="Xác suất đúng ở lá cuối so với tích xác suất hợp lệ qua K bước trung gian"
+  open
 >
 
 Cho đề bài $q$ và một chuỗi lời giải gồm $K$ bước $y = (s_1, s_2, \dots, s_K)$:
@@ -142,6 +183,11 @@ $$
 R_{\text{PRM}}(y) = \prod_{k=1}^{K} P(s_k \text{ đúng} \mid q, s_1, \dots, s_{k-1})
 $$
 
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$P(A \mid B)$** ("xác suất xảy ra $A$ khi đã biết trước $B$"): ví dụ $P(s_k \text{ đúng} \mid q, s_1, \dots, s_{k-1})$ là độ tin cậy bước thứ $k$ hợp lệ dựa trên đề bài $q$ và các bước đã viết trước đó.
+- **$\prod_{k=1}^{K}$** (chữ Hy Lạp *Pi* lớn — phép **nhân dồn liên tiếp** từ bước $1$ đến bước $K$, giống như dấu $\sum$ là phép cộng dồn). Thay 3 bước của Lời giải B ở ví dụ trên vào: $\prod_{k=1}^{3} = 0{,}05 \times 0{,}95 \times 1{,}00 = \mathbf{0{,}0475}$ — chỉ cần 1 bước sai gần bằng `0` là cả tích bị kéo sụp ngay lập tức!
+
 </MathFold>
 
 <Callout type="try">
@@ -150,19 +196,31 @@ Chuyển sang chương **Cây PRM vs ORM** và bấm qua lại giữa hai chế 
 
 </Callout>
 
-## GRPO: vứt bỏ mạng Critic để cắt đôi hóa đơn VRAM
+## 4. GRPO: vứt bỏ mạng Critic để cắt đôi hóa đơn VRAM
 
-Nếu muốn mô hình *tự học* cách suy luận và quay lui ngay bên trong chuỗi token của chính nó — thay vì phải cõng theo một cây tìm kiếm PRM bên ngoài — ta cần **Reinforcement Learning (RL)**. Nhưng trước năm 2024, thuật toán tiêu chuẩn **PPO (Proximal Policy Optimization)** mang trên lưng một "tảng đá" khổng lồ về phần cứng.
+Nếu muốn mô hình *tự học* cách suy luận và quay lui ngay bên trong chuỗi chữ của chính nó — thay vì phải cõng theo một cây tìm kiếm PRM bên ngoài — ta cần **Reinforcement Learning (RL)** (học tăng cường: mô hình tự thử giải, bài đúng được thưởng điểm, bài sai bị trừ điểm để tự rút kinh nghiệm). Nhưng trước năm 2024, thuật toán tiêu chuẩn **PPO** (*Proximal Policy Optimization*) mang trên lưng một "tảng đá" khổng lồ về phần cứng.
 
-Để ước lượng lợi thế (advantage) $\hat{A}_t$ ở từng token qua GAE, PPO bắt buộc huấn luyện song song một mạng **Value / Critic** $V_\psi$ to ngang ngửa chính mô hình **Policy** $\pi_\theta$. Hãy làm phép tính nhanh trên một mô hình 7B huấn luyện bằng BF16 và trạng thái AdamW ở FP32 (~16 byte mỗi tham số):
+Để ước lượng **lợi thế** (*advantage* $\hat{A}_t$ — cho biết nước đi ở từ thứ $t$ tốt hơn hay tệ hơn mức kỳ vọng bình thường) qua kỹ thuật **GAE**, PPO bắt buộc huấn luyện song song một mạng **Value / Critic** $V_\psi$ (mạng dự đoán trước xem câu trả lời đang đi tới bao nhiêu điểm) to ngang ngửa chính mô hình đang học (**Policy** $\pi_\theta$). Hãy làm phép tính nhanh trên một mô hình **7 tỷ tham số (7B)** huấn luyện bằng BF16 và trạng thái tối ưu AdamW ở FP32 (~16 byte mỗi tham số):
 
-- Riêng mô hình Policy đã ngốn **112 GB VRAM**.
-- Nuôi thêm một mạng Value Critic có thể huấn luyện lập tức nhân đôi bộ nhớ lên **~224 GB** — còn chưa tính bản sao Reference và Reward Model đóng băng!
+- Riêng mô hình Policy đã ngốn $7 \text{ tỷ} \times 16 \text{ byte} = \mathbf{112\ \text{GB VRAM}}$.
+- Nuôi thêm một mạng Value Critic có thể huấn luyện lập tức nhân đôi bộ nhớ lên **~224 GB** — còn chưa tính bản sao mô hình gốc (**Reference**) và mô hình chấm điểm (**Reward Model**) đóng băng!
 - Tệ hơn nữa, dạy mạng Critic đoán chính xác giá trị từng token trên chuỗi suy luận dài hàng nghìn bước khi phần thưởng chỉ xuất hiện ở token cuối cùng là bài toán cực kỳ nhiễu.
 
-Đó là lúc nhóm tác giả [*DeepSeekMath*](https://arxiv.org/abs/2402.03300) và sau đó là [*DeepSeek-R1*](https://arxiv.org/abs/2501.12948) tung ra **GRPO (Group Relative Policy Optimization)**. Ý tưởng của nó gọn gàng đến mức nhiều kỹ sư đọc xong phải thốt lên "sao mình không nghĩ ra sớm hơn": **vứt hẳn mạng Critic đi, và lấy chính điểm trung bình của một nhóm câu trả lời sinh từ cùng một prompt làm mốc so sánh!**
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
 
-Cụ thể, với mỗi đề bài $q$, chính sách hiện tại sinh ra một nhóm $G$ lời giải song song $\{o_1, \dots, o_G\}$. Một bộ kiểm chứng dựa trên quy tắc (*rule-based verifier* — kiểm tra biểu thức toán hoặc chạy unit test code) chấm cho từng chuỗi điểm thưởng $r_i$. Sau đó, cả nhóm đứng lên bàn cân tự so điểm với nhau.
+Làm sao bỏ được ông giám khảo **Critic** đắt tiền đó mà học sinh vẫn biết bài mình làm tốt hay dở? **GRPO** (của DeepSeek-R1) dùng một mẹo đơn giản đến mức ai nghe xong cũng bật cười:
+
+Thay vì thuê thêm một vị giáo sư ngồi kè kè chấm từng dòng (tốn gấp đôi tiền mua bàn ghế máy tính!), thầy giáo đưa 1 đề toán và bảo học sinh **tự làm thử 4 bài giải khác nhau thành 1 nhóm**, rồi so đáp số cuối với bảng đáp án chuẩn (đúng được `1 điểm`, sai được `0 điểm`).
+
+Sau đó, **cả nhóm 4 bài tự đứng lên bàn cân so với điểm trung bình của chính mình**:
+- Bài nào **cao hơn điểm trung bình của nhóm** thì được vỗ tay khen thưởng (**điểm dương `+A`**) để lần sau bắt chước cách làm hay đó nhiều hơn!
+- Bài nào **thấp hơn điểm trung bình của nhóm** thì bị nhắc nhở (**điểm âm `−A`**) để tránh đi vào vết xe đổ đó!
+
+Vứt bỏ hoàn toàn mạng Critic giúp **cắt ngay gần một nửa dung lượng bộ nhớ GPU**!
+
+</Callout>
+
+Đó chính là cốt lõi của **GRPO** (*Group Relative Policy Optimization* — tối ưu chính sách tương đối theo nhóm) từ nhóm tác giả [*DeepSeekMath*](https://arxiv.org/abs/2402.03300) và [*DeepSeek-R1*](https://arxiv.org/abs/2501.12948). Cụ thể, với mỗi đề bài $q$, mô hình sinh ra một nhóm **$G$ lời giải song song** (gọi là nhóm **rollout**) $\{o_1, \dots, o_G\}$. Một **bộ kiểm chứng dựa trên quy tắc** (*rule-based verifier* — kiểm tra đáp số toán học hoặc chạy bài kiểm thử code *unit test*, không thể bị lừa!) chấm cho từng chuỗi điểm thưởng $r_i$. Sau đó, cả nhóm tự chuẩn hóa điểm với nhau.
 
 <Figure
   src={figHero}
@@ -171,9 +229,40 @@ Cụ thể, với mỗi đề bài $q$, chính sách hiện tại sinh ra một 
   caption="Một Prompt duy nhất rẽ thành nhóm G chuỗi suy luận song song đi qua bộ chấm điểm Reward ở giữa. Không cần mạng Critic tốn 112 GB VRAM: GRPO lấy chính đường chấm ngang Group Average làm baseline — chuỗi vượt trung bình nhận lực đẩy dương (+A, xanh) để tăng xác suất, còn chuỗi dưới trung bình nhận lực kéo âm (−A, đỏ) để bị triệt tiêu."
 />
 
-Cú cắt bỏ này đem lại hai thắng lợi mang tính hệ thống ngay lập tức. Thứ nhất, nó giải phóng **gần 50% VRAM huấn luyện RL** (gỡ sạch trọng số, gradient và AdamW của Critic lẫn mạng Neural Reward Model); chi phí duy nhất phát sinh là pha rollout sinh $G$ chuỗi, thứ mà vLLM hay SGLang song song hóa cực tốt.
+Hãy cầm giấy bút tính thử điểm lợi thế **GRPO** cho một nhóm 4 lời giải ($G = 4$) trong ba tình huống — từ bài cân bằng, bài khó cho tới **cái bẫy nhóm toàn điểm 1**!
 
-Thứ hai, tín hiệu phần thưởng dựa trên quy tắc **miễn nhiễm với reward hacking**. Trong **DeepSeek-R1-Zero**, chỉ chạy thuần GRPO trên mô hình nền (không qua bước SFT nào) với hai quy tắc tối giản — đáp án đúng và đúng định dạng thẻ suy luận — mô hình đã tự nảy sinh hành vi chia nhỏ bài toán, tự nghi ngờ và quay lui kiểm tra giả thiết (*self-reflection*).
+<ToyExample
+  title="Cầm giấy bút tính điểm lợi thế GRPO cho nhóm 4 lời giải (G = 4)"
+  subtitle="Xem công thức chuẩn hóa Z-score tự động thưởng đậm cho viên ngọc hiếm ở bài khó — và mất sạch tín hiệu khi bài quá dễ!"
+>
+
+Áp dụng công thức chuẩn hóa trong nhóm $A_i = \dfrac{r_i - \operatorname{mean}}{\operatorname{std} + \varepsilon}$ (với $\varepsilon = 10^{-8}$ siêu nhỏ chỉ để chống chia cho 0):
+
+**Tình huống 1 — Bài vừa sức (2 đúng, 2 sai): $r = [1,\; 1,\; 0,\; 0]$**
+- Điểm trung bình: $\operatorname{mean} = \dfrac{1 + 1 + 0 + 0}{4} = \mathbf{0{,}5}$.
+- Độ lệch từng bài so với trung bình: $[+0{,}5,\; +0{,}5,\; -0{,}5,\; -0{,}5]$.
+- Độ lệch chuẩn: $\operatorname{std} = \sqrt{\dfrac{0{,}5^2 + 0{,}5^2 + (-0{,}5)^2 + (-0{,}5)^2}{4}} = \sqrt{0{,}25} = \mathbf{0{,}5}$.
+- Lợi thế tương đối:
+  - Hai bài đúng ($r = 1$): $A = \dfrac{1 - 0{,}5}{0{,}5} = \mathbf{+1{,}0}$ (đẩy mạnh tăng xác suất!).
+  - Hai bài sai ($r = 0$): $A = \dfrac{0 - 0{,}5}{0{,}5} = \mathbf{-1{,}0}$ (kéo mạnh giảm xác suất!).
+
+**Tình huống 2 — Bài khó (chỉ 1 bài đúng trên 4 bài): $r = [1,\; 0,\; 0,\; 0]$**
+- Điểm trung bình: $\operatorname{mean} = \dfrac{1 + 0 + 0 + 0}{4} = \mathbf{0{,}25}$.
+- Phương sai: $\dfrac{(1 - 0{,}25)^2 + 3 \times (0 - 0{,}25)^2}{4} = \dfrac{0{,}5625 + 0{,}1875}{4} = \dfrac{0{,}75}{4} = \mathbf{0{,}1875}$.
+- Độ lệch chuẩn: $\operatorname{std} = \sqrt{0{,}1875} \approx \mathbf{0{,}433}$.
+- Lợi thế tương đối:
+  - Bài duy nhất đúng ($r = 1$): $A_1 = \dfrac{1 - 0{,}25}{0{,}433} \approx \mathbf{+1{,}73}$ *(được thưởng cực đậm vì giải ra được đề khó!)*
+  - Ba bài sai ($r = 0$): $A_{2,3,4} = \dfrac{0 - 0{,}25}{0{,}433} \approx \mathbf{-0{,}58}$ *(bị phạt nhẹ hơn hẳn!)*.
+
+**Tình huống 3 — Cái bẫy đề quá dễ (cả 4 bài đều đúng): $r = [1,\; 1,\; 1,\; 1]$**
+- $\operatorname{mean} = 1{,}0$, mọi tử số $r_i - \operatorname{mean} = 1 - 1 = \mathbf{0}$, còn $\operatorname{std} = 0$.
+- Nhờ mẫu số có $+\varepsilon$, máy tính không bị lỗi chia cho 0 — nhưng mọi $A_i = \dfrac{0}{0 + \varepsilon} = \mathbf{0}$! Toàn bộ lượt chạy đốt GPU hoàn toàn vô ích vì chẳng có bài nào tốt hơn trung bình để học cả!
+
+</ToyExample>
+
+Cú cắt bỏ mạng Critic đem lại hai thắng lợi mang tính hệ thống ngay lập tức. Thứ nhất, nó giải phóng **gần 50% VRAM huấn luyện RL** (gỡ sạch trọng số, gradient và AdamW của Critic lẫn mạng Neural Reward Model); chi phí duy nhất phát sinh là pha rollout sinh $G$ chuỗi, thứ mà vLLM hay SGLang song song hóa cực tốt.
+
+Thứ hai, tín hiệu phần thưởng dựa trên quy tắc **miễn nhiễm với reward hacking**. Trong **DeepSeek-R1-Zero**, chỉ chạy thuần GRPO trên mô hình nền (không qua bước dạy mẫu có giám sát **SFT** nào) với hai quy tắc tối giản — đáp án đúng và đúng định dạng thẻ suy luận — mô hình đã tự nảy sinh hành vi chia nhỏ bài toán, tự nghi ngờ và quay lui kiểm tra giả thiết (**self-reflection**).
 
 | Mô hình | Huấn luyện chính | AIME 2024 (Pass@1) | MATH-500 (Pass@1) | Ghi chú kỹ thuật |
 | --- | --- | --- | --- | --- |
@@ -183,6 +272,7 @@ Thứ hai, tín hiệu phần thưởng dựa trên quy tắc **miễn nhiễm v
 <MathFold
   title="Mở phương trình chuẩn hóa Advantage và hàm mục tiêu GRPO"
   hint="Chuẩn hóa Z-score trong nhóm G, cắt tỷ số PPO và cộng phạt phân kỳ KL trực tiếp"
+  open
 >
 
 Từ điểm thưởng vô hướng $\{r_1, \dots, r_G\}$ do bộ kiểm chứng chấm cho nhóm $G$ đầu ra, GRPO tính lợi thế tương đối $A_i$ chung cho mọi token trong chuỗi $o_i$ bằng chuẩn hóa nhóm:
@@ -191,7 +281,7 @@ $$
 A_i = \frac{r_i - \operatorname{mean}(\{r_1, \dots, r_G\})}{\operatorname{std}(\{r_1, \dots, r_G\}) + \varepsilon}
 $$
 
-Hàm mục tiêu tối ưu hóa giữ cơ chế cắt tỷ số xác suất quen thuộc của PPO, nhưng đưa số hạng phạt phân kỳ KL trực tiếp vào loss (thay vì trừ vào reward như PPO truyền thống):
+Hàm mục tiêu tối ưu hóa giữ cơ chế cắt tỷ số xác suất quen thuộc của PPO, nhưng đưa số hạng phạt phân kỳ KL trực tiếp vào hàm mục tiêu (thay vì trừ vào reward như PPO truyền thống):
 
 $$
 \mathcal{J}_{\text{GRPO}}(\theta) = \mathbb{E}_{q,\{o_i\}}\!\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\sum_{t=1}^{|o_i|}\left(\min\!\big(\rho_{i,t} A_i,\ \operatorname{clip}(\rho_{i,t}, 1-\epsilon, 1+\epsilon) A_i\big) - \beta\, \mathbb{D}_{\text{KL}}(\pi_\theta \,\|\, \pi_{\text{ref}})\right)\right]
@@ -199,14 +289,22 @@ $$
 
 trong đó tỷ số xác suất tại token thứ $t$ là $\rho_{i,t} = \frac{\pi_\theta(o_{i,t} \mid q, o_{i,\lt t})}{\pi_{\theta_{\text{old}}}(o_{i,t} \mid q, o_{i,\lt t})}$.
 
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$\frac{1}{G}\sum_{i=1}^{G}$**: lấy trung bình cộng qua toàn bộ $G$ lời giải trong nhóm (như 4 bài ở ví dụ tính tay).
+- **$\frac{1}{|o_i|}\sum_{t=1}^{|o_i|}$**: chia đều cho độ dài $|o_i|$ (số lượng từ của bài giải thứ $i$) và cộng qua từng từ thứ $t$.
+- **$\rho_{i,t}$** (đọc là *rô*): tỷ số so sánh xác suất mô hình mới $\pi_\theta$ sinh ra từ $o_{i,t}$ so với mô hình cũ $\pi_{\theta_{\text{old}}}$ — nếu $\rho = 1{,}0$ nghĩa là chưa thay đổi gì.
+- **$\operatorname{clip}(\rho_{i,t}, 1-\epsilon, 1+\epsilon)$** ("dây xích an toàn"): kẹp chặt tỷ số $\rho$ quanh mốc $1$ trong khoảng nhỏ (ví dụ $0{,}8$ đến $1{,}2$) để mỗi bước học không xoay trọng số quá mạnh tay làm sập mô hình.
+- **$-\beta\, \mathbb{D}_{\text{KL}}(\pi_\theta \,\|\, \pi_{\text{ref}})$** ("sợi dây neo về bản gốc"): **phân kỳ KL** đo xem mô hình đang học $\pi_\theta$ đã đi lệch bao xa khỏi mô hình tham chiếu ban đầu $\pi_{\text{ref}}$; nhân với hệ số phạt $\beta$ để giữ cho AI không quên ngôn ngữ tự nhiên hay nói sảng trong lúc cố săn điểm thưởng!
+
 </MathFold>
 
 <Callout type="warstory" title="Chuyện thực chiến · Hai cái bẫy âm thầm khi tự chạy GRPO">
 
 Đừng tưởng chỉ cần cài công thức trên là GRPO chạy mượt! Khi triển khai thực tế, có hai cái bẫy rất dễ đốt sạch ngân sách GPU của bạn:
 
-1. **Nhóm không phương sai (Zero-variance batch):** Nếu câu hỏi quá dễ khiến cả $G$ mẫu đều đúng hết ($r_i = 1$) hoặc quá khó khiến cả $G$ mẫu đều sai sạch ($r_i = 0$), ta có $\operatorname{std} = 0$ và mọi $A_i = 0$ — bước gradient không mang một bit thông tin học tập nào. Các pipeline RLVR hiện đại buộc phải lọc động (*dynamic sampling / curriculum*) để giữ đề bài ở vùng độ khó trung bình.
-2. **Thiên lệch độ dài (Length bias):** Hệ số chia $\frac{1}{|o_i|}$ trong hàm mục tiêu khiến một chuỗi *sai nhưng viết thật dài* chịu hình phạt trên từng token nhẹ hơn chuỗi sai ngắn — vô tình khuyến khích mô hình "câu giờ" khi gặp câu khó. Đây chính là lỗ hổng mà các biến thể sau này như **Dr. GRPO** ra đời để vá lại.
+1. **Nhóm không phương sai (Zero-variance batch):** Như ta vừa bấm tính ở Tình huống 3, nếu câu hỏi quá dễ khiến cả $G$ mẫu đều đúng hết ($r_i = 1$) hoặc quá khó khiến cả $G$ mẫu đều sai sạch ($r_i = 0$), ta có $\operatorname{std} = 0$ và mọi $A_i = 0$ — bước gradient không mang một bit thông tin học tập nào. Các hệ thống RLVR (*RL with Verifiable Rewards* — học tăng cường với phần thưởng kiểm chứng được) hiện đại buộc phải lọc động (*dynamic sampling / curriculum*) để giữ đề bài ở vùng độ khó trung bình.
+2. **Thiên lệch độ dài (Length bias):** Hệ số chia $\frac{1}{|o_i|}$ trong hàm mục tiêu khiến một chuỗi *sai nhưng viết thật dài* chịu hình phạt trên từng token nhẹ hơn chuỗi sai ngắn (ví dụ $A_i = -1$ chia cho 1.000 từ chỉ là `−0,001`/từ so với chia cho 100 từ là `−0,01`/từ!) — vô tình khuyến khích mô hình "câu giờ" viết lan man khi gặp câu khó. Đây chính là lỗ hổng mà các biến thể sau này như **Dr. GRPO** ra đời để vá lại.
 
 </Callout>
 
@@ -216,16 +314,16 @@ trong đó tỷ số xác suất tại token thứ $t$ là $\rho_{i,t} = \frac{\
 
 </Callout>
 
-## Cái bẫy Overthinking: khi nghĩ thêm lại làm hỏng đáp án đúng
+## 5. Cái bẫy Overthinking: khi nghĩ thêm lại làm hỏng đáp án đúng
 
-Một khi mô hình được huấn luyện qua GRPO, toàn bộ cây tìm kiếm và cơ chế thử–sai đã được nội tại hóa thành chuỗi **thinking tokens** chạy trong một lượt sinh văn bản duy nhất. Nghe thật gọn gàng — cho đến ngày bạn đưa nó lên hệ thống phục vụ hàng nghìn người dùng thật.
+Một khi mô hình được huấn luyện qua GRPO, toàn bộ cây tìm kiếm và cơ chế thử–sai đã được nội tại hóa thành chuỗi **thinking tokens** (những dòng tự nhẩm suy nghĩ bên trong) chạy trong một lượt sinh văn bản duy nhất. Nghe thật gọn gàng — cho đến ngày bạn đưa nó lên hệ thống phục vụ hàng nghìn người dùng thật.
 
 Trên các bài tổ hợp hay số học tầm cỡ AIME, kéo ngân sách suy nghĩ từ vài trăm lên **4.000–8.000 tokens** giúp độ chính xác leo dốc đều đặn. Nhưng trên câu hỏi đời thường, đường cong hiệu năng lại uốn thành hình chữ U ngược đầy trớ trêu:
 
 - **Lợi ích biên chạm trần sớm:** Phần lớn tác vụ tra cứu, chuyển định dạng JSON hay giải phương trình cơ bản đã chốt đúng chỉ trong **300–800 tokens** đầu tiên.
-- **Vòng xoáy Overthinking:** Khi tự kéo dài suy luận sang vài nghìn token ở một câu hỏi dễ, mô hình thường rơi vào trạng thái tự nghi ngờ đáp án đúng ban đầu, tự bịa thêm điều kiện biên không tồn tại rồi sửa thành sai — trong khi người dùng phải chờ độ trễ gấp **10×–30×** và hóa đơn API phình to tương ứng.
+- **Vòng xoáy Overthinking (nghĩ quá đà):** Khi tự kéo dài suy luận sang vài nghìn token ở một câu hỏi dễ, mô hình thường rơi vào trạng thái tự nghi ngờ đáp án đúng ban đầu, tự bịa thêm điều kiện biên không tồn tại rồi sửa thành sai — trong khi người dùng phải chờ độ trễ gấp **10×–30×** và hóa đơn API phình to tương ứng.
 
-Vì thế, kỹ sư vận hành thực chiến không bao giờ bật tối đa test-time compute cho mọi truy vấn. Họ kết hợp ba lớp phòng thủ: (1) một **difficulty router** siêu nhẹ để định tuyến câu dễ sang mô hình nhanh; (2) tham số `thinking budget` giới hạn cứng số token suy nghĩ theo SLA; và (3) ghép **Speculative Decoding** ở tầng phục vụ để rút ngắn thời gian sinh cho những chuỗi suy nghĩ dài — chủ đề ta sẽ mổ xẻ ngay ở bài tiếp theo.
+Vì thế, kỹ sư vận hành thực chiến không bao giờ bật tối đa test-time compute cho mọi truy vấn. Họ kết hợp ba lớp phòng thủ: (1) một **difficulty router** (bộ định tuyến độ khó) siêu nhẹ để chuyển câu dễ sang mô hình nhanh; (2) tham số `thinking budget` giới hạn cứng số token suy nghĩ theo cam kết tốc độ (**SLA**); và (3) ghép **Speculative Decoding** ở tầng phục vụ để rút ngắn thời gian sinh cho những chuỗi suy nghĩ dài — chủ đề ta sẽ mổ xẻ ngay ở bài tiếp theo.
 
 <QuizCheck
   question="Đội bạn chạy huấn luyện GRPO với kích thước nhóm G = 8 trên một lô bài toán quá dễ mà mô hình nền đã đạt tỷ lệ đúng 100%. Điều gì xảy ra ở bước cập nhật gradient đó?"
