@@ -17,6 +17,7 @@ import MathFold from '../../../../components/MathFold.astro';
 import MetricStrip from '../../../../components/MetricStrip.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 import StoryHook from '../../../../components/StoryHook.astro';
+import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/agentic-rag-loop.jpg';
 
 <StoryHook
@@ -30,19 +31,31 @@ import figHero from '../../../../assets/figures/editorial/agentic-rag-loop.jpg';
   analogy="Naive RAG giống thực tập sinh vội vã chép nguyên trang đầu tìm thấy nộp sếp; còn Agentic RAG là biên tập viên kỳ cựu — luôn đặt kính lúp kiểm định nguồn, mạnh tay loại bỏ tài liệu sai và đi tra lại trước khi ký duyệt."
 />
 
-## Khi gắn RAG lại sinh ra câu trả lời tệ hơn không gắn
+## 1. Khi gắn RAG lại sinh ra câu trả lời tệ hơn không gắn
 
-Một pipeline RAG tuyến tính (*Retrieve-Then-Read*) đơn giản đến mức bạn có thể dựng xong bản demo chỉ trong một buổi chiều: biến câu hỏi thành vector, lấy top-$k$ đoạn gần nhất, dán vào prompt và để LLM trả lời. Bản demo chạy đẹp như mơ — cho đến tuần đầu tiên gặp người dùng thật.
+Một đường ống (**pipeline**) **RAG tuyến tính** (*Naive RAG* hay *Retrieve-Then-Read* — tìm xong dán thẳng vào lời nhắc cho mô hình đọc) đơn giản đến mức bạn có thể dựng xong bản chạy thử chỉ trong một buổi chiều: đổi câu hỏi thành vector số, nhặt **top-$k$** ($k$ đoạn văn có tọa độ gần nhất), dán vào prompt và để LLM trả lời. Bản chạy thử đẹp như mơ — cho đến tuần đầu tiên gặp người dùng thật.
 
 Một lập trình viên hỏi trợ lý nội bộ cách xác thực chữ ký webhook cho API v3 mới phát hành. Bộ tìm kiếm thấy từ khóa khớp dày đặc trong bộ tài liệu API v1 từ năm ngoái nên trả thẳng bốn đoạn văn đã lỗi thời vào prompt. Kết quả: LLM bị kéo lệch hướng hoàn toàn và xuất ra đoạn mã v1 hỏng với giọng điệu tự tin tuyệt đối — tệ hơn cả khi không gắn RAG.
 
-Cú vấp này phơi bày **ba lỗ hổng cấu trúc** của mọi pipeline RAG chạy thẳng một chiều:
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Tưởng tượng em nhờ một bạn cùng lớp đi tra hộ *"Giá vé vào công viên nước năm nay là bao nhiêu?"*.
+
+- **Cách cũ (Naive RAG — vớ tờ đầu tiên là đọc luôn):** Bạn ấy chạy vào tủ giấy tờ, thấy một tờ rơi cũ từ năm 2020 có in chữ "công viên nước", chẳng thèm nhìn ngày tháng mà cầm thẳng ra đọc rồi quả quyết: *"Giá vé là 50 nghìn đồng!"* — sai bét chỉ vì bị tờ giấy cũ đánh lừa!
+- **Cách mới (Self-RAG / CRAG / Agentic RAG — biết dừng lại kiểm tra):** Một người bạn cẩn thận sẽ làm đúng 3 việc:
+  1. Tự hỏi trước: *"Câu này mình đã biết chắc chưa, hay cần đi tra?"*
+  2. Lấy tờ rơi ra soi ngày tháng: *"Ủa, tờ này từ năm 2020 rồi!"* — mạnh tay vứt tờ cũ vào sọt rác để không bị rối trí.
+  3. Mở trang web mới nhất tra bảng giá năm nay, rồi đọc lại câu trả lời một lần nữa xem có khớp từng con số với bảng giá hay không rồi mới báo cho em!
+
+</Callout>
+
+Cú vấp ở trên phơi bày **ba lỗ hổng cấu trúc** của mọi đường ống RAG chạy thẳng một chiều:
 
 1. **Truy xuất vô điều kiện:** Hệ thống vẫn gọi bộ tìm kiếm ngay cả với câu hỏi mô hình đã biết chắc hoặc câu hỏi mang tính sáng tạo, vừa cộng thêm độ trễ vừa tiêm nhiễu vào prompt.
-2. **Nhiễm độc ngữ cảnh (*Context Distraction*):** Khi các đoạn văn lấy về chỉ trùng từ khóa bề mặt nhưng lạc chủ đề hoặc lỗi thời, LLM có xu hướng ưu tiên ngữ cảnh vừa được "nhét vào tay" và sinh ảo giác đầy thuyết phục.
+2. **Nhiễm độc ngữ cảnh (*Context Distraction*):** Khi các đoạn văn lấy về chỉ trùng từ khóa bề mặt nhưng lạc chủ đề hoặc lỗi thời, LLM có xu hướng tin răm rắp vào ngữ cảnh vừa được "nhét vào tay" và sinh **ảo giác** (*hallucination* — bịa thông tin sai nhưng nói rất trôi chảy).
 3. **Mù suy luận nhiều bước (*Multi-Hop*):** Với những câu hỏi mà manh mối cho bước hai chỉ lộ ra sau khi đọc xong tài liệu của bước một, một lượt truy xuất tĩnh ban đầu không bao giờ đủ thông tin để tìm trúng đích.
 
-Để vá cả ba lỗ hổng này, kỹ thuật truy xuất hiện đại bẻ đường ống cứng thành **vòng lặp kiểm soát thích nghi**: hệ thống tự quyết định *có cần tìm hay không*, *tài liệu lấy về có đáng tin không*, *nếu sai thì viết lại truy vấn hay rẽ sang nguồn dự phòng*, và *câu trả lời có thực sự bám bằng chứng không*. Hai cột mốc mở đường cho tư duy này là **Self-RAG** và **Corrective RAG (CRAG)**, trước khi hội tụ thành **Agentic RAG** đa bước ngày nay.
+Để vá cả ba lỗ hổng này, kỹ thuật truy xuất hiện đại bẻ đường ống cứng thành **vòng lặp kiểm soát thích nghi**: hệ thống tự quyết định *có cần tìm hay không*, *tài liệu lấy về có đáng tin không*, *nếu sai thì viết lại câu tìm kiếm hay rẽ sang nguồn dự phòng*, và *câu trả lời có thực sự bám bằng chứng không*. Hai cột mốc mở đường cho tư duy này là **Self-RAG** và **Corrective RAG (CRAG)**, trước khi hội tụ thành **Agentic RAG** đa bước ngày nay.
 
 <Figure
   src={figHero}
@@ -57,11 +70,11 @@ Cú vấp này phơi bày **ba lỗ hổng cấu trúc** của mọi pipeline RA
 
 </Callout>
 
-## Self-RAG: Nhúng cơ chế tự soi gương ngay lúc giải mã
+## 2. Self-RAG: Nhúng cơ chế tự soi gương ngay lúc giải mã
 
-Thay vì chắp vá nhiều lượt gọi prompt rời rạc ở tầng ứng dụng, **Self-RAG** (*Self-Reflective Retrieval-Augmented Generation*, Asai và cộng sự, ICLR 2024, [arXiv:2310.11511](https://arxiv.org/abs/2310.11511)) huấn luyện thẳng một mô hình ngôn ngữ duy nhất biết tự sinh **token tự phản chiếu** (*reflection tokens*) xen giữa văn bản thông thường.
+Thay vì chắp vá nhiều lượt gọi prompt rời rạc ở tầng ứng dụng, **Self-RAG** (*Self-Reflective Retrieval-Augmented Generation*, Asai và cộng sự, ICLR 2024, [arXiv:2310.11511](https://arxiv.org/abs/2310.11511)) huấn luyện thẳng một mô hình ngôn ngữ duy nhất biết tự sinh ra **token tự phản chiếu** (*reflection tokens* — những "con dấu tự chấm điểm" đặc biệt) xen ngay giữa văn bản thông thường.
 
-Nhóm tác giả dùng một mô hình phê bình (*critic*) để gán nhãn dữ liệu huấn luyện với bốn tín hiệu rời rạc, giúp LLM học đồng thời hai kỹ năng — vừa viết câu trả lời, vừa tự chấm điểm từng câu mình sắp viết:
+Nhóm tác giả dùng một **mô hình phê bình** (*critic model* — "giám khảo" chấm bài hộ lúc chuẩn bị dữ liệu) để gán nhãn dữ liệu huấn luyện với bốn tín hiệu rời rạc, giúp LLM học đồng thời hai kỹ năng — vừa viết câu trả lời, vừa tự chấm điểm từng câu mình sắp viết:
 
 - **`[Retrieve]`** (`Yes`, `No`, `Continue`): Quyết định ngay tại từng phân đoạn xem có thực sự cần gọi bộ tìm kiếm hay không.
 - **`[IsRel]`**: Kiểm tra từng đoạn văn bản $d$ lấy về có liên quan trực tiếp tới câu hỏi $x$ hay không.
@@ -74,11 +87,38 @@ Self-RAG giống như một nhà báo viết nháp bằng tay phải nhưng tay 
 
 </Callout>
 
-Điểm đắt giá nhất của Self-RAG là cơ chế **tìm kiếm chùm có dẫn hướng phê bình** (*critique-guided segment-level beam search*). Với $K$ đoạn tài liệu ứng viên, mô hình giải mã song song nhiều nhánh và chọn nhánh có tổng điểm ngôn ngữ cộng điểm phản chiếu cao nhất.
+Điểm đắt giá nhất của Self-RAG là cơ chế **tìm kiếm chùm có dẫn hướng phê bình** (*critique-guided segment-level beam search* — giữ song song nhiều nhánh câu trả lời nháp ứng với $K$ đoạn tài liệu ứng viên, rồi chấm tổng điểm để giữ nhánh tốt nhất). Hãy tự tay bấm máy tính chấm điểm 2 nhánh câu trả lời mẫu để thấy quyền năng của trọng số $w_g$!
+
+<ToyExample
+  title="Tự tay chấm điểm 2 nhánh Beam Search trong Self-RAG"
+  subtitle="Xem chỉ cần vặn 1 con số trọng số bám bằng chứng (w_IsSup) là đuổi thẳng câu bịa nghe mượt ra khỏi đáp án"
+>
+
+Giả sử người dùng hỏi liều dùng một loại thuốc. Self-RAG chạy song song 2 nhánh ứng viên trên thang điểm `[0..1]`:
+
+| Chỉ số chấm điểm | Nhánh A (Viết siêu mượt nhưng tự bịa số) | Nhánh B (Viết mộc hơn nhưng bám 100% nguồn) |
+| --- | --- | --- |
+| Độ trôi chảy ngôn ngữ $P(y_t \mid x, y_{\lt t}, d)$ | **0,90** | **0,70** |
+| Tài liệu liên quan $s(\text{IsRel})$ | 0,80 | 0,80 |
+| Bằng chứng chống lưng $s(\text{IsSup})$ | **0,10** *(không căn cứ!)* | **0,95** *(bám sát tài liệu!)* |
+| Độ hữu ích $s(\text{IsUse})$ | 0,70 | 0,70 |
+
+**Tình huống 1 — Đặt trọng số kiểm định nhẹ ($w_{\text{IsRel}} = 0{,}2,\; w_{\text{IsSup}} = 0{,}2,\; w_{\text{IsUse}} = 0{,}2$):**
+- Tổng điểm **Nhánh A**: $0{,}90 + 0{,}2(0{,}80) + 0{,}2(0{,}10) + 0{,}2(0{,}70) = 0{,}90 + 0{,}16 + 0{,}02 + 0{,}14 = \mathbf{1{,}22}$.
+- Tổng điểm **Nhánh B**: $0{,}70 + 0{,}2(0{,}80) + 0{,}2(0{,}95) + 0{,}2(0{,}70) = 0{,}70 + 0{,}16 + 0{,}19 + 0{,}14 = \mathbf{1{,}19}$.
+- *Hậu quả:* Vì quá nể độ mượt (`0,90`), Nhánh A tự bịa vẫn thắng (`1,22 > 1,19`)!
+
+**Tình huống 2 — Ứng dụng y khoa: vặn mạnh $w_{\text{IsSup}} = \mathbf{1{,}0}$ ngay lúc suy luận (không cần huấn luyện lại!):**
+- Tổng điểm **Nhánh A**: $0{,}90 + 0{,}2(0{,}80) + 1{,}0(0{,}10) + 0{,}2(0{,}70) = 0{,}90 + 0{,}16 + 0{,}10 + 0{,}14 = \mathbf{1{,}30}$.
+- Tổng điểm **Nhánh B**: $0{,}70 + 0{,}2(0{,}80) + 1{,}0(0{,}95) + 0{,}2(0{,}70) = 0{,}70 + 0{,}16 + 0{,}95 + 0{,}14 = \mathbf{1{,}95}$!
+- *Kết quả:* Nhánh B thắng áp đảo (`1,95 > 1,30`) — câu bịa bị loại ngay trong tích tắc!
+
+</ToyExample>
 
 <MathFold
-  title="Mở công thức xếp hạng nhánh Beam Search của Self-RAG"
-  hint="Nhấn để xem hàm mục tiêu cân bằng độ trôi chảy ngôn ngữ và trọng số kiểm định"
+  open
+  title="Công thức xếp hạng nhánh Beam Search của Self-RAG & Từ điển ký hiệu"
+  hint="Đối chiếu hàm mục tiêu chuẩn xác với ví dụ 2 nhánh y khoa vừa bấm tính ở trên"
 >
 
 Tại mỗi phân đoạn sinh $y_t$ gắn với đoạn tài liệu ứng viên $d$, Self-RAG chấm điểm bằng hàm mục tiêu tổng hợp:
@@ -87,25 +127,30 @@ $$
 S(y_t, d) = P(y_t \mid x, y_{\lt t}, d) + \sum_{g \in \{\text{IsRel}, \text{IsSup}, \text{IsUse}\}} w_g \, s_t(g)
 $$
 
-Sức mạnh nằm ở bộ trọng số $w_g$ có thể vặn trực tiếp tại thời điểm suy luận mà **không cần huấn luyện lại mô hình**. Trong y khoa hay pháp lý, chỉ cần kéo mạnh $w_{\text{IsSup}}$, hệ thống sẽ lập tức loại bỏ những câu viết nghe rất mượt ($P_{\text{LM}}$ cao) nhưng tự bịa thêm con số không có trong nguồn.
+**Đọc từng ký hiệu ra tiếng người:**
+- $x$: câu hỏi ban đầu của người dùng; $y_{\lt t}$: các câu trả lời đã viết ở những bước trước; $y_t$: đoạn câu mới đang cân nhắc viết tiếp; $d$: đoạn tài liệu ứng viên đi kèm.
+- $P(y_t \mid x, y_{\lt t}, d)$: xác suất ngôn ngữ — đo xem câu $y_t$ nghe tự nhiên, trôi chảy tới mức nào.
+- $g \in \{\text{IsRel}, \text{IsSup}, \text{IsUse}\}$: duyệt lần lượt qua ba con dấu tự phản chiếu (có liên quan không, có bằng chứng chống lưng không, có hữu ích không).
+- $s_t(g)$: điểm số chuẩn hóa mà mô hình tự chấm cho tiêu chí $g$ (tính từ xác suất sinh ra token phản chiếu tương ứng).
+- $w_g$: **núm vặn trọng số** do kỹ sư tùy chỉnh ngay lúc suy luận mà **không cần huấn luyện lại mô hình** — như ta vừa thử vặn $w_{\text{IsSup}}$ từ `0,2` lên `1,0` để đẩy điểm Nhánh B vọt từ `1,19` lên `1,95`!
 
 </MathFold>
 
 Trên các bộ kiểm thử chuẩn như **PopQA, TriviaQA, PubHealth và FactScore**, Self-RAG cỡ **7B và 13B** cải thiện rõ rệt cả độ chính xác sự kiện lẫn độ chuẩn xác trích dẫn so với RAG truyền thống.
 
-Tuy nhiên, cái giá vận hành không hề nhẹ. Bạn buộc phải tinh chỉnh và tự host trọng số mô hình riêng có bộ từ vựng reflection token, đồng thời chấm điểm song song nhiều nhánh beam làm nhân chi phí suy luận theo số đoạn ứng viên. Đó là lý do các đội ngũ dùng LLM thương mại qua API thường nghiêng sang kiến trúc tách rời của CRAG.
+Tuy nhiên, cái giá vận hành không hề nhẹ. Bạn buộc phải tinh chỉnh và tự vận hành (*self-host*) trọng số mô hình riêng có bộ từ vựng reflection token, đồng thời chấm điểm song song nhiều nhánh beam làm nhân chi phí suy luận theo số đoạn ứng viên. Đó là lý do các đội ngũ dùng LLM thương mại qua API thường nghiêng sang kiến trúc tách rời của CRAG.
 
-## Corrective RAG (CRAG): Trạm kiểm soát gọn nhẹ cắm-và-chạy
+## 3. Corrective RAG (CRAG): Trạm kiểm soát gọn nhẹ cắm-và-chạy
 
-**CRAG** (Yan và cộng sự, [arXiv:2401.15884](https://arxiv.org/abs/2401.15884)) chọn phong cách kỹ thuật hệ thống thực dụng: giữ nguyên LLM sinh ở phía sau và đặt một **bộ đánh giá truy xuất nhỏ gọn** (*retrieval evaluator* — trong bài báo gốc là **T5-large** tinh chỉnh, chạy chỉ khoảng **100–150 ms** trên GPU) đứng gác ngay sau bước tìm kiếm.
+**CRAG** (Yan và cộng sự, [arXiv:2401.15884](https://arxiv.org/abs/2401.15884)) chọn phong cách kỹ thuật hệ thống thực dụng: giữ nguyên LLM sinh ở phía sau và đặt một **bộ đánh giá truy xuất nhỏ gọn** (*retrieval evaluator* — trong bài báo gốc là mô hình mã hóa **T5-large** tinh chỉnh, chạy chỉ khoảng **100–150 ms** trên GPU) đứng gác ngay sau bước tìm kiếm.
 
-Dựa vào điểm tin cậy so với hai ngưỡng trên và dưới, CRAG rẽ dòng dữ liệu thành ba nhánh phục hồi rạch ròi:
+Dựa vào điểm tin cậy so với hai ngưỡng trên và dưới (ví dụ ngưỡng dưới `0,3` và ngưỡng trên `0,7`), CRAG rẽ dòng dữ liệu thành ba nhánh phục hồi rạch ròi:
 
-1. **Correct (Tin cậy cao):** Tài liệu nội bộ đúng trọng tâm, nhưng vẫn thường lẫn nhiều câu phụ gây loãng chú ý. CRAG chạy thuật toán **decompose-then-recompose** — bóc đoạn văn thành các lát kiến thức mịn (*knowledge strips*), chấm điểm lại từng lát, vứt bỏ lát nhiễu và ghép phần tinh chất thành ngữ cảnh siêu gọn.
-2. **Incorrect (Tin cậy thấp):** Kho nội bộ không có đáp án hoặc bộ tìm kiếm đã lạc đề. CRAG **xóa sạch** tập tài liệu nội bộ để tránh đầu độc ngữ cảnh, viết lại câu hỏi thành từ khóa gọn gàng và kích hoạt **tìm kiếm web dự phòng** (*web search fallback*).
-3. **Ambiguous (Mơ hồ):** Tài liệu nội bộ chỉ đúng một nửa. Hệ thống ghép các lát kiến thức nội bộ đáng tin với kết quả từ tìm kiếm bổ trợ trước khi đưa vào LLM tổng hợp.
+1. **Correct (Tin cậy cao — vượt ngưỡng trên):** Tài liệu nội bộ đúng trọng tâm, nhưng vẫn thường lẫn nhiều câu phụ gây loãng chú ý. CRAG chạy thuật toán **decompose-then-recompose** (*tách nhỏ rồi ghép lại*) — bóc đoạn văn thành từng **lát kiến thức** mịn (*knowledge strips*), chấm điểm lại từng lát, vứt bỏ lát nhiễu và ghép phần tinh chất thành ngữ cảnh siêu gọn.
+2. **Incorrect (Tin cậy thấp — dưới ngưỡng dưới):** Kho nội bộ không có đáp án hoặc bộ tìm kiếm đã lạc đề. CRAG **xóa sạch** tập tài liệu nội bộ để tránh đầu độc ngữ cảnh, viết lại câu hỏi thành từ khóa gọn gàng và kích hoạt **tìm kiếm web dự phòng** (*web search fallback*).
+3. **Ambiguous (Mơ hồ — nằm giữa hai ngưỡng):** Tài liệu nội bộ chỉ đúng một nửa. Hệ thống ghép các lát kiến thức nội bộ đáng tin với kết quả từ tìm kiếm bổ trợ trước khi đưa vào LLM tổng hợp.
 
-Lợi thế lớn nhất của CRAG ở môi trường doanh nghiệp là tính **cắm-và-chạy** (*plug-and-play*): một encoder nhẹ bảo vệ được mọi LLM đóng phía sau mà không động tới trọng số mô hình lớn, đồng thời tiết kiệm đáng kể token đầu vào nhờ bước lọc lát kiến thức.
+Lợi thế lớn nhất của CRAG ở môi trường doanh nghiệp là tính **cắm-và-chạy** (*plug-and-play*): một mô hình đánh giá nhỏ gọn bảo vệ được mọi LLM đóng phía sau mà không đụng tới trọng số mô hình lớn, đồng thời tiết kiệm đáng kể token đầu vào nhờ bước lọc lát kiến thức.
 
 <CompareGrid
   leftBadge="Hướng 1 · Tinh chỉnh nội tại"
@@ -127,25 +172,25 @@ Lợi thế lớn nhất của CRAG ở môi trường doanh nghiệp là tính 
   verdict="Nếu bạn tự host LLM mở cho ngành yêu cầu trích dẫn từng câu (y tế, pháp chế), hãy cân nhắc <strong>Self-RAG</strong>; nếu đang dùng LLM qua API và kho tri thức hay nhiễu, <strong>CRAG</strong> là bước nâng cấp nhẹ gánh nhất."
 />
 
-## Vòng lặp Agentic RAG đa bước và rào chắn chống "chạy điên"
+## 4. Vòng lặp Agentic RAG đa bước và rào chắn chống "chạy điên"
 
-Khi câu hỏi thực tế vượt xa một lần tìm văn bản — ví dụ cần tra bảng giá sản phẩm từ **SQL**, đọc điều khoản ngoại lệ trong **kho PDF** rồi gọi **API tỷ giá** thời gian thực — hệ thống tiến hóa thành **Agentic RAG**.
+Khi câu hỏi thực tế vượt xa một lần tìm văn bản — ví dụ cần tra bảng giá sản phẩm từ cơ sở dữ liệu **SQL**, đọc điều khoản ngoại lệ trong **kho PDF** rồi gọi **API tỷ giá** thời gian thực — hệ thống tiến hóa thành **Agentic RAG**.
 
-Lúc này, truy xuất không còn là bước tiền xử lý cứng mà trở thành một **bộ công cụ** (*retrieval tools*) nằm trong máy trạng thái có vòng lặp: phân rã câu hỏi (*Query Decomposition*) → định tuyến công cụ → chấm điểm bằng chứng → viết lại truy vấn cho bước kế tiếp → kiểm chứng tính có căn cứ (*Groundedness Verification*) trước khi phát ngôn.
+Lúc này, truy xuất không còn là bước tiền xử lý cứng mà trở thành một **bộ công cụ** (*retrieval tools*) nằm trong máy trạng thái có vòng lặp: **phân rã câu hỏi** (*Query Decomposition*) → **định tuyến công cụ** → **chấm điểm bằng chứng** → **viết lại truy vấn** cho bước kế tiếp → **kiểm chứng tính có căn cứ** (*Groundedness Verification* — rà lại từng câu trả lời xem có khớp chứng cứ không) trước khi phát ngôn.
 
-Nghe rất đẹp trên sơ đồ kiến trúc, nhưng đưa Agentic RAG lên production mà thiếu rào chắn là công thức nhanh nhất dẫn tới sự cố lúc nửa đêm.
+Nghe rất đẹp trên sơ đồ kiến trúc, nhưng đưa Agentic RAG lên vận hành thực tế mà thiếu rào chắn là công thức nhanh nhất dẫn tới sự cố lúc nửa đêm.
 
 <Callout type="warstory" title="Chuyện thực chiến · Vòng lặp 14 giây đi tìm điều khoản không tồn tại">
 
-Một đội sản phẩm dựng Agentic RAG cho trợ lý hợp đồng nhưng quên khóa trần số vòng lặp. Khi người dùng hỏi về một chính sách hoàn tiền thực sự **không hề tồn tại** trong kho văn bản, bộ chấm điểm liên tục trả về *Incorrect*, agent miệt mài viết lại truy vấn 6 vòng liền — mỗi vòng lại cõng thêm toàn bộ lịch sử hội thoại và đoạn văn thử-sai trước đó.
+Một đội sản phẩm dựng Agentic RAG cho trợ lý hợp đồng nhưng quên khóa trần số vòng lặp. Khi người dùng hỏi về một chính sách hoàn tiền thực sự **không hề tồn tại** trong kho văn bản, bộ chấm điểm liên tục trả về *Incorrect*, agent miệt mài viết lại truy vấn **6 vòng liền** — mỗi vòng lại cõng thêm toàn bộ lịch sử hội thoại và đoạn văn thử-sai trước đó.
 
-Kết quả: một câu hỏi tưởng chừng đơn giản tốn **gấp 5 lần ngân sách token**, kéo độ trễ đuôi (p95) vọt lên hơn 10 giây, và cuối cùng mô hình vẫn tự bịa ra một câu trả lời "cho có".
+Kết quả: một câu hỏi tưởng chừng đơn giản tốn **gấp 5 lần ngân sách token**, kéo **độ trễ đuôi p95** (mốc thời gian chậm nhất của 95% yêu cầu) vọt lên hơn **10 giây**, và cuối cùng mô hình vẫn tự bịa ra một câu trả lời "cho có".
 
 </Callout>
 
 Vì vậy, mọi pipeline Agentic RAG đưa vào vận hành đều phải đặt **ba rào chắn cứng** ngay ở tầng điều phối:
 
-- **Khóa trần `max_hops` ở 2 hoặc 3:** Như chương 3 của mô phỏng phía trên chỉ ra, lợi ích recall biên bão hòa rất nhanh sau hop 3, trong khi độ trễ p95 và chi phí tăng tuyến tính theo từng lượt gọi nối tiếp.
+- **Khóa trần `max_hops` ở 2 hoặc 3:** Như chương 3 của mô phỏng phía trên chỉ ra, lợi ích tìm thêm thông tin (*recall* biên) bão hòa rất nhanh sau hop 3, trong khi độ trễ p95 và chi phí tăng tuyến tính theo từng lượt gọi nối tiếp.
 - **Phát hiện lặp truy vấn (*Cycle Detection*):** Ngắt vòng ngay nếu agent viết lại câu truy vấn gần giống hệt một lượt đã chạy trước đó.
 - **Suy giảm an toàn (*Graceful Degradation*):** Khi hết ngân sách mà chưa có bằng chứng đạt ngưỡng, trả lời thẳng rằng kho dữ liệu không có thông tin thay vì ép LLM đoán mò.
 
@@ -199,7 +244,7 @@ Vì vậy, mọi pipeline Agentic RAG đưa vào vận hành đều phải đặ
   ]}
 />
 
-## Khi nào Single-Shot Hybrid BM25 + Rerank đánh bại Agentic RAG?
+## 5. Khi nào Single-Shot Hybrid BM25 + Rerank đánh bại Agentic RAG?
 
 Sai lầm kiến trúc phổ biến nhất năm qua là thay sạch mọi đường ống tìm kiếm bằng Agentic RAG ngay cả với những bài toán tra cứu đơn giản. Hãy thử chuyển kịch bản ở **chương 4** của phòng thí nghiệm phía trên sang **FAQ / Docs nội bộ (SLA dưới 1,5 giây)** để nhìn thẳng vào bảng đánh đổi:
 
@@ -210,7 +255,37 @@ Sai lầm kiến trúc phổ biến nhất năm qua là thay sạch mọi đư�
 | **Self-RAG (Reflection Beam)** | ~3,2–4,5 s | 2,5–3,5× | Rất cao về độ bám bằng chứng trên từng mệnh đề | Hệ thống tự host LLM mở, ưu tiên trích dẫn chuẩn xác cao |
 | **Full Agentic Multi-Hop Loop** | ~4,5–8,0+ s | 4,0–6,0× | Cao nhất với suy luận xuyên nguồn nhiều bước | Trợ lý nghiên cứu, phân tích pháp lý/tài chính chấp nhận độ trễ cao |
 
-Một đường ống **Hybrid BM25 + Dense Vector chạy song song (~45 ms) + Reciprocal Rank Fusion + Cross-Encoder Reranker (~120 ms) + 1 lượt gọi LLM (~800 ms)** khép lại trọn vẹn trong khoảng **1 giây p95**. Chi phí dễ đoán và việc viết bộ kiểm thử hồi quy (*regression test*) nhẹ hơn gấp nhiều lần so với một máy trạng thái đa vòng lặp.
+Một đường ống **Hybrid BM25 + Dense Vector chạy song song (~45 ms) + Reciprocal Rank Fusion** (công thức trộn thứ hạng giữa tìm từ khóa BM25 và tìm ngữ nghĩa Dense) **+ Cross-Encoder Reranker (~120 ms) + 1 lượt gọi LLM (~800 ms)** cộng tổng lại chỉ mất $45 + 120 + 800 = \mathbf{965\text{ ms}}$ — khép lại trọn vẹn trong khoảng **1 giây p95**! Chi phí dễ đoán và việc viết bộ kiểm thử hồi quy (*regression test* — bài kiểm tra tự động đảm bảo sửa chỗ này không làm hỏng chỗ cũ) nhẹ hơn gấp nhiều lần so với một máy trạng thái đa vòng lặp.
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Định tuyến hai tầng giống quầy phân loại ở bệnh viện">
+
+Tưởng tượng một bệnh viện sáng nay đón **100 bệnh nhân**: có **80 người** chỉ bị cảm cúm nhẹ, còn **20 người** có triệu chứng lạ cần chụp chiếu nhiều khoa.
+
+Nếu bắt **tất cả 100 người** đều phải đi vòng qua 5 phòng xét nghiệm và họp hội đồng 6 bác sĩ (giống nhồi 100% câu hỏi vào Full Agentic Loop), hành lang sẽ tắc cứng, ai cũng phải chờ cả buổi và hóa đơn tăng vọt gấp 5 lần!
+
+Thay vào đó, bệnh viện đặt **một quầy phân loại ngay cửa ra vào (định tuyến hai tầng)**: 80 ca cảm nhẹ đi thẳng sang phòng khám nhanh xong trong vài phút (**Single-Shot ~1 giây**); chỉ 20 ca khó mới đi vào tuyến hội chẩn nhiều vòng (**CRAG / Agentic Loop**). Vừa nhanh gọn cho đại đa số, vừa chăm sóc kỹ nhất cho ca khó!
+
+</Callout>
+
+<ToyExample
+  title="Bấm máy tính cho 100 câu hỏi: Ép chạy Full Agentic vs Định tuyến hai tầng 80/20"
+  subtitle="Kiểm chứng mức tiết kiệm 64% hóa đơn token và giữ 80% câu hỏi dưới ngưỡng SLA 1,5 giây"
+>
+
+Giả sử có **100 câu hỏi** (gồm **80 câu tra cứu đơn giản** và **20 câu đa bước phức tạp**):
+- **Luồng nhanh (Single-Shot Hybrid):** tốn `1,0` đơn vị token, thời gian `1,0 giây`.
+- **Luồng sâu (Full Agentic Loop):** tốn `5,0` đơn vị token (mức giữa dải 4–6×), thời gian `6,0 giây`.
+
+**Phương án A — Đưa cả 100 câu vào Full Agentic Loop:**
+- Tổng chi phí token: $100 \times 5{,}0 = \mathbf{500}$ đơn vị.
+- Độ trễ trung bình: **6,0 giây** — cả 80 câu đơn giản cũng chờ 6 giây, **vỡ SLA 1,5 giây ngay lập tức!**
+
+**Phương án B — Định tuyến hai tầng (bộ phân loại mất 0,05 giây; 80 câu đi luồng nhanh + 20 câu đi luồng sâu):**
+- Tổng chi phí token: $80 \times 1{,}0 + 20 \times 5{,}0 = 80 + 100 = \mathbf{180}$ đơn vị!
+- Mức tiết kiệm hóa đơn: $\dfrac{500 - 180}{500} = \dfrac{320}{500} = \mathbf{64\%}$!
+- Độ trễ trung bình: $\dfrac{80 \times 1{,}0 + 20 \times 6{,}0}{100} + 0{,}05 = \dfrac{200}{100} + 0{,}05 = \mathbf{2{,}05\text{ giây}}$ — và trọn vẹn **80 câu đơn giản** trả kết quả chỉ trong **~1,05 giây**!
+
+</ToyExample>
 
 Bởi vậy, thiết kế chín chắn nhất ở quy mô lớn luôn là **định tuyến hai tầng** (*tiered routing*): đặt một bộ phân loại nhanh đưa **75–85%** câu hỏi đơn giản chạy thẳng qua Single-Shot Hybrid + Rerank, và chỉ mở cổng vòng lặp CRAG hoặc Agentic Multi-Hop cho **15–25%** câu hỏi đa bước hoặc có điểm tin cậy truy xuất thấp.
 
