@@ -17,6 +17,7 @@ import MathFold from '../../../../components/MathFold.astro';
 import MetricStrip from '../../../../components/MetricStrip.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 import StoryHook from '../../../../components/StoryHook.astro';
+import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/lora-qlora-bypass.jpg';
 
 <StoryHook
@@ -32,17 +33,34 @@ import figHero from '../../../../assets/figures/editorial/lora-qlora-bypass.jpg'
 
 ## 1. Bức tường 100 GB VRAM: Vì sao Full Fine-Tuning làm cháy túi kỹ sư?
 
-Giả sử sếp giao cho bạn dạy một mô hình LLM mã nguồn mở (như Qwen2.5 hay Llama-3) làm một tác vụ chuyên biệt của công ty: phân loại cảm xúc khách hàng, viết câu truy vấn SQL đúng schema nội bộ, hoặc tóm tắt bệnh án y tế.
+Giả sử sếp giao cho bạn dạy một mô hình ngôn ngữ lớn (LLM) mã nguồn mở — như Qwen2.5 hay Llama-3 — làm một công việc riêng của công ty: đọc bình luận khách hàng để phân loại khen/chê, viết câu lệnh truy vấn cơ sở dữ liệu SQL theo bảng nội bộ, hoặc tóm tắt hồ sơ bệnh án.
 
-Cách phản xạ đầu tiên là **Full Fine-Tuning**: mở khóa toàn bộ hàng tỷ tham số để bộ tối ưu AdamW cập nhật từ đầu tới cuối. Nhưng vừa bấm chạy, màn hình lập tức đỏ rực lỗi OOM.
+Cách phản xạ đầu tiên của hầu hết mọi người là **Full Fine-Tuning** (tinh chỉnh toàn bộ): mở khóa tất cả hàng tỷ **tham số** (những con số trọng số nằm bên trong bộ não mạng nơ-ron) để bộ tối ưu **AdamW** (thuật toán giúp mô hình sửa dần từng con số sao cho trả lời ngày càng ít sai) cập nhật lại từ đầu đến cuối. Thế nhưng vừa bấm nút chạy, màn hình lập tức đỏ rực lỗi **OOM** (*Out of Memory* — tràn sạch bộ nhớ thẻ đồ họa).
 
-Thủ phạm nằm ở chi phí bộ nhớ của AdamW: ngoài bản thân trọng số, GPU phải lưu thêm gradient cùng hai bộ trạng thái momentum (`m` và `v`) ở FP32. Chỉ riêng một mô hình **7B tham số** đã ngốn **hơn 100 GB VRAM** khi Full Fine-Tuning — vượt xa mọi chiếc GPU đơn 24 GB hay 80 GB! Chưa kể nếu công ty có 20 khách hàng doanh nghiệp khác nhau, bạn phải gánh **20 bản sao nặng 14 GB** trên ổ cứng lẫn trong hệ thống serving.
+Tại sao một mô hình có **7 tỷ tham số (7B)** chỉ nặng khoảng 14 GB khi lưu trên đĩa cứng, nhưng lúc đem đi Full Fine-Tuning lại ngốn **hơn 100 GB VRAM** (bộ nhớ siêu tốc của GPU)? Thủ phạm nằm ở bốn "chiếc ba lô" mà AdamW bắt GPU phải cõng cùng lúc cho mỗi một tham số:
+
+- Bản thân **trọng số** (giá trị hiện tại của từng núm vặn trong mô hình).
+- **Gradient** (hướng và độ mạnh cần vặn lại từng núm để giảm lỗi sai).
+- Hai cuốn sổ ghi chép động lượng (**momentum `m` và `v`**) ở độ chính xác cao **FP32** (số thực 32-bit) để AdamW nhớ xem mấy bước trước núm vặn đó vừa xoay theo chiều nào và rung lắc mạnh tới đâu.
+
+Chưa hết! Nếu công ty bạn có **20 khách hàng doanh nghiệp** khác nhau, mỗi khách cần một phiên bản AI riêng, Full Fine-Tuning sẽ ép bạn lưu trữ và vận hành tới **20 bản sao nặng 14 GB** độc lập. Vừa tốn ổ cứng, vừa tốn tiền thuê máy chủ GPU khổng lồ!
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy tưởng tượng nhà em có một **cuốn từ điển Bách khoa dày 1.000 trang**, trong đó đã có sẵn gần hết mọi kiến thức tiếng Việt, tiếng Anh và cách nói chuyện lễ phép. Hôm nay em mở một quán trà sữa và muốn cuốn sách biết thêm đúng **50 món tủ** của quán mình (như "trân châu đường đen ít đá", "ô long kem cheese").
+
+- **Cách cũ (tinh chỉnh toàn bộ):** Em đem đi cạo sửa rồi **in lại nguyên cả cuốn sách 1.000 trang**! Vừa tốn cả núi giấy mực, tốn cả phòng chứa sách, mà lỡ tay sửa ẩu còn làm mờ mất mấy trang ngữ pháp cũ vốn đang viết rất chuẩn. Nếu có 20 quán trà sữa, em phải in 20 cuốn dày cộp khác nhau!
+- **Cách mới (nhánh rẽ siêu mỏng LoRA):** Em **bọc ni-lông khóa chặt cuốn sách gốc 1.000 trang**, không động một nét bút nào vào nó. Thay vào đó, em chỉ kẹp thêm đúng **một tờ giấy nhớ mỏng tang** ghi 50 món mới ở lề sách. Quán nào thì rút tờ giấy nhớ của quán đó ra kẹp vào — gọn nhẹ, không bao giờ làm hỏng cuốn sách gốc!
+
+</Callout>
+
+Trong thế giới học máy, ý tưởng "giữ nguyên sách gốc, chỉ học tờ giấy nhớ siêu mỏng" này mang tên **PEFT** (*Parameter-Efficient Fine-Tuning* — tinh chỉnh tiết kiệm tham số), và ngôi sao nổi tiếng nhất của nó là **LoRA** (*Low-Rank Adaptation* — thích nghi hạng thấp).
 
 <Callout type="analogy" title="Đừng in lại cả cuốn từ điển 1.000 trang chỉ để thêm 50 từ mới">
 
-Một LLM đã được pre-train trên hàng nghìn tỷ token vốn đã nắm gần hết ngữ pháp tiếng Anh, tiếng Việt và tư duy logic cơ bản. Phần kiến thức chuyên ngành bạn muốn dạy thêm thực chất chỉ chiếm một không gian con hạng rất thấp (**low-rank**).
+Một LLM đã được huấn luyện trước (*pre-train*) trên hàng nghìn tỷ từ vốn đã nắm gần hết ngữ pháp tiếng Anh, tiếng Việt và tư duy logic cơ bản. Phần kiến thức chuyên ngành bạn muốn dạy thêm thực chất chỉ nằm gọn trong một không gian nhỏ có số chiều hữu ích rất thấp — gọi là **low-rank** (hạng thấp).
 
-Thay vì đục sửa cả cuốn sách gốc đồ sộ, **LoRA (Low-Rank Adaptation)** đóng băng nguyên vẹn nó và kẹp song song một **tờ giấy ghi chú siêu mỏng** — chỉ học đúng phần chênh lệch cần bổ sung!
+Thay vì đục sửa cả cuốn sách gốc đồ sộ, **LoRA** đóng băng nguyên vẹn nó và kẹp song song một **tờ giấy ghi chú siêu mỏng** — chỉ học đúng phần chênh lệch cần bổ sung!
 
 </Callout>
 
@@ -52,7 +70,7 @@ Thay vì đục sửa cả cuốn sách gốc đồ sộ, **LoRA (Low-Rank Adapt
   leftItems={[
     'AdamW lưu đủ trọng số, gradient và trạng thái FP32: mô hình 7B ngốn <strong>hơn 100 GB VRAM</strong>.',
     'Phục vụ 20 khách hàng đòi hỏi lưu trữ và nạp riêng <strong>20 bản sao 14 GB</strong>.',
-    'Cập nhật toàn cục dễ gây <em>catastrophic forgetting</em> làm quên kiến thức nền.',
+    'Cập nhật toàn cục dễ gây <em>catastrophic forgetting</em> (quên thảm khốc) làm mất kiến thức nền.',
   ]}
   rightBadge="Cách mới · LoRA & QLoRA"
   rightTitle="Đóng băng W₀, học nhánh rẽ hạng thấp BA"
@@ -64,15 +82,85 @@ Thay vì đục sửa cả cuốn sách gốc đồ sộ, **LoRA (Low-Rank Adapt
   verdict="LoRA chuyển bài toán từ 'tái thiết toàn bộ mạng nơ-ron' thành 'học một bản vá hạng thấp gọn nhẹ' mà chất lượng tiệm cận Full Fine-Tuning."
 />
 
-## 2. Cơ chế nhánh rẽ Low-Rank: Giải mã nút thắt cổ chai ở Hình 01
+## 2. Cơ chế nhánh rẽ Low-Rank: Cầm giấy bút tính thử và giải mã Hình 01
 
-Thay vì sửa trực tiếp ma trận trọng số gốc $W_0 \in \mathbb{R}^{d \times k}$, LoRA **đóng băng hoàn toàn $W_0$** và mở một nhánh rẽ song song đi qua hai ma trận siêu mỏng $A \in \mathbb{R}^{r \times k}$ và $B \in \mathbb{R}^{d \times r}$ với hạng $r \ll \min(d, k)$:
+Nhưng "tờ giấy nhớ siêu mỏng" đó thực sự hoạt động bằng phép toán nào? Để hiểu gọn 100% mà không chút mơ hồ, hãy hình dung một lớp bên trong mạng nơ-ron đơn giản chỉ là một **bảng số hình chữ nhật** (gọi là **ma trận trọng số** $W_0$). Khi một tin nhắn đầu vào (dưới dạng một danh sách số gọi là **vector** $x$) đi vào, mô hình nhân bảng $W_0$ với $x$ để tạo ra câu trả lời trung gian.
+
+Nếu bảng $W_0$ có kích thước $1.000 \times 1.000$, nó chứa tới **$1.000.000$ con số**. Thay vì sửa cả một triệu con số đó, LoRA **khóa chặt bảng gốc $W_0$** và xây một **nhánh rẽ hình đồng hồ cát** gồm hai thanh bảng siêu mỏng:
+
+- Thanh thứ nhất $A$: **ép** $1.000$ con số đầu vào xuống chỉ còn một "cổ chai" siêu nhỏ gồm $r$ con số (gọi là **hạng — rank $r$**, ví dụ $r = 2$ hoặc $r = 8$).
+- Thanh thứ hai $B$: **mở rộng** $r$ con số đó ngược trở lại thành $1.000$ con số đầu ra, rồi cộng dồn vào kết quả của nhánh chính $W_0$.
+
+Trước khi mở công thức tổng quát $d \times k$, hãy cầm giấy bút tự tay tính một ví dụ tí hon chỉ dùng bảng $2 \times 2$!
+
+<ToyExample
+  title="Tự tay tính LoRA trên bảng trọng số 2×2 — và kiểm chứng phép cộng gộp 0 ms"
+  subtitle="Xem tận mắt vì sao bước 0 không làm hỏng kiến thức gốc, và sau khi gộp xong kết quả hai cách tính khớp nhau tới từng đơn vị"
+>
+
+Giả sử lớp gốc của mô hình là một bảng trọng số nhỏ $2 \times 2$ bị **đóng băng hoàn toàn**:
 
 $$
-W' = W_0 + \frac{\alpha}{r}\, B A .
+W_0 = \begin{pmatrix} 3 & 1 \\ 0 & 2 \end{pmatrix}
 $$
 
-Hãy lần theo dòng dữ liệu trong sơ đồ dưới đây để thấy vẻ đẹp cơ học của cả LoRA lẫn QLoRA trong đúng một ánh nhìn:
+Ta chọn cổ chai nhỏ nhất là hạng **$r = 1$** và hệ số khuếch đại **$\alpha = 2$** (nên tỷ số phóng đại $\dfrac{\alpha}{r} = \dfrac{2}{1} = 2$).
+
+**1. Ở bước 0 (vừa mới bắt đầu học):**
+
+Ta đặt thanh ép $A$ là số ngẫu nhiên nhỏ $A = \begin{pmatrix} 1 & 2 \end{pmatrix}$, còn thanh mở rộng $B$ đặt **toàn số 0**: $B = \begin{pmatrix} 0 \\ 0 \end{pmatrix}$.
+
+Khi nhân $B$ với $A$:
+
+- Hàng 1: $0 \times 1 = 0$ và $0 \times 2 = 0$.
+- Hàng 2: $0 \times 1 = 0$ và $0 \times 2 = 0$.
+
+Kết quả $B A = \begin{pmatrix} 0 & 0 \\ 0 & 0 \end{pmatrix}$! Nhánh rẽ đóng góp đúng bằng **0**, nên mô hình giữ nguyên 100% trí khôn gốc $W_0$, không hề bị nhiễu loạn ở bước đầu tiên.
+
+**2. Sau khi huấn luyện xong:**
+
+Giả sử nhánh rẽ học được $A = \begin{pmatrix} 1 & 2 \end{pmatrix}$ và $B = \begin{pmatrix} 1 \\ -1 \end{pmatrix}$. Ta nhân hai thanh mỏng này để xem "miếng vá" $B A$ trông ra sao:
+
+- Ô (hàng 1, cột 1): $1 \times 1 = \mathbf{1}$
+- Ô (hàng 1, cột 2): $1 \times 2 = \mathbf{2}$
+- Ô (hàng 2, cột 1): $(-1) \times 1 = \mathbf{-1}$
+- Ô (hàng 2, cột 2): $(-1) \times 2 = \mathbf{-2}$
+
+Nhân tiếp với hệ số $\dfrac{\alpha}{r} = 2$, ta có miếng vá hoàn chỉnh:
+
+$$
+\Delta W = 2 \cdot \begin{pmatrix} 1 & 2 \\ -1 & -2 \end{pmatrix} = \begin{pmatrix} 2 & 4 \\ -2 & -4 \end{pmatrix}
+$$
+
+**3. Kiểm chứng phép màu "0 ms độ trễ" với đầu vào $x = \begin{pmatrix} 2 \\ 1 \end{pmatrix}$:**
+
+- **Cách A — Chạy 2 nhánh song song (lúc đang học):**
+  - Nhánh chính $W_0 x$: hàng 1 là $3 \times 2 + 1 \times 1 = 7$; hàng 2 là $0 \times 2 + 2 \times 1 = 2 \implies \begin{pmatrix} 7 \\ 2 \end{pmatrix}$.
+  - Nhánh rẽ cổ chai: ép trước $A x = 1 \times 2 + 2 \times 1 = \mathbf{4}$ (chỉ còn đúng 1 con số!). Sau đó mở rộng $B \cdot 4 = \begin{pmatrix} 1 \times 4 \\ (-1) \times 4 \end{pmatrix} = \begin{pmatrix} 4 \\ -4 \end{pmatrix}$, rồi nhân với $\dfrac{\alpha}{r} = 2$ ra $\begin{pmatrix} 8 \\ -8 \end{pmatrix}$.
+  - Cộng hai nhánh lại: $\begin{pmatrix} 7 + 8 \\ 2 + (-8) \end{pmatrix} = \mathbf{\begin{pmatrix} 15 \\ -6 \end{pmatrix}}$.
+
+- **Cách B — Cộng gộp 1 lần duy nhất rồi tháo nhánh rẽ (lúc triển khai):**
+  - Gộp bảng mới: $W' = W_0 + \Delta W = \begin{pmatrix} 3+2 & 1+4 \\ 0-2 & 2-4 \end{pmatrix} = \begin{pmatrix} 5 & 5 \\ -2 & -2 \end{pmatrix}$.
+  - Chỉ nhân đúng 1 bảng duy nhất $W' x$: hàng 1 là $5 \times 2 + 5 \times 1 = 10 + 5 = \mathbf{15}$; hàng 2 là $(-2) \times 2 + (-2) \times 1 = -4 - 2 = \mathbf{-6} \implies \mathbf{\begin{pmatrix} 15 \\ -6 \end{pmatrix}}$!
+
+**Kết quả khớp tuyệt đối 100%!** Còn về độ tiết kiệm tham số: trên một bảng lớn cỡ thật $1.000 \times 1.000$ ($1.000.000$ con số), nếu chọn hạng $r = 2$, thanh $A$ chỉ có $2 \times 1.000 = 2.000$ số và thanh $B$ chỉ có $1.000 \times 2 = 2.000$ số — tổng cộng đúng **$4.000$ số**, cắt giảm tới **99,6% (nhẹ hơn 250 lần)**!
+
+</ToyExample>
+
+Giờ thì công thức toán học chuẩn mực của LoRA đã trở nên trong veo như nước lọc:
+
+$$
+W' = W_0 + \frac{\alpha}{r}\, B A
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$W_0 \in \mathbb{R}^{d \times k}$** ("cuốn từ điển gốc bọc ni-lông"): ma trận trọng số có sẵn kích thước $d$ hàng nhân $k$ cột, chứa các số thực ($\mathbb{R}$), bị **đóng băng hoàn toàn** — không nhận gradient, không tốn bộ nhớ AdamW. Trong ví dụ tí hon trên, $W_0 = \begin{pmatrix} 3 & 1 \\ 0 & 2 \end{pmatrix}$ có $d = 2, k = 2$.
+- **$A \in \mathbb{R}^{r \times k}$ và $B \in \mathbb{R}^{d \times r}$** ("hai thanh mỏng của tờ giấy nhớ"): $A$ ép vector đầu vào từ $k$ chiều xuống cổ chai $r$ chiều (với $r \ll \min(d, k)$, tức $r$ nhỏ hơn rất nhiều so với kích thước bảng gốc), còn $B$ mở ngược từ $r$ chiều ra $d$ chiều. Trong ví dụ trên, $A$ cỡ $1 \times 2$ và $B$ cỡ $2 \times 1$.
+- **$\frac{\alpha}{r}$** ("núm vặn âm lượng của tờ giấy nhớ"): hệ số phóng đại (**scaling factor**). Ở đây $r$ là bề rộng cổ chai còn $\alpha$ (đọc là *an-pha*) là hằng số do kỹ sư đặt để kiểm soát xem tiếng nói của tờ giấy nhớ $BA$ được vặn to hay nhỏ so với cuốn sách gốc $W_0$. Trong ví dụ trên, $\frac{\alpha}{r} = \frac{2}{1} = 2$.
+- **$W'$** ("cuốn từ điển sau khi đã chép gọn ghi chú vào"): ma trận trọng số mới sau khi cộng gộp. Khi thay số từ ví dụ trên vào công thức: $W' = \begin{pmatrix} 3 & 1 \\ 0 & 2 \end{pmatrix} + \frac{2}{1}\begin{pmatrix} 1 \\ -1 \end{pmatrix}\begin{pmatrix} 1 & 2 \end{pmatrix} = \begin{pmatrix} 5 & 5 \\ -2 & -2 \end{pmatrix}$, khớp y hệt từng con số vừa tính tay!
+
+Hãy lần theo dòng dữ liệu trong sơ đồ dưới đây để thấy vẻ đẹp cơ học của cả **LoRA** lẫn **QLoRA** (phiên bản nén thêm cuốn sách gốc $W_0$ xuống còn **4-bit** siêu gọn để nhét vừa GPU 16–24 GB) trong đúng một ánh nhìn:
 
 <Figure
   src={figHero}
@@ -83,38 +171,107 @@ Hãy lần theo dòng dữ liệu trong sơ đồ dưới đây để thấy v�
 
 Hai mẹo kỹ thuật nhỏ trong sơ đồ tạo nên sự mượt mà tuyệt đối của LoRA:
 
-- **Khởi tạo thông minh tại bước 0:** Ma trận $A$ khởi tạo ngẫu nhiên theo phân phối chuẩn (Gaussian), còn ma trận $B$ đặt **bằng 0 hoàn toàn**. Nhờ vậy, ở thời điểm khởi đầu, $\Delta W = B A = 0$ — mô hình giữ nguyên 100% năng lực gốc trước khi học dần từ bước 1.
-- **Triệt tiêu độ trễ khi lên production:** Sau khi huấn luyện xong, bạn chỉ cần cộng gộp đúng một lần $W' = W_0 + \frac{\alpha}{r} B A$ rồi tháo nhánh rẽ ra → tốc độ suy luận giữ nguyên **0 ms độ trễ phụ trội**!
+- **Khởi tạo thông minh tại bước 0:** Ma trận $A$ khởi tạo ngẫu nhiên theo **phân phối chuẩn Gaussian** (hình chuông tập trung quanh 0), còn ma trận $B$ đặt **bằng 0 hoàn toàn**. Nhờ vậy, ở thời điểm khởi đầu, $\Delta W = B A = 0$ — mô hình giữ nguyên 100% năng lực gốc trước khi học dần từ bước 1.
+- **Triệt tiêu độ trễ khi lên production:** Sau khi huấn luyện xong, bạn chỉ cần cộng gộp đúng một lần $W' = W_0 + \frac{\alpha}{r} B A$ rồi tháo nhánh rẽ ra → tốc độ suy luận (*inference*) giữ nguyên **0 ms độ trễ phụ trội**!
+
+## 3. Gia đình PEFT tiến hóa ra sao: rsLoRA, DoRA, PiSSA, VeRA và QLoRA?
+
+LoRA gốc cực kỳ xuất sắc, nhưng cộng đồng nghiên cứu sớm nhận ra bốn câu hỏi hóc búa: *Chuyện gì xảy ra nếu ta kéo cổ chai $r$ lên thật lớn? Tại sao quỹ đạo học của LoRA đôi lúc hơi khác Full Fine-Tuning? Có cách nào khởi tạo thông minh hơn đặt $B = 0$ không? Và làm sao ép dung lượng bản vá xuống nhỏ hơn nữa để phục vụ hàng trăm khách hàng?*
+
+Mỗi câu hỏi đó đã đẻ ra một biến thể lừng danh. Trước khi mở công thức toán của cả 5 kiến trúc, hãy nghe câu chuyện bốn người bạn nhỏ cùng nhau chỉnh sửa một bức tranh chung!
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Giả sử lớp học có một **bức tranh phong cảnh khổng lồ** đã vẽ rất đẹp (mô hình gốc), và bốn bạn nhỏ được giao nhiệm vụ sửa thêm chi tiết nhưng không được vẽ lại từ đầu:
+
+- **Bạn rsLoRA (biết chỉnh cỡ bút):** Khi được phát thêm nhiều cây bút màu hơn (tăng cổ chai $r$), bạn ấy tự động **nhẹ tay lại vừa đủ** để màu không bị đậm gắt quá mức làm lem tranh.
+- **Bạn DoRA (tách riêng "chỉnh hướng" và "chỉnh độ dài"):** Hãy tưởng tượng mỗi cột số là một **mũi tên**. Bạn DoRA tách làm hai nút vặn độc lập: một nút chỉ xoay **hướng chỉ** của mũi tên, một nút riêng chỉ kéo **độ dài** ngắn hay dài — giống như chiếc radio có riêng nút dò đúng đài và nút vặn âm lượng to/nhỏ! Nhờ thế bạn sửa tranh chuẩn y hệt họa sĩ vẽ lại toàn bộ, dù tốn thêm chút thời gian xoay hai nút.
+- **Bạn PiSSA (nhặt nét vẽ chính ra sửa thẳng):** Thay vì vẽ đè từ tờ giấy trắng tinh, bạn ấy soi kính lúp tìm ra **vài nét cọ to và quan trọng nhất** của bức tranh cũ, nhấc riêng mấy nét đó ra chỉnh sửa trực tiếp, còn mọi nét nền li ti phía sau thì giữ nguyên.
+- **Bạn VeRA (dùng chung bộ khuôn in toàn trường):** Cả 24 lớp học dùng chung đúng **một bộ khuôn vẽ ngẫu nhiên khóa cứng**, mỗi lớp chỉ được chỉnh mấy thanh trượt phóng to–thu nhỏ siêu gọn — nhẹ tới mức cả lớp chỉ tốn vài chục nghìn con số!
+
+</Callout>
+
+Hãy cầm giấy bút tính thử hai con số siêu nhỏ dưới đây để nhìn thấu cả **nút xoay hướng–độ dài của DoRA**, **chiếc bẫy phóng đại $\alpha/r$**, lẫn **độ siêu nhẹ của VeRA**!
+
+<ToyExample
+  title="Tính tay DoRA (tách hướng & độ dài), bẫy α/r và độ siêu nhẹ của VeRA"
+  subtitle="Chứng minh bằng định lý Py-ta-go lớp 7 và phép nhân sơ cấp vì sao DoRA mất thêm +48% thời gian còn VeRA nhẹ hơn hàng trăm lần"
+>
+
+**1. DoRA tách "độ dài" và "hướng" của một cột trọng số như thế nào?**
+
+Giả sử một cột trọng số sau khi cộng nhánh LoRA là $V = W_0 + BA = \begin{pmatrix} 8 \\ 6 \end{pmatrix}$.
+
+- **Bước 1 — Đo độ dài cột (chuẩn cột $\lVert V \rVert_c$):** Áp dụng định lý Py-ta-go: $\lVert V \rVert_c = \sqrt{8^2 + 6^2} = \sqrt{64 + 36} = \sqrt{100} = \mathbf{10}$.
+- **Bước 2 — Rút về "mũi tên hướng" dài đúng bằng 1:** Chia từng số cho độ dài $10$: $\dfrac{V}{\lVert V \rVert_c} = \begin{pmatrix} 8 / 10 \\ 6 / 10 \end{pmatrix} = \begin{pmatrix} 0{,}8 \\ 0{,}6 \end{pmatrix}$.
+- **Bước 3 — Vặn riêng nút độ lớn $m$:** Giả sử DoRA học được nút độ lớn **$m = 5$**, ta nhân $5$ vào mũi tên hướng:
+
+$$
+W' = 5 \cdot \begin{pmatrix} 0{,}8 \\ 0{,}6 \end{pmatrix} = \mathbf{\begin{pmatrix} 4 \\ 3 \end{pmatrix}}
+$$
+
+Nhìn kỹ nhé: nếu cột ban đầu là $\begin{pmatrix} 3 \\ 4 \end{pmatrix}$ (dài $5$, hướng $(0{,}6;\; 0{,}8)$), DoRA đã xoay hướng mũi tên sang $(0{,}8;\; 0{,}6)$ mà giữ nguyên độ dài $5$ một cách hoàn toàn tách biệt! Nhưng cái giá phải trả cũng hiện ra rõ mồn một: **ở mọi bước học, GPU đều phải tính lại phép bình phương, cộng tổng và khai căn $\sqrt{\dots}$ cho từng cột** — đó chính là lý do DoRA chạy chậm hơn LoRA **+48%** trên GPU L4!
+
+**2. Chiếc bẫy tăng rank $r$ mà quên hạ $\alpha$:**
+
+- Ở `LoRA r=8, α=16`: hệ số khuếch đại là $\dfrac{16}{8} = \mathbf{2}$.
+- Khi kéo lên `LoRA r=64` và giữ tỷ lệ `α=128`: hệ số vẫn là $\dfrac{128}{64} = \mathbf{2}$, nhưng tích $BA$ bây giờ là tổng của **64 thành phần** thay vì 8 thành phần (gấp 8 lần số hạng) → biên độ bước nhảy hiệu dụng phình quá mạnh khiến mô hình học vẹt (*overfit*) sớm!
+- Khi giữ `r=64` nhưng hạ **`α=16`**: hệ số khuếch đại giảm xuống còn $\dfrac{16}{64} = \mathbf{0{,}25}$ (nhỏ hơn 8 lần!) → kìm bước nhảy về đúng nhịp êm mượt.
+
+**3. Độ siêu nhẹ của VeRA trên bảng $1.000 \times 1.000$ với hạng $r = 256$:**
+
+- **LoRA ($r = 256$):** Mỗi lớp phải học riêng $A$ ($256 \times 1.000$) và $B$ ($1.000 \times 256$) = **$512.000$ tham số / lớp**.
+- **VeRA ($r = 256$):** Hai bảng ngẫu nhiên $A, B$ bị khóa cứng dùng chung toàn mô hình! Mỗi lớp chỉ học đúng 2 dải số co giãn đường chéo: $\Lambda_a$ dài $256$ số và $\Lambda_b$ dài $1.000$ số → tổng chỉ **$1.256$ tham số / lớp**, nhẹ hơn hơn **400 lần**!
+
+</ToyExample>
+
+Giờ hãy mở khung toán học để đối chiếu trọn vẹn công thức chuẩn xác của cả 5 kiến trúc và đọc từng ký hiệu ra tiếng người:
 
 <MathFold
   title="Mở góc toán học: So sánh công thức 5 kiến trúc LoRA, rsLoRA, DoRA, PiSSA và VeRA"
   hint="Xem cách mỗi biến thể cải tiến hệ số scale, hướng–độ lớn, khởi tạo SVD hay ma trận ngẫu nhiên dùng chung"
+  open
 >
 
 - **LoRA chuẩn (Hu et al., 2022):**
+
 $$
 W' = W_0 + \frac{\alpha}{r}\, B A, \qquad A \sim \mathcal{N}(0, \sigma^2),\quad B = 0 .
 $$
 
+  - *Đọc từng ký hiệu:* $A \sim \mathcal{N}(0, \sigma^2)$ nghĩa là các ô của $A$ được rút ngẫu nhiên theo hình chuông chuẩn có trung bình $0$ và độ rộng $\sigma$; còn $B = 0$ đảm bảo bước 0 có $BA = 0$.
+
 - **rsLoRA (Rank-Stabilized LoRA):** Thay mẫu số $r$ bằng $\sqrt{r}$ để biên độ cập nhật ổn định hơn khi tăng hạng $r$ lên lớn:
+
 $$
 W' = W_0 + \frac{\alpha}{\sqrt{r}}\, B A .
 $$
 
+  - *Đọc từng ký hiệu:* Chia cho căn bậc hai $\sqrt{r}$ thay vì chia cho $r$ giúp biên độ phương sai của nhánh rẽ không bị teo nhỏ hay vọt mạnh bất thường khi ta thay đổi độ rộng cổ chai $r$ (lưu ý vẫn cần chỉnh tỷ lệ $\alpha$ và tốc độ học `lr` tương ứng!).
+
 - **DoRA (Weight-Decomposed Low-Rank Adaptation, Liu et al., 2024):** Tách mỗi cột trọng số thành **độ lớn (magnitude)** vô hướng $m$ và **hướng (direction)** chuẩn hóa theo cột để mô phỏng sát động lực học của Full Fine-Tuning:
+
 $$
 W' = m \, \frac{W_0 + B A}{\lVert W_0 + B A \rVert_c} .
 $$
 
-- **PiSSA (Meng et al., 2024):** Phân rã SVD ma trận gốc $W_0 = U\Sigma V^\top$, cắt thẳng **$r$ giá trị kỳ dị lớn nhất** làm nhánh huấn luyện $W_{\text{pri}} = U_{:r}\Sigma_{:r}V_{:r}^\top$ và đóng băng phần dư $W_{\text{res}} = W_0 - W_{\text{pri}}$:
+  - *Đọc từng ký hiệu:* $\lVert \cdot \rVert_c$ là ký hiệu **chuẩn Euclid theo từng cột** (lấy căn bậc hai của tổng bình phương các số trong cột đó — đúng phép $\sqrt{8^2 + 6^2} = 10$ ta vừa tính tay!). Phép chia cho $\lVert W_0 + BA \rVert_c$ rút cột về mũi tên hướng dài bằng 1, rồi nhân với vector độ lớn $m \in \mathbb{R}^{1 \times k}$ để quyết định độ dài riêng cho từng cột.
+
+- **PiSSA (Meng et al., 2024):** Dùng **SVD** (*Singular Value Decomposition* — phép phân tích một bảng số thành các "nét cọ chính" sắp từ đậm nhất đến mờ nhất) tách ma trận gốc $W_0 = U\Sigma V^\top$, cắt thẳng **$r$ giá trị kỳ dị lớn nhất** làm nhánh huấn luyện $W_{\text{pri}} = U_{:r}\Sigma_{:r}V_{:r}^\top$ và đóng băng phần dư $W_{\text{res}} = W_0 - W_{\text{pri}}$:
+
 $$
 W' = W_{\text{res}} + B A, \qquad B_0 = U_{:r}\Sigma_{:r}^{1/2},\quad A_0 = \Sigma_{:r}^{1/2}V_{:r}^\top .
 $$
 
+  - *Đọc từng ký hiệu:* $U, V^\top$ là hai ma trận chứa các trục hướng vuông góc (dấu $\top$ là **chuyển vị**, tức xoay hàng thành cột), còn $\Sigma$ là bảng đường chéo chứa các **giá trị kỳ dị** (độ đậm của từng nét cọ). Ký hiệu $:r$ nghĩa là chỉ cắt lấy $r$ nét đậm nhất; $\Sigma_{:r}^{1/2}$ chia đều độ đậm làm đôi (lấy căn bậc hai) cho cả $B_0$ lẫn $A_0$ để ngay bước 0 ta vẫn có $B_0 A_0 = W_{\text{pri}} \implies W_{\text{res}} + B_0 A_0 = W_0$!
+
 - **VeRA (Kopiczko et al., 2024):** Đóng băng luôn hai ma trận ngẫu nhiên $A, B$ **dùng chung giữa mọi lớp** và chỉ huấn luyện hai vector đường chéo $\Lambda_b, \Lambda_a$ cực nhẹ:
+
 $$
 W' = W_0 + \Lambda_b\, B\, \Lambda_a\, A .
 $$
+
+  - *Đọc từng ký hiệu:* $\Lambda_a, \Lambda_b$ (chữ Hy Lạp *Lambda* hoa) là hai ma trận đường chéo — nói đơn giản là hai dãy thanh trượt phóng to/thu nhỏ từng chiều độc lập, tương ứng đúng 256 số và 1.000 số trong ví dụ tính tay ở trên.
 
 </MathFold>
 
@@ -124,12 +281,12 @@ Kéo thanh **Rank r** ở chương 1 để xem tỉ lệ tham số so với ma t
 
 </Callout>
 
-## 3. Bảng vàng thực nghiệm: Đối đầu 10 biến thể PEFT trên GPU NVIDIA L4
+## 4. Bảng vàng thực nghiệm: Đối đầu 10 biến thể PEFT trên GPU NVIDIA L4
 
 Mọi lời khen chê trên giấy đều vô nghĩa nếu không có số đo công bằng trên cùng phần cứng. Toàn bộ số liệu dưới đây được chạy thực nghiệm trực tiếp trên **GPU NVIDIA L4 (`bfloat16`, Google Colab)** bằng script `scripts/llm-bake/lora.py`:
 
-- **Mô hình nền:** `Qwen2.5-0.5B-Instruct` (`494M` tham số).
-- **Kỷ luật so sánh tuyệt đối:** đúng cùng **160 bước** (`batch = 8`), cùng thứ tự dữ liệu **GLUE SST-2**, gắn cùng 4 phép chiếu attention `q, k, v, o` ở cả **24 lớp**, và chấm trên cùng **400 câu validation**.
+- **Mô hình nền:** `Qwen2.5-0.5B-Instruct` (`494M` tham số — khoảng nửa tỷ tham số).
+- **Kỷ luật so sánh tuyệt đối:** đúng cùng **160 bước** học (`batch = 8` — mỗi bước đọc 8 câu), cùng thứ tự dữ liệu **GLUE SST-2** (bộ dữ liệu phân loại cảm xúc câu khen/chê kinh điển), gắn nhánh rẽ vào cùng 4 phép chiếu chú ý (*attention*) `q, k, v, o` ở cả **24 lớp**, và chấm điểm trên cùng **400 câu kiểm định (validation)**.
 
 <MetricStrip
   title="4 con số gây bất ngờ nhất từ benchmark 10 biến thể PEFT trên GPU NVIDIA L4"
@@ -155,31 +312,31 @@ Mọi lời khen chê trên giấy đều vô nghĩa nếu không có số đo c
 | **LoHa r=8** | 2 162 688 | 0,438% | 86,8% | 94,3% | 93,5% | 35,0 s |
 | **QLoRA-style r=8** | 1 081 344 | 0,219% | **58,8%** | 93,0% | 92,0% | 28,8 s |
 
-## 4. Bốn bài học thực chiến rút thẳng từ số đo GPU L4
+## 5. Bốn bài học thực chiến rút thẳng từ số đo GPU L4
 
-Nhìn kỹ từng hàng trong bảng trên, bốn bài học đắt giá hiện ra rõ hơn bất kỳ bài lý thuyết nào:
+Nhìn kỹ từng hàng trong bảng trên — và đối chiếu với những phép tính tay ta vừa tự làm ở mục trước — bốn bài học đắt giá hiện ra rõ hơn bất kỳ bài lý thuyết nào:
 
 ### 1) Rank cao (`r=64`) KHÔNG tự động tốt hơn nếu quên chỉnh `α` và `lr`
 
-Với `α` mặc định lớn, cả `LoRA r=64` lẫn `rsLoRA r=64` đều rớt accuracy bước 160 xuống chỉ còn **88,3%** (thua cả `LoRA r=1` chỉ có 135 nghìn tham số!) vì bước cập nhật hiệu dụng quá gắt khiến mô hình overfit sớm. Ngay khi giữ nguyên `r=64` nhưng hạ `α = 16`, độ chính xác đỉnh lập tức bật lên cao nhất bảng: **95,3%**!
+Với `α` mặc định lớn, cả `LoRA r=64` lẫn `rsLoRA r=64` đều rớt độ chính xác (*accuracy*) ở bước 160 xuống chỉ còn **88,3%** (thua cả `LoRA r=1` chỉ có 135 nghìn tham số!) vì bước cập nhật hiệu dụng quá gắt khiến mô hình học vẹt sớm. Ngay khi giữ nguyên `r=64` nhưng hạ `α = 16` (kéo tỷ số $\alpha/r$ về `0,25` như ta đã tính tay!), độ chính xác đỉnh lập tức bật lên cao nhất bảng: **95,3%**!
 
 ### 2) VeRA là vũ khí siêu nhẹ cho hệ thống Multi-Tenant
 
-VeRA khóa cứng hai ma trận ngẫu nhiên $A, B$ dùng chung cho mọi lớp và chỉ học đúng các vector co giãn đường chéo: vẻn vẹn **73 728 tham số = 0,015%**, nhẹ hơn `LoRA r=8` gần **15 lần**. Vậy mà nó đứng đầu bảng ở bước 160 (**94,0%**, đỉnh **95,0%**)! Nếu hệ thống SaaS của bạn cần lưu 500 adapter riêng cho 500 khách hàng, mỗi adapter VeRA chỉ nặng vài trăm KB.
+VeRA khóa cứng hai ma trận ngẫu nhiên $A, B$ dùng chung cho mọi lớp và chỉ học đúng các vector co giãn đường chéo: vẻn vẹn **73 728 tham số = 0,015%**, nhẹ hơn `LoRA r=8` gần **15 lần**. Vậy mà nó đứng đầu bảng ở bước 160 (**94,0%**, đỉnh **95,0%**)! Nếu hệ thống phần mềm dịch vụ (**SaaS / Multi-Tenant** — một hệ thống phục vụ hàng trăm công ty độc lập) của bạn cần lưu 500 bản vá (*adapter*) riêng cho 500 khách hàng, mỗi bản vá VeRA chỉ nặng vài trăm KB.
 
 ### 3) QLoRA "chữa lành" cú sập của lượng tử hóa 4-bit
 
-Ở bước 0, việc ép mô hình nền xuống lượng tử hóa 4-bit RTN đánh tụt độ chính xác thê thảm từ **86,8%** xuống **58,8%** (loss mở màn vọt lên **`2,79`**). Nhưng điều kỳ diệu xảy ra ngay sau vài chục bước gradient: nhánh adapter LoRA `r=8` ở BF16 tự học cách bù đắp sai số làm tròn của nền 4-bit, kéo độ chính xác vọt trở lại **93,0%** ở bước 80 và giữ **92,0%** ở bước 160!
+**Lượng tử hóa 4-bit** (*quantization*) là kỹ thuật ép mỗi trọng số 16-bit xuống chỉ còn 4 bit để giảm dung lượng bộ nhớ đi 4 lần. Ở bước 0, việc ép mô hình nền xuống lượng tử hóa 4-bit **RTN** (làm tròn gần nhất) đánh tụt độ chính xác thê thảm từ **86,8%** xuống **58,8%** (độ sai lệch *loss* mở màn vọt lên **`2,79`**). Nhưng điều kỳ diệu xảy ra ngay sau vài chục bước cập nhật gradient: nhánh adapter LoRA `r=8` ở định dạng sắc nét **BF16** tự học cách bù đắp chính xác sai số làm tròn của nền 4-bit, kéo độ chính xác vọt trở lại **93,0%** ở bước 80 và giữ **92,0%** ở bước 160!
 
 ### 4) DoRA, PiSSA và LoHa khác nhau ngay từ bản chất hình học
 
-- **DoRA** tách cột trọng số thành độ lớn $m$ và hướng $V / \lVert V \rVert_c$ giúp quỹ đạo học bám sát Full Fine-Tuning hơn — nhưng phép chuẩn hóa theo cột bắt GPU trả giá thêm **+48% thời gian chạy** (**`42,3 s`** so với **`28,7 s`** của LoRA `r=8`).
+- **DoRA** tách cột trọng số thành độ lớn $m$ và hướng $V / \lVert V \rVert_c$ giúp quỹ đạo học bám sát Full Fine-Tuning hơn — nhưng phép chuẩn hóa theo cột bắt GPU trả giá thêm **+48% thời gian chạy** (**`42,3 s`** so với **`28,7 s`** của LoRA `r=8`), đúng như phép tính căn bậc hai ta đã thấy trong ví dụ tay.
 - **PiSSA** không khởi tạo từ 0 mà cắt thẳng **8 giá trị kỳ dị lớn nhất** (trục chính SVD) của $W_0$ ra tinh chỉnh trực tiếp — đó là lý do phổ SVD đo thật ở chương 4 của PiSSA nằm ở mức **`2,01 → 2,39`**, còn LoRA và DoRA nằm ở vùng phần dư **`0,016 → 0,135`**.
-- **LoHa** dùng tích Hadamard của hai cặp ma trận hạng thấp (`2 162 688` tham số, `0,438%`), đạt **93,5%** ở bước 160 trong **35,0 s**.
+- **LoHa** (*Low-Rank Hadamard Product*) dùng tích nhân từng phần tử (**tích Hadamard**, ký hiệu $\odot$) của hai cặp ma trận hạng thấp (`2 162 688` tham số, `0,438%`), đạt **93,5%** ở bước 160 trong **35,0 s**.
 
 <Callout type="warstory" title="Sai lầm đốt GPU kinh điển: Cứ thấy kết quả chưa ưng là tăng rank r lên 64 hoặc 128">
 
-Phản xạ rất hay gặp của người mới khi LoRA chưa đạt KPI là kéo thẳng `r` từ `8` lên `64` hay `128`, mà quên không kéo tỷ lệ `α/r` hoặc learning rate xuống theo. Kết quả đo trên L4 ở bảng trên là lời cảnh báo sống động nhất: độ chính xác không tăng mà còn tụt mất **4,7 điểm phần trăm** (`93,0% → 88,3%`)!
+Phản xạ rất hay gặp của người mới khi LoRA chưa đạt KPI là kéo thẳng `r` từ `8` lên `64` hay `128`, mà quên không kéo tỷ lệ `α/r` hoặc tốc độ học (`learning rate`) xuống theo. Kết quả đo trên L4 ở bảng trên là lời cảnh báo sống động nhất: độ chính xác không tăng mà còn tụt mất **4,7 điểm phần trăm** (`93,0% → 88,3%`)!
 
 Kinh nghiệm thực chiến trước khi tăng `r`: hãy giữ `r = 8..16` và mở rộng LoRA ra **toàn bộ các lớp tuyến tính gồm cả attention lẫn MLP** (`q, k, v, o, gate, up, down`) — cú bật chất lượng gần như luôn lớn và ổn định hơn việc nhồi rank cao vào mỗi `q, v`.
 

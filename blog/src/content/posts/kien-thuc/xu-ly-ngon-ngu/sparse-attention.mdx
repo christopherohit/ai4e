@@ -18,6 +18,7 @@ import CompareGrid from '../../../../components/CompareGrid.astro';
 import MetricStrip from '../../../../components/MetricStrip.astro';
 import MathFold from '../../../../components/MathFold.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
+import ToyExample from '../../../../components/ToyExample.astro';
 
 <StoryHook
   level="Trung cấp"
@@ -32,13 +33,27 @@ import QuizCheck from '../../../../components/QuizCheck.astro';
 
 ## 1. Bức tường 8,6 tỷ phép nhân ở mốc 128K token
 
-Mở một bản profile CUDA khi LLM chạy prefill một tài liệu dài và bạn sẽ thấy ngay thủ phạm đốt hết thời gian GPU: phép tính Dense Attention chuẩn. Cứ mỗi chữ mới ở vị trí $i$, mô hình lại phải cầm query $q_i$ đi điểm danh toàn bộ $i$ chữ đứng trước nó.
+Mở một bản đo hiệu năng GPU (**profile CUDA**) khi mô hình ngôn ngữ lớn chạy pha đọc toàn bộ prompt đầu vào (**prefill**) cho một tài liệu dài và bạn sẽ thấy ngay thủ phạm đốt hết thời gian GPU: phép tính **Dense Attention** (cơ chế tự chú ý dày đặc tiêu chuẩn). Cứ mỗi chữ mới ở vị trí $i$, mô hình lại phải cầm phiếu câu hỏi **query** $q_i$ đi điểm danh toàn bộ $i$ chữ đứng trước nó.
 
-Ở chuỗi 1.024 token, cuộc điểm danh đó chỉ tốn khoảng **525 nghìn** tích vô hướng cho một head. Nhưng khi kéo dài ngữ cảnh lên **128K token**, độ phức tạp bậc hai $O(T^2)$ thổi bùng con số đó thành **8,6 tỷ tích vô hướng cho đúng một head của một lớp**!
+Ở chuỗi 1.024 token, cuộc điểm danh đó chỉ tốn khoảng **525 nghìn** **tích vô hướng** (phép nhân đo độ khớp giữa hai vector) cho một đầu chú ý (head). Nhưng khi kéo dài ngữ cảnh lên **128K token**, độ phức tạp bậc hai $O(T^2)$ (tăng theo bình phương chiều dài văn bản $T$) thổi bùng con số đó thành **8,6 tỷ tích vô hướng cho đúng một head của một lớp**!
 
-Nghịch lý là khi ta mở thẳng ma trận attention thật của một LLM đang chạy để kiểm tra, phần lớn trong số 8,6 tỷ ô đó lại xấp xỉ **bằng 0**. Mô hình trả giá cho toàn bộ bảng vuông nhưng thực tế chỉ rút thông tin từ một nhúm vị trí đếm trên đầu ngón tay.
+Nghịch lý là khi ta mở thẳng ma trận attention thật của một LLM đang chạy để kiểm tra, phần lớn trong số 8,6 tỷ ô đó lại xấp xỉ **bằng 0**. Mô hình trả giá đắt đỏ để tính toàn bộ bảng vuông nhưng thực tế chỉ rút thông tin từ một nhúm vị trí đếm trên đầu ngón tay.
 
-**Sparse Attention** biến sự lãng phí đó thành cơ hội tăng tốc: giới hạn mỗi query chỉ đọc tối đa ngân sách **$B$ token** ($|\mathcal{S}_i| \le B$), kéo chi phí từ $O(T^2)$ xuống tuyến tính $O(T \cdot B)$. Mọi câu chuyện hay nhất của Sparse Attention đều xoay quanh đúng một câu hỏi: **làm sao chọn trúng $B$ token đó trước khi tính attention?**
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy tưởng tượng bạn đang viết tiếp câu cuối cùng ở **trang 500** của một cuốn truyện trinh thám dài ngoằng!
+
+- **Cách đọc cũ (chú ý dày đặc):** Cứ định viết thêm đúng **1 chữ mới**, bạn lại lật ngược về trang 1 và đọc cẩn thận lại **từng chữ một** suốt cả 500 trang — dù 99% số chữ mô tả thời tiết hay bàn ghế chẳng dính dáng gì tới câu bạn sắp viết!
+- **Cách đọc mới (chú ý thưa — chọn lọc):** Bạn nhận ra đầu óc mình thực chất chỉ cần liếc đúng **3 chỗ quan trọng**:
+  1. Vài câu ngay sát phía trên dòng đang viết (để câu văn liền mạch).
+  2. Mấy dòng đầu tiên ở trang mở màn (như điểm tựa quen thuộc giúp não không bị lạc nhịp).
+  3. Đúng 2–3 đoạn ở tuốt trang 80 hay trang 210 có nhắc tới manh mối hung thủ!
+
+Bỏ qua hết 495 trang vô thưởng vô phạt còn lại, bạn viết nhanh hơn gấp hàng chục lần mà nội dung vẫn sắc bén y nguyên!
+
+</Callout>
+
+**Sparse Attention** (tự chú ý thưa) biến sự lãng phí đó thành cơ hội tăng tốc: giới hạn mỗi query chỉ đọc tối đa ngân sách **$B$ token** ($|\mathcal{S}_i| \le B$, với $\mathcal{S}_i$ là tập hợp vị trí được chọn), kéo chi phí từ bậc hai $O(T^2)$ xuống tuyến tính $O(T \cdot B)$. Mọi câu chuyện hay nhất của Sparse Attention đều xoay quanh đúng một câu hỏi: **làm sao chọn trúng $B$ token đó trước khi tính attention?**
 
 <MetricStrip
   title="Phép đo thực nghiệm độ phủ Attention trên Qwen2.5-0.5B-Instruct (24 layer × 14 head)"
@@ -55,11 +70,11 @@ Nghịch lý là khi ta mở thẳng ma trận attention thật của một LLM 
 
 Thay vì đoán mò bằng lý thuyết, ta chạy **Qwen2.5-0.5B-Instruct** (mô hình dense, 24 layer × 14 head) trên 1.024 token văn bản Wikipedia và ghi lại trọn vẹn ma trận attention. Dù đi qua hàng trăm head khác nhau, đúng ba hình mẫu lặp đi lặp lại không đổi:
 
-1. **Attention Sink (mỏ neo đầu chuỗi):** Token đầu tiên của văn bản hút một lượng trọng số khổng lồ dù chẳng liên quan gì tới nội dung câu hỏi — tại **layer 14, head 6**, riêng token đầu chiếm tới **24%** trọng số của token cuối. Vì softmax ép tổng mọi trọng số phải đúng bằng 1, bất cứ khi nào query không cần mượn thêm thông tin ở đâu, nó lại "xả" phần khối lượng dư thừa về token đầu tiên này.
+1. **Attention Sink (mỏ neo "hố xả" đầu chuỗi):** Token đầu tiên của văn bản hút một lượng trọng số khổng lồ dù chẳng liên quan gì tới nội dung câu hỏi — tại **layer 14, head 6**, riêng token đầu chiếm tới **24%** trọng số của token cuối. Vì hàm **softmax** (hàm chuyển điểm thành phần trăm) ép tổng mọi trọng số phải đúng bằng `1` (100%), bất cứ khi nào query không cần mượn thêm thông tin ở đâu, nó lại "xả" phần khối lượng dư thừa về token đầu tiên quen mặt này.
 2. **Dải token gần:** Một đường sáng đậm bám sát đường chéo chính, đặc biệt rõ ở các tầng nông xử lý cú pháp cục bộ. Tại **layer 1, head 1**, cả bốn token nhận trọng số cao nhất đều nằm gọn trong **6 token ngay sát trước đó**.
 3. **Vài điểm xa theo nội dung:** Rải rác ngoài vùng lân cận là những đốm sáng sắc nét — một tên riêng xuất hiện lại, cặp dấu câu tương ứng, hoặc từ nối `"and"` ở **layer 24, head 11**.
 
-Ngoài ba vùng đó, gần như toàn bộ ma trận là một vùng tối đen có giá trị sát 0.
+Ngoài ba vùng đó, gần như toàn bộ ma trận là một vùng tối đen có giá trị sát `0`.
 
 <Callout type="try">
 
@@ -69,7 +84,7 @@ Chương **Bản đồ thật** vẽ ma trận attention (gộp 16×16 token m�
 
 ## 3. Mẫu cố định: Cửa sổ trượt gãy thế nào nếu thiếu 4 token đầu?
 
-Cách tiếp cận đầu tiên của giới nghiên cứu là áp một mặt nạ cố định theo vị trí. Để so sánh công bằng, ta đo **độ phủ (attention mass coverage)**: tổng khối lượng attention gốc rơi vào các token mà mẫu thưa giữ lại, lấy trung bình trên toàn bộ layer, toàn bộ head và 512 query ở nửa sau chuỗi.
+Cách tiếp cận đầu tiên của giới nghiên cứu là áp một mặt nạ cố định theo vị trí. Để so sánh công bằng, ta đo **độ phủ** (*attention mass coverage*): tổng khối lượng trọng số attention gốc rơi vào các token mà mẫu thưa giữ lại (càng gần 100% càng giữ trọn thông tin của Dense Attention), lấy trung bình trên toàn bộ layer, toàn bộ head và 512 query ở nửa sau chuỗi.
 
 | Ngân sách (token) | Cửa sổ gần (Sliding window) | 4 sink + cửa sổ (StreamingLLM) |
 | --- | --- | --- |
@@ -77,7 +92,7 @@ Cách tiếp cận đầu tiên của giới nghiên cứu là áp một mặt n
 | 128 | 48% | 82% |
 | 256 | 54% | 87% |
 
-Chỉ dùng **Sliding window** (như Longformer hay Mistral đời đầu) làm rơi hơn một nửa khối lượng ở ngân sách 64. Nhưng chỉ cần giữ thêm đúng **4 token đầu chuỗi** (ý tưởng StreamingLLM của Xiao et al.), độ phủ nhảy vọt thêm **33 điểm phần trăm** từ 43% lên 76%!
+Chỉ dùng **Sliding window** (cửa sổ trượt chỉ nhìn $B$ từ gần nhất, như Longformer hay Mistral đời đầu) làm rơi hơn một nửa khối lượng ở ngân sách 64. Nhưng chỉ cần giữ thêm đúng **4 token đầu chuỗi** (ý tưởng **StreamingLLM** của Xiao et al.), độ phủ nhảy vọt thêm **33 điểm phần trăm** từ 43% lên 76%!
 
 <Callout type="analogy" title="Hình dung đời thường: Đọc hồ sơ vụ án với kẹp đánh dấu trang">
 
@@ -85,9 +100,50 @@ Sliding window giống như bạn chỉ được phép mở đúng 2 trang gần
 
 </Callout>
 
+Hãy cầm giấy bút cộng thử **độ phủ attention** trên một câu ngắn đúng **8 token** để cảm nhận ngay vì sao giữ lại "hố xả Sink" lại tạo cú nhảy +33 điểm phần trăm, đồng thời kiểm chứng luôn tốc độ tăng gấp 32 lần ở mốc 128K!
+
+<ToyExample
+  title="Cộng tay độ phủ Attention trên 8 token và bấm số phép nhân ở 128K"
+  subtitle="Giới hạn ngân sách đọc đúng B = 4 token để so mặt đối mặt 3 chiến lược: Cửa sổ gần, Sink + Cửa sổ, và Chọn theo nội dung."
+>
+
+**Phần 1 — Đo độ phủ khối lượng Attention với ngân sách $B = 4$ token:**
+
+Giả sử ở token cuối cùng (vị trí 8), bảng trọng số Dense Attention thật trải trên 8 token như sau *(kiểm tra tổng: `35 + 20 + 1 + 1 + 1 + 10 + 12 + 20 = 100%`)*:
+
+- **Token 1** (Sink đầu chuỗi): **`35%`**
+- **Token 2** (manh mối xa quan trọng): **`20%`**
+- **Token 3, 4, 5** (nền không liên quan): `1%`, `1%`, `1%`
+- **Token 6, 7, 8** (3 token gần nhất): `10%`, `12%`, `20%`
+
+| Chiến lược chọn đúng 4 token | 4 vị trí được giữ | Phép cộng độ phủ | Kết quả |
+| --- | --- | --- | --- |
+| **Chỉ cửa sổ gần** (Sliding window) | `5, 6, 7, 8` | `1% + 10% + 12% + 20%` | **`43%`** *(mất quá nửa!)* |
+| **1 Sink + 3 cửa sổ gần** (StreamingLLM) | `1, 6, 7, 8` | `35% + 10% + 12% + 20%` | **`77%`** *(nhảy vọt **+34 điểm %**!)* |
+| **Chọn theo nội dung Top-4** | `1, 2, 7, 8` | `35% + 20% + 12% + 20%` | **`87%`** *(cứu luôn manh mối xa ở vị trí 2!)* |
+
+**Phần 2 — Tự bấm số tích vô hướng ở mốc 128K ($T = 131.072$ token) cho 1 head, 1 lớp:**
+
+- **Dense Attention (nửa tam giác dưới nhân quả):** $\frac{T(T + 1)}{2} = \frac{131.072 \times 131.073}{2} \approx \mathbf{8{,}59\text{ tỷ}}$ phép nhân!
+- **Sparse Attention với ngân sách $K = 2.048$ token (QSA):** tối đa $T \times K = 131.072 \times 2.048 \approx \mathbf{268{,}4\text{ triệu}}$ phép nhân — **giảm đúng 32,0 lần**!
+
+</ToyExample>
+
 ## 4. Qwen Sparse Attention (QSA): Chọn Micro-Block trước, đọc Token sau
 
-Nếu ta chọn theo nội dung một cách ngây thơ — tính hết $q_i \cdot k_j$ cho mọi token rồi mới lọc top-$B$ — thì ta vừa trả sạch chi phí $O(T^2)$ của Dense Attention mất rồi! **Qwen Sparse Attention (QSA)** phá vỡ vòng luẩn quẩn này bằng hai đòn kết hợp cực gọn: **gộp key theo micro-block** và **tách riêng một bộ chỉ mục siêu nhẹ (lightweight indexer)**.
+Nếu ta chọn theo nội dung một cách ngây thơ — tính hết tích vô hướng $q_i \cdot k_j$ cho mọi token rồi mới lọc top-$B$ — thì ta vừa trả sạch chi phí $O(T^2)$ của Dense Attention mất rồi! **Qwen Sparse Attention (QSA)** phá vỡ vòng luẩn quẩn này bằng hai đòn kết hợp cực gọn: **gộp key theo từng khối siêu nhỏ (micro-block)** và **tách riêng một bộ chỉ mục siêu nhẹ (lightweight indexer)**.
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Trợ lý lướt thẻ mục lục 4 trang">
+
+Nếu bạn muốn chọn ra 10 trang hay nhất trong cuốn sách 500 trang mà lại phải ngồi **đọc kỹ hết cả 500 trang** để chấm điểm trước, thì... rốt cuộc bạn vẫn tốn nguyên thời gian đọc cả cuốn rồi!
+
+Cách đọc chọn lọc theo nhóm giải bài toán đó bằng cách thuê một **bạn trợ lý siêu nhanh** kết hợp với **mục lục rút gọn**:
+
+1. **Gộp cứ 4 trang thành 1 thẻ tóm tắt nhỏ:** Thay vì để 500 trang rời rạc, ta gom từng nhóm 4 trang liền nhau thành 1 thẻ đại diện — số thẻ lập tức giảm đi **4 lần**! Đặc biệt, ta tóm tắt ý chung của 4 trang **trước khi** xoay đồng hồ đánh số thứ tự vị trí, kẻo xoay lệch góc rồi mới cộng lại sẽ làm chữ nghĩa trộn vào nhau méo mó hết.
+2. **Trợ lý mắt nhanh chấm điểm các thẻ tóm tắt:** Một anh trợ lý nhỏ con (ít chiều tính toán hơn nhiều so với chuyên gia chính) lướt cực nhanh qua các thẻ đứng trước vị trí đang đọc để chọn ra những thẻ khớp nhất.
+3. **Chuyên gia chính mở đúng các tập 4 trang đã chọn:** Chuyên gia chính không thèm nhìn 95% cuốn sách còn lại, chỉ bung đúng những thẻ được trợ lý đánh dấu ra đọc kỹ từng chữ một!
+
+</Callout>
 
 <Figure
   src={Diagram}
@@ -99,15 +155,52 @@ Nếu ta chọn theo nội dung một cách ngây thơ — tính hết $q_i \cdo
 
 Hãy theo dõi chính xác ba bước vận hành trong sơ đồ trên:
 
-1. **Bước 1 — Nén key thành micro-block 4 token ($r = 4$):** Bốn token liên tiếp được gom thành một khối. Vector key trong khối được lấy **trung bình cộng trước khi áp RoPE** (để không cộng trộn các vector đã bị xoay lệch pha vị trí), chuẩn hóa Zero-Centered RMSNorm, rồi mới gắn vị trí đầu block. Nhờ vậy indexer chỉ phải rà trên $T/4$ đại diện.
-2. **Bước 2 — Indexer nhỏ chấm điểm block nhân quả:** QSA huấn luyện một bộ indexer độc lập (trong [Qwen3.8-Flash-Next](/kien-thuc/qwen3-8-flash-next/): chỉ **4 head, 128 chiều, dùng chung đúng 1 key head**). Nó chỉ chấm các block đã hoàn chỉnh trước vị trí query để bảo đảm tính nhân quả.
-3. **Bước 3 — Lấy top-k block rồi bung ra Core Attention:** Giữ lại tối đa **512 block** có điểm cao nhất (tương ứng ngân sách **$K = 2.048$ token**), luôn giữ kèm phần đuôi chưa đủ một block của chính query. Sau đó bung các block này về token gốc để **Sparse Core Attention** (24 head, 256 chiều) tính softmax đầy đủ chỉ trên tập token tinh gọn đó!
+1. **Bước 1 — Nén key thành micro-block 4 token ($r = 4$):** Bốn token liên tiếp được gom thành một khối. Vector key trong khối được lấy **trung bình cộng (AvgPool) trước khi áp RoPE** (để không cộng trộn các vector đã bị xoay lệch pha vị trí), chuẩn hóa ổn định biên độ (**Zero-Centered RMSNorm**), rồi mới gắn vị trí đầu block bằng **Partial RoPE** (chỉ xoay một nửa số chiều). Nhờ vậy bộ chỉ mục (indexer) chỉ phải rà trên $T/4$ đại diện.
+2. **Bước 2 — Indexer nhỏ chấm điểm block nhân quả:** QSA huấn luyện một bộ indexer độc lập (trong [Qwen3.8-Flash-Next](/kien-thuc/qwen3-8-flash-next/): chỉ **4 head, 128 chiều, dùng chung đúng 1 key head**). Nó chỉ chấm các block đã hoàn chỉnh trước vị trí query để bảo đảm tính nhân quả, dùng hàm **ReLU** (gọt mọi số âm về `0` và giữ nguyên số dương) rồi cộng điểm các đầu lại.
+3. **Bước 3 — Lấy top-k block rồi bung ra Core Attention:** Giữ lại tối đa **512 block** có điểm cao nhất (tương ứng ngân sách **$K = 2.048$ token**), luôn giữ kèm phần đuôi chưa đủ một block của chính query. Sau đó bung các block này về đủ từng token gốc để **Sparse Core Attention** (24 head, 256 chiều) tính softmax đầy đủ chỉ trên tập token tinh gọn đó, rồi điều tiết đầu ra qua cổng **Sigmoid** (nhân với một hệ số lọc trong `[0, 1]`)!
 
 Hãy phân biệt thật rạch ròi hai con số trong hai khung của Hình 01: **điểm indexer** chỉ trả lời *"block nào đáng mở ra xem?"*, còn **trọng số core attention** mới trả lời *"từng token trong các block đó đóng góp bao nhiêu vào đầu ra?"*.
 
+Hãy cầm giấy bút chạy tay trọn vẹn **3 bước QSA** trên đúng **2 Micro-Block** (8 token tí hon) để thấy từ AvgPool tới hàm ReLU của Indexer đơn giản như làm toán cộng lớp 5!
+
+<ToyExample
+  title="Chạy tay trọn vẹn 3 bước QSA trên 2 Micro-Block (mỗi block 4 token)"
+  subtitle="Gộp trung bình 4 vector key, chấm điểm bằng Indexer 2 đầu có ReLU, rồi chọn đúng block chứa định nghĩa PI để bung ra Core Attention."
+>
+
+Giả sử ta có 8 token cũ chia thành **2 Micro-Block** ($r = 4$), mỗi vector key có đúng 2 chiều tí hon:
+
+- **Block 0** (chứa định nghĩa `PI = 3.14`): 4 key là `[2, 0]`, `[4, 0]`, `[2, 0]`, `[4, 0]`.
+- **Block 1** (chứa dòng ghi chú không liên quan): 4 key là `[0, 2]`, `[0, 4]`, `[−2, 2]`, `[2, 0]`.
+
+**Bước 1 — Lấy trung bình cộng (AvgPool) từng Micro-Block TRƯỚC RoPE:**
+
+- Đại diện Block 0: $\bar{k}_0 = \frac{1}{4}\big([2,0] + [4,0] + [2,0] + [4,0]\big) = \frac{1}{4}[12,\; 0] = \mathbf{[3,\; 0]}$.
+- Đại diện Block 1: $\bar{k}_1 = \frac{1}{4}\big([0,2] + [0,4] + [-2,2] + [2,0]\big) = \frac{1}{4}[0,\; 8] = \mathbf{[0,\; 2]}$.
+
+*(Góc "à há!" vì sao KHÔNG được xoay RoPE trước AvgPool: nếu ta xoay 4 vector giống hệt nhau `[2, 0]` đi $0^\circ, 90^\circ, 180^\circ, 270^\circ$ thành `[2, 0], [0, 2], [-2, 0], [0, -2]` rồi mới cộng trung bình, chúng tự triệt tiêu sạch sẽ về **`[0, 0]`** — mất trắng nội dung của block!)*
+
+**Bước 2 — Indexer siêu nhẹ (2 đầu query $q_1^I = [2, -1]$ và $q_2^I = [1, -2]$) chấm điểm từng Block bằng $I_{ib} = \sum_h \operatorname{ReLU}(\langle q_h^I, \bar{k}_b \rangle)$:**
+
+- **Chấm Block 0** ($\bar{k}_0 = [3, 0]$):
+  - Đầu 1: `2×3 + (−1)×0 = +6` $\Rightarrow \operatorname{ReLU}(6) = \mathbf{6}$.
+  - Đầu 2: `1×3 + (−2)×0 = +3` $\Rightarrow \operatorname{ReLU}(3) = \mathbf{3}$.
+  - Tổng điểm Block 0: `6 + 3 = 9`.
+- **Chấm Block 1** ($\bar{k}_1 = [0, 2]$):
+  - Đầu 1: `2×0 + (−1)×2 = −2` $\Rightarrow \operatorname{ReLU}(-2) = \mathbf{0}$ *(ReLU gọt số âm về 0!)*.
+  - Đầu 2: `1×0 + (−2)×2 = −4` $\Rightarrow \operatorname{ReLU}(-4) = \mathbf{0}$.
+  - Tổng điểm Block 1: `0 + 0 = 0`.
+
+**Bước 3 — Giữ Top-1 Block và bung ra Core Attention:**
+
+Indexer chọn ngay **Block 0** (`9 > 0`) và bỏ qua Block 1! Core Attention nhận chỉ số `Block 0`, mở lại trọn vẹn 4 token gốc `[2, 0], [4, 0], [2, 0], [4, 0]` để tính Softmax đầy đủ — cắt giảm một nửa số token phải đọc mà vẫn giữ chính xác từng chi tiết trong Block 0!
+
+</ToyExample>
+
 <MathFold
+  open
   title="Công thức Dense Attention, điểm Indexer QSA & phân tích độ phức tạp"
-  hint="Mở để xem phương trình đầy đủ và lý do Indexing vẫn tốn O(T² / 4)"
+  hint="Phương trình đầy đủ, từ điển giải mã từng ký hiệu và lý do Indexing vẫn tốn O(T² / 4)"
 >
 
 **1. Dense Softmax Attention chuẩn ($O(T^2)$):**
@@ -124,7 +217,19 @@ $$
 I_{ib} = \sum_{h=1}^{4} \operatorname{ReLU}\big(\langle q^{I}_{ih}, \bar k_b \rangle\big)
 $$
 
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $A_{ij}$: **tỷ lệ phần trăm attention** mà token hiện tại $i$ dành cho token quá khứ $j$ (nằm trong đoạn `[0, 1]`, tổng mọi $j \le i$ bằng `1`).
+- $\sum_{j' \le i}$: **cộng dồn** trên toàn bộ các token từ đầu chuỗi đến hiện tại $i$ (ràng buộc nhân quả không nhìn tương lai).
+- $y_i$: **vector đầu ra** tại vị trí $i$, là trung bình có trọng số của các vector nội dung $v_j$.
+- $q^I_{ih}$: **vector câu hỏi siêu nhẹ** của đầu indexer thứ $h$ (chữ mũ $^I$ viết tắt của *Indexer*) tại vị trí $i$.
+- $\bar{k}_b$: **vector đại diện của micro-block $b$** (dấu gạch ngang trên đầu chỉ phép lấy trung bình cộng 4 key trong block — như $[3, 0]$ và $[0, 2]$ ở Ví dụ 2).
+- $\langle \cdot, \cdot \rangle$: **tích vô hướng** giữa hai vector.
+- $\operatorname{ReLU}(x) = \max(0, x)$: **hàm cắt số âm về `0`** — block nào khớp kém (điểm âm như `-2`, `-4` ở Ví dụ 2) bị gọt về `0`, không làm nhiễu tổng điểm $I_{ib}$!
+- Thay đúng số Ví dụ 2 vào công thức $I_{ib}$: ta được $I_{i,0} = 6 + 3 = 9$ và $I_{i,1} = 0 + 0 = 0$ — khớp 100%!
+
 **3. Phân tích chi phí thực tế:**
+
 - **Sparse Core Attention:** Với ngân sách $K$ cố định (2.048 token), mỗi query chỉ đọc khoảng $K$ token nên độ phức tạp rơi mạnh xuống **$O(T \cdot K)$**.
 - **Compressed Indexer:** Vẫn phải đối chiếu query với tất cả $T/4$ block phía trước, tức mang thành phần **$O(T \cdot T/4)$**. Tuy nhiên vì số block giảm 4 lần, chiều head chỉ còn 128 (so với 256) và chỉ có 4 query / 1 key head, chi phí thực tế nhỏ hơn rất nhiều so với chạy dense core trên cả chuỗi!
 
@@ -138,7 +243,7 @@ Chương **QSA từng bước** chạy ba bước trên 32 token code `def area(
 
 ## 5. Đo thực nghiệm: Chọn theo nội dung tiến sát trần lý tưởng tới đâu?
 
-Ta áp nguyên cách chọn micro-block của QSA lên chính các head của Qwen2.5-0.5B (chấm block bằng tích vô hướng $q \cdot \bar k$ trực tiếp của head đó, thậm chí **chưa cần indexer huấn luyện riêng**) rồi so với **giới hạn trên lý tưởng** (oracle chọn đúng các block chứa tổng trọng số lớn nhất):
+Ta áp nguyên cách chọn micro-block của QSA lên chính các head của Qwen2.5-0.5B (chấm block bằng tích vô hướng $q \cdot \bar k$ trực tiếp của head đó, thậm chí **chưa cần indexer huấn luyện riêng**) rồi so với **giới hạn trên lý tưởng** (*oracle* — một nhà tiên tri giả tưởng biết trước đáp án để chọn đúng các block chứa tổng trọng số lớn nhất):
 
 | Ngân sách (token) | Sink + cửa sổ | Top-k block ($q \cdot \bar k$) | Giới hạn trên (Oracle) |
 | --- | --- | --- | --- |
@@ -147,9 +252,10 @@ Ta áp nguyên cách chọn micro-block của QSA lên chính các head của Qw
 | 256 | 87% | **94%** | 96% |
 
 Ba phát hiện nổi bật từ bảng đo thật này:
+
 - Ngay khi ngân sách nhích lên 128–256 token, chọn block theo nội dung vượt hẳn mẫu cố định và đạt **94% độ phủ** — chỉ cách giới hạn trên lý tưởng (96%) đúng 2 điểm phần trăm!
-- Khoảng hở nhỏ giữa Top-k thô và Oracle là phần sai lệch do trung bình hóa block; đó là lý do QSA huấn luyện riêng mạng indexer (distill từ attention dense) để khép kín khoảng cách này ở ngữ cảnh 262K–1M.
-- **Độ khó biến thiên cực mạnh theo chiều sâu layer:** Ở các tầng giữa, attention tập trung rất gắt (**layer 8** chỉ cần sink + cửa sổ 64 đã phủ tới **93%**), trong khi **hai layer cuối** trải rộng nhất (top-k 64 chỉ gom nổi **46–56%**). Đây cũng là bằng chứng thực nghiệm giải thích vì sao kiến trúc hybrid như [Qwen3.8-Flash-Next](/kien-thuc/qwen3-8-flash-next/) chỉ cần giữ attention ở **1/4 số layer**, nhường 3/4 còn lại cho [Gated DeltaNet](/kien-thuc/gated-delta-net/).
+- Khoảng hở nhỏ giữa Top-k thô và Oracle là phần sai lệch do trung bình hóa block; đó là lý do QSA huấn luyện riêng mạng indexer (**chưng cất tri thức — distill** từ bản đồ attention dense) để khép kín khoảng cách này ở ngữ cảnh 262K–1M.
+- **Độ khó biến thiên cực mạnh theo chiều sâu layer:** Ở các tầng giữa, attention tập trung rất gắt (**layer 8** chỉ cần sink + cửa sổ 64 đã phủ tới **93%**), trong khi **hai layer cuối** trải rộng nhất (top-k 64 chỉ gom nổi **46–56%**). Đây cũng là bằng chứng thực nghiệm giải thích vì sao kiến trúc lai (hybrid) như [Qwen3.8-Flash-Next](/kien-thuc/qwen3-8-flash-next/) chỉ cần giữ attention ở **1/4 số layer**, nhường 3/4 còn lại cho [Gated DeltaNet](/kien-thuc/gated-delta-net/).
 
 <Callout type="try">
 
@@ -161,7 +267,7 @@ Chương **Đo độ phủ**: kéo **Ngân sách token** 64 / 128 / 256 để xe
 
 Một hiểu nhầm kinh điển khi kỹ sư thuyết trình về Sparse Attention cho đội hạ tầng: *"Vì mỗi token chỉ đọc 2.048 token nên ta chỉ cần giữ 2.048 token trong KV cache thôi đúng không?"*
 
-**Sai hoàn toàn!** Với các cơ chế chọn động theo nội dung như QSA, NSA hay DSA, một block ở đầu tài liệu có thể bị bỏ qua ở bước $t = 50.000$ nhưng lại trở thành manh mối sống còn ở bước $t = 50.001$. Vì thế bạn **vẫn phải lưu trọn vẹn toàn bộ KV cache** trong bộ nhớ! Sparse Attention giúp giảm **FLOPs và băng thông đọc** ở mỗi bước, còn bài toán cắt dung lượng VRAM nằm trong tay [Gated DeltaNet](/kien-thuc/gated-delta-net/) (nhờ trạng thái cố định ở 3/4 lớp) và [PagedAttention](/kien-thuc/paged-attention/) (quản lý phân mảnh bộ nhớ).
+**Sai hoàn toàn!** Với các cơ chế chọn động theo nội dung như QSA, NSA hay DSA, một block ở đầu tài liệu có thể bị bỏ qua ở bước $t = 50.000$ nhưng lại trở thành manh mối sống còn ở bước $t = 50.001$. Vì thế bạn **vẫn phải lưu trọn vẹn toàn bộ KV cache** trong bộ nhớ! Sparse Attention giúp giảm **FLOPs (số phép tính) và băng thông đọc bộ nhớ** ở mỗi bước, còn bài toán cắt dung lượng VRAM nằm trong tay [Gated DeltaNet](/kien-thuc/gated-delta-net/) (nhờ trạng thái cố định ở 3/4 lớp) và [PagedAttention](/kien-thuc/paged-attention/) (quản lý phân mảnh bộ nhớ).
 
 </Callout>
 

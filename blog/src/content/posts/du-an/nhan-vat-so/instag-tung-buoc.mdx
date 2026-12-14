@@ -18,6 +18,7 @@ import MetricStrip from '../../../../components/MetricStrip.astro';
 import MathFold from '../../../../components/MathFold.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 import Figure from '../../../../components/Figure.astro';
+import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/instag-fewshot-adaptation.svg';
 
 <StoryHook
@@ -37,9 +38,18 @@ import figHero from '../../../../assets/figures/editorial/instag-fewshot-adaptat
 
 SyncTalk huấn luyện trên video Obama cần tới **7 272 frame** — gần **5 phút** nói liên tục — và phải bắt đầu lại từ trang giấy trắng cho mỗi nhân vật mới. Giờ hãy thu hẹp dữ liệu của người mới xuống đúng **10 giây** (hay thậm chí **5 giây** như trong thiết lập cực ngắn của paper CVPR 2025).
 
-Điểm nghẽn ở đây **không chỉ là thiếu số lượng ảnh**. Một đoạn video 10 giây đơn giản là *không kịp chứa đủ mọi âm vị*: có thể nhân vật chưa từng đọc âm `"o"` tròn môi, chưa một lần cười rộng hay chỉ quay đầu trong một góc hẹp. Một mô hình học từ đầu sẽ uốn lượn vừa khít vài điểm đã thấy rồi đoán bừa hoàn toàn trên các âm thanh mới.
+Điểm nghẽn ở đây **không chỉ là thiếu số lượng ảnh**. Một đoạn video 10 giây đơn giản là *không kịp chứa đủ mọi âm vị* (các âm nhỏ cấu tạo nên tiếng nói): có thể nhân vật chưa từng đọc âm `"o"` tròn môi, chưa một lần cười rộng hay chỉ quay đầu trong một góc hẹp. Một mô hình học từ đầu sẽ uốn lượn vừa khít vài điểm đã thấy rồi đoán bừa hoàn toàn trên các âm thanh mới.
 
-Ý tưởng xoay chuyển cục diện của **InsTaG** gói gọn trong một quan sát sinh học: **cách miệng con người chuyển động khi nói phần lớn giống nhau giữa người với người**. Vì thế ta học phần chuyển động chung đó đúng một lần trên video của nhiều người khác, rồi với người mới chỉ cần học **ngoại hình** và **hai thông số căn chỉnh**!
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Để dựng nhân vật biết nói siêu nhanh chỉ từ 10 giây video, **InsTaG** làm hai cú đổi mới rất dễ hình dung:
+
+1. **Vẽ mặt bằng 11.404 chấm bông sơn màu thay vì rọi đèn pin:** Nếu cách cũ giống như lấy đèn pin rọi từng milimet xuyên qua khối thạch trong suốt để tìm xem chỗ nào có da mặt (rất chậm), thì cách mới giống như lấy **10.546 chấm bông sơn nhỏ xíu, mềm mịn** đắp thành gương mặt và **858 chấm bông sơn** đắp thành hàm răng bên trong! Muốn chụp một bức ảnh, máy tính chỉ cần ấn phẳng các chấm bông này lên màn hình từ gần đến xa — nhanh vèo vèo!
+2. **Mượn kinh nghiệm nói chuyện của 5 anh chị trước:** Thay vì bắt AI đoán cả bảng chữ cái từ đúng 1 câu chào 10 giây của bạn mới, AI ngồi học thuộc trước cách cử động môi của 5 anh chị khác. Sau đó, nó chỉ nhìn 10 giây của bạn mới để nhớ khuôn mặt và đo xem bạn mới hay mở miệng to hay nhỏ hơn người mẫu một chút thôi!
+
+</Callout>
+
+Ý tưởng xoay chuyển cục diện của **InsTaG** gói gọn trong một quan sát sinh học: **cách miệng con người chuyển động khi nói phần lớn giống nhau giữa người với người**. Vì thế ta học phần chuyển động chung đó (*Motion Prior* — tri thức tiên nghiệm về chuyển động) đúng một lần trên video của nhiều người khác, rồi với người mới chỉ cần học **ngoại hình** và **hai thông số căn chỉnh**!
 
 <MetricStrip
   title="Các con số kiểm chứng xuyên suốt 5 bước của InsTaG"
@@ -81,18 +91,50 @@ SyncTalk huấn luyện trên video Obama cần tới **7 272 frame** — gần 
 
 ## 2. Bước 1: Gaussian Splatting tô pixel như thế nào — và làm sao mặt cử động?
 
-Thay vì bắn tia và hỏi mạng neural hàng chục lần dọc mỗi pixel như NeRF, InsTaG đắp khuôn mặt từ **hàng nghìn đốm màu 3D (Gaussian)**: mô hình huấn luyện thật trên Obama gồm đúng **10 546 Gaussian cho mặt** và **858 Gaussian cho khoang miệng**. Mỗi đốm lưu 5 thuộc tính gọn gàng: tâm $\boldsymbol{\mu}$, kích thước ba trục $\mathbf{s}$, góc xoay $\mathbf{q}$ (quaternion), độ đục $\alpha$ và hệ số màu $\mathbf{f}$ (spherical harmonics đổi sắc nhẹ theo góc nhìn).
+Thay vì bắn tia và hỏi mạng neural hàng chục lần dọc mỗi pixel như NeRF, InsTaG đắp khuôn mặt từ **hàng nghìn đốm màu 3D (Gaussian)**: mô hình huấn luyện thật trên Obama gồm đúng **10 546 Gaussian cho mặt** và **858 Gaussian cho khoang miệng**. Mỗi đốm lưu 5 thuộc tính gọn gàng: tâm $\boldsymbol{\mu}$, kích thước ba trục $\mathbf{s}$ (dài–rộng–dày), góc xoay $\mathbf{q}$ (*quaternion* — bộ 4 số giúp xoay 3D mượt), độ đục $\alpha$ (trong suốt hay đặc) và hệ số màu $\mathbf{f}$ (*spherical harmonics* — cho phép màu da đổi sắc nhẹ theo góc nhìn).
 
-Để render một khung hình mới, bộ rasterizer chỉ làm đúng ba thao tác cực nhanh trên GPU: (1) **chiếu** từng đốm 3D thành một vết elip mờ 2D trên màn hình, (2) **sắp xếp** các vết theo chiều sâu từ gần tới xa, và (3) **tô xếp lớp** từng pixel sao cho vết gần che bớt phần ánh sáng lọt tới các vết phía sau (xem chi tiết ở [bài 3DGS](/kien-thuc/gaussian-splatting/)). Công thức cộng màu giống hệt NeRF, nhưng bỏ hoàn toàn bước hỏi mạng dọc tia nên đạt tốc độ thời gian thực mượt mà.
+Để render một khung hình mới, bộ **rasterizer** (bộ vẽ xếp lớp trên GPU) chỉ làm đúng ba thao tác cực nhanh: (1) **chiếu** từng đốm 3D thành một vết elip mờ 2D trên màn hình, (2) **sắp xếp** các vết theo chiều sâu từ gần tới xa, và (3) **tô xếp lớp** từng pixel (*alpha compositing* — vết gần che bớt phần ánh sáng lọt tới các vết phía sau, xem chi tiết ở [bài 3DGS](/kien-thuc/gaussian-splatting/)). Công thức cộng màu giống hệt NeRF, nhưng bỏ hoàn toàn bước hỏi mạng dọc tia nên đạt tốc độ thời gian thực mượt mà.
 
-Để khuôn mặt biết nói thay vì đứng yên như tượng sáp, InsTaG gắn thêm một **Motion Field**: với từng hạt Gaussian, một MLP nhỏ đọc mã hóa Tri-plane Hash tại vị trí của hạt nối với âm thanh $\mathbf{a}$ và biểu cảm mắt–mày $\mathbf{e}$, rồi trả về lượng dịch chuyển tâm, kích thước và góc xoay ($\Delta\boldsymbol{\mu}, \Delta\mathbf{s}, \Delta\mathbf{q}$) cho từng frame (còn màu sắc và độ đục giữ nguyên).
-
-<MathFold
-  title="Mở công thức Bước 1: Chiếu Gaussian 2D, tô xếp lớp pixel & Motion Field"
-  hint="Xem phép chiếu hiệp phương sai Σ', công thức cộng màu α-blending giống hệt NeRF và mạng biến dạng δ"
+<ToyExample
+  title="Cầm giấy bút tô 1 pixel từ 3 vết bông sơn Gaussian xếp chồng"
+  subtitle="Kiểm chứng từng phép nhân của công thức xếp lớp α-blending theo đúng thứ tự từ gần mắt tới xa mắt"
 >
 
-**1. Chiếu và tô xếp lớp 3D Gaussian Splatting:** Hiệp phương sai 3D $\Sigma = R S S^\top R^\top$ chiếu lên mặt phẳng ảnh thành $\Sigma' = J W \Sigma W^\top J^\top$. Với $\mathbf{d}$ là khoảng cách từ pixel đến tâm vết elip:
+Giả sử có **3 vết Gaussian** đã chiếu xuống màn hình và cùng đè lên **1 pixel** ở mép miệng (thang độ sáng từ `0` đến `255`), xếp từ gần nhất đến xa nhất:
+
+- **Vết 1 (gần nhất — da môi, màu $c_1 = 220$):** Độ đục gốc tại tâm là $o_1 = 0{,}80$; vì pixel hơi lệch tâm vết nên hàm mũ suy giảm còn $0{,}75 \implies$ độ đục hiệu dụng tại pixel là $\alpha_1 = 0{,}80 \times 0{,}75 = \mathbf{0{,}60}$.
+  - Ánh sáng đi tới Vết 1 còn nguyên: $T_1 = 1{,}00$.
+  - Đóng góp của Vết 1: $w_1 = T_1 \cdot \alpha_1 = 1{,}00 \times 0{,}60 = \mathbf{0{,}60} \implies$ phần màu $= 0{,}60 \times 220 = \mathbf{132}$.
+  - Phần ánh sáng lọt qua Vết 1 đi tiếp: $1 - 0{,}60 = 0{,}40$.
+- **Vết 2 (giữa — bóng viền môi, màu $c_2 = 100$):** Độ đục hiệu dụng $\alpha_2 = \mathbf{0{,}50}$.
+  - Ánh sáng tới được Vết 2: $T_2 = 0{,}40$.
+  - Đóng góp của Vết 2: $w_2 = 0{,}40 \times 0{,}50 = \mathbf{0{,}20} \implies$ phần màu $= 0{,}20 \times 100 = \mathbf{20}$.
+  - Phần ánh sáng lọt tiếp qua Vết 2: $0{,}40 \times (1 - 0{,}50) = 0{,}20$.
+- **Vết 3 (xa nhất — hàm răng trắng phía sau, màu $c_3 = 250$):** Độ đục hiệu dụng $\alpha_3 = \mathbf{0{,}50}$.
+  - Ánh sáng tới được Vết 3: $T_3 = 0{,}20$.
+  - Đóng góp của Vết 3: $w_3 = 0{,}20 \times 0{,}50 = \mathbf{0{,}10} \implies$ phần màu $= 0{,}10 \times 250 = \mathbf{25}$.
+
+**Màu cuối cùng của pixel là tổng ba lớp:**
+
+$$
+C = 132 + 20 + 25 = \mathbf{177}
+$$
+
+*(Tổng trọng số ba vết là $0{,}60 + 0{,}20 + 0{,}10 = 0{,}90$, còn lại đúng $0{,}10$ ánh sáng xuyên qua chạm tới hậu cảnh phía sau.)*
+
+Hãy để ý: Vết 2 và Vết 3 có cùng độ đục $\alpha = 0{,}50$, nhưng Vết 3 đứng xa hơn nên đóng góp giảm một nửa ($0{,}10$ so với $0{,}20$) — đúng y hệt biểu đồ cột $w = T \cdot \alpha$ trong chương **Splatting** của lab!
+
+</ToyExample>
+
+Để khuôn mặt biết nói thay vì đứng yên như tượng sáp, InsTaG gắn thêm một **Motion Field** (trường chuyển động): với từng hạt Gaussian, một mạng **MLP** gọn nhẹ đọc mã hóa ba mặt phẳng băm **Tri-plane Hash** $\mathcal{H}(\boldsymbol{\mu})$ tại vị trí của hạt nối với âm thanh $\mathbf{a}$ và biểu cảm mắt–mày $\mathbf{e}$, rồi trả về lượng dịch chuyển tâm, kích thước và góc xoay ($\Delta\boldsymbol{\mu}, \Delta\mathbf{s}, \Delta\mathbf{q}$) cho từng frame (còn màu sắc và độ đục giữ nguyên).
+
+<MathFold
+  open
+  title="Mở công thức Bước 1: Chiếu Gaussian 2D, tô xếp lớp pixel & Motion Field"
+  hint="Phép chiếu hiệp phương sai Σ', công thức cộng màu α-blending giống hệt NeRF và mạng biến dạng δ kèm từ điển ký hiệu"
+>
+
+**1. Chiếu và tô xếp lớp 3D Gaussian Splatting:** Ma trận hình dáng 3D (hiệp phương sai $\Sigma = R S S^\top R^\top$, với $R$ là góc xoay và $S$ là độ to 3 trục) chiếu qua góc nhìn máy quay $W$ và ma trận đạo hàm chiếu $J$ lên màn hình thành vết elip 2D $\Sigma' = J W \Sigma W^\top J^\top$. Với $\mathbf{d}$ là khoảng cách từ pixel đang tô đến tâm vết elip:
 
 $$
 \theta = \{\boldsymbol{\mu}, \mathbf{s}, \mathbf{q}, \alpha, \mathbf{f}\}
@@ -106,12 +148,22 @@ $$
 T_i = \prod_{j<i}(1-\alpha_j)
 $$
 
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $\top$: Dấu chuyển vị (lật hàng thành cột để nhân ma trận cho khớp chiều).
+- $o_i$: Độ đục tối đa ngay chính tâm Vết $i$; phần $\exp(-\frac{1}{2}\mathbf{d}^\top \Sigma_i'^{-1}\mathbf{d})$ là hình chuông mềm giảm dần từ $1$ (ngay tâm) về $0$ (càng ra rìa vết càng mờ).
+- $\alpha_i$: Độ đục hiệu dụng tại pixel đó (như $0{,}80 \times 0{,}75 = 0{,}60$ ở Vết 1 phía trên).
+- $T_i = \prod_{j < i}(1 - \alpha_j)$: Tích của phần ánh sáng còn sót lại sau khi xuyên qua tất cả các vết $j$ nằm gần camera hơn Vết $i$.
+- $\sum_i T_i \alpha_i \mathbf{c}_i$: Cộng dồn phần màu của mọi vết đè lên pixel — thay đúng 3 vết phía trên cho $1\cdot 0{,}6\cdot 220 + 0{,}4\cdot 0{,}5\cdot 100 + 0{,}2\cdot 0{,}5\cdot 250 = 177$!
+
 **2. Biến dạng hạt theo khung hình:**
 
 $$
 \delta = \text{MLP}\big(\mathcal{H}(\boldsymbol{\mu}) \oplus \mathbf{C}\big) = \{\Delta\boldsymbol{\mu}, \Delta\mathbf{s}, \Delta\mathbf{q}\},
 \qquad \mathbf{C} = \{\mathbf{a}, \mathbf{e}\}
 $$
+
+- $\oplus$: Phép nối đuôi hai vector lại thành một đầu vào chung gửi vào mạng MLP.
 
 </MathFold>
 
@@ -125,8 +177,48 @@ Chương **Splatting** vẽ sáu Gaussian đã chiếu và một pixel di chuy�
 
 Đây là trái tim thiết kế của InsTaG. Để nhìn thấy trực quan mà không bị rối bởi hàng triệu chiều, chương 2 thu bài toán về một trục 1 chiều: trục ngang là mức độ mở miệng của âm thanh, trục dọc là độ mở môi thật sự.
 
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy chơi một trò đoán chiều cao của một **ngọn đồi dài 100 mét**:
+
+- **Bạn A (học từ đầu):** Bị bịt mắt, chỉ được đứng đo chiều cao trong đúng một khoảnh sân nhỏ dài 10 mét ở chân đồi. Dù bạn A có chăm chỉ đo tới **80 lần** trong đúng 10 mét đó, bạn ấy vẫn mù tịt chẳng biết đỉnh đồi tít phía mét thứ 80 cao cỡ nào — nên cứ nối đại một đường cong ngoằn ngoèo bay tuốt lên trời!
+- **Bạn B (dùng Motion Prior):** Trước khi chơi, bạn B đã được xem bản vẽ dáng chung của **5 ngọn đồi anh em**. Khi sang ngọn đồi mới, bạn B chỉ cần đo đúng **vài điểm** ở chân đồi để biết ngọn đồi này *"nhích sang phải mấy bước"* và *"cao gấp mấy lần đồi mẫu"* — rồi đoán trúng phóc chiều cao tận trên đỉnh đồi xa tít!
+
+Đoạn clip 10 giây của người mới chính là khoảnh sân 10 mét ấy: thêm nhiều khung hình trong cùng một khoảnh âm nhỏ không dạy được cách đọc những âm chưa từng xuất hiện!
+
+</Callout>
+
 1. **Huấn luyện trước không định danh (Identity-Free Pre-training):** Năm người khác nhau có cùng dáng đường cong chuyển động miệng nhưng lệch nhau đôi chút về vị trí và biên độ. InsTaG chia thành **Universal Motion Field** $\mathcal{U}$ dùng chung cộng một **Personalized Field** nhỏ cho từng người, đồng thời đặt **Loss tương phản âm** ($\mathcal{L}_C$) phạt khi phần riêng của hai người chỉ cùng hướng — ép toàn bộ quy luật chung chạy vào $\mathcal{U}$.
 2. **Thích nghi có căn chỉnh (Motion-Aligned Adaptation):** Khi gặp nhân vật mới chỉ có vài giây clip, **Motion Aligner** không học lại hình dáng đường cong mà chỉ tinh chỉnh hai thứ: **độ lệch tọa độ** $\Delta\boldsymbol{\mu}_A$ (*hỏi prior ở đâu*) và **hệ số từng trục** $\boldsymbol{\tau}_A$ (*chuyển động lớn bao nhiêu*). Ví dụ prior trả $(0;\ 0{,}02;\ 0)$ nhân hệ số $(1;\ 1{,}5;\ 1)$ sẽ thành $(0;\ 0{,}03;\ 0)$ — chuyển động dọc mạnh thêm 50%.
+
+<ToyExample
+  title="Đấu tay đôi trên 2 điểm dữ liệu: Học từ đầu vs Motion Prior đoán âm chưa từng gặp"
+  subtitle="Thử ngoại suy sang âm 'o' tròn môi (a = 3) khi đoạn clip 10 giây chỉ mới chứa 2 điểm ở vùng âm nhỏ (a = 0 và a = 1)"
+>
+
+Giả sử từ 5 anh chị trước, ta đã học được **đường cong mẫu (Prior)** siêu gọn: $\mathcal{U}(u) = u^2$.
+
+Giả sử **người mới** có cùng dáng đường cong đó nhưng hơi dịch điểm bắt đầu ($\delta = +1$) và mở miệng bằng một nửa biên độ mẫu ($\tau = 0{,}5$), tức quy luật **thật** của họ là $y_{\text{thật}}(a) = 0{,}5 \times (a + 1)^2$:
+
+- Tại $a = 0$: $y_{\text{thật}}(0) = 0{,}5 \times 1^2 = \mathbf{0{,}5}$.
+- Tại $a = 1$: $y_{\text{thật}}(1) = 0{,}5 \times 2^2 = \mathbf{2{,}0}$.
+- Tại $a = 3$ *(âm `"o"` tròn môi **chưa hề có trong clip 10 giây**)*: $y_{\text{thật}}(3) = 0{,}5 \times 4^2 = \mathbf{8{,}0}$!
+
+Bây giờ clip ngắn chỉ đưa cho hai thí sinh đúng **2 điểm dữ liệu**: $(0;\ 0{,}5)$ và $(1;\ 2{,}0)$, rồi yêu cầu đoán độ mở miệng tại $a = 3$:
+
+1. **Thí sinh 1 — Học từ đầu (không có Prior, nối đường thẳng đi qua 2 điểm thấy được):**
+   - Độ dốc $= \frac{2{,}0 - 0{,}5}{1 - 0} = 1{,}5 \implies$ công thức đoán: $\hat{y}_{\text{từ đầu}}(a) = 0{,}5 + 1{,}5 a$.
+   - Kiểm tra trên clip ngắn: tại $a = 0 \to 0{,}5$ (đúng!), tại $a = 1 \to 2{,}0$ (đúng!).
+   - **Đoán âm mới ở $a = 3$:** $\hat{y}_{\text{từ đầu}}(3) = 0{,}5 + 1{,}5 \times 3 = \mathbf{5{,}0}$ — **sai hụt tới $3{,}0$ đơn vị** so với đáp án thật $8{,}0$ (lệch **37,5%**)! *(Nếu dùng đa thức bậc cao hơn còn dễ uốn cong bay vọt sai thảm hơn nữa!)*
+2. **Thí sinh 2 — Dùng Prior $\mathcal{U}(u) = u^2$ + tìm đúng 2 số căn chỉnh $(\delta, \tau)$:**
+   - Thay 2 điểm vào phương trình $\tau \cdot (a + \delta)^2 = y$:
+     - Điểm 1 ($a = 0$): $\tau \cdot \delta^2 = 0{,}5$.
+     - Điểm 2 ($a = 1$): $\tau \cdot (1 + \delta)^2 = 2{,}0$.
+   - Chia hai vế cho nhau để khử $\tau$: $\frac{(1 + \delta)^2}{\delta^2} = \frac{2{,}0}{0{,}5} = 4 \implies \frac{1 + \delta}{\delta} = 2 \implies 1 + \delta = 2\delta \implies \mathbf{\delta = 1}$ (với $\delta > 0$).
+   - Thay ngược vào Điểm 1: $\tau \cdot 1^2 = 0{,}5 \implies \mathbf{\tau = 0{,}5}$.
+   - **Đoán âm mới ở $a = 3$:** $\hat{y}_{\text{prior}}(3) = 0{,}5 \times \mathcal{U}(3 + 1) = 0{,}5 \times 4^2 = \mathbf{8{,}0}$ — **trúng phóc đáp án thật, sai số bằng `0`!**
+
+</ToyExample>
 
 Chạy thí nghiệm trên **101 đoạn clip ngắn ngẫu nhiên** trong lab — đặt **Prior + căn chỉnh (chỉ 2 tham số $\delta, \tau$)** cạnh **học từ đầu (đa thức bậc 5)** — bảng trung vị sai số trên toàn dải âm thanh nói lên tất cả:
 
@@ -146,8 +238,9 @@ Nếu bạn đã có sẵn bản đồ địa hình chuẩn của một ngọn n
 </Callout>
 
 <MathFold
+  open
   title="Mở công thức Bước 2: Negative Contrast Loss & Motion Aligner"
-  hint="Xem cách đẩy chuyển động chung sang U và cách căn chỉnh vị trí + biên độ cho người mới"
+  hint="Cách đẩy chuyển động chung sang U và cách căn chỉnh vị trí + biên độ cho người mới kèm từ điển ký hiệu"
 >
 
 **1. Tách trường chung và phạt tương phản âm khi pretraining:**
@@ -161,7 +254,11 @@ $$
 \mathcal{L}_C = \max\big(0,\ \Delta\boldsymbol{\mu}_P^i \cdot \Delta\boldsymbol{\mu}_P^j\big),\quad i \ne j
 $$
 
-Ví dụ: $\Delta\mu^i = (1, 0, 0)$ và $\Delta\mu^j = (0{,}5, 0, 0)$ tạo loss $0{,}5$; nếu $\Delta\mu^j = (-0{,}5, 0, 0)$ thì loss bằng $0$.
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $\delta_U = \mathcal{U}(\boldsymbol{\mu}, \mathbf{C})$: Chuyển động chung dùng cho mọi người từ "sách mẫu" $\mathcal{U}$.
+- $\delta_P^i$ (với dịch chuyển tâm $\Delta\boldsymbol{\mu}_P^i$): Phần chuyển động cá tính riêng của người thứ $i$.
+- $\max(0, \Delta\boldsymbol{\mu}_P^i \cdot \Delta\boldsymbol{\mu}_P^j)$: Phạt bất cứ khi nào nhánh riêng của hai người khác nhau ($i \neq j$) đẩy về cùng một phía (tích vô hướng dương). Ví dụ: $\Delta\mu^i = (1, 0, 0)$ và $\Delta\mu^j = (0{,}5, 0, 0)$ tạo loss $1 \times 0{,}5 = \mathbf{0{,}5}$; nếu $\Delta\mu^j = (-0{,}5, 0, 0)$ thì $\max(0, -0{,}5) = \mathbf{0}$.
 
 **2. Motion Aligner khi thích nghi cho người mới:**
 
@@ -170,6 +267,9 @@ $$
 \qquad
 \Delta\boldsymbol{\mu}' = \Delta\boldsymbol{\mu} \odot \boldsymbol{\tau}_A
 $$
+
+- $\boldsymbol{\mu} + \Delta\boldsymbol{\mu}_A$: Dịch vị trí đi hỏi trường chung (giống bước cộng $\delta = +1$ vào $a$ trong ví dụ số tí hon phía trên!).
+- $\odot \boldsymbol{\tau}_A$: Nhân biên độ từng trục (giống bước nhân $\tau = 0{,}5$ trong ví dụ phía trên, hoặc nhân $(1; 1{,}5; 1)$ biến $(0; 0{,}02; 0)$ thành $(0; 0{,}03; 0)$!).
 
 </MathFold>
 
@@ -191,7 +291,7 @@ Vì sao tương quan chỉ 0,43 chứ không sát 1? Vì đây là giá trị tr
 
 InsTaG tách riêng nhánh **mặt (gồm môi)** và nhánh **khoang miệng (răng, lưỡi, khoang tối)** để mỗi nhánh dễ tối ưu bề mặt của mình. Nhưng với vỏn vẹn vài giây dữ liệu, hai nhánh chạy rời dễ bị "trống đánh xuôi kèn thổi ngược": môi khép rồi mà răng vẫn lộ, hoặc môi mở to nhưng bên trong tối đen.
 
-**Face–Mouth Hook** giải quyết dứt điểm bằng cách đo biên độ mở $\boldsymbol{\mu}_{dist}$ từ nhánh mặt rồi truyền thẳng làm điều kiện và hệ số co giãn $\boldsymbol{\tau}_M$ cho nhánh khoang miệng (nhánh miệng không nhận biểu cảm mắt $\mathbf{e}$ và chỉ dịch tâm hạt). Trong mô phỏng chương 4 chạy theo AU25 thật, nhánh miệng tự đoán từ âm thanh bị lệch khỏi môi tới **0,168**, còn khi gắn hook độ lệch tụt thẳng xuống **0,015** — giảm hơn **11 lần**!
+**Face–Mouth Hook** (cơ chế móc nối mặt–miệng) giải quyết dứt điểm bằng cách đo biên độ mở $\boldsymbol{\mu}_{dist}$ từ nhánh mặt rồi truyền thẳng làm điều kiện và hệ số co giãn $\boldsymbol{\tau}_M$ cho nhánh khoang miệng (nhánh miệng không nhận biểu cảm mắt $\mathbf{e}$ và chỉ dịch tâm hạt). Trong mô phỏng chương 4 chạy theo AU25 thật, nhánh miệng tự đoán từ âm thanh bị lệch khỏi môi tới **0,168**, còn khi gắn hook độ lệch tụt thẳng xuống **0,015** — giảm hơn **11 lần**!
 
 <Callout type="try">
 
@@ -201,11 +301,12 @@ Chương **Face–mouth hook** đặt hai cái miệng cạnh nhau theo từng f
 
 ### Bước 5: Ràng buộc hình học khi thiếu góc máy
 
-Chỉ với 5–10 giây video và góc nhìn hạn chế, vô số cấu hình 3D sai lệch vẫn có thể chiếu ra đúng cùng một tấm ảnh 2D đẹp — để rồi khuôn mặt bị biến dạng ngay khi đầu quay nghiêng. InsTaG bổ sung **prior hình học** từ độ sâu $\check D$ và pháp tuyến $\check N$ ước lượng từ ảnh đơn (ràng buộc mềm hỗ trợ chứ không thay thế đo độ sâu thật), kết hợp cùng hàm loss ảnh L1 + D-SSIM quen thuộc của 3DGS.
+Chỉ với 5–10 giây video và góc nhìn hạn chế, vô số cấu hình 3D sai lệch vẫn có thể chiếu ra đúng cùng một tấm ảnh 2D đẹp — để rồi khuôn mặt bị biến dạng ngay khi đầu quay nghiêng. InsTaG bổ sung **prior hình học** từ độ sâu $\check D$ (bản đồ xa–gần) và pháp tuyến $\check N$ (hướng quay mặt da tại mỗi điểm ảnh) ước lượng từ ảnh đơn — đóng vai trò ràng buộc mềm hỗ trợ chứ không thay thế cảm biến đo độ sâu thật — kết hợp cùng hàm loss ảnh L1 + D-SSIM (chấm khớp pixel và cấu trúc ảnh) quen thuộc của 3DGS.
 
 <MathFold
+  open
   title="Mở công thức Bước 4 & 5: Face–Mouth Hook, Geometry Prior & Photometric Loss"
-  hint="Xem công thức móc nối nhánh miệng theo biên độ nhánh mặt và hai hàm mục tiêu thích nghi"
+  hint="Công thức móc nối nhánh miệng theo biên độ nhánh mặt và hai hàm mục tiêu thích nghi kèm giải thích từng ký hiệu"
 >
 
 **1. Face–Mouth Hook:**
@@ -224,6 +325,12 @@ $$
 \boldsymbol{\tau}_M = \text{MLP}\big(\mathcal{H}^M(\boldsymbol{\mu}) \oplus \boldsymbol{\mu}_{dist}\big)
 $$
 
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $\Delta\boldsymbol{\mu}_{max}, \Delta\boldsymbol{\mu}_{min}$: Độ dịch chuyển lớn nhất và nhỏ nhất của các hạt trên nhánh mặt (đại diện độ rộng mở hàm của môi trên và môi dưới).
+- $\boldsymbol{\mu}_{dist}$: Hiệu giữa lớn nhất và nhỏ nhất — nói rõ cho nhánh khoang miệng biết *"cánh cửa môi đang mở rộng cỡ nào"*.
+- $\boldsymbol{\tau}_M$: Hệ số co giãn mà mạng tính từ vị trí hạt miệng $\mathcal{H}^M(\boldsymbol{\mu})$ nối ($\oplus$) với độ mở $\boldsymbol{\mu}_{dist}$, rồi nhân từng trục ($\odot$) vào dịch chuyển khoang miệng $\Delta\boldsymbol{\mu}^M$ để giữ hàm răng luôn nằm gọn sau đôi môi.
+
 **2. Geometry Prior ($\mathcal{L}_D$ không phụ thuộc tỷ lệ) & Loss ảnh L1 + D-SSIM:**
 
 $$
@@ -234,7 +341,9 @@ $$
 \mathcal{L}_I = (1-\lambda)\,\|I - I_{GT}\|_1 + \lambda\,\mathcal{L}_{D\text{-}SSIM}(I, I_{GT})
 $$
 
-Hạng pháp tuyến bằng $0$ khi hai vector pháp tuyến cùng hướng và bằng $2$ khi ngược hướng hoàn toàn.
+- $D, \check D$: Độ sâu render ra và độ sâu ước lượng từ ảnh đơn; $\mathcal{L}_D$ là hàm phạt không nhạy tỷ lệ phóng đại (*scale-invariant*).
+- $N_{i,j}, \check N_{i,j}$: Pháp tuyến bề mặt tại điểm ảnh $(i, j)$. Hạng pháp tuyến $1 - N_{i,j} \cdot \check N_{i,j}$ bằng $0$ khi hai vector pháp tuyến cùng hướng (khớp hoàn hảo) và bằng $2$ khi ngược hướng hoàn toàn.
+- $\|I - I_{GT}\|_1$: Tổng trị tuyệt đối sai khác màu giữa ảnh vẽ ra $I$ và ảnh gốc $I_{GT}$; $\mathcal{L}_{D\text{-}SSIM}$ phạt sai lệch về cấu trúc và độ tương phản; $\lambda$ cân bằng hai phần.
 
 </MathFold>
 

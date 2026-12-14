@@ -18,6 +18,7 @@ import MetricStrip from '../../../../components/MetricStrip.astro';
 import MathFold from '../../../../components/MathFold.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 import Figure from '../../../../components/Figure.astro';
+import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/synctalk-triplane-sync.svg';
 
 <StoryHook
@@ -35,9 +36,23 @@ import figHero from '../../../../assets/figures/editorial/synctalk-triplane-sync
 
 ## 1. Dữ liệu chảy qua dây chuyền SyncTalk ra sao?
 
-Hãy đặt mình vào ghế kỹ sư nhận một yêu cầu cụ thể: bạn có vài phút video một người nói chuyện trước camera ở tốc độ **25 frame/giây** (trong lab là Obama). Khi triển khai, người dùng đưa vào **một đoạn âm thanh hoàn toàn mới** — thậm chí của người nói khác — và kỳ vọng nhân vật cũ nói khớp từng âm tiết như quay thật.
+Hãy đặt mình vào ghế kỹ sư nhận một yêu cầu cụ thể: bạn có vài phút video một người nói chuyện trước camera ở tốc độ **25 frame/giây** (mỗi giây có đúng 25 khung hình liên tiếp; trong lab là Obama). Khi triển khai, người dùng đưa vào **một đoạn âm thanh hoàn toàn mới** — thậm chí của người nói khác — và kỳ vọng nhân vật cũ nói khớp từng âm tiết như quay thật.
 
-Thay vì dán đè vùng miệng 2D kiểu Wav2Lip vốn dễ vỡ khi nghiêng mặt, SyncTalk học **một mô hình khuôn mặt 3D bằng NeRF**. Mọi khung hình đều render từ cùng một hình khối 3D nên danh tính, hàm răng và nếp da nhất quán theo thời gian — đổi lại ta phải huấn luyện riêng một mô hình cho từng người.
+Thay vì dán đè vùng miệng 2D phẳng kiểu Wav2Lip vốn dễ vỡ khi nghiêng mặt, SyncTalk học **một mô hình khuôn mặt 3D bằng NeRF** (trường bức xạ nơ-ron — một hàm toán học ghi nhớ màu sắc và hình khối 3D ở mọi tọa độ trong không gian). Mọi khung hình đều dựng ra từ cùng một hình khối 3D nên danh tính, hàm răng và nếp da nhất quán theo thời gian — đổi lại ta phải huấn luyện riêng một mô hình cho từng người.
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Em hãy thử đứng trước gương rồi nói thật chậm chữ **"Bố"** xem điều gì xảy ra nhé! Ngay **trước khi** âm thanh "Bố" kịp vang ra, hai bờ môi em đã phải **mím chặt lại** để chuẩn bị bật hơi rồi! Nói cách khác, đôi môi luôn "đi trước đón đầu" tiếng nói một chút.
+
+Vì vậy, nếu chế một chú robot chỉ biết *"hễ nghe tiếng to lúc nào thì há miệng đúng lúc đó"*, miệng chú ấy sẽ mở trật lất so với lời kể chuyện! SyncTalk giải bài toán này bằng một dây chuyền 5 trạm cực kỳ ăn ý:
+
+1. **Trạm nghe cả cụm chữ** (không nghe từng tiếng lẻ) để đoán trước dáng môi.
+2. **Trạm giữ đôi mắt riêng** để nhân vật tự chớp mắt tự nhiên, không nháy theo tiếng nói.
+3. **Trạm khóa vững cái cổ** để đầu quay mượt mà chứ không rung bần bật.
+4. **Trạm nén khuôn mặt 3D vào 3 tờ bản đồ phẳng** gọn nhẹ hơn trăm lần.
+5. **Trạm chiếu đèn pin tô màu** rồi dùng cọ làm mịn xóa sạch đường ghép giữa cằm và cổ!
+
+</Callout>
 
 <MetricStrip
   title="Các mốc đo định lượng xuyên suốt 5 bước của SyncTalk"
@@ -96,16 +111,16 @@ video huấn luyện ──► tiền xử lý ──► huấn luyện NeRF đ�
 
 | Sản phẩm tiền xử lý | Vai trò trong pipeline |
 | --- | --- |
-| Frame ảnh **25 fps** và âm thanh **16 kHz** | Ảnh mục tiêu và tín hiệu điều khiển, bắt buộc khóa cùng chỉ số thời gian |
-| Face parsing (mặt, tóc, cổ, thân, nền) | Tách riêng vùng đầu cho NeRF học; giữ thân và nền xử lý riêng |
-| Landmark 2D và tham số 3DMM | Khởi tạo tư thế đầu và ước lượng tiêu cự camera |
+| Frame ảnh **25 fps** và âm thanh **16 kHz** | Ảnh mục tiêu và tín hiệu điều khiển (16.000 mẫu âm thanh/giây), bắt buộc khóa cùng chỉ số thời gian |
+| Face parsing (tách vùng mặt, tóc, cổ, thân, nền) | Tách riêng vùng đầu cho NeRF học; giữ thân và nền xử lý riêng |
+| Landmark 2D (điểm mốc khuôn mặt) và tham số 3DMM (mô hình đầu 3D mẫu) | Khởi tạo tư thế đầu và ước lượng tiêu cự camera |
 | Pose camera mỗi frame (sau Head-Sync) | Xác định chính xác hướng tia sáng của từng pixel đi qua đầu |
 | Đặc trưng audio theo frame | Điều khiển chuyển động vùng môi |
-| Hệ số biểu cảm (blendshape) hoặc OpenFace AU | Điều khiển vùng mắt và chân mày |
+| Hệ số biểu cảm (blendshape) hoặc OpenFace AU (chỉ số cử động cơ mặt) | Điều khiển vùng mắt và chân mày |
 
 <Callout type="warstory" title="Chuyện thực chiến: Lệch 2 frame ở tiền xử lý là hỏng cả trăm nghìn bước train">
 
-Chỉ cần script cắt video và trích âm thanh bị lệch nhau **2 frame** (tương đương **80 ms** ở 25 fps), mạng neural sẽ ngoan ngoãn học quy luật sai *"há miệng trễ 80 ms"* như thể đó là chân lý! Không một hàm mất mát hay thuật toán fine-tune nào phía sau cứu được tập dữ liệu đã lệch nhịp từ khâu chuẩn bị.
+Chỉ cần script cắt video và trích âm thanh bị lệch nhau **2 frame** (tương đương **80 ms** ở 25 fps, vì $2 \times 40\text{ ms} = 80\text{ ms}$), mạng neural sẽ ngoan ngoãn học quy luật sai *"há miệng trễ 80 ms"* như thể đó là chân lý! Không một hàm mất mát hay thuật toán tinh chỉnh (*fine-tune*) nào phía sau cứu được tập dữ liệu đã lệch nhịp từ khâu chuẩn bị.
 
 </Callout>
 
@@ -113,14 +128,14 @@ Chỉ cần script cắt video và trích âm thanh bị lệch nhau **2 frame**
 
 ### Bước 1: Vì sao một mẫu âm thanh không đoán nổi hình môi?
 
-Ý tưởng bản năng đầu tiên của nhiều người là ánh xạ 1–1: khung âm thanh tại giây $t$ quyết định hình môi đúng giây $t$. Thế nhưng khi đo trực tiếp trên **250 frame thật** của đoạn kiểm thử, tương quan giữa độ mở môi **AU25** (OpenFace) và độ to âm thanh **RMS** ở cùng chỉ số frame chỉ là **0,004** — tức gần như hoàn toàn ngẫu nhiên!
+Ý tưởng bản năng đầu tiên của nhiều người là ánh xạ 1–1: khung âm thanh tại giây $t$ quyết định hình môi đúng giây $t$. Thế nhưng khi đo trực tiếp trên **250 frame thật** của đoạn kiểm thử, hệ số tương quan ($\rho$, số nằm từ $-1$ đến $+1$, bằng $0$ nghĩa là hai thứ chẳng liên quan gì nhau) giữa độ mở môi **AU25** (chỉ số đo khoảng cách hai bờ môi của OpenFace) và độ to âm thanh **RMS** (độ lớn trung bình của sóng âm) ở cùng chỉ số frame chỉ là **0,004** — tức gần như hoàn toàn ngẫu nhiên!
 
 Đẩy tín hiệu âm thanh sớm lên **6 frame (240 ms)**, tương quan bất ngờ nhảy vọt lên **0,73**. Hai hiện tượng vật lý cộng hưởng gây ra độ lệch này:
 
 - **Đồng phát âm (<KeyTerm vi="đồng phát âm" en="coarticulation" />):** Môi phải chuẩn bị khẩu hình cho âm sắp tới trước khi thanh quản bật tiếng, nên hình môi tại mỗi khoảnh khắc phụ thuộc cả âm trước lẫn âm sau.
 - **Bản chất của độ to RMS:** Các phụ âm bật môi như `"p"`, `"b"`, `"m"` đòi hỏi môi **khép chặt** ngay trước khi âm thanh bung ra to nhất; ngược lại nguyên âm lại đạt đỉnh âm lượng khi miệng đang mở rộng.
 
-Con số 240 ms là đặc tính của đoạn clip và thước đo RMS này, không phải độ trễ cố định của mô hình. Bài học cốt lõi rất rõ: **hình môi cần một cửa sổ âm thanh**, không phải một mẫu âm rời. Vì vậy SyncTalk huấn luyện trước bộ mã hóa âm–hình (**AVE**) trên tập nói chuyện **LRS2** thay vì dùng thẳng đặc trưng nhận dạng giọng nói như DeepSpeech hay HuBERT.
+Con số 240 ms là đặc tính của đoạn clip và thước đo RMS này, không phải độ trễ cố định của mô hình. Bài học cốt lõi rất rõ: **hình môi cần cả một cửa sổ âm thanh** (nhìn thấy cả âm liền trước lẫn âm sắp tới), không phải một mẫu âm rời. Vì vậy SyncTalk huấn luyện trước bộ mã hóa âm–hình (**AVE**) trên tập nói chuyện **LRS2** thay vì dùng thẳng đặc trưng nhận dạng giọng nói như DeepSpeech hay HuBERT.
 
 <Callout type="try">
 
@@ -130,7 +145,7 @@ Chương **Âm thanh ↔ môi** vẽ hai tín hiệu thật. Kéo **Dịch âm t
 
 ### Bước 2: Môi nghe tiếng nói, còn đôi mắt phải có kênh riêng
 
-Đo tiếp trên cùng 10 giây video thật: nhân vật có **6 lần chớp mắt**. Tương quan giữa chớp mắt (**AU45**) với âm thanh chỉ là **−0,23**, còn giữa chớp mắt với độ mở môi là **0,003** — tiếng nói hoàn toàn không cho biết khi nào con người chớp mắt hay nhíu mày.
+Đo tiếp trên cùng 10 giây video thật: nhân vật có **6 lần chớp mắt**. Tương quan giữa chớp mắt (**AU45** — chỉ số nhắm mí mắt) với âm thanh chỉ là **−0,23**, còn giữa chớp mắt với độ mở môi là **0,003** — tiếng nói hoàn toàn không cho biết khi nào con người chớp mắt hay nhíu mày.
 
 Nếu ta bắt một đặc trưng âm thanh điều khiển trọn khuôn mặt, mô hình sẽ cố gắng giải thích những cái chớp mắt bằng âm lượng tiếng nói — hậu quả là khi đọc câu mới, nhân vật chớp mắt giật cục theo từng âm tiết. SyncTalk tách làm hai nhánh sạch sẽ: đặc trưng môi $f_{lip}$ từ AVE và đặc trưng biểu cảm $f_{exp}$ lấy **7 hệ số vùng mắt–mày** trong 52 blendshape (bản huấn luyện thật ở phần 1 dùng **AU45** của OpenFace do video Obama không kèm dữ liệu bắt blendshape), rồi khóa phạm vi tác động bằng **attention theo vùng** có mặt nạ $M_{lip}, M_{exp}$.
 
@@ -142,7 +157,7 @@ Chương **Tách vùng** cho một khuôn mặt chuyển động theo đúng AU2
 
 <MathFold
   title="Mở công thức Bước 1 & 2: Bộ mã hóa AVE và Disentangle Attention"
-  hint="Xem hai hàm loss đồng bộ/tái tạo của AVE cùng phép nhân mặt nạ cô lập môi và mắt"
+  hint="Xem hai hàm loss đồng bộ/tái tạo của AVE cùng phép nhân mặt nạ cô lập môi và mắt kèm từ điển ký hiệu"
 >
 
 **1. Huấn luyện trước AVE bằng mục tiêu Đồng bộ và Tái tạo:** Lấy một cửa sổ ảnh mặt $F$ và cửa sổ âm thanh $A$ ($y=1$ nếu trùng thời điểm, $y=0$ nếu lệch; cài đặt dùng đặc trưng sau ReLU để giữ $s \in (0,1)$ hợp lệ cho hàm log):
@@ -153,13 +168,20 @@ s = \frac{F \cdot A}{\|F\|_2\,\|A\|_2},
 \mathcal{L}_{sync} = -\big[y \log s + (1-y)\log(1-s)\big]
 $$
 
-Mục tiêu tái tạo buộc nhánh audio chứa đủ chi tiết hình môi ($\oplus$ là nối vector); sau khi train xong chỉ giữ nhánh $\text{Conv}(A)$ làm $f_{lip}$:
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $s$: Độ giống hướng (cosine) giữa cặp đặc trưng mặt $F$ và âm thanh $A$, đã chia cho độ dài $\|F\|_2$ và $\|A\|_2$ để luôn gọn trong $(0, 1)$.
+- $\mathcal{L}_{sync}$: Điểm phạt đồng bộ — khi $y = 1$ (đúng nhịp), mạng muốn $s \to 1$ để $-\log s \to 0$; khi $y = 0$ (lệch nhịp), mạng muốn $s \to 0$ để $-\log(1 - s) \to 0$.
+
+Mục tiêu tái tạo buộc nhánh audio chứa đủ chi tiết hình môi ($\oplus$ là phép nối đuôi hai vector lại với nhau); sau khi train xong chỉ giữ nhánh $\text{Conv}(A)$ làm $f_{lip}$:
 
 $$
 \mathcal{L}_{recon} = \big\| F - \text{Dec}\big(\text{Conv}(A) \oplus \text{Conv}(F)\big) \big\|_1
 $$
 
-**2. Attention theo vùng có mặt nạ:** Với bản đồ attention $V$ học theo vị trí 3D và hai mặt nạ vùng miệng $M_{lip}$, vùng mắt–mày $M_{exp}$ ($\odot$ là nhân từng phần tử):
+- $\|\cdot\|_1$: Tổng trị tuyệt đối sai số từng điểm ảnh giữa ảnh vùng miệng thật $F$ và ảnh do bộ giải mã $\text{Dec}$ vẽ lại.
+
+**2. Attention theo vùng có mặt nạ:** Với bản đồ chú ý $V$ học theo vị trí 3D và hai mặt nạ vùng miệng $M_{lip}$, vùng mắt–mày $M_{exp}$ ($\odot$ là nhân từng phần tử tại cùng tọa độ):
 
 $$
 f_l = f_{lip} \odot (V \odot M_{lip}),
@@ -167,13 +189,24 @@ f_l = f_{lip} \odot (V \odot M_{lip}),
 f_e = f_{exp} \odot (V \odot M_{exp})
 $$
 
-Thiết kế này giảm mạnh hiện tượng "rò rỉ" giữa hai kênh điều khiển (dù không phải một chứng minh độc lập thống kê tuyệt đối).
+- Tại các điểm nằm trên lông mày, $M_{lip} = 0$ nên $f_l = 0$ (tiếng nói bị chặn đứng); tại các điểm quanh môi, $M_{exp} = 0$ nên $f_e = 0$ (cái chớp mắt không kéo méo môi). Thiết kế này giảm mạnh hiện tượng "rò rỉ" giữa hai kênh điều khiển (dù không phải một chứng minh độc lập thống kê tuyệt đối).
 
 </MathFold>
 
 ## 3. Bước 3: Ổn định tư thế đầu — Landmark kết hợp Optical Flow
 
-NeRF không tự biết nhân vật đang xoay mặt hướng nào; mỗi khung hình đòi hỏi một cặp **pose camera** $(R, T)$ ước lượng ngược từ video. Nếu tính pose độc lập từng frame từ landmark 2D, chỉ cần tọa độ landmark nhảy vài pixel là chiếc đầu render ra lập tức rung lắc.
+NeRF không tự biết nhân vật đang xoay mặt hướng nào; mỗi khung hình đòi hỏi một cặp **pose camera** $(R, T)$ (ma trận xoay 3D $R$ và vector dịch chuyển $T$) ước lượng ngược từ video. Nếu tính pose độc lập từng frame từ chấm mốc khuôn mặt (*landmark 2D*), chỉ cần tọa độ chấm mốc nhảy lệch vài pixel là chiếc đầu render ra lập tức rung lắc.
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy tưởng tượng em đang đi bộ băng qua sân trường và có **hai người bạn** cùng giúp vẽ lại bản đồ đường đi của em:
+
+- **Bạn A đứng tít trên tầng 4 nhìn xuống** (giống bộ dò **landmark**): Bạn ấy nhìn bao quát cả sân nên không bao giờ nhầm sân này sang sân khác, nhưng vì đứng quá xa nên mỗi giây bạn ấy đoán vị trí của em cứ bị rung lệch qua lại vài bước chân.
+- **Bạn B đi sát ngay cạnh em** (giống **optical flow**): Bạn ấy không cần nhìn cả bản đồ trường, chỉ đếm cực chuẩn từng bước chân tương đối: *"Giây vừa rồi em vừa bước sang phải đúng 2 bước!"*.
+
+Nếu chỉ nghe bạn A thì nét vẽ đường đi của em sẽ ngoằn ngoèo run rẩy. Nếu lấy bút xóa làm mịn quá tay (cộng trung bình thật nhiều giây liền nhau) thì lúc em rẽ ngoặt đột ngột, đường vẽ bị san phẳng mất luôn cú rẽ! Cách thông minh nhất là **kết hợp cả hai bạn**: vừa bám gần vị trí tổng thể của bạn A, vừa tin chặt khoảng cách bước đi giữa hai giây liên tiếp mà bạn B đếm được!
+
+</Callout>
 
 Chương 3 mô phỏng tình huống thực tế đó: góc quay thật gồm nhịp chuyển động chậm xen một cú quay đầu nhanh, còn bộ dò landmark bị nhiễu chuẩn $\sigma = 1{,}6^\circ$. Kết quả đặt ba phương pháp cạnh nhau cho thấy giới hạn chết người của việc chỉ dùng bộ lọc làm mượt ngây thơ:
 
@@ -189,11 +222,48 @@ Landmark từng frame giống như **tín hiệu GPS**: nó biết vị trí tuy
 
 </Callout>
 
-**Head-Sync Stabilizer** đưa đúng nguyên lý ấy vào không gian 3D qua 4 bước: (1) thử nhiều **tiêu cự** $f$ khớp 3DMM vào landmark 2D để chọn tiêu cự ít lỗi chiếu lại nhất (tránh lỗi đầu tiến lùi giả thay vì to nhỏ); (2) khởi tạo pose từ 3DMM; (3) theo dõi các điểm trên đầu bằng **optical flow**; và (4) chạy **bundle adjustment hai giai đoạn** — đầu tiên tinh chỉnh tọa độ 3D của điểm theo dõi, sau đó tối ưu đồng thời cả điểm 3D và pose $(R, T)$.
+<ToyExample
+  title="Tự giải bài toán ổn định góc đầu trên 2 khung hình liên tiếp"
+  subtitle="Chứng minh bằng số tí hon vì sao ghép Landmark + Optical Flow hạ sai số gấp 9 lần và đánh bại cách làm mượt trung bình"
+>
+
+Giả sử trong **2 khung hình liên tiếp** ($t = 1$ và $t = 2$), góc quay đầu **thật** là $p^{\text{thật}}_1 = 0^\circ$ và $p^{\text{thật}}_2 = 2{,}0^\circ$ (đầu thật sự vừa xoay đúng $+2{,}0^\circ$).
+
+- Bộ dò **Landmark** bị nhiễu đo được: $\text{landmark}_1 = -0{,}9^\circ$ và $\text{landmark}_2 = 2{,}9^\circ$ (lệch $0{,}9^\circ$ ở mỗi khung hình, làm đầu trông như nhảy giật tới $2{,}9 - (-0{,}9) = 3{,}8^\circ$!).
+- Bộ đo **Optical flow** đo cực chuẩn độ xoay giữa 2 khung hình: $\text{flow}_1 = +2{,}0^\circ$.
+- Vì nhiễu landmark lớn gấp đôi nhiễu optical flow ($\sigma_{\text{landmark}} = 2^\circ$, $\sigma_{\text{flow}} = 1^\circ$), trọng số tin tưởng optical flow là $\lambda = (2/1)^2 = \mathbf{4}$.
+
+Hàm chi phí cần tìm $(p_1, p_2)$ nhỏ nhất là:
+
+$$
+J(p_1, p_2) = (p_1 - (-0{,}9))^2 + (p_2 - 2{,}9)^2 + 4\cdot(p_2 - p_1 - 2{,}0)^2.
+$$
+
+Hãy chấm điểm trực tiếp **3 phương án**:
+
+1. **Tin nguyên Landmark ($p_1 = -0{,}9^\circ,\ p_2 = 2{,}9^\circ$):**
+   - Chi phí landmark: $0^2 + 0^2 = 0$.
+   - Chi phí optical flow: $4 \times (2{,}9 - (-0{,}9) - 2{,}0)^2 = 4 \times (1{,}8)^2 = 4 \times 3{,}24 = \mathbf{12{,}96}$.
+   - Tổng $J = \mathbf{12{,}96}$; sai số so với góc thật là **$0{,}9^\circ$**.
+2. **Làm mượt trung bình ngây thơ ($p_1 = 1{,}0^\circ,\ p_2 = 1{,}0^\circ$ — lấy trung bình cộng của $-0{,}9$ và $2{,}9$):**
+   - Chi phí landmark: $(1{,}0 - (-0{,}9))^2 + (1{,}0 - 2{,}9)^2 = 1{,}9^2 + (-1{,}9)^2 = 3{,}61 + 3{,}61 = 7{,}22$.
+   - Chi phí optical flow: $4 \times (1{,}0 - 1{,}0 - 2{,}0)^2 = 4 \times 4 = 16$.
+   - Tổng $J = 7{,}22 + 16 = \mathbf{23{,}22}$ — còn tệ hơn! Cú quay $+2{,}0^\circ$ bị xóa sạch, sai số tăng lên **$1{,}0^\circ$**.
+3. **Nghiệm tối ưu chung ($p_1^* = -0{,}1^\circ,\ p_2^* = 2{,}1^\circ$):**
+   *(Giải nhanh từ hai đạo hàm bằng 0: $2(p_1 + 0{,}9) - 8(p_2 - p_1 - 2{,}0) = 0$ và $2(p_2 - 2{,}9) + 8(p_2 - p_1 - 2{,}0) = 0$ cho $p_1 + p_2 = 2{,}0$ và $9(p_2 - p_1) = 19{,}8 \Rightarrow p_2 - p_1 = 2{,}2^\circ$.)*
+   - Chi phí landmark: $(-0{,}1 - (-0{,}9))^2 + (2{,}1 - 2{,}9)^2 = 0{,}8^2 + (-0{,}8)^2 = 0{,}64 + 0{,}64 = 1{,}28$.
+   - Chi phí optical flow: $4 \times (2{,}1 - (-0{,}1) - 2{,}0)^2 = 4 \times (0{,}2)^2 = 4 \times 0{,}04 = 0{,}16$.
+   - Tổng $J = 1{,}28 + 0{,}16 = \mathbf{1{,}44}$ (nhỏ hơn đúng **9 lần** so với tin nguyên landmark!).
+   - Sai số so với góc thật $(0^\circ,\ 2{,}0^\circ)$ tụt thẳng từ **$0{,}9^\circ$ xuống chỉ còn $0{,}1^\circ$**, mà vẫn giữ trọn cú quay $+2{,}2^\circ$ sát sạt cú quay thật $+2{,}0^\circ$!
+
+</ToyExample>
+
+**Head-Sync Stabilizer** đưa đúng nguyên lý ấy vào không gian 3D qua 4 bước: (1) thử nhiều **tiêu cự** $f$ khớp mô hình đầu 3D mẫu (3DMM) vào landmark 2D để chọn tiêu cự ít lỗi chiếu lại nhất (tránh lỗi đầu tiến lùi giả thay vì to nhỏ); (2) khởi tạo pose từ 3DMM; (3) theo dõi các điểm trên đầu bằng **optical flow**; và (4) chạy **bundle adjustment hai giai đoạn** (tối ưu bó tia) — đầu tiên tinh chỉnh tọa độ 3D của điểm theo dõi, sau đó tối ưu đồng thời cả điểm 3D và pose $(R, T)$.
 
 <MathFold
+  open
   title="Mở công thức tối ưu chung Landmark + Optical Flow & Bundle Adjustment"
-  hint="Xem hàm bình phương tối thiểu 1D minh họa trong lab và hai hàm mục tiêu 3D của Head-Sync"
+  hint="Hàm bình phương tối thiểu 1D minh họa trong lab và hai hàm mục tiêu 3D của Head-Sync kèm giải thích từng ký hiệu"
 >
 
 Trong mô phỏng 1D của chương 3, độ tin cậy tương đối giữa nhiễu landmark và nhiễu optical flow quyết định trọng số $\lambda$:
@@ -203,13 +273,23 @@ p^* = \arg\min_p \sum_t (p_t - \text{landmark}_t)^2 + \lambda \sum_t (p_{t+1} - 
 \qquad \lambda = \left(\frac{\sigma_{landmark}}{\sigma_{flow}}\right)^2
 $$
 
-Trong không gian 3D của SyncTalk, hai giai đoạn bundle adjustment tối ưu lần lượt vị trí 3D của keypoints rồi đến cả pose $(R, T)$ so với các điểm theo dõi $K_j$:
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $\arg\min_p$: Tìm chuỗi góc quay đầu $p = (p_1, p_2, \dots)$ sao cho tổng hai khoản phạt phía sau đạt nhỏ nhất.
+- $(p_t - \text{landmark}_t)^2$: Khoản phạt "không được đi quá xa vị trí tuyệt đối bạn A (GPS/landmark) nhìn thấy" ở khung hình $t$.
+- $(p_{t+1} - p_t - \text{flow}_t)^2$: Khoản phạt "bước xoay từ khung hình $t$ sang $t+1$ phải khớp số bước bạn B (con quay/optical flow) đếm được".
+- $\lambda = (\sigma_{landmark} / \sigma_{flow})^2$: Nếu landmark nhiễu gấp đôi optical flow như trong ví dụ số tí hon phía trên, ta đặt $\lambda = 2^2 = 4$ để ưu tiên tin bước xoay tương đối gấp 4 lần — cho ra đúng nghiệm $p_1^* = -0{,}1^\circ,\ p_2^* = 2{,}1^\circ$ với tổng phạt tối thiểu $J = 1{,}44$.
+
+Trong không gian 3D của SyncTalk, hai giai đoạn bundle adjustment tối ưu lần lượt vị trí 3D của các điểm theo dõi (*keypoints*) rồi đến cả tư thế $(R, T)$ so với các điểm theo dõi $K_j$:
 
 $$
 \mathcal{L}_{init} = \sum_j \|P_j - K_j\|_2,
 \qquad
 \mathcal{L}_{sec} = \sum_j \|P_j(R, T) - K_j\|_2
 $$
+
+- $K_j$: Tọa độ 2D của điểm thứ $j$ được theo dõi bởi optical flow trên ảnh.
+- $P_j$ và $P_j(R, T)$: Hình chiếu 2D của điểm 3D tương ứng xuống màn hình khi camera có tư thế $(R, T)$.
 
 </MathFold>
 
@@ -223,9 +303,44 @@ Chương **Tư thế đầu**: kéo **Cửa sổ trung bình trượt** từ 1 t
 
 ### Bước 4: Nén khối 3D hàng gigabyte xuống ba mặt phẳng 8,1 MB
 
-NeRF mô hình hóa khuôn mặt như một hàm $\mathcal{F}: (\mathbf{x}, \mathbf{d}, f_l, f_e) \longrightarrow (\mathbf{c}, \sigma)$. Một mạng MLP thuần kiểu NeRF gốc hội tụ rất chậm, trong khi lưu đặc trưng trên lưới voxel 3D đặc lại phình bộ nhớ theo lập phương $N^3$.
+NeRF mô hình hóa khuôn mặt như một hàm $\mathcal{F}: (\mathbf{x}, \mathbf{d}, f_l, f_e) \longrightarrow (\mathbf{c}, \sigma)$. Một mạng **MLP** (mạng nơ-ron nhiều lớp nối đầy đủ) thuần kiểu NeRF gốc hội tụ rất chậm, trong khi lưu đặc trưng trên **lưới voxel 3D đặc** (chia không gian thành hàng triệu khối lập phương nhỏ xếp kín) lại phình bộ nhớ theo hàm lập phương $N^3$.
 
-SyncTalk tận dụng một sự thật hình học đơn giản nhưng đắt giá: **khuôn mặt người gần như là một lớp vỏ bề mặt mỏng** chứ không phải một đám khói đặc kín cả căn phòng. Vì hiếm khi hai chi tiết khác nhau chồng khít lên nhau trên cả ba hình chiếu vuông góc, ta chỉ cần **ba mặt phẳng băm đa độ phân giải** $XY, YZ, XZ$ (kiểu Instant-NGP) rồi nội suy song tuyến tính và nối ba vector lại trước khi đưa qua một MLP siêu nhỏ.
+SyncTalk tận dụng một sự thật hình học đơn giản nhưng đắt giá: **khuôn mặt người gần như là một lớp vỏ bề mặt mỏng** chứ không phải một đám khói đặc kín cả căn phòng. Vì hiếm khi hai chi tiết khác nhau chồng khít lên nhau trên cả ba hình chiếu vuông góc, ta chỉ cần **ba mặt phẳng băm đa độ phân giải** $XY, YZ, XZ$ (kiểu Instant-NGP: lưu mảng đặc trưng gọn bằng bảng băm từ độ phân giải thô tới tinh) rồi nội suy song tuyến tính (lấy trung bình mượt từ 4 góc ô lưới gần nhất) và nối ba vector lại trước khi đưa qua một MLP siêu nhỏ.
+
+<ToyExample
+  title="Đếm tận tay số ô nhớ: Lưới 3D đặc bùng nổ ra sao so với 3 mặt phẳng Tri-plane?"
+  subtitle="Bắt đầu từ khối tí hon cạnh N = 10 rồi phóng thẳng lên độ phân giải thật N = 512 và thử tra cứu 1 điểm (2, 5, 8)"
+>
+
+**1. So sánh số ô nhớ khi tăng kích thước cạnh $N$:**
+
+| Kích thước cạnh $N$ | Lưới 3D đặc ($N^3$ ô) | 3 mặt phẳng $XY, YZ, XZ$ ($3 \times N^2$ ô) | Tri-plane nhẹ hơn bao nhiêu lần? |
+| --- | --- | --- | --- |
+| **$N = 10$** | $10 \times 10 \times 10 = \mathbf{1\,000}$ ô | $3 \times (10 \times 10) = \mathbf{300}$ ô | **3,3 lần** |
+| **$N = 100$** | $100^3 = \mathbf{1\,000\,000}$ ô | $3 \times 100^2 = \mathbf{30\,000}$ ô | **33,3 lần** |
+| **$N = 512$** (mức nét nhất) | $512^3 = \mathbf{134\,217\,728}$ ô | $3 \times 512^2 = \mathbf{786\,432}$ ô | **170,7 lần** |
+
+Đổi sang dung lượng RAM thật với mỗi ô chứa **2 số `float16`** (mỗi số 2 byte $\Rightarrow$ **4 byte/ô**), chỉ riêng lớp nét nhất $N = 512$:
+
+- **Lưới 3D đặc:** $134\,217\,728 \times 4 = 536\,870\,912\text{ byte} = \mathbf{512\text{ MiB}}$ (cộng đủ 16 mức thô–tinh thành xấp xỉ **1 GB**!).
+- **Tri-plane 2D:** $786\,432 \times 4 = 3\,145\,728\text{ byte} = \mathbf{3\text{ MiB}}$ (cộng đủ 16 mức thô–tinh chỉ đúng **8,1 MB** như bảng thực nghiệm bên dưới!).
+
+**2. Tra cứu thử 1 điểm 3D cụ thể $\mathbf{x} = (x, y, z) = (2,\ 5,\ 8)$:**
+
+Thay vì tìm trong khối 3D khổng lồ, SyncTalk thả điểm $\mathbf{x}$ xuống 3 tấm bản đồ 2D:
+
+- Mặt trước $XY$ tại ô $(2,\ 5)$ trả ra 2 số: $[0{,}4,\ 0{,}1]$.
+- Mặt bên $YZ$ tại ô $(5,\ 8)$ trả ra 2 số: $[0{,}7,\ 0{,}2]$.
+- Mặt trên $XZ$ tại ô $(2,\ 8)$ trả ra 2 số: $[0{,}3,\ 0{,}9]$.
+- Nối đuôi ($\oplus$) ba cặp lại thành một danh sách 6 số duy nhất:
+
+$$
+f(2, 5, 8) = [0{,}4,\ 0{,}1,\ 0{,}7,\ 0{,}2,\ 0{,}3,\ 0{,}9]
+$$
+
+rồi đưa thẳng vào mạng MLP siêu gọn để đọc ra màu da và mật độ!
+
+</ToyExample>
 
 | Biểu diễn không gian (độ phân giải 512, 16 mức, 2 float16/ô) | Bộ nhớ đặc trưng |
 | --- | --- |
@@ -260,15 +375,16 @@ Chương **Tri-plane hash** cho một điểm 3D chạy trong khối, chiếu l�
 
 ### Bước 5: Dựng màu dọc tia và xóa đường nối cằm–cổ
 
-Với mỗi pixel, camera bắn một tia đi xuyên qua đầu, lấy mẫu nhiều điểm dọc tia để hỏi trường Tri-plane rồi cộng dồn màu bằng tích phân volume rendering (xem chi tiết ở [bài NeRF](/kien-thuc/nerf/)). Vì da mặt là bề mặt rắn, mật độ $\sigma$ vọt lên đột ngột ngay lớp da khiến độ xuyên suốt $T$ tụt thẳng về 0 phía sau — gần như toàn bộ trọng số $w_i = T_i \alpha_i$ tập trung gọn quanh bề mặt mặt.
+Với mỗi pixel, camera bắn một tia đi xuyên qua đầu, lấy mẫu nhiều điểm dọc tia để hỏi trường Tri-plane rồi cộng dồn màu bằng tích phân **volume rendering** (cộng màu xếp lớp dọc tia nhìn — xem chi tiết ở [bài NeRF](/kien-thuc/nerf/)). Vì da mặt là bề mặt rắn, mật độ $\sigma$ vọt lên đột ngột ngay lớp da khiến độ xuyên suốt $T$ tụt thẳng về 0 phía sau — gần như toàn bộ trọng số $w_i = T_i \alpha_i$ tập trung gọn quanh bề mặt mặt.
 
-Quá trình huấn luyện chia rõ ba pha: trước tiên học sai số màu từng pixel, sau đó thêm **LPIPS** trên từng mảng ảnh để sắc nét nếp da và răng, cuối cùng tinh chỉnh chuyên sâu riêng vùng môi (**100 000 vòng**).
+Quá trình huấn luyện chia rõ ba pha: trước tiên học sai số màu từng pixel, sau đó thêm **LPIPS** (hàm phạt cảm nhận sắc nét) trên từng mảng ảnh để sắc nét nếp da và răng, cuối cùng tinh chỉnh chuyên sâu riêng vùng môi (**100 000 vòng**).
 
-Để không bị mờ tóc hay vỡ nền động, **Portrait-Sync Generator** chỉ render phần đầu ($F_r$) rồi ghép trở lại khung hình gốc ($F_o$) bằng mặt nạ làm mờ Gaussian $G(F_r)$. Nếu dùng mặt nạ cắt cứng, bước nhảy màu tại đường nối cằm–cổ trong mô phỏng lên tới **0,070** và lộ ranh giới rất rõ; làm mờ mặt nạ kéo bước nhảy xuống **dưới 0,01**, còn khe tối hở ra khi đầu nghiêng khỏi thân được trám tự nhiên bằng **màu cổ trung bình** $C_n$.
+Để không bị mờ tóc hay vỡ nền động, **Portrait-Sync Generator** chỉ render phần đầu ($F_r$) rồi ghép trở lại khung hình gốc ($F_o$) bằng mặt nạ làm mờ Gaussian $G(F_r)$ (làm dịu đường viền như dùng cọ phun mịn). Nếu dùng mặt nạ cắt cứng, bước nhảy màu tại đường nối cằm–cổ trong mô phỏng lên tới **0,070** và lộ ranh giới rất rõ; làm mờ mặt nạ kéo bước nhảy xuống **dưới 0,01**, còn khe tối hở ra khi đầu nghiêng khỏi thân được trám tự nhiên bằng **màu cổ trung bình** $C_n$.
 
 <MathFold
+  open
   title="Mở công thức Tri-plane Lookup & Volume Rendering rời rạc"
-  hint="Xem phép chiếu tọa độ lên 3 mặt phẳng băm và tích phân màu dọc tia sáng"
+  hint="Phép chiếu tọa độ lên 3 mặt phẳng băm và tích phân màu dọc tia sáng kèm giải thích từng ký hiệu"
 >
 
 **1. Nối đặc trưng từ ba mặt phẳng băm đa độ phân giải:**
@@ -276,6 +392,12 @@ Quá trình huấn luyện chia rõ ba pha: trước tiên học sai số màu t
 $$
 f(\mathbf{x}) = \mathcal{H}^{XY}(x, y) \oplus \mathcal{H}^{YZ}(y, z) \oplus \mathcal{H}^{XZ}(x, z)
 $$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $\mathbf{x} = (x, y, z)$: Tọa độ 3D của điểm cần hỏi.
+- $\mathcal{H}^{XY}, \mathcal{H}^{YZ}, \mathcal{H}^{XZ}$: Ba bảng tra cứu 2D trên mặt trước, mặt bên và mặt trên.
+- $\oplus$: Phép nối đuôi ba vector đặc trưng lại với nhau — giống hệt ví dụ điểm $(2, 5, 8)$ nối $[0{,}4, 0{,}1]$, $[0{,}7, 0{,}2]$ và $[0{,}3, 0{,}9]$ thành một vector 6 số duy nhất.
 
 **2. Volume rendering rời rạc dọc tia sáng $\mathbf{r}$:**
 
@@ -285,7 +407,10 @@ $$
 \qquad T_i = \prod_{j<i} (1 - \alpha_j)
 $$
 
-trong đó $\alpha_i$ là xác suất tia dừng tại đoạn mẫu $i$, còn $T_i$ là xác suất tia xuyên tới đoạn $i$ mà chưa bị hấp thụ trước đó.
+- $\sigma_i$: Độ đặc vật chất tại đoạn mẫu $i$; $\delta_i$: Chiều dài bước lấy mẫu dọc tia.
+- $\alpha_i$: Xác suất tia dừng lại tại đoạn mẫu $i$ (khi $\sigma_i = 0$ trong không khí thì $\alpha_i = 1 - e^0 = 0$; khi $\sigma_i$ lớn ở da mặt thì $\alpha_i \to 1$).
+- $T_i = \prod_{j < i}(1 - \alpha_j)$: Tích của phần ánh sáng *lọt qua* mọi đoạn $j$ đứng trước đoạn $i$ (xác suất tia tới được đoạn $i$ mà chưa bị hấp thụ trước đó).
+- $\mathbf{c}_i$: Màu RGB tại điểm mẫu $i$; dấu $\sum_i$ cộng dồn phần màu $T_i \alpha_i \mathbf{c}_i$ của tất cả các điểm dọc tia để ra màu cuối cùng $\hat{\mathbf{C}}(\mathbf{r})$ trên màn hình.
 
 </MathFold>
 

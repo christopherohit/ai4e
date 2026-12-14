@@ -17,6 +17,7 @@ import MathFold from '../../../../components/MathFold.astro';
 import MetricStrip from '../../../../components/MetricStrip.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 import StoryHook from '../../../../components/StoryHook.astro';
+import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/gradient-descent-canyon.jpg';
 
 <StoryHook
@@ -32,48 +33,121 @@ import figHero from '../../../../assets/figures/editorial/gradient-descent-canyo
 
 ## 1. Dò đường xuống núi trong sương mù — và bài toán 392 chiếc xe thật
 
-Nếu có đúng một thuật toán mà dù bạn code Linear Regression 2 tham số hay huấn luyện LLM 70 tỷ tham số vẫn chạm mặt mỗi ngày, đó chính là **Gradient Descent**.
+Nếu có đúng một thuật toán mà dù bạn lập trình hồi quy tuyến tính (*linear regression* — vẽ một đường thẳng đoán số) chỉ có 2 con số chỉnh, hay huấn luyện một mô hình ngôn ngữ lớn (LLM) có tới 70 tỷ con số chỉnh vẫn chạm mặt mỗi ngày, đó chính là **Gradient Descent** (tạm dịch: *đi xuống theo độ dốc*).
 
-Hãy tưởng tượng bạn bị bịt mắt thả xuống một sườn núi phủ đầy sương mù. Nhiệm vụ của bạn là tìm xuống **đáy thung lũng thấp nhất**, nhưng trong tay không hề có tấm bản đồ toàn cảnh nào.
+Trước khi đụng tới bất kỳ ký hiệu toán nào, hãy cùng chơi một trò chơi tuổi thơ rất quen thuộc.
 
-Thứ duy nhất bạn làm được là giẫm chân cảm nhận mặt đất đang nghiêng về hướng nào, rồi nhích một bước xuống dốc. Toàn bộ toán học của Gradient Descent chỉ là cách đặt tên lại cho 4 chi tiết đó:
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
 
-- **Vị trí bạn đang đứng** chính là bộ trọng số (parameters) $\theta$ của mô hình.
-- **Độ cao dưới chân bạn** chính là hàm mất mát (**loss**) $L(\theta)$ — đứng càng cao nghĩa là mô hình đoán càng sai.
-- **Độ dốc ngay dưới bàn chân** là **gradient** $\nabla L(\theta)$.
-- **Độ dài sải bước mỗi lần nhích** chính là **learning rate** $\eta$.
+Hãy tưởng tượng em đang chơi trò **bịt mắt tìm viên bi** nằm ở chỗ trũng sâu nhất trong một cái hố cát khổng lồ ngoài sân. Vì bị bịt mắt, em chẳng nhìn thấy đáy hố nằm ở hướng nào cả!
+
+Em làm sao để tìm ra đáy hố? Cực kỳ đơn giản: em giậm chân xuống cát để cảm nhận mặt đất dưới lòng bàn chân đang **nghiêng về phía nào**. Nếu thấy bên phải đang dốc lên cao còn bên trái đang trũng xuống, em liền nhích một bước về bên trái.
+
+Cứ mỗi lần bước xong, em lại giậm chân dò độ nghiêng một lần nữa:
+
+- Khi mặt cát còn dốc đứng, em mạnh dạn bước bước hơi dài một chút cho nhanh.
+- Khi thấy mặt cát đã thoai thoải gần phẳng lì, em thu ngắn bước chân lại để khỏi bước lố qua đáy.
+- Khi mặt cát dưới chân phẳng băng không còn nghiêng về bên nào nữa — **chúc mừng, em đã đứng ngay đáy hố!**
+
+Nhưng có một quy tắc sống còn: **đừng bao giờ nhảy sải quá dài!** Nếu cái hố hẹp mà em phóng một cú nhảy quá đà, em sẽ bay vọt qua đáy và đáp lên tận thành hố bên kia — thậm chí còn cao hơn chỗ em đứng ban đầu!
+
+</Callout>
+
+Toàn bộ lý thuyết "nghe có vẻ đáng sợ" của Gradient Descent thực chất chỉ là đặt bốn cái tên khoa học cho đúng bốn thứ trong trò bịt mắt ở trên:
+
+- **Bộ trọng số / tham số** (ký hiệu $\theta$, tiếng Anh là *parameters*): chính là vị trí bạn đang đứng — các con số mà máy tính được quyền tự chỉnh sửa để đoán đúng hơn.
+- **Hàm mất mát** (ký hiệu $L(\theta)$, tiếng Anh là *loss function*): độ cao của chỗ bạn đứng so với đáy — đứng càng cao nghĩa là mô hình đoán càng sai bét.
+- **Gradient** (ký hiệu $\nabla L(\theta)$, tiếng Việt gọi là *độ dốc* hay *vector đạo hàm*): cảm giác dưới lòng bàn chân báo cho bạn biết mặt đất đang nghiêng gắt cỡ nào và dốc lên theo hướng nào.
+- **Learning rate** (ký hiệu $\eta$, đọc là *ê-ta*, tạm dịch là *tốc độ học*): độ dài sải bước mỗi lần bạn quyết định nhích chân.
 
 <Callout type="analogy" title="Hai câu thần chú Senior trước khi viết dòng code đầu tiên">
 
 Đừng bao giờ học vẹt công thức $\theta \leftarrow \theta - \eta\,\nabla L(\theta)$ rồi mới tập code. Hãy khắc đúng hai câu trong đầu: *"Gradient luôn chỉ hướng đi lên dốc nhất; nên muốn giảm sai số, ta đi ngược dấu nó. Còn $\eta$ quyết định ta bước rón rén hay nhảy cóc."*
 
-Phần lớn lỗi khi train model ngoài thực tế — từ loss vọt lên `NaN` tới loss đứng im như tượng — tới 90% đều bắt nguồn từ chính hai biến này!
+Phần lớn lỗi khi huấn luyện mô hình ngoài thực tế — từ sai số vọt lên `NaN` (lỗi tràn số) tới sai số đứng im như tượng — tới 90% đều bắt nguồn từ chính hai biến này!
 
 </Callout>
 
-Để thấy tận mắt từng bước chân chứ không nói lý thuyết suông, cả bài viết và lab phía trên dùng bộ dữ liệu thật **Auto MPG** (**392 chiếc xe** đời 1970–1982, UCI). Ta muốn dự đoán mức tiêu hao nhiên liệu $y$ (mpg) từ khối lượng xe $x$ (nghìn pound) bằng đường thẳng $\hat{y} = w\,x + b$.
+### Cầm giấy bút bấm thử trước khi nhìn 392 chiếc xe thật
 
-Ta cố tình khởi tạo một đường thẳng đoán bừa cực kỳ vô lý: $w_0 = 2$, $b_0 = 20$ — hàm ý xe càng nặng càng *tiết kiệm* xăng, tạo ra sai số bình phương trung bình (**MSE**) lên tới **91,95**.
+Thay vì nhảy thẳng vào hàng trăm chiếc xe, hãy thử làm chủ một quán trà sữa nhỏ xíu chỉ có đúng **2 hóa đơn** để tự tay tính từng bước Gradient Descent bằng phép nhân chia cấp một.
 
-Ngay ở bước đi đầu tiên với $\eta = 0{,}09$, gradient kéo độ dốc $w$ tụt thẳng từ $+2$ xuống $-0{,}59$: đường thẳng lập tức đảo chiều đi xuống cho khớp với thực tế. Lặp lại đủ lâu, Gradient Descent hạ cánh đúng boong vào nghiệm tối ưu mà `scikit-learn` tính ra: **MSE = 18,68**.
-
-Vì sao MSE không thể về 0? Bởi hai chiếc xe cùng cân nặng vẫn khác nhau về động cơ, khí động học và năm sản xuất — không một đường thẳng nào đi qua trọn vẹn cả 392 chấm dữ liệu thật.
-
-<MathFold
-  title="Mở công thức MSE, quy tắc 1 chiều và phép tính tay bước đầu tiên trên 392 xe"
-  hint="Xem phương trình L(w,b), cách dấu đạo hàm chỉ đường và các con số 28,83 / 5,02"
+<ToyExample
+  title="Đoán giá 1 ly trà sữa chỉ với 2 hóa đơn"
+  subtitle="Một tham số duy nhất (w) — nhìn tận mắt sai số tự tụt 4 lần chỉ sau 1 bước đi!"
 >
 
-Hàm mất mát sai số bình phương trung bình (MSE) trên $N = 392$ chiếc xe là:
+Giả sử bạn quên mất giá một ly trà sữa, chỉ còn cầm trên tay đúng **2 hóa đơn cũ** (tính theo đơn vị chục nghìn đồng cho gọn):
+
+- Hóa đơn 1: mua $x_1 = 1$ ly, trả $y_1 = 3$ (tức 30 nghìn đồng).
+- Hóa đơn 2: mua $x_2 = 2$ ly, trả $y_2 = 6$ (tức 60 nghìn đồng).
+
+Ta biết thừa đáp án đúng là $w^\star = 3$ (30 nghìn/ly), nhưng máy tính bị "bịt mắt" chưa biết! Máy tính đoán giá mỗi ly là một con số $w$, nên tổng tiền đoán ra là $\hat{y} = w \cdot x$. Để đo xem mình đoán sai cỡ nào, máy tính lấy **trung bình bình phương độ lệch** (*MSE* — lấy phần đoán lệch bình phương lên để dấu âm không triệt tiêu dấu dương, rồi chia đều cho số hóa đơn):
+
+$$
+L(w) = \frac{1}{2}\Bigl[(w \cdot 1 - 3)^2 + (w \cdot 2 - 6)^2\Bigr] = \frac{1}{2}\Bigl[(w-3)^2 + 4(w-3)^2\Bigr] = 2{,}5\,(w - 3)^2
+$$
+
+Đạo hàm (độ dốc) của $2{,}5(w-3)^2$ theo $w$ là $L'(w) = 5(w - 3)$. Giờ hãy giả sử máy tính **đoán bừa** lúc đầu $w_0 = 1$ (10 nghìn/ly!) và chọn sải bước $\eta = 0{,}1$:
+
+1. **Tại vị trí xuất phát $w_0 = 1$:**
+   - Đoán hóa đơn 1 ra $1$, lệch $-2$ (bình phương $= 4$). Đoán hóa đơn 2 ra $2$, lệch $-4$ (bình phương $= 16$).
+   - Sai số trung bình MSE: $L(1) = (4 + 16) / 2 = \mathbf{10}$.
+   - Độ dốc dưới chân: $L'(1) = 5 \times (1 - 3) = \mathbf{-10}$. Dấu **âm** báo hiệu: *"Nếu tăng $w$ thì sai số sẽ giảm — hãy bước sang phải!"*
+2. **Bước 1:** Đi ngược dấu độ dốc một đoạn $\eta \times L'(1)$:
+
+   $$
+   w_1 = 1 - 0{,}1 \times (-10) = 1 + 1 = \mathbf{2}
+   $$
+
+   Kiểm tra lại sai số ngay lập tức: $L(2) = 2{,}5 \times (2 - 3)^2 = \mathbf{2{,}5}$ — sai số tụt thẳng **4 lần** từ 10 xuống 2,5 chỉ sau đúng 1 bước!
+3. **Bước 2 (tại $w_1 = 2$):**
+   - Độ dốc mới: $L'(2) = 5 \times (2 - 3) = \mathbf{-5}$ (mặt đất đã bớt dốc đi một nửa!).
+   - Cập nhật: $w_2 = 2 - 0{,}1 \times (-5) = \mathbf{2{,}5}$. Sai số tụt tiếp xuống $L(2{,}5) = 2{,}5 \times (-0{,}5)^2 = \mathbf{0{,}625}$!
+4. **Bước 3 (tại $w_2 = 2{,}5$):**
+   - Độ dốc mới: $L'(2{,}5) = 5 \times (-0{,}5) = \mathbf{-2{,}5}$.
+   - Cập nhật: $w_3 = 2{,}5 - 0{,}1 \times (-2{,}5) = \mathbf{2{,}75}$. Sai số chỉ còn $\mathbf{0{,}15625}$!
+
+Hãy để ý điều kỳ diệu: ta **không hề thay đổi $\eta = 0{,}1$**, nhưng bước chân tự ngắn dần ($+1 \to +0{,}5 \to +0{,}25$) vì càng gần đáy $w^\star = 3$, độ dốc $L'(w)$ càng nhỏ lại!
+
+</ToyExample>
+
+### Từ quán trà sữa 2 hóa đơn lên 392 chiếc xe thật
+
+Bây giờ hãy ghép đúng công thức toán học chuẩn mực cho trường hợp có 2 tham số $(w, b)$ và $N$ mẫu dữ liệu. Để thấy tận mắt từng bước chân chứ không nói lý thuyết suông, cả bài viết và phòng thí nghiệm tương tác phía trên dùng bộ dữ liệu thật **Auto MPG** (**392 chiếc xe** đời 1970–1982, từ kho dữ liệu UCI). Ta muốn dự đoán mức tiết kiệm nhiên liệu $y$ (tính bằng `mpg` — số dặm đi được trên mỗi gallon xăng) từ khối lượng xe $x$ (tính bằng nghìn pound) bằng một đường thẳng $\hat{y} = w\,x + b$, trong đó $w$ là độ nghiêng của đường thẳng và $b$ là điểm cắt trục tung (hệ số chặn).
+
+Hàm mất mát sai số bình phương trung bình (**MSE** — *Mean Squared Error*) trên $N$ chiếc xe là:
 
 $$
 L(w,b) = \frac{1}{N}\sum_{i=1}^{N}\bigl(w\,x_i + b - y_i\bigr)^2 .
 $$
 
-Nếu tạm giữ $b$ cố định, đồ thị $L(w)$ là một parabol. Đạo hàm $L'(w)$ cho biết độ dốc của tiếp tuyến tại $w$:
+**Đọc từng ký hiệu ra tiếng người:**
 
-- $L'(w) > 0$: tăng $w$ làm loss tăng, nên phải **giảm** $w$.
-- $L'(w) < 0$: tăng $w$ làm loss giảm, nên phải **tăng** $w$.
+- **$N$:** tổng số mẫu dữ liệu (ở quán trà sữa là $2$ hóa đơn; ở đây là $392$ chiếc xe).
+- **$\sum_{i=1}^{N}$** (chữ Sigma viết hoa): đọc là *"cộng dồn hết lại từ mẫu thứ $1$ tới mẫu thứ $N$"*.
+- **$w\,x_i + b$:** con số mà mô hình **đoán** cho chiếc xe thứ $i$ (ký hiệu $\hat{y}_i$).
+- **$y_i$:** mức ăn xăng **thật** đo được ngoài đời của chiếc xe thứ $i$.
+- **$(w\,x_i + b - y_i)^2$:** lấy độ lệch giữa *đoán* và *thật* rồi bình phương lên (để mọi sai số đều là số dương và đoán lệch càng xa thì bị phạt càng đau).
+- **$\frac{1}{N}$:** chia đều cho $N$ để lấy mức sai số bình quân trên mỗi chiếc xe.
+
+Nếu thay thử 2 hóa đơn trà sữa $(x_1=1, y_1=3)$ và $(x_2=2, y_2=6)$ với $b = 0, w = 1$ vào đúng công thức trên: $L(1, 0) = \frac{1}{2}[(1\cdot 1 + 0 - 3)^2 + (1\cdot 2 + 0 - 6)^2] = \frac{1}{2}(4 + 16) = \mathbf{10}$ — y hệt kết quả ta vừa tính nhẩm!
+
+Trên 392 chiếc xe thật, ta cố tình khởi tạo một đường thẳng đoán bừa cực kỳ vô lý: $w_0 = 2$, $b_0 = 20$ — hàm ý xe càng nặng càng *tiết kiệm* xăng, tạo ra sai số MSE lên tới **91,95**.
+
+Ngay ở bước đi đầu tiên với $\eta = 0{,}09$, gradient kéo độ dốc $w$ tụt thẳng từ $+2$ xuống $-0{,}59$: đường thẳng lập tức đảo chiều đi xuống cho khớp với thực tế (xe càng nặng càng tốn xăng). Lặp lại đủ lâu, Gradient Descent hạ cánh đúng boong vào nghiệm tối ưu mà thư viện `scikit-learn` tính ra: **MSE = 18,68**.
+
+Vì sao MSE không thể về 0? Bởi hai chiếc xe cùng cân nặng vẫn khác nhau về động cơ, khí động học và năm sản xuất — không một đường thẳng nào có thể đi xuyên qua trọn vẹn cả 392 chấm dữ liệu thật.
+
+<MathFold
+  title="Mở công thức quy tắc 1 chiều và phép tính tay bước đầu tiên trên 392 xe"
+  hint="Xem cách dấu đạo hàm chỉ đường và các con số 28,83 / 5,02 trên Auto MPG"
+>
+
+Nếu tạm giữ $b$ cố định, đồ thị $L(w)$ là một đường cong hình cái bát (parabol). Đạo hàm $L'(w)$ cho biết độ dốc của tiếp tuyến ngay tại $w$:
+
+- $L'(w) > 0$: tăng $w$ làm loss tăng (đang đứng bên sườn phải), nên phải **giảm** $w$.
+- $L'(w) < 0$: tăng $w$ làm loss giảm (đang đứng bên sườn trái), nên phải **tăng** $w$.
 - $L'(w) = 0$: tiếp tuyến nằm ngang — ta đã tới đáy (hoặc một điểm dừng).
 
 Cả ba trường hợp gói gọn trong một dòng duy nhất:
@@ -82,9 +156,9 @@ $$
 w_{k+1} = w_k - \eta\, L'(w_k).
 $$
 
-Dấu trừ đảo hướng để đi xuống, còn độ dài bước tự tỉ lệ với $|L'(w_k)|$: sườn dốc thì bước dài, gần đáy dốc thoải nên bước tự ngắn lại dù $\eta$ không đổi.
+Dấu trừ đảo hướng để đi xuống, còn độ dài bước tự tỉ lệ với $\lvert L'(w_k)\rvert$: sườn dốc thì bước dài, gần đáy dốc thoải nên bước tự ngắn lại dù $\eta$ không đổi.
 
-**Tính tay bước đầu tiên trên 392 xe:** Tại điểm đoán bừa $(w_0 = 2,\ b_0 = 20)$, MSE bằng 91,95 và hai đạo hàm riêng là:
+**Tính tay bước đầu tiên trên 392 xe:** Tại điểm đoán bừa $(w_0 = 2,\ b_0 = 20)$, MSE bằng 91,95 và hai đạo hàm riêng (tốc độ thay đổi của loss khi chỉ nhích riêng $w$ hoặc nhích riêng $b$) là:
 
 $$
 \frac{\partial L}{\partial w} \approx 28{,}83, \qquad \frac{\partial L}{\partial b} \approx 5{,}02 .
@@ -112,32 +186,42 @@ $$
 
 ## 2. Từ một đường cong lên bản đồ địa hình: Gradient là vector độ dốc
 
-Khi có hai tham số $(w, b)$, hàm loss không còn là đường cong mà biến thành một **mặt địa hình**. Ta thường vẽ mặt này bằng các **đường đồng mức** — mỗi vòng khép kín nối những điểm có cùng mức loss, y hệt bản đồ leo núi.
+Ở quán trà sữa, ta chỉ chỉnh đúng 1 con số $w$, nên sai số $L(w)$ chỉ là một đường cong uốn lượn như lòng máng. Nhưng khi có **hai tham số** $(w, b)$, hàm loss biến thành một **mặt địa hình 3 chiều** có núi non và thung lũng. Ta thường nhìn nó từ trên cao bằng các **đường đồng mức** (*contour lines*) — mỗi vòng khép kín nối tất cả các điểm có cùng một độ cao sai số, y hệt bản đồ leo núi.
 
-Với MSE của hồi quy tuyến tính, các đường đồng mức là những hình elip lồng vào nhau. Lúc này, **gradient** gom toàn bộ đạo hàm riêng lại thành một mũi tên vector duy nhất mang hai tính chất vàng:
+Lúc này, ta có hai đạo hàm riêng: một con số đo độ dốc nếu bước theo hướng $w$ ($\frac{\partial L}{\partial w}$), một con số đo độ dốc nếu bước theo hướng $b$ ($\frac{\partial L}{\partial b}$). Gom cả hai con số đó thành một cặp mũi tên chỉ phương — gọi là **vector** (một danh sách số cho biết cả *hướng* lẫn *độ dài*) — ta thu được **vector gradient** $\nabla L(\theta)$ với hai tính chất vàng:
 
-1. Nó chỉ hướng khiến loss **tăng nhanh nhất**, nên đi ngược lại ($-\nabla L$) là hướng tụt dốc nhanh nhất tại chỗ.
+1. Nó chỉ hướng khiến loss **tăng nhanh nhất**, nên đi ngược lại ($-\nabla L$) là hướng tụt dốc nhanh nhất ngay dưới chân bạn.
 2. Nó luôn **vuông góc với đường đồng mức** đi qua điểm đang đứng.
 
-Quy tắc cập nhật không hề phức tạp thêm chút nào — ta chỉ thay con số đơn lẻ bằng vector:
+Quy tắc cập nhật không hề phức tạp thêm chút nào — ta chỉ thay con số đơn lẻ bằng bộ vector tham số $\theta$:
 
 $$
 \theta_{k+1} = \theta_k - \eta\,\nabla L(\theta_k).
 $$
 
-Dù mạng nơ-ron của bạn có hai tham số hay hàng trăm tỷ tham số, trái tim của vòng lặp huấn luyện vẫn chỉ gói gọn trong đúng dòng công thức này.
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$\theta_k$** (chữ Theta): bộ toàn bộ trọng số hiện tại của mô hình ở bước thứ $k$ (ví dụ với bài toán xe hơi là cặp $(w_k, b_k)$; với GPT là danh sách hàng tỷ con số).
+- **$\theta_{k+1}$:** bộ trọng số mới sau khi bước xong một bước.
+- **$\eta$** (chữ Eta): learning rate — hệ số phóng to hay thu nhỏ sải bước.
+- **$\nabla L(\theta_k)$** (tam giác ngược đọc là *nabla*): vector gradient — mũi tên tập hợp mọi độ dốc riêng tại chỗ đứng hiện tại $\theta_k$, chỉ thẳng hướng **lên dốc gắt nhất**.
+- **Dấu trừ ($-$):** lệnh *"quay ngược 180 độ để đi xuống dốc thay vì leo ngược lên đỉnh!"*.
+
+Dù mạng nơ-ron của bạn có 2 tham số hay hàng trăm tỷ tham số, trái tim của vòng lặp huấn luyện vẫn chỉ gói gọn trong đúng dòng công thức này.
 
 <MathFold
   title="Xem vector gradient đầy đủ và 12 dòng code Python thuật toán hoàn chỉnh"
   hint="Biểu diễn theo phần dư r_i và cài đặt gradient_descent() gọn gàng bằng NumPy"
 >
 
-Gọi $r_i = w\,x_i + b - y_i$ là phần dư của mẫu thứ $i$ (dự đoán cao hơn thực tế thì $r_i > 0$). Vector gradient đầy đủ là:
+Gọi $r_i = w\,x_i + b - y_i$ là **phần dư** (*residual* — mức đoán lệch) của mẫu thứ $i$: nếu dự đoán cao hơn thực tế thì $r_i > 0$. Nhờ quy tắc đạo hàm hàm hợp, vector gradient đầy đủ của MSE là:
 
 $$
 \nabla L(w,b) = \left(\frac{\partial L}{\partial w},\ \frac{\partial L}{\partial b}\right)
 = \frac{2}{N}\sum_{i=1}^{N} r_i\,(x_i,\ 1).
 $$
+
+Thử cắm lại hóa đơn quán trà sữa $(x_1=1, y_1=3)$ và $(x_2=2, y_2=6)$ tại $w=1, b=0$: phần dư là $r_1 = -2$ và $r_2 = -4$. Thành phần $\frac{\partial L}{\partial w} = \frac{2}{2}[(-2)(1) + (-4)(2)] = -2 - 8 = \mathbf{-10}$ — trùng khớp 100% với $L'(1) = -10$ ta đã tính nhẩm!
 
 Bốn mảnh ghép bạn cần chọn cho mọi bài toán là điểm khởi tạo, learning rate, cách tính gradient và điều kiện dừng — hiện rõ trong 12 dòng code sau:
 
@@ -160,9 +244,29 @@ def gradient_descent(x, y, lr=0.09, steps=300):
 
 ## 3. Learning rate: Ranh giới 0,01 giữa về đích nhanh nhất và thảm họa
 
-Nếu phải chọn một siêu tham số duy nhất để canh chừng cẩn thận nhất khi train model, đó chắc chắn là **learning rate** $\eta$. Bước quá nhỏ thì mô hình bò như rùa; bước quá dài thì bạn nhảy phắt qua đáy, đáp sang vách núi đối diện cao hơn cả chỗ vừa đứng!
+Nếu phải chọn một **siêu tham số** (*hyperparameter* — con số do con người cài đặt trước khi bấm nút train, máy không tự học) để canh chừng cẩn thận nhất, đó chắc chắn là **learning rate** $\eta$. Bước quá nhỏ thì mô hình bò như rùa; bước quá dài thì bạn nhảy phắt qua đáy, đáp sang vách núi đối diện cao hơn cả chỗ vừa đứng!
 
-Trên dữ liệu thật 392 chiếc xe, ranh giới ổn định toán học nằm đúng tại $\eta < 0{,}0951$. Hãy nhìn chuyện gì xảy ra khi bốn kỹ sư thử bốn mức $\eta$ khác nhau — đặc biệt là hai dòng cuối chỉ cách nhau đúng **0,01**:
+Trước khi xem 392 chiếc xe bị bùng nổ ra sao, hãy tự tay làm "nổ tung" quán trà sữa tí hon ở mục 1 chỉ bằng cách tăng $\eta$ lên thêm một chút.
+
+<ToyExample
+  title="Phá nổ quán trà sữa bằng một cú tăng learning rate"
+  subtitle="Cùng xuất phát ở w₀ = 1 (đáy là w* = 3), thử 3 sải bước η = 0,1 · 0,3 · 0,5"
+>
+
+Quay lại đúng hàm sai số quán trà sữa $L(w) = 2{,}5(w-3)^2$, có độ dốc $L'(w) = 5(w-3)$ và **độ cong** (đạo hàm bậc hai — cho biết lòng hố hẹp hay rộng) không đổi là $L'' = 5$. Ngưỡng giới hạn lý thuyết sẽ là $2 / L'' = 2 / 5 = \mathbf{0{,}4}$. Hãy bấm máy kiểm chứng cả 3 mức sải bước từ $w_0 = 1$:
+
+| Bước | $\eta = 0{,}1$ (êm ái) | $\eta = 0{,}3$ (nhảy qua lại nhưng thu hẹp) | $\eta = 0{,}5$ (vượt ngưỡng $0{,}4$ — NỔ TUNG!) |
+| --- | --- | --- | --- |
+| $k = 0$ | $w = 1$ · MSE $= 10$ | $w = 1$ · MSE $= 10$ | $w = 1$ · MSE $= 10$ |
+| $k = 1$ | $1 - 0{,}1(-10) = \mathbf{2{,}0}$ (MSE $= 2{,}5$) | $1 - 0{,}3(-10) = \mathbf{4{,}0}$ (MSE $= 2{,}5$) | $1 - 0{,}5(-10) = \mathbf{6{,}0}$ (MSE $= \mathbf{22{,}5}$) |
+| $k = 2$ | $2 - 0{,}1(-5) = \mathbf{2{,}5}$ (MSE $= 0{,}625$) | $4 - 0{,}3(+5) = \mathbf{2{,}5}$ (MSE $= 0{,}625$) | $6 - 0{,}5(+15) = \mathbf{-1{,}5}$ (MSE $= \mathbf{50{,}625}$) |
+| $k = 3$ | $2{,}5 - 0{,}1(-2{,}5) = \mathbf{2{,}75}$ (MSE $= 0{,}156$) | $2{,}5 - 0{,}3(-2{,}5) = \mathbf{3{,}25}$ (MSE $= 0{,}156$) | $-1{,}5 - 0{,}5(-22{,}5) = \mathbf{9{,}75}$ (MSE $= \mathbf{113{,}9}$) |
+
+Nhìn cột bên phải mà giật mình: chỉ vượt ngưỡng $0{,}4$ lên $0{,}5$, mỗi bước khoảng cách tới đáy bị phóng đại thêm **$1{,}5$ lần** ($-2 \to +3 \to -4{,}5 \to +6{,}75$). Từ chỗ đoán 10 nghìn/ly, sau 3 bước mô hình nhảy loạn xạ ra **$-15$ nghìn** rồi **$+97{,}5$ nghìn/ly** — càng học càng sai nặng hơn (**phân kỳ**)!
+
+</ToyExample>
+
+Chính cơ chế ấy tái hiện y hệt trên dữ liệu thật **392 chiếc xe Auto MPG**, nơi ranh giới ổn định toán học nằm đúng tại $\eta < 0{,}0951$. Hãy nhìn chuyện gì xảy ra khi bốn kỹ sư thử bốn mức $\eta$ khác nhau — đặc biệt là hai dòng cuối chỉ cách nhau đúng **0,01**:
 
 | $\eta$ | MSE sau 10 bước | sau 30 bước | sau 60 bước | Số bước tới 1% của mức tối thiểu |
 | --- | --- | --- | --- | --- |
@@ -173,16 +277,27 @@ Trên dữ liệu thật 392 chiếc xe, ranh giới ổn định toán học n�
 
 Chỉ nhích thêm `0,01` từ `0,09` sang `0,10`, một bên đạt tốc độ hội tụ nhanh nhất bảng, còn bên kia nổ tung lên **2,7 triệu**! Vì thế mỗi khi thấy loss tăng vọt hoặc ra `NaN`, phản xạ đầu tiên của kỹ sư luôn là giảm learning rate.
 
+Vì sao ranh giới sống còn lại rơi chính xác vào công thức $2 / L''$? Công thức co dãn khoảng cách tới đáy giải thích gọn gàng trong một dòng:
+
+$$
+w_{k+1} - w^{\star} = (1 - \eta L'')\,(w_k - w^{\star})
+\qquad\Longrightarrow\qquad
+0 < \eta < \frac{2}{L''} .
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$w_k - w^{\star}$:** khoảng cách còn thiếu từ chỗ đứng hiện tại $w_k$ tới đúng đáy $w^{\star}$.
+- **$L''$:** đạo hàm bậc hai — độ cong của lòng hố (hố càng hẹp và dốc gắt thì $L''$ càng lớn).
+- **$(1 - \eta L'')$:** "hệ số thu nhỏ" sau mỗi bước đi. Kiểm tra ngay với quán trà sữa ($L'' = 5$):
+  - Khi $\eta = 0{,}1$: $1 - 0{,}1 \times 5 = \mathbf{+0{,}5}$ $\implies$ mỗi bước khoảng cách bị cắt đúng **một nửa**, đi êm về đáy!
+  - Khi $\eta = 0{,}3$: $1 - 0{,}3 \times 5 = \mathbf{-0{,}5}$ $\implies$ dấu trừ làm ta nhảy sang vách đối diện, nhưng vẫn ngắn đi một nửa nên thu hẹp dần về đáy!
+  - Khi $\eta = 0{,}5$: $1 - 0{,}5 \times 5 = \mathbf{-1{,}5}$ $\implies$ độ lớn lớn hơn 1 nên mỗi bước văng xa hơn gấp rưỡi, **nổ tung**!
+
 <MathFold
-  title="Chứng minh nhanh: Vì sao ranh giới hội tụ đúng bằng 2 / L'' (hay 2 / λ_max)?"
-  hint="Hệ số co dãn (1 - ηL''), 4 chế độ dao động và trị riêng Hessian trên 392 xe"
+  title="Mở rộng lên nhiều chiều: Bốn chế độ dao động và trị riêng Hessian trên 392 xe"
+  hint="Giải thích chi tiết ma trận Hessian, trị riêng λ_max = 21,03, λ_min = 0,137 và số điều kiện 154"
 >
-
-Trên một parabol bậc hai có độ cong (đạo hàm bậc hai) không đổi là $L''$, khoảng cách tới đáy $w^\star$ sau mỗi bước bị nhân với đúng một hệ số cố định:
-
-$$
-w_{k+1} - w^{\star} = (1 - \eta L'')\,(w_k - w^{\star}).
-$$
 
 Toàn bộ số phận của thuật toán nằm gọn trong độ lớn của hệ số $(1 - \eta L'')$:
 
@@ -193,18 +308,14 @@ Toàn bộ số phận của thuật toán nằm gọn trong độ lớn của h
 | từ −1 tới 0 | Vượt qua đáy rồi quay lại, biên độ giảm dần |
 | nhỏ hơn hoặc bằng −1 | Mỗi lần vượt xa hơn lần trước: **phân kỳ** |
 
-Để khoảng cách thu hẹp về 0, ta bắt buộc phải có $|1 - \eta L''| < 1$, tức:
+Để khoảng cách thu hẹp về 0, ta bắt buộc phải có $\lvert 1 - \eta L''\rvert < 1$, tức $0 < \eta < 2 / L''$.
 
-$$
-0 < \eta < \frac{2}{L''} .
-$$
+Với bài toán có nhiều tham số (như cặp $w$ và $b$), mỗi hướng đi trên bản đồ có một độ cong khác nhau. Bảng vuông chứa toàn bộ các đạo hàm bậc hai theo từng cặp tham số gọi là **ma trận Hessian**, và độ cong theo các trục chính của thung lũng chính là các **trị riêng** (*eigenvalues*, ký hiệu $\lambda$) của ma trận này. Trên 392 chiếc xe (khối lượng tính bằng nghìn pound):
 
-Với bài toán nhiều tham số, độ cong theo từng hướng chính là các trị riêng của ma trận đạo hàm bậc hai (**Hessian**). Trên 392 chiếc xe (khối lượng tính bằng nghìn pound):
+- Hướng cong gắt nhất (hai vách hẻm núi) có độ cong $\lambda_{\max} \approx 21{,}03$.
+- Hướng thoải nhất (dọc lòng thung lũng) có độ cong $\lambda_{\min} \approx 0{,}137$.
 
-- Hướng cong gắt nhất có độ cong $\lambda_{\max} \approx 21{,}03$.
-- Hướng thoải nhất có độ cong $\lambda_{\min} \approx 0{,}137$.
-
-Learning rate bị khóa chặt bởi hướng cong nhất: $\eta < 2/\lambda_{\max} \approx 0{,}0951$. Trong khi đó, dọc theo hướng thoải, mỗi bước chỉ tiến thêm được vỏn vẹn $\eta\lambda_{\min} \approx 1{,}2\%$ khoảng cách! Tỉ số $\lambda_{\max}/\lambda_{\min} \approx 154$ gọi là **số điều kiện (condition number)** — thước đo mức độ "dẹt và hẹp" của thung lũng.
+Learning rate bị khóa chặt bởi hướng cong gắt nhất: $\eta < 2/\lambda_{\max} \approx 2 / 21{,}03 \approx 0{,}0951$. Trong khi đó, dọc theo hướng thoải, mỗi bước chỉ tiến thêm được vỏn vẹn $\eta\lambda_{\min} \approx 0{,}09 \times 0{,}137 \approx 1{,}2\%$ khoảng cách! Tỉ số $\lambda_{\max}/\lambda_{\min} \approx 21{,}03 / 0{,}137 \approx \mathbf{154}$ gọi là **số điều kiện** (*condition number*) — thước đo độ "dẹt và hẹp" của thung lũng.
 
 </MathFold>
 
@@ -216,9 +327,20 @@ Mở chương **Learning rate**: bốn viên bi xuất phát cùng chỗ trên b
 
 ## 4. Hẻm núi chữ chi và phép màu chuẩn hóa đặc trưng
 
-Vì sao dữ liệu 392 xe thô lại tạo ra một thung lũng hẹp đến vậy (số điều kiện **154**)?
+Vì sao dữ liệu 392 xe thô lại tạo ra một thung lũng hẹp dài đến thế (số điều kiện lên tới **154**), buộc viên bi phải bật qua bật lại tới **229 bước** mới gần tới đáy?
 
-Nguyên nhân rất đời thường: khối lượng xe $x$ luôn dương (nằm từ 1,6 tới 5,1 nghìn pound). Do đó tăng $w$ hay tăng $b$ đều đẩy toàn bộ đường thẳng đi lên gần giống nhau — hai tham số đang **"dẫm chân" lên nhau**.
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy tưởng tượng có hai kiểu hố cát:
+
+- **Kiểu 1 — Cái rãnh nước sâu, hẹp và dài ngoằng:** Hai bên bờ thì dốc dựng đứng như vách đá, còn dọc lòng rãnh lại gần như phẳng lì. Nếu em bịt mắt thả viên bi vào thành rãnh, viên bi không lăn dọc theo lòng suối đâu — nó đập mạnh vào vách bên trái, bật ngược sang vách bên phải, cứ lắc qua lắc lại **hình chữ chi** hàng trăm lượt mới nhích xuống đáy được một tẹo!
+- **Kiểu 2 — Cái chậu rửa mặt tròn xoe:** Độ dốc xung quanh mọi hướng đều y hệt nhau. Thả viên bi ở bất kỳ điểm nào trên vành chậu, nó lao một mạch thẳng tắp về đúng lỗ thoát nước ở chính giữa!
+
+Trong học máy, khi bạn trộn một cột số nhỏ xíu (ví dụ tuổi nhà từ 1 đến 50) với một cột số khổng lồ (ví dụ giá đất hàng triệu), hoặc khi dữ liệu bị lệch hẳn về một phía dương, bạn đã vô tình đào ra **cái rãnh hẹp kiểu 1**. Phép **chuẩn hóa** chỉ đơn giản là kéo lại thang đo để biến cái rãnh dẹt đó thành **cái chậu tròn kiểu 2**!
+
+</Callout>
+
+Nguyên nhân trên 392 chiếc xe rất đời thường: khối lượng xe $x$ luôn là số dương khá lớn (nằm từ 1,6 tới 5,1 nghìn pound). Do đó tăng $w$ hay tăng $b$ đều đẩy toàn bộ đường thẳng dự đoán đi lên gần giống nhau — hai tham số đang **"dẫm chân" lên nhau**.
 
 Khi hai vách hẻm núi quá dốc còn lòng hẻm lại quá thoải, mũi tên gradient (vốn luôn vuông góc với đường đồng mức) chủ yếu chỉ ngang sang vách đối diện thay vì chỉ dọc về phía đáy. Viên bi phải bật **chữ chi** qua lại và mất tới **229 bước** mới bò tới gần đáy.
 
@@ -228,7 +350,47 @@ Chương **Mặt loss 3D** vẽ MSE như một mặt cong thật trên mặt ph�
 
 </Callout>
 
-Cách chữa trị vừa đơn giản vừa thần kỳ đến khó tin: **chuẩn hóa đặc trưng**. Chỉ cần thay khối lượng $x$ bằng $z = (x - \bar{x}) / s_x$ (với trung bình $\bar{x} \approx 2{,}98$ và độ lệch chuẩn $s_x \approx 0{,}848$), toàn bộ hình học của mặt loss lột xác hoàn toàn.
+Cách chữa trị vừa đơn giản vừa thần kỳ đến khó tin: **chuẩn hóa đặc trưng** (*feature standardization* hay *z-score*). Ta lấy từng giá trị trừ đi trung bình rồi chia cho độ lệch chuẩn để đưa cả cột dữ liệu về tâm $0$ và độ rộng $1$:
+
+$$
+z = \frac{x - \bar{x}}{s_x} .
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$x$:** con số thô ban đầu (ví dụ cân nặng chiếc xe tính bằng nghìn pound).
+- **$\bar{x}$** (đọc là *x ngang*): giá trị **trung bình** của toàn bộ cột đó (trên 392 xe là $\bar{x} \approx 2{,}98$ nghìn pound). Trừ đi $\bar{x}$ giúp dời tâm dữ liệu về đúng số $0$.
+- **$s_x$:** **độ lệch chuẩn** (*standard deviation*) — cho biết trung bình các chiếc xe nằm cách mức trung bình bao xa (trên 392 xe là $s_x \approx 0{,}848$). Chia cho $s_x$ giúp co mọi cột về cùng một thước đo chuẩn.
+- **$z$:** con số mới sau chuẩn hóa — cho biết chiếc xe này nặng hơn hay nhẹ hơn mức trung bình bao nhiêu "đơn vị chuẩn".
+
+<ToyExample
+  title="Tự tay chuẩn hóa cân nặng 4 chiếc xe nhỏ"
+  subtitle="Xem công thức z = (x − x̄) / sₓ biến dữ liệu lệch dương thành đối xứng quanh 0"
+>
+
+Giả sử có 4 chiếc xe nặng lần lượt là $1,\ 1,\ 5,\ 5$ (nghìn pound). Cả bốn con số đều dương và nằm lệch về bên phải số 0.
+
+1. **Tính trung bình $\bar{x}$:**
+
+   $$
+   \bar{x} = \frac{1 + 1 + 5 + 5}{4} = \frac{12}{4} = \mathbf{3}
+   $$
+
+2. **Tính độ lệch chuẩn $s_x$:** Mọi chiếc xe đều cách trung bình $3$ đúng $2$ đơn vị ($1 - 3 = -2$; $5 - 3 = +2$). Bình phương lên đều bằng $4$, trung bình bình phương $= 4$, lấy căn bậc hai:
+
+   $$
+   s_x = \sqrt{4} = \mathbf{2}
+   $$
+
+3. **Đổi sang $z = (x - 3) / 2$:**
+   - Xe nặng $1 \implies z = (1 - 3) / 2 = \mathbf{-1}$
+   - Xe nặng $5 \implies z = (5 - 3) / 2 = \mathbf{+1}$
+
+Cột dữ liệu mới $[-1, -1, +1, +1]$ có trung bình đúng bằng **$0$** và độ lệch chuẩn đúng bằng **$1$**! Nhờ trung bình bằng $0$, khi ta tăng $w$, nửa bên âm đi xuống còn nửa bên dương đi lên — không còn "dẫm chân" lên phép dịch lên xuống của $b$ nữa. Hai vách hẻm núi lập tức mở rộng ra thành cái bát tròn hoàn hảo!
+
+</ToyExample>
+
+Trên 392 chiếc xe thật, chỉ cần thay khối lượng $x$ bằng $z = (x - 2{,}98) / 0{,}848$, toàn bộ hình học của mặt loss lột xác hoàn toàn.
 
 <Figure
   src={figHero}
@@ -272,38 +434,38 @@ Chương **Chuẩn hóa** chạy hai viên bi song song từ cùng một đườ
 
 </Callout>
 
-Ngoài chuẩn hóa đặc trưng, các optimizer hiện đại còn dùng hai chiêu kinh điển để trị bệnh đi chữ chi:
+Ngoài chuẩn hóa đặc trưng, các bộ tối ưu (*optimizer* — thuật toán điều khiển cách bước chân dựa trên gradient) hiện đại còn dùng hai chiêu kinh điển để trị bệnh đi chữ chi:
 
-- **Momentum:** cộng dồn vận tốc của các bước trước — phần lắc ngang qua lại tự triệt tiêu nhau, còn phần trôi dọc lòng thung lũng được cộng hưởng ngày càng nhanh.
-- **Learning rate thích nghi (AdaGrad, RMSProp, Adam):** cấp cho mỗi tham số một sải bước riêng dựa trên lịch sử độ lớn gradient gần đây của nó.
+- **Momentum (đà quán tính):** giống hòn bi sắt nặng có quán tính khi lăn xuống dốc — cộng dồn vận tốc của các bước trước, nên phần lắc ngang qua lại tự triệt tiêu nhau, còn phần trôi dọc lòng thung lũng được cộng hưởng ngày càng nhanh.
+- **Learning rate thích nghi (AdaGrad, RMSProp, Adam):** cấp cho mỗi tham số một sải bước riêng dựa trên lịch sử độ lớn gradient gần đây của nó — hướng nào dốc gắt thì tự bước ngắn lại, hướng nào phẳng thì tự kéo dài bước ra.
 
 ## 5. Ra khỏi cái bát hoàn hảo: Mặt loss không lồi, điểm dừng và Backprop
 
-MSE của hồi quy tuyến tính là hàm **lồi**: chỉ có đúng một đáy duy nhất, nên với $\eta$ đủ nhỏ thì thả bi ở đâu cũng lăn về đúng chỗ. Thế nhưng mặt loss của mạng nơ-ron sâu lại **không lồi** — nó đầy rẫy chướng ngại vật:
+MSE của hồi quy tuyến tính là một **hàm lồi** (*convex* — hình cái bát chỉ có đúng một đáy duy nhất): miễn $\eta$ đủ nhỏ, bạn thả bi ở bất kỳ đâu trên bản đồ nó cũng lăn về đúng một đích. Thế nhưng mặt loss của mạng nơ-ron sâu lại **không lồi** (*non-convex*) — nó giống một dãy núi nhấp nhô đầy rẫy bẫy địa hình:
 
-- **Đáy cục bộ (local minimum):** trũng thấp hơn xung quanh nhưng không phải đáy sâu nhất bản đồ.
-- **Điểm yên ngựa (saddle point):** gradient bằng 0, nhưng đi hướng này thì leo dốc còn hướng kia lại tụt dốc.
-- **Vùng bằng phẳng (plateau):** mặt đất gần như phẳng lì khiến các bước chân hầu như đứng yên.
+- **Đáy cục bộ (*local minimum*):** một cái hố trũng thấp hơn xung quanh nhưng không phải đáy sâu nhất toàn bản đồ — rơi vào là viên bi tưởng mình đã về đích.
+- **Điểm yên ngựa (*saddle point*):** giống cái yên con ngựa (hoặc con đèo giữa hai ngọn núi) — đứng ngay giữa mặt đất phẳng ngang (gradient bằng 0), nhưng đi về trước/sau thì leo dốc, còn đi sang trái/phải lại tụt sâu xuống thung lũng.
+- **Vùng bằng phẳng (*plateau*):** bãi đất rộng gần như phẳng lì khiến gradient bé tí và các bước chân hầu như đứng yên.
 
-Chỉ một ví dụ một biến nhỏ đã thấy sự nhạy cảm của mặt không lồi: hàm $f(w) = \tfrac{1}{4}w^4 - w^2 + 0{,}3\,w + 1{,}5$ có đáy sâu tại $w \approx -1{,}48$ ($f \approx 0{,}07$), đáy nông tại $w \approx 1{,}33$ ($f \approx 0{,}91$) và một đỉnh nhỏ tại $w \approx 0{,}15$. Với $\eta = 0{,}1$, xuất phát từ $w_0 = 0{,}1$ sẽ trượt tới đáy sâu, còn nhích sang $w_0 = 0{,}2$ lại mắc kẹt mãi ở đáy nông!
+Chỉ một ví dụ một biến nhỏ đã thấy sự nhạy cảm của mặt không lồi: hàm $f(w) = \tfrac{1}{4}w^4 - w^2 + 0{,}3\,w + 1{,}5$ có đáy sâu tại $w \approx -1{,}48$ ($f \approx 0{,}07$), đáy nông tại $w \approx 1{,}33$ ($f \approx 0{,}91$) và một đỉnh nhỏ ở giữa tại $w \approx 0{,}15$. Với $\eta = 0{,}1$, xuất phát từ $w_0 = 0{,}1$ sẽ trượt tới đáy sâu, còn chỉ nhích nhẹ sang $w_0 = 0{,}2$ lại mắc kẹt mãi ở đáy nông!
 
 Vậy tại sao Gradient Descent vẫn huấn luyện mạng nơ-ron hàng tỷ tham số ngon lành? Cộng đồng nghiên cứu chỉ ra bốn lý do thực tiễn quan trọng nhất:
 
-- Trong không gian hàng triệu chiều, **điểm yên ngựa** phổ biến hơn đáy cục bộ xấu rất nhiều — mà yên ngựa chỉ cần một hướng dốc xuống là có lối thoát.
+- Trong không gian hàng triệu chiều, **điểm yên ngựa** phổ biến hơn đáy cục bộ xấu rất nhiều — mà ở điểm yên ngựa chỉ cần một hướng dốc xuống là viên bi có lối thoát.
 - Với mạng đủ lớn, hầu hết các đáy cục bộ đều có mức loss thấp gần ngang nhau; rơi vào một đáy "đủ tốt" đã đạt hiệu năng xuất sắc.
-- Nhiễu tự nhiên từ [SGD và mini-batch](/kien-thuc/batch-mini-batch-sgd/) đóng vai trò như những cú rung lắc giúp viên bi thoát khỏi yên ngựa và các hố hẹp.
-- Các phép khởi tạo trọng số (Xavier, He) được thiết kế sẵn để đặt mô hình vào vùng có gradient khỏe ngay từ bước đầu.
+- Độ rung lắc tự nhiên từ [SGD và mini-batch](/kien-thuc/batch-mini-batch-sgd/) (tính gradient trên từng nhóm nhỏ dữ liệu thay vì toàn bộ) đóng vai trò như những cú lắc nhẹ giúp viên bi thoát khỏi yên ngựa và các hố hẹp.
+- Các phép khởi tạo trọng số thông minh (như *Xavier*, *He*) được thiết kế sẵn để thả mô hình ngay vào vùng có gradient khỏe từ bước đầu tiên.
 
 ### Khi nào dừng? Và đừng nhầm với Backpropagation!
 
-Vì là thuật toán lặp, Gradient Descent cần một tiêu chí dừng rõ ràng: hết **số vòng lặp / epoch tối đa**, độ lớn **gradient đủ nhỏ** ($\lVert\nabla L\rVert < \varepsilon$), loss đi ngang nhiều bước liên tiếp, hoặc **Early stopping** (dừng ngay khi loss trên tập validation bắt đầu tăng để chặn overfitting).
+Vì là thuật toán lặp đi lặp lại, Gradient Descent cần một tiêu chí dừng rõ ràng: hết **số vòng lặp / epoch tối đa** (một *epoch* là một lượt đọc hết tập dữ liệu), độ lớn **gradient đủ nhỏ** ($\lVert\nabla L\rVert < \varepsilon$), loss đi ngang nhiều bước liên tiếp, hoặc **Early stopping** (dừng sớm ngay khi sai số trên tập dữ liệu kiểm định *validation* bắt đầu tăng lên để tránh học vẹt *overfitting*).
 
 Cuối cùng, hãy tách bạch hai khái niệm hay bị gộp nhầm nhất của người mới:
 
-- **Backpropagation** là công cụ *tính* gradient của loss theo mọi trọng số trong mạng nơ-ron bằng quy tắc dây chuyền đi ngược từ đầu ra về đầu vào.
-- **Gradient Descent** (hay biến thể như Adam) là thuật toán *dùng* gradient vừa tính được để cập nhật trọng số.
+- **Backpropagation** (lan truyền ngược) là công cụ *tính* gradient của loss theo mọi trọng số trong mạng nơ-ron bằng quy tắc đạo hàm dây chuyền đi ngược từ đầu ra về đầu vào — nó giống **đôi bàn chân cảm nhận độ dốc**.
+- **Gradient Descent** (hay biến thể như Adam) là thuật toán *dùng* gradient vừa tính được để bước đi và cập nhật trọng số — nó giống **bước chân di chuyển**.
 
-Mỗi bước train gồm ba nhịp: *forward* tính loss, *backward* tính gradient, rồi *optimizer* bước đi. Ở bài toán hồi quy tuyến tính 392 xe, ta viết thẳng công thức đạo hàm nên không cần backpropagation.
+Mỗi bước huấn luyện mạng sâu gồm đúng ba nhịp: *forward* (đi xuôi để đoán và tính loss), *backward* (đi ngược để tính gradient), rồi *optimizer* (nhích trọng số ngược chiều gradient). Ở bài toán hồi quy tuyến tính 392 xe, ta viết thẳng công thức đạo hàm bằng tay nên không cần backpropagation.
 
 <QuizCheck
   question="Bạn train mô hình dự đoán giá nhà với hai cột đầu vào chưa xử lý: 'tuổi nhà' (từ 1 đến 50 năm) và 'diện tích quy đổi giá đất' (từ 1.000.000 đến 50.000.000 VND). Mới chạy 5 bước đầu với lr = 0.01, loss đã nhảy thành NaN. Nguyên nhân gốc rễ khả dĩ nhất là gì?"

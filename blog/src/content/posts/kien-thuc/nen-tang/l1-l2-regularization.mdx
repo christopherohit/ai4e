@@ -17,6 +17,7 @@ import MathFold from '../../../../components/MathFold.astro';
 import MetricStrip from '../../../../components/MetricStrip.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 import StoryHook from '../../../../components/StoryHook.astro';
+import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/l1-l2-geometry.svg';
 
 <StoryHook
@@ -32,17 +33,40 @@ import figHero from '../../../../assets/figures/editorial/l1-l2-geometry.svg';
 
 ## 1. Khi mô hình trở nên "tham lam": Hai ông sếp quản ngân sách trọng số
 
-Trong [bài Bias–Variance](/kien-thuc/bias-variance/), ta từng chứng kiến căn bệnh quen thuộc của mô hình quá tự do: để khớp từng hạt nhiễu trên tập huấn luyện, nó sẵn sàng đẩy một trọng số lên **−37,7** và trọng số bên cạnh lên **+22,7** chỉ để hai con số khổng lồ ấy bù trừ qua lại cho nhau!
+Trong [bài Bias–Variance](/kien-thuc/bias-variance/), ta từng chứng kiến căn bệnh học vẹt (*overfitting*) quen thuộc của mô hình quá tự do: để chạy qua sát từng hạt nhiễu trên tập huấn luyện, hồi quy bình phương tối thiểu thông thường (**OLS** — *Ordinary Least Squares*, không có bất kỳ khoản phạt nào) sẵn sàng đẩy một trọng số lên **−37,7** và trọng số bên cạnh lên **+22,7** chỉ để hai con số khổng lồ ấy bù trừ qua lại cho nhau!
 
-Đó không phải giả thuyết — đó là chuyện xảy ra thật trên bộ dữ liệu **Diabetes** gồm **442 bệnh nhân tiểu đường** và 10 chỉ số lâm sàng (từ BMI, huyết áp tới 6 chỉ số máu `s1–s6`) chạy trực tiếp trong lab phía trên.
+Đó không phải giả thuyết — đó là chuyện xảy ra thật trên bộ dữ liệu **Diabetes** gồm **442 bệnh nhân tiểu đường** và 10 chỉ số lâm sàng (từ chỉ số khối cơ thể BMI, huyết áp tới 6 chỉ số máu `s1–s6`) chạy trực tiếp trong phòng thí nghiệm phía trên.
 
-Thay vì cắt bỏ cột dữ liệu một cách mù quáng, kỹ sư dùng **Regularization**: ta giữ nguyên mục tiêu khớp dữ liệu $L(\beta)$ nhưng cộng thêm một "khoản thuế" phạt mọi trọng số phình to:
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy tưởng tượng em đang **xếp vali đi du lịch**, mỗi món đồ mang theo tương ứng với một con số trọng số của mô hình. Nếu sân bay **không giới hạn cân nặng**, em sẽ nhồi nhét đủ thứ nặng trịch vào vali — thậm chí mang cả hai cục đá thật to đặt hai bên cho cân vali — làm chiếc vali nặng nề đến mức vừa gặp địa hình mới là ngã lăn quay!
+
+Để chấm dứt cảnh nhồi nhét vô tội vạ đó, hãng bay đưa ra **phí hành lý** theo hai kiểu luật rất khác nhau:
+
+- **Kiểu 1 (kiểu chia đều, giống L2 / Ridge):** Món đồ nào **càng nặng bị phạt càng đau gấp bội** (nặng gấp đôi thì tiền phạt tăng gấp bốn!). Thế là em vội vàng gọt bớt các món thật to xuống nhẹ nhẹ cho đều tay, còn những món bé xíu chỉ bị phạt vài đồng lẻ nên em vẫn giữ lại hết, chẳng bỏ hẳn món nào ra ngoài!
+- **Kiểu 2 (kiểu tính phí cứng theo từng lạng, giống L1 / Lasso):** Bất kể món to hay món nhỏ, cứ có mặt trong vali là mỗi lạng phải đóng đúng một mức tiền phí cố định! Kết quả là những món lặt vặt chẳng giúp ích được bao nhiêu bị em **bỏ thẳng ra ngoài** (còn đúng **0 gam**) cho đỡ tốn tiền phí!
+
+Trong Học máy, việc gắn thêm "tiền phạt cân nặng" để ép trọng số gọn gàng lại như vậy gọi là **Regularization** (điều chuẩn)!
+
+</Callout>
+
+Thay vì cắt bỏ cột dữ liệu một cách mù quáng, kỹ sư giữ nguyên mục tiêu khớp dữ liệu $L(\beta)$ nhưng cộng thêm một "khoản thuế" phạt mọi trọng số phình to:
 
 $$
 \min_{\beta}\ \underbrace{L(\beta)}_{\text{khớp dữ liệu}} + \lambda\,\underbrace{R(\beta)}_{\text{tiền phạt trọng số to}} .
 $$
 
-Lưu ý rằng nguyên lý bạn học ở đây xuất hiện khắp mọi ngõ ngách của AI hiện đại: số hạng $\tfrac12\lVert\mathbf w\rVert^2$ trong [SVM](/kien-thuc/svm/) hay tham số `weight_decay` trong `AdamW` khi huấn luyện LLM đều chính là phạt **L2**!
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$\beta$** (chữ Beta): danh sách các trọng số (hệ số) của mô hình (ví dụ: chỉ số BMI nhân với $\beta_1$, huyết áp nhân với $\beta_2$...).
+- **$\min_{\beta}$:** lệnh tìm bộ trọng số $\beta$ làm cho tổng hai vế phía sau nhỏ nhất có thể.
+- **$L(\beta)$:** hàm mất mát đo xem mô hình đang đoán sai lệch dữ liệu huấn luyện bao nhiêu.
+- **$R(\beta)$:** thước đo "độ nặng" của các trọng số:
+  - Với **L2 (Ridge)**: $R(\beta) = \lVert\beta\rVert_2^2 = \sum_j \beta_j^2$ (tổng **bình phương** mọi trọng số).
+  - Với **L1 (Lasso)**: $R(\beta) = \lVert\beta\rVert_1 = \sum_j \lvert\beta_j\rvert$ (tổng **giá trị tuyệt đối** mọi trọng số).
+- **$\lambda$** (chữ Lambda): núm vặn **độ mạnh tiền phạt**. Đặt $\lambda = 0$ nghĩa là không phạt gì (quay về OLS); vặn $\lambda$ càng lớn, mô hình càng bị ép giữ trọng số nhỏ gọn (chấp nhận tăng nhẹ *bias* để hạ mạnh *variance*).
+
+Lưu ý rằng nguyên lý bạn học ở đây xuất hiện khắp mọi ngõ ngách của AI hiện đại: số hạng $\tfrac12\lVert\mathbf w\rVert^2$ trong [SVM](/kien-thuc/svm/) hay tham số `weight_decay` trong bộ tối ưu `AdamW` khi huấn luyện LLM đều chính là phạt **L2**!
 
 <MetricStrip
   title="Bằng chứng thực nghiệm trên 442 bệnh nhân Diabetes (10 chỉ số lâm sàng)"
@@ -88,31 +112,45 @@ $$
 \text{Lasso: } \min_\beta \frac{1}{2n}\lVert y - X\beta\rVert^2 + \lambda\lVert\beta\rVert_1 .
 $$
 
-Ridge khả vi khắp nơi nên có **nghiệm đóng** khi đặt đạo hàm bằng 0:
+Ridge trơn mượt (khả vi khắp nơi) nên có **nghiệm đóng** (tính ra thẳng bằng một công thức ma trận mà không cần chạy vòng lặp) khi đặt đạo hàm bằng 0:
 
 $$
 \beta_{\text{ridge}} = \left(\tfrac{1}{n}X^\top X + \lambda I\right)^{-1}\tfrac{1}{n}X^\top y .
 $$
 
-Cộng $\lambda I$ lên đường chéo đảm bảo ma trận luôn khả nghịch, kể cả khi các đặc trưng tương quan mạnh hay số đặc trưng lớn hơn số mẫu — chính lý do ban đầu **Hoerl và Kennard (1970)** đề xuất Ridge.
+Cộng $\lambda I$ (trong đó $I$ là ma trận đơn vị có số `1` trên đường chéo chính) đảm bảo ma trận bên trong luôn nghịch đảo được (*khả nghịch*), kể cả khi các đặc trưng tương quan mạnh hay số đặc trưng lớn hơn số mẫu — chính lý do ban đầu **Hoerl và Kennard (1970)** đề xuất Ridge.
 
-Ngược lại, Lasso không khả vi tại góc nhọn $\beta_j = 0$ nên không có nghiệm đóng; các thư viện (`scikit-learn`, `glmnet`) giải bằng **coordinate descent** (cập nhật từng hệ số một), proximal gradient (ISTA/FISTA) hoặc LARS.
+Ngược lại, hàm trị tuyệt đối $\lvert\beta_j\rvert$ của Lasso có góc gấp khúc nhọn hoắt ngay tại $\beta_j = 0$ nên không có đạo hàm tại đó và không có nghiệm đóng; các thư viện (`scikit-learn`, `glmnet`) giải bằng **coordinate descent** (cập nhật luân phiên từng hệ số một), proximal gradient (ISTA/FISTA) hoặc thuật toán LARS.
 
 </MathFold>
 
 <Callout type="note">
 
-Hệ số chặn (intercept) thường **không bị phạt**, và mọi đặc trưng bắt buộc phải được **chuẩn hóa** về cùng thang đo trước khi áp dụng L1/L2. Nếu không, cùng một chiều dài nhưng cột đo bằng mét và cột đo bằng milimét sẽ bị phạt chênh lệch nhau hàng triệu lần!
+Hệ số chặn (*intercept* — số hạng tự do không nhân với cột dữ liệu nào) thường **không bị phạt**, và mọi đặc trưng bắt buộc phải được **chuẩn hóa** về cùng thang đo trước khi áp dụng L1/L2. Nếu không, cùng một chiều dài nhưng cột đo bằng mét và cột đo bằng milimét sẽ bị phạt chênh lệch nhau hàng triệu lần!
 
 </Callout>
 
 ## 2. Hình học Kim cương vs Hình tròn — và phép đại số "Trừ hay Chia"
 
-Tại sao L1 lại tạo ra số 0 tuyệt đối còn L2 thì hầu như không bao giờ? Có hai cách nhìn cực kỳ sâu sắc: **hình học** và **đại số**.
+Tại sao chỉ đổi từ $\beta^2$ sang $\lvert\beta\rvert$ lại khiến L1 tạo ra số **0 tuyệt đối** còn L2 thì hầu như không bao giờ? Có hai cách nhìn cực kỳ sâu sắc mà một em học sinh 10 tuổi cũng thấy sáng rõ ngay lập tức: **hình học** và **đại số**.
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy đặt hai cái **khung gỗ** nhỏ quanh tâm một tờ giấy vẽ trục ngang (BMI) và trục dọc (Huyết áp):
+
+- **Khung của L2 là một hình tròn nhẵn nhụi.**
+- **Khung của L1 là một hình thoi (viên kim cương)** có **4 góc nhọn** chĩa thẳng lên 4 phía nằm đúng trên trục ngang và trục dọc!
+
+Bây giờ em thổi một quả **bóng bay hình bầu dục** (vùng lỗi càng nhỏ khi càng gần đáp án gốc) phồng dần ra từ một điểm bên ngoài cho tới khi nó **vừa chạm vào khung gỗ**:
+
+- Với **hình tròn nhẵn nhụi**, quả bóng có thể tỳ vào bất kỳ chỗ cong nào trên vành tròn — hiếm khi nào chạm trúng đúng điểm nằm trên trục tọa độ, nên cả hai chỉ số BMI và Huyết áp đều vẫn khác 0!
+- Với **hình thoi có 4 góc nhọn**, quả bóng bầu dục nở ra gần như lúc nào cũng **đâm trúng một cái góc nhọn trước tiên**! Mà hễ chạm trúng góc nhọn nằm trên trục ngang (trục BMI), thì tọa độ dọc (Huyết áp) lập tức bằng **đúng số 0 tròn trĩnh**!
+
+</Callout>
 
 Về **hình học**, bài toán cộng phạt $\min_\beta L(\beta) + \lambda R(\beta)$ tương đương với việc đặt một ngân sách cố định $R(\beta) \le t$ rồi tìm đường đồng mức elip đầu tiên của loss nở từ nghiệm OLS $w^\star$ ra chạm vào vùng ngân sách đó.
 
-Với hai hệ số (BMI và huyết áp đã chuẩn hóa trong chương 1 của lab), nghiệm OLS không phạt là $(37{,}6;\ 19{,}1)$ — mỗi độ lệch chuẩn BMI đẩy chỉ số tiến triển tăng khoảng 37,6 điểm. Hãy nhìn điều xảy ra khi vùng ngân sách siết lại:
+Với hai hệ số (BMI và huyết áp đã chuẩn hóa trong chương 1 của lab), nghiệm OLS không phạt là $(37{,}6;\ 19{,}1)$ — mỗi độ lệch chuẩn BMI đẩy chỉ số tiến triển bệnh tăng khoảng 37,6 điểm. Hãy nhìn điều xảy ra khi vùng ngân sách siết lại:
 
 <Figure
   src={figHero}
@@ -121,7 +159,7 @@ Với hai hệ số (BMI và huyết áp đã chuẩn hóa trong chương 1 củ
   caption="Cùng xuất phát từ nghiệm OLS (37,6; 19,1) trên dữ liệu Diabetes: hình thoi L1 (trái) chĩa bốn đỉnh nhọn thẳng lên các trục tọa độ nên elip loss rất dễ chạm đúng đỉnh — đẩy hệ số huyết áp về đúng 0 từ λ ≈ 26,5 (ở λ = 30 cho (15,2; 0)). Hình tròn L2 (phải) trơn đều mọi hướng nên điểm chạm nằm gọn trong góc phần tư — ở λ = 30 cho (1,44; 1,08), nhỏ lại nhưng cả hai vẫn khác 0."
 />
 
-(Lưu ý nhỏ: độ lớn $\lambda$ của L1 và L2 không so sánh trực tiếp ngang hàng được, vì một bên phạt theo $\lvert\beta\rvert$ còn bên kia phạt theo $\beta^2$.) Trong không gian nhiều chiều, hình thoi L1 có vô số đỉnh và cạnh nhọn nằm trên các mặt phẳng tọa độ, nên nghiệm Lasso tự nhiên trở nên **thưa (sparse)** — rất nhiều hệ số bằng đúng 0.
+*(Lưu ý nhỏ: độ lớn $\lambda$ của L1 và L2 không so sánh trực tiếp ngang hàng được, vì một bên phạt theo $\lvert\beta\rvert$ còn bên kia phạt theo $\beta^2$.)* Trong không gian nhiều chiều, hình thoi L1 có vô số đỉnh và cạnh nhọn nằm trên các mặt phẳng tọa độ, nên nghiệm Lasso tự nhiên trở nên **thưa** (*sparse* — danh sách trọng số chứa rất nhiều số 0).
 
 <Callout type="try">
 
@@ -129,14 +167,12 @@ Với hai hệ số (BMI và huyết áp đã chuẩn hóa trong chương 1 củ
 
 </Callout>
 
-Về **đại số**, bí mật nằm ở **lực kéo về 0** (đạo hàm của hàm phạt). Phạt L2 ($\tfrac{\lambda}{2}\beta^2$) có đạo hàm $\lambda\beta$: hệ số càng nhỏ, lực kéo càng xìu đi — nên không bao giờ đủ sức đẩy nó chạm tới đúng số 0. Phạt L1 ($\lambda\lvert\beta\rvert$) có đạo hàm $\lambda\operatorname{sign}(\beta)$: lực kéo luôn giữ nguyên độ lớn bằng $\lambda$ bất kể hệ số nhỏ tới đâu, đủ sức ghim chặt các biến yếu xuống mốc 0!
+Về **đại số**, bí mật nằm ở **lực kéo về 0** (chính là đạo hàm của hàm phạt).
 
-<MathFold
-  title="Mở công thức đại số 'Chia hay Trừ' (trường hợp đặc trưng trực giao)"
-  hint="So sánh phép chia tỷ lệ của Ridge với phép trừ rồi cắt (Soft-thresholding) của Lasso"
->
+- Phạt L2 ($\tfrac{\lambda}{2}\beta^2$) có đạo hàm là **$\lambda\beta$**: hệ số $\beta$ càng tiến sát 0, lực kéo càng xìu xuống gần 0 — nên không bao giờ đủ sức đẩy nó chạm tới đúng vạch 0.
+- Phạt L1 ($\lambda\lvert\beta\rvert$) có đạo hàm là **$\lambda\operatorname{sign}(\beta)$** (dấu của $\beta$, tức $+1$ nếu dương, $-1$ nếu âm): lực kéo luôn giữ nguyên độ lớn cứng bằng $\lambda$ bất kể hệ số nhỏ tới đâu, đủ sức ghim chặt các biến yếu xuống mốc 0!
 
-Khi các đặc trưng trực giao và đã chuẩn hóa ($\tfrac1n X^\top X = I$), cả hai phương pháp đều có công thức đóng cực kỳ trong sáng theo nghiệm bình phương tối thiểu $\hat\beta$:
+Trong trường hợp đẹp nhất khi các đặc trưng **trực giao** (độc lập, không tương quan với nhau) và đã chuẩn hóa ($\tfrac1n X^\top X = I$), cả hai thuật toán đều rút gọn thành công thức đóng cực kỳ dễ hiểu theo nghiệm OLS ban đầu $\hat\beta$:
 
 $$
 \beta_{\text{ridge}} = \frac{\hat\beta}{1 + \lambda},
@@ -144,12 +180,46 @@ $$
 \beta_{\text{lasso}} = \operatorname{sign}(\hat\beta)\,\max\bigl(\lvert\hat\beta\rvert - \lambda,\ 0\bigr).
 $$
 
-- **Ridge chia:** mọi hệ số bị co theo cùng một tỷ lệ — chỉ bằng 0 nếu vốn đã bằng 0.
-- **Lasso trừ rồi cắt ở 0** (*soft-thresholding*): mọi hệ số bị trừ cùng lượng $\lambda$, và hệ số nào nhỏ hơn $\lambda$ bị xóa sổ thẳng tay.
+**Đọc từng ký hiệu ra tiếng người:**
 
-Ví dụ cụ thể với $\lambda = 0{,}5$:
-- Với hệ số nhỏ $\hat\beta = 0{,}3$: Ridge co thành **0,2**, còn Lasso xóa thẳng thành **0**.
-- Với hệ số lớn $\hat\beta = 2{,}5$: Ridge kéo tụt xuống **1,67**, còn Lasso chỉ trừ nhẹ còn **2,0** (giữ hệ số mạnh ít bị méo hơn!).
+- **$\hat\beta$** (beta mũ): trọng số ban đầu chưa bị phạt (OLS).
+- **Ridge ($\frac{\hat\beta}{1 + \lambda}$):** **phép CHIA** — chia đều mọi trọng số cho cùng con số $(1 + \lambda)$ lớn hơn $1$. Chia một số khác 0 cho số dương không bao giờ biến nó thành 0 được!
+- **Lasso ($\operatorname{sign}(\hat\beta)\,\max(\lvert\hat\beta\rvert - \lambda,\ 0)$):** **phép TRỪ rồi cắt ở 0** (gọi là *soft-thresholding* — ngưỡng mềm): lấy độ lớn trừ thẳng đi $\lambda$; nếu trừ xong bị âm thì cắt thẳng về **đúng 0**, rồi gắn lại dấu $\operatorname{sign}(\hat\beta)$ ban đầu.
+
+<ToyExample
+  title="Cầm giấy bút tính thử 'Chia hay Trừ' cho 3 đặc trưng với λ = 1"
+  subtitle="Một cột rất quan trọng (4), một cột vừa (2), và một cột nhiễu yếu (0,6)"
+>
+
+Giả sử trước khi phạt (OLS), mô hình học được 3 hệ số của 3 cột đã chuẩn hóa độc lập:
+
+- Cột A (rất quan trọng, ví dụ BMI): $\hat\beta_A = \mathbf{4{,}0}$
+- Cột B (vừa phải, ví dụ Huyết áp): $\hat\beta_B = \mathbf{2{,}0}$
+- Cột C (nhiễu yếu, gần như vô dụng): $\hat\beta_C = \mathbf{0{,}6}$
+
+Giờ bật tiền phạt $\lambda = \mathbf{1}$:
+
+| Đặc trưng | Gốc OLS ($\hat\beta$) | Ridge L2 (Chia cho $1 + 1 = 2$) | Lasso L1 (Trừ $1$, âm thì cắt về $0$) |
+| --- | --- | --- | --- |
+| Cột A (mạnh) | $4{,}0$ | $4{,}0 / 2 = \mathbf{2{,}0}$ *(bị co mạnh một nửa!)* | $\max(4{,}0 - 1,\ 0) = \mathbf{3{,}0}$ *(giữ gần gốc hơn!)* |
+| Cột B (vừa) | $2{,}0$ | $2{,}0 / 2 = \mathbf{1{,}0}$ | $\max(2{,}0 - 1,\ 0) = \mathbf{1{,}0}$ |
+| Cột C (nhiễu) | $0{,}6$ | $0{,}6 / 2 = \mathbf{0{,}3}$ *(nhỏ nhưng vẫn khác 0!)* | $\max(0{,}6 - 1,\ 0) = \mathbf{0}$ *(bị xóa sạch!)* |
+
+**Kiểm tra thêm lực kéo về 0 khi một trọng số chỉ còn bé xíu $\beta = 0{,}1$ (với $\lambda = 1$):**
+- Lực kéo của **L2**: $\lambda \beta = 1 \times 0{,}1 = \mathbf{0{,}1}$ *(yếu ớt dần về 0, không đẩy tới đích nổi)*.
+- Lực kéo của **L1**: $\lambda \operatorname{sign}(0{,}1) = 1 \times 1 = \mathbf{1{,}0}$ *(mạnh gấp 10 lần — vẫn đẩy phăng xuống đúng 0!)*.
+
+</ToyExample>
+
+<MathFold
+  title="Kiểm tra thêm ví dụ số trong lab với λ = 0,5"
+  hint="So sánh độ co trên hệ số nhỏ 0,3 và hệ số lớn 2,5"
+>
+
+Cắm $\lambda = 0{,}5$ vào đúng hai công thức $\beta_{\text{ridge}} = \hat\beta / (1 + \lambda)$ và $\beta_{\text{lasso}} = \operatorname{sign}(\hat\beta)\max(\lvert\hat\beta\rvert - \lambda, 0)$:
+
+- Với hệ số nhỏ $\hat\beta = 0{,}3$: Ridge chia cho $1{,}5$ co thành **$0{,}2$**, còn Lasso trừ $0{,}5$ xóa thẳng thành **$0$**.
+- Với hệ số lớn $\hat\beta = 2{,}5$: Ridge chia cho $1{,}5$ kéo tụt xuống **$1{,}67$**, còn Lasso chỉ trừ nhẹ $0{,}5$ còn **$2{,}0$** (giữ hệ số mạnh ít bị méo hơn!).
 
 </MathFold>
 
@@ -167,12 +237,12 @@ Ví dụ cụ thể với $\lambda = 0{,}5$:
 
 ## 3. Đường đi hệ số trên 442 bệnh nhân — và cú bất ngờ của Cross-Validation
 
-Bây giờ mở rộng ra đủ cả **10 chỉ số** của 442 bệnh nhân tiểu đường. Ta quét $\lambda$ từ rất lớn (mọi hệ số bằng 0) giảm dần về 0 (gần OLS) để vẽ **đường đi hệ số** (*regularization path*):
+Bây giờ mở rộng ra đủ cả **10 chỉ số** của 442 bệnh nhân tiểu đường. Ta quét $\lambda$ từ rất lớn (mọi hệ số đều bị ép bằng 0) giảm dần về 0 (gần OLS) để vẽ **đường đi hệ số** (*regularization path*):
 
 - **Lasso** thả từng biến vào mô hình theo đúng thứ tự quan trọng kinh điển từ bài báo LARS (khớp hoàn toàn `lasso_path` của `scikit-learn`): **BMI → s5 (triglyceride) → huyết áp → s3 (HDL) → giới tính → s6 → s1 → s4 → s2 → tuổi**. Ở $\lambda = 10$, mô hình chỉ giữ lại đúng 4 trụ cột: BMI, huyết áp, s3 và s5.
 - **Ridge** giữ nguyên đủ 10 biến ở mọi giá trị $\lambda$, chỉ co chúng nhỏ dần đều.
 
-Và đây là bảng kết quả thật về lỗi **cross-validation 10 phần** (MSE) có thể khiến người mới bất ngờ:
+Để đo công bằng xem mức $\lambda$ nào đoán tốt nhất trên bệnh nhân mới, ta dùng **kiểm định chéo 10 phần** (**10-fold Cross-Validation**, viết tắt **CV**): chia 442 bệnh nhân thành 10 phần đều nhau, lần lượt giữ 1 phần làm đề thi còn học trên 9 phần kia, lặp 10 lượt rồi lấy trung bình lỗi MSE. Và đây là bảng kết quả thật có thể khiến người mới bất ngờ:
 
 | | Lỗi CV | Số biến |
 | --- | --- | --- |
@@ -184,7 +254,7 @@ Và đây là bảng kết quả thật về lỗi **cross-validation 10 phần*
 
 Hãy dừng lại chiêm ngưỡng sự trung thực của dữ liệu thật: **regularization gần như không làm giảm lỗi dự đoán trên bảng này!** Vì sao? Bởi 442 bệnh nhân là khá dư dả cho chỉ 10 tham số, nên OLS vốn chưa bị overfit nặng.
 
-Giá trị thật của phạt ở đây tỏa sáng ở hai mặt khác: Lasso ($\lambda = 1$) cắt gọn từ 10 biến xuống còn **7 biến** mà lỗi không hề tăng (dễ diễn giải hơn hẳn), và như mục tiếp theo sẽ phơi bày, **độ ổn định của các hệ số tăng lên gấp 8 lần**! Còn khi số đặc trưng lớn hơn hoặc ngang ngửa số mẫu (như dữ liệu gen, văn bản hay mạng nơ-ron sâu), Regularization mới trực tiếp kéo tụt lỗi dự đoán rõ rệt.
+Giá trị thật của phạt ở đây tỏa sáng ở hai mặt khác: Lasso ($\lambda = 1$) cắt gọn từ 10 biến xuống còn **7 biến** mà lỗi không hề tăng (dễ giải thích cho bác sĩ hơn hẳn), và như mục tiếp theo sẽ phơi bày, **độ ổn định của các hệ số tăng lên gấp 8 lần**! Còn khi số đặc trưng lớn hơn hoặc ngang ngửa số mẫu (như dữ liệu gen hàng chục nghìn cột, văn bản hay mạng nơ-ron sâu), Regularization mới trực tiếp kéo tụt lỗi dự đoán rõ rệt.
 
 <Callout type="try">
 
@@ -194,7 +264,30 @@ Giá trị thật của phạt ở đây tỏa sáng ở hai mặt khác: Lasso 
 
 ## 4. Phép thử khắc nghiệt: Khi hai đặc trưng tương quan 0,90 (`s1` và `s2`)
 
-Trong dữ liệu Diabetes, `s1` (cholesterol toàn phần) và `s2` (LDL — "cholesterol xấu") có hệ số tương quan tới **0,90**, đơn giản vì LDL vốn là một thành phần nằm trong cholesterol toàn phần. Hãy nhìn cách OLS, Ridge và Lasso phản ứng trên cả 442 bệnh nhân và qua **80 mẫu bootstrap** (bốc lại 442 bệnh nhân có hoàn lại):
+Trong dữ liệu Diabetes, `s1` (cholesterol toàn phần) và `s2` (LDL — "cholesterol xấu") có hệ số **tương quan** (*correlation* — mức độ hai cột cùng tăng cùng giảm theo nhau) lên tới **0,90**, đơn giản vì LDL vốn là một thành phần nằm ngay trong cholesterol toàn phần.
+
+Trước khi nhìn số liệu 442 bệnh nhân, hãy làm một phép tính tí hon 3 dòng để thấy **tận gốc** vì sao OLS phát điên, Ridge chia đều 50/50, còn Lasso lại bốc thăm tùy ý khi hai cột giống nhau!
+
+<ToyExample
+  title="Hai cột dữ liệu giống hệt nhau: Tại sao Ridge chia đôi (5, 5) còn Lasso bốc thăm?"
+  subtitle="Giả sử x₁ = x₂ và quy luật thật là y = 10·x₁ — so tiền phạt của 3 cách chọn (β₁, β₂) có cùng tổng bằng 10"
+>
+
+Vì $x_1 = x_2$, bất kỳ cặp $(\beta_1, \beta_2)$ nào có tổng $\beta_1 + \beta_2 = 10$ đều cho ra **dự đoán giống hệt nhau** $\hat y = \beta_1 x_1 + \beta_2 x_2 = (\beta_1 + \beta_2) x_1 = 10 x_1$! Nghĩa là lỗi khớp dữ liệu $L(\beta)$ của cả ba cách dưới đây bằng nhau tuyệt đối — kẻ thắng cuộc hoàn toàn do **tiền phạt** quyết định:
+
+| Cách chia tổng $\beta_1 + \beta_2 = 10$ | Phạt L2 ($\beta_1^2 + \beta_2^2$) | Phạt L1 ($\lvert\beta_1\rvert + \lvert\beta_2\rvert$) | Ai thích cách này? |
+| --- | --- | --- | --- |
+| **OLS liều lĩnh:** `(30, −20)` | $30^2 + (-20)^2 = 900 + 400 = \mathbf{1\,300}$ | $30 + 20 = \mathbf{50}$ | Chỉ OLS không phạt mới dám chọn hai số khổng lồ trái dấu triệt tiêu nhau! |
+| **Dồn 1 bên:** `(10, 0)` hoặc `(0, 10)` | $10^2 + 0^2 = \mathbf{100}$ | $10 + 0 = \mathbf{10}$ | **Lasso** thấy phạt = 10 (bằng điểm thấp nhất!). |
+| **Chia đều 50/50:** `(5, 5)` | $5^2 + 5^2 = 25 + 25 = \mathbf{50}$ *(Rẻ nhất!)* | $5 + 5 = \mathbf{10}$ | **Ridge** LUÔN chọn `(5, 5)` vì 50 rẻ bằng nửa 100! |
+
+Thấy ánh sáng lóe lên chưa?!
+- Với **L2 (Ridge)**, bình phương khiến chia đều `(5, 5)` cho tiền phạt **$50$** — rẻ đúng bằng một nửa so với dồn `(10, 0)` ($100$). Vì thế Ridge **luôn chia đều trọng số và ghim chắc hai biến tương quan**!
+- Với **L1 (Lasso)**, `(10, 0)`, `(0, 10)` và `(5, 5)` đều chịu cùng mức phạt **$10$**! Không có ưu tiên rõ ràng nào giữa hai cột, nên chỉ cần dữ liệu nhiễu nhích đi một tẹo, Lasso lập tức đổi ý giữa việc giữ $x_1$ hay giữ $x_2$!
+
+</ToyExample>
+
+Bây giờ hãy nhìn cách OLS, Ridge và Lasso phản ứng ngoài đời thật trên cả 442 bệnh nhân và qua **80 mẫu bootstrap** (kỹ thuật *bootstrap*: bốc ngẫu nhiên lại 442 bệnh nhân có hoàn lại 80 lần để kiểm tra xem trọng số có bị nhảy loạn khi đổi mẫu nhẹ hay không):
 
 | Trên cả 442 bệnh nhân | $\beta$ s1 | $\beta$ s2 |
 | --- | --- | --- |
@@ -208,18 +301,19 @@ Trong dữ liệu Diabetes, `s1` (cholesterol toàn phần) và `s2` (LDL — "c
 | Ridge, $\lambda = 0{,}1$ | −3,3 ± 2,3 | −2,5 ± 2,6 | không bao giờ |
 | Lasso, $\lambda = 1$ | −4,3 ± 4,0 | −0,5 ± 1,4 | s1: 16 lần, s2: 64 lần |
 
-Nhìn bảng bootstrap này mà thấy rõ "tính nết" của từng thuật toán:
-- **OLS** rơi vào trạng thái hoảng loạn (variance siêu cao): nó đẩy `s1` lên −37,7 và `s2` lên +22,7 trái dấu để triệt tiêu nhau; chỉ cần đổi nhẹ mẫu bệnh nhân, hệ số nhảy loạn cả chục điểm!
-- **Ridge** chia đều trọng số cho cả hai biến (cùng quanh −3) nhờ tính chất hình học $a^2 + b^2$ nhỏ nhất khi $a = b$ — **ổn định hơn OLS khoảng 8 lần** trong khi lỗi CV (`2 982`) vẫn ngang ngửa OLS.
-- **Lasso** thấy phạt $\lvert a\rvert + \lvert b\rvert$ giống hệt nhau dù chia thế nào, nên nó giữ `s1` và xóa `s2` ở 80% lần chạy, nhưng ở **20% lần chạy còn lại nó đổi ý xóa `s1` giữ `s2`**! Biến nào sống sót khá tùy ý.
+Nhìn bảng bootstrap này mà thấy khớp 100% với phép tính 3 dòng ta vừa làm:
 
-Để lấy điểm mạnh của cả hai thế giới, **Zou và Hastie (2005)** đề xuất **Elastic Net**:
+- **OLS** rơi vào trạng thái hoảng loạn (variance siêu cao): nó đẩy `s1` lên −37,7 và `s2` lên +22,7 trái dấu để triệt tiêu nhau; chỉ cần đổi nhẹ mẫu bệnh nhân, hệ số nhảy loạn cả chục điểm (`±19,6`)!
+- **Ridge** chia đều trọng số cho cả hai biến (cùng quanh −3) nhờ tính chất $a^2 + b^2$ nhỏ nhất khi $a = b$ — **ổn định hơn OLS khoảng 8 lần** (`±2,3` so với `±19,6`) trong khi lỗi CV (`2 982`) vẫn ngang ngửa OLS.
+- **Lasso** thấy phạt $\lvert a\rvert + \lvert b\rvert$ giống hệt nhau dù chia thế nào, nên nó giữ `s1` và xóa `s2` ở 80% lần chạy (`64/80`), nhưng ở **20% lần chạy còn lại (`16/80`) nó đổi ý xóa `s1` giữ `s2`**! Biến nào sống sót khá tùy ý.
+
+Để lấy điểm mạnh của cả hai thế giới, **Zou và Hastie (2005)** đề xuất **Elastic Net** (mạng co giãn):
 
 $$
 \text{Phạt Elastic Net} = \lambda_1\lVert\beta\rVert_1 + \lambda_2\lVert\beta\rVert_2^2 .
 $$
 
-Nó vừa đẩy được các biến vô dụng về đúng 0 như Lasso, vừa giữ các nhóm biến tương quan đi cùng nhau ổn định như Ridge!
+**Đọc từng ký hiệu ra tiếng người:** kết hợp một phần phạt **L1** ($\lambda_1\lVert\beta\rVert_1$) để quét các biến vô dụng về đúng $0$ như Lasso, cộng thêm một phần phạt **L2** ($\lambda_2\lVert\beta\rVert_2^2$) để buộc các nhóm biến tương quan mạnh phải chia đều và đi cùng nhau ổn định như Ridge!
 
 <Callout type="try">
 
@@ -247,12 +341,13 @@ Chương **Biến tương quan** vẽ hệ số của s1 và s2 trên 80 mẫu b
 
 ## 5. Góc nhìn Bayes, chọn $\lambda$ bằng Cross-Validation và Code thực chiến
 
-Một sự trùng hợp tuyệt đẹp trong thống kê: cộng khoản phạt regularization thực chất tương đương với tìm nghiệm **MAP (Maximum A Posteriori)** khi đặt một phân phối tiền nghiệm (**prior**) lên các trọng số:
-- **L2 (Ridge)** tương ứng prior **Gauss** $\beta_j \sim \mathcal{N}(0, \tau^2)$: tin rằng phần lớn hệ số nhỏ, hiếm khi bùng to.
-- **L1 (Lasso)** tương ứng prior **Laplace** $p(\beta_j) \propto e^{-\lvert\beta_j\rvert/b}$: có đỉnh nhọn vút tại 0, mã hóa sẵn niềm tin rằng nhiều hệ số bằng đúng 0.
-- $\lambda$ càng lớn tương ứng prior càng hẹp — tức niềm tin càng mạnh rằng các trọng số phải nhỏ.
+Một sự trùng hợp tuyệt đẹp trong thống kê: cộng khoản phạt regularization thực chất tương đương với tìm ước lượng **MAP** (*Maximum A Posteriori* — giá trị có xác suất cao nhất sau khi kết hợp dữ liệu với niềm tin ban đầu) khi ta đặt một **phân phối tiền nghiệm** (*prior* — niềm tin có trước về độ lớn của trọng số) lên $\beta$:
 
-Vì lỗi trên tập huấn luyện luôn nhỏ nhất khi $\lambda = 0$, ta không bao giờ học $\lambda$ từ tập train mà chọn bằng **cross-validation** trên dãy log (`np.logspace`). Khi muốn mô hình gọn hơn nữa mà hầu như không hy sinh độ chính xác, kỹ sư dùng **quy tắc "1-SE"**: chọn $\lambda$ lớn nhất có lỗi nằm trong vòng một độ lệch chuẩn so với mức tối ưu.
+- **L2 (Ridge)** tương ứng prior hình chuông **Gauss** $\beta_j \sim \mathcal{N}(0, \tau^2)$: tin rằng phần lớn hệ số nhỏ quanh 0, hiếm khi có hệ số nào bùng to quá mức.
+- **L1 (Lasso)** tương ứng prior hình tháp nhọn **Laplace** $p(\beta_j) \propto e^{-\lvert\beta_j\rvert/b}$: có đỉnh nhọn vút ngay tại 0, mã hóa sẵn niềm tin rằng rất nhiều hệ số bằng đúng 0.
+- $\lambda$ càng lớn tương ứng hình chuông / hình tháp càng hẹp — tức niềm tin ban đầu càng mạnh mẽ rằng các trọng số phải nhỏ.
+
+Vì lỗi trên tập huấn luyện luôn nhỏ nhất khi $\lambda = 0$ (không bị ràng buộc gì), ta **không bao giờ** chọn $\lambda$ từ tập train mà chọn bằng **cross-validation** trên một dãy số theo thang logarit (`np.logspace`, ví dụ thử $0{,}001,\ 0{,}01,\ 0{,}1,\ 1,\ 10$). Khi muốn mô hình gọn hơn nữa mà hầu như không hy sinh độ chính xác, kỹ sư dùng **quy tắc "1-SE"** (1 độ lệch chuẩn): chọn $\lambda$ lớn nhất có lỗi nằm trong vòng một độ lệch chuẩn so với mức tối ưu.
 
 ```python
 from sklearn.linear_model import LassoCV, RidgeCV, ElasticNetCV
@@ -270,7 +365,7 @@ print(lasso[-1].alpha_, np.sum(lasso[-1].coef_ != 0))   # λ được chọn và
 
 <Callout type="note">
 
-Mỗi thư viện chia tỉ lệ $\lambda$ khác nhau! `Lasso` của `scikit-learn` dùng $\frac{1}{2n}\lVert y - X\beta\rVert^2 + \alpha\lVert\beta\rVert_1$ như bài này, còn `Ridge` lại dùng $\lVert y - X\beta\rVert^2 + \alpha\lVert\beta\rVert^2$ (không chia $n$). Trong mạng nơ-ron, `weight_decay` của optimizer là phạt L2; với Adam hãy luôn dùng **AdamW** để weight decay được tách khỏi bộ ước lượng moment và hoạt động đúng nghĩa.
+Mỗi thư viện chia tỉ lệ $\lambda$ khác nhau! `Lasso` của `scikit-learn` dùng $\frac{1}{2n}\lVert y - X\beta\rVert^2 + \alpha\lVert\beta\rVert_1$ như bài này, còn `Ridge` lại dùng $\lVert y - X\beta\rVert^2 + \alpha\lVert\beta\rVert^2$ (không chia $n$). Trong mạng nơ-ron, `weight_decay` của optimizer là phạt L2; với Adam hãy luôn dùng **AdamW** để weight decay được tách riêng khỏi bộ ước lượng moment và hoạt động đúng nghĩa.
 
 </Callout>
 
@@ -279,7 +374,7 @@ Mỗi thư viện chia tỉ lệ $\lambda$ khác nhau! `Lasso` của `scikit-lea
 | Nhiều đặc trưng, tin rằng chỉ một phần nhỏ có ích; cần mô hình dễ giải thích | Lasso |
 | Mọi đặc trưng đều có thể đóng góp một chút; cần dự đoán ổn định | Ridge |
 | Nhiều nhóm đặc trưng tương quan mạnh | Ridge hoặc Elastic Net |
-| Số đặc trưng lớn hơn số mẫu ($p \gt n$) | Lasso chọn tối đa $n$ đặc trưng; Elastic Net thường tốt hơn |
+| Số đặc trưng lớn hơn số mẫu ($p > n$) | Lasso chọn tối đa $n$ đặc trưng; Elastic Net thường tốt hơn |
 | Mạng nơ-ron | L2 (weight decay) là mặc định; L1 dùng khi cần trọng số thưa |
 
 <Callout type="warstory" title="Chuyện thực chiến: 4 hiểu lầm đắt giá khi dùng Lasso & Ridge">

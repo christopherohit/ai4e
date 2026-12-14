@@ -17,6 +17,7 @@ import MetricStrip from '../../../../components/MetricStrip.astro';
 import MathFold from '../../../../components/MathFold.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 import Figure from '../../../../components/Figure.astro';
+import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/llm-asr-3stage-pipeline.svg';
 
 <StoryHook
@@ -32,16 +33,28 @@ import figHero from '../../../../assets/figures/editorial/llm-asr-3stage-pipelin
 
 ## 1. Nỗi đau "nối hai model mù": Khi ASR tách rời làm khó cả LLM
 
-Trong các hệ thống giọng nói cũ, kỹ sư thường ghép nối hai mô hình hoàn toàn tách biệt: một model ASR chuyên âm thanh xuất ra đoạn text thô (thường sai tên riêng, gãy thuật ngữ chuyên ngành, thiếu sạch dấu câu), rồi gửi đoạn text hỏng đó sang một LLM phía sau để "đoán và sửa lại".
+Trong các hệ thống giọng nói cũ, kỹ sư thường ghép nối hai mô hình hoàn toàn tách biệt: một mô hình **ASR** (*Automatic Speech Recognition* — nhận dạng tiếng nói thành chữ viết) xuất ra đoạn văn bản thô (thường sai tên riêng, gãy thuật ngữ chuyên ngành, thiếu sạch dấu câu), rồi gửi đoạn chữ hỏng đó sang một LLM phía sau để "đoán và sửa lại".
 
 Điểm chết của kiểu ghép chắp vá này là LLM **không hề được nghe âm thanh gốc** — nên khi ASR nghe nhầm một tên thuốc hay mã cổ phiếu thành từ hoàn toàn khác, LLM chỉ còn biết đoán mò trong bóng tối!
 
-Thế hệ **LLM-based ASR** giải quyết tận gốc bằng cách hợp nhất hai thế giới: gắn một **Acoustic Encoder** (*"đôi tai"*) đi qua **Audio Adapter** vào thẳng **Pretrained LLM** (*"bộ não ngôn ngữ"*). Khó khăn lớn nhất cho kỹ sư đi làm trước đây là các báo cáo SoTA thường giấu sạch bảng **ablation** — không chỉ rõ bước nào đóng băng tầng nào, nén nhịp khung bao nhiêu lần, hay tại sao SFT xong vẫn vấp từ chuyên ngành.
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Tưởng tượng em chơi trò **chép lời qua điện thoại hơi rè**:
+
+- **Cách cũ (nối hai người tách rời):** Bạn A nghe điện thoại rè rồi chép đại ra giấy câu *"uống hai viên cá rô"* (dù đầu dây kia đọc *"uống hai viên Panadol"*), rồi đưa tờ giấy cho Bạn B ngồi phòng bên cạnh nhờ sửa lỗi. Khổ nỗi Bạn B **không hề được nghe giọng nói gốc** — thấy cụm *"cá rô"* cũng là tiếng Việt đàng hoàng nên để nguyên luôn!
+- **Cách mới (dạy đúng một người vừa nghe vừa hiểu):** Để đào tạo một bạn giỏi vừa nghe trực tiếp vừa ghi đúng từng tên thuốc khó, ta luyện đúng **3 chặng**:
+  1. **Chặng 1 — Luyện tai nghe chuẩn từng âm tiết (CTC):** Chưa vội ghép câu phức tạp, chỉ tập bắt thật rõ từng âm thanh theo đúng nhịp thời gian.
+  2. **Chặng 2 — Ghi tốc ký gọn rồi nối vào bộ não (Adapter + SFT):** Mỗi giây tiếng nói bị cắt thành tới 100 mảnh nhỏ — quá vụn! Ta gom cứ 4 đến 8 mảnh thành 1 nhịp gọn để đầu óc khỏi quá tải, rồi tập nghe–viết cả câu có dấu câu chuẩn chỉnh.
+  3. **Chặng 3 — Thi viết thử nhiều bản rồi khen bản ít sai nhất (GRPO):** Nghe cùng một câu, cho viết thử 4 bản khác nhau; bản nào sai ít từ nhất thì thưởng mạnh, bản nào gõ nhầm tên thuốc thì phạt ngay lập tức!
+
+</Callout>
+
+Thế hệ **LLM-based ASR** giải quyết tận gốc bằng cách hợp nhất hai thế giới: gắn một **Acoustic Encoder** (*"đôi tai"* biến sóng âm thành chuỗi đặc trưng số) đi qua **Audio Adapter** (*"bộ cầu nối nén nhịp"*) vào thẳng **Pretrained LLM** (*"bộ não ngôn ngữ"*). Khó khăn lớn nhất cho kỹ sư đi làm trước đây là các báo cáo đạt chuẩn tốt nhất (**SoTA**) thường giấu sạch bảng **ablation** (thí nghiệm bật/tắt từng bước để chỉ rõ yếu tố nào quyết định thành công) — không nói rõ chặng nào đóng băng tầng nào, nén nhịp khung bao nhiêu lần, hay vì sao tinh chỉnh xong vẫn vấp từ chuyên ngành.
 
 Hai công bố nổi bật trong bản tin kỹ thuật 11/12/2026 vừa lấp trọn hai khoảng trống lớn nhất của Speech AI hiện đại:
 
-1. [**How to Train a Frontier LLM-based ASR Model (arXiv:2612.15931)**](https://arxiv.org/abs/2612.15931): mở toàn bộ ablation qua đúng **3 giai đoạn** để đạt SoTA English ASR ở phân khúc ~1 tỷ tham số.
-2. [**TranscribePsy2 (Hugging Face / QVAC)**](https://huggingface.co/blog/qvac/transcribepsy2): họ mô hình open-weights đa ngôn ngữ phá vỡ đường biên Pareto giữa tốc độ, độ chính xác và dung lượng — hỗ trợ GGUF từ 16-bit xuống 4-bit và chạm hơn **17.000× real-time** trên 1 GPU H100.
+1. [**How to Train a Frontier LLM-based ASR Model (arXiv:2612.15931)**](https://arxiv.org/abs/2612.15931): mở toàn bộ bảng ablation qua đúng **3 giai đoạn** để đạt SoTA English ASR ở phân khúc ~1 tỷ tham số.
+2. [**TranscribePsy2 (Hugging Face / QVAC)**](https://huggingface.co/blog/qvac/transcribepsy2): họ mô hình trọng số mở (**open-weights**) đa ngôn ngữ phá vỡ **đường biên Pareto** (ranh giới tối ưu nhất hiện nay giữa tốc độ, độ chính xác và dung lượng) — hỗ trợ định dạng nén siêu gọn **GGUF** từ 16-bit xuống 4-bit và chạm hơn **17.000× real-time** trên 1 GPU H100.
 
 <MetricStrip
   title="Các mốc thực nghiệm nổi bật của Speech AI thế hệ mới"
@@ -82,7 +95,7 @@ Khám phá 4 chương tương tác phía trên: từ kiến trúc 4 khối Speec
 
 ## 2. Công thức 3 giai đoạn cho LLM-based ASR (arXiv:2612.15931)
 
-Nếu bạn đổ thẳng dữ liệu audio–text vào fine-tune toàn bộ mạng chỉ trong một lượt, hai tai nạn sẽ lập tức kéo tới: Acoustic Encoder mất khả năng định vị thời gian chính xác, còn LLM decoder dễ trượt vào vòng lặp ảo giác khi gặp khoảng lặng dài.
+Nếu bạn đổ thẳng dữ liệu audio–text vào tinh chỉnh (**fine-tune**) toàn bộ mạng chỉ trong một lượt, hai tai nạn sẽ lập tức kéo tới: Acoustic Encoder mất khả năng định vị thời gian chính xác, còn bộ giải mã LLM dễ trượt vào vòng lặp ảo giác khi gặp khoảng lặng dài.
 
 Bài báo chứng minh lộ trình **3 giai đoạn chuẩn mực**, tách bạch rõ vai trò từng khối và cách đóng băng/mở khóa trọng số ở mỗi chặng:
 
@@ -95,55 +108,138 @@ Bài báo chứng minh lộ trình **3 giai đoạn chuẩn mực**, tách bạc
 
 ### Stage 1 — CTC Pre-training cho Acoustic Encoder
 
-Trước khi cho bộ mã hóa âm thanh nói chuyện với LLM, hãy huấn luyện riêng nó bằng hàm mất mát **CTC (Connectionist Temporal Classification)**. Mục tiêu là ép từng khung Mel-spectrogram (nhịp **100 khung/giây**) học thật chắc cách nhận diện âm vị và khóa chặt định vị thời gian.
+Trước khi cho bộ mã hóa âm thanh nói chuyện với LLM, hãy huấn luyện riêng nó bằng hàm mất mát **CTC (*Connectionist Temporal Classification*)**. Đầu vào của nó là **Mel-spectrogram** ("bức tranh phổ âm thanh" cắt giọng nói thành **100 khung hình mỗi giây**, mỗi khung dài 10 mili-giây). Mục tiêu của CTC là ép từng khung âm thanh học thật chắc cách nhận diện âm vị và khóa chặt vị trí thời gian, bất kể người nói đọc nhanh hay kéo dài âm tiết.
 
 ### Stage 2 — SFT đồng bộ cho Audio Adapter và LLM Decoder
 
-Một **Downsampler / Linear Adapter** được cắm vào giữa để nén số khung âm thanh đi **4–8×**, đưa mật độ từ 100 khung/giây xuống chỉ còn **~12–25 token âm thanh/giây**. Sau đó ta chạy SFT đồng bộ adapter cùng LLM decoder để ánh xạ tín hiệu âm thanh sang văn bản giàu ngữ cảnh.
+Một **Downsampler / Linear Adapter** (bộ nén nhịp khung) được cắm vào giữa để gộp các khung âm thanh lại **4–8×**, đưa mật độ từ 100 khung/giây xuống chỉ còn **~12–25 token âm thanh/giây**. Sau đó ta chạy **SFT** (*Supervised Fine-Tuning* — tinh chỉnh có giám sát trên cặp audio–text chuẩn) đồng bộ cho adapter cùng bộ giải mã LLM để ánh xạ tín hiệu âm thanh sang văn bản giàu ngữ cảnh.
 
 <Callout type="analogy" title="Hình dung đời thường: Vì sao bắt buộc phải có Downsampler 4–8×?">
 
-Một đoạn họp dài 2 phút ở tần suất 100 khung Mel/giây tạo ra tới **12.000 khung rời rạc**. Nếu bơm thẳng từng khung vào LLM, KV cache sẽ phình to ngay lập tức và attention bị ngập chìm trong hàng nghìn khung âm thanh trùng lặp. Nén 4–8× giống như gom các mảnh âm thanh li ti thành từng nhịp âm tiết cô đọng để bộ não LLM đủ băng thông lắng nghe trọn vẹn cuộc trò chuyện.
+Một đoạn họp dài 2 phút ở tần suất 100 khung Mel/giây tạo ra tới **12.000 khung rời rạc**. Nếu bơm thẳng từng khung vào LLM, **KV cache** (bộ nhớ lưu các token trước đó) sẽ phình to ngay lập tức và phép chú ý bị ngập chìm trong hàng nghìn khung âm thanh trùng lặp. Nén 4–8× giống như gom các mảnh âm thanh li ti thành từng nhịp âm tiết cô đọng để bộ não LLM đủ băng thông lắng nghe trọn vẹn cuộc trò chuyện.
 
 </Callout>
 
+Hãy cầm giấy bút thử ngay phép rút gọn căn chỉnh **CTC** trên 5 khung âm thanh tí hon và phép tính nén **4–8×** của Adapter!
+
+<ToyExample
+  title="Tính nhẩm Stage 1 & Stage 2: Phép rút gọn CTC trên 5 khung và bài toán nén cuộc họp 2 phút"
+  subtitle="Hiểu tận gốc ánh xạ bỏ ký tự trống B(π) trong công thức CTC và lý do 12.000 khung co về còn 1.500–3.000 token"
+>
+
+**Phần A — Cách CTC gom nhiều nhịp nói nhanh–chậm về đúng từ `"BA"` (5 khung âm thanh):**
+
+CTC thêm một ký tự trống đặc biệt `ε` (*blank*) và quy định ánh xạ rút gọn $\mathcal{B}$ gồm đúng **2 luật**: *(1) Gộp các chữ giống nhau đứng sát cạnh nhau thành 1 chữ*, rồi *(2) Xóa sạch mọi ký tự `ε`*.
+
+Thử kiểm tra 3 đường căn chỉnh $\pi$ có độ dài 5 khung:
+- Đường $\pi_1 = (\text{B},\; \text{B},\; \varepsilon,\; \text{A},\; \text{A}) \xrightarrow{\text{gộp lặp}} (\text{B},\; \varepsilon,\; \text{A}) \xrightarrow{\text{xóa }\varepsilon} \mathbf{\text{"BA"}}$ *(hợp lệ!)*
+- Đường $\pi_2 = (\varepsilon,\; \text{B},\; \text{A},\; \text{A},\; \varepsilon) \xrightarrow{\text{gộp lặp}} (\varepsilon,\; \text{B},\; \text{A},\; \varepsilon) \xrightarrow{\text{xóa }\varepsilon} \mathbf{\text{"BA"}}$ *(hợp lệ!)*
+- Đường $\pi_3 = (\text{B},\; \varepsilon,\; \text{B},\; \text{A},\; \varepsilon) \xrightarrow{\text{gộp lặp}} (\text{B},\; \varepsilon,\; \text{B},\; \text{A},\; \varepsilon) \xrightarrow{\text{xóa }\varepsilon} \mathbf{\text{"BBA"}}$ *(không khớp `"BA"` — bị loại! Nhờ `ε` chặn ở giữa hai chữ B, CTC vẫn phân biệt được từ có 2 chữ cái lặp liên tiếp).*
+
+Giả sử trên một đoạn tiếng nói, hai đường hợp lệ duy nhất có xác suất $P(\pi_1 \mid X) = 0{,}30$ và $P(\pi_2 \mid X) = 0{,}20$. CTC **cộng gộp cả hai đường**:
+
+$$
+P(\text{"BA"} \mid X) = 0{,}30 + 0{,}20 = \mathbf{0{,}50} \implies \mathcal{L}_{\text{CTC}} = -\ln(0{,}50) \approx \mathbf{0{,}693}
+$$
+
+**Phần B — Phép nhân nén khung 4–8× ở Stage 2 trên cuộc họp 2 phút:**
+- Thời lượng: $2\text{ phút} = \mathbf{120\text{ giây}}$.
+- Số khung Mel gốc (100 khung/giây): $120 \times 100 = \mathbf{12.000\text{ khung}}$.
+- Nén **4×** ($\frac{100}{4} = \mathbf{25}$ token/giây): $120 \times 25 = \mathbf{3.000}$ token âm thanh.
+- Nén **8×** ($\frac{100}{8} = \mathbf{12{,}5}$ token/giây): $120 \times 12{,}5 = \mathbf{1.500}$ token âm thanh — cắt gọn tới **8 lần** gánh nặng bộ nhớ KV cache cho LLM!
+
+</ToyExample>
+
 ### Stage 3 — RL Post-training bằng GRPO thưởng theo `−WER`
 
-Đây là cú hích quyết định đưa mô hình lớp **~1 tỷ tham số** lên đỉnh SoTA. Hàm cross-entropy ở Stage 2 phạt mọi lỗi sai token ngang hàng nhau, trong khi thước đo thực tế của người dùng là **WER (Word Error Rate)**.
+Đây là cú hích quyết định đưa mô hình lớp **~1 tỷ tham số** lên đỉnh SoTA. Hàm mất mát **cross-entropy** ở Stage 2 phạt mọi lỗi sai từng token ngang hàng nhau, trong khi thước đo thực tế người dùng quan tâm lại là **WER (*Word Error Rate* — tỷ lệ lỗi từ)** trên toàn bộ câu.
 
-Vì WER tính được hoàn toàn tự động và tất định (*deterministic / verifiable reward*), bài báo áp dụng **GRPO**: với cùng một đoạn audio, mô hình sinh ra nhiều bản phiên âm ứng viên, so sánh tương đối trong nhóm và trao thưởng trực tiếp theo **`−WER`** — ép bộ giải mã sửa tận gốc các lỗi sai thuật ngữ và lặp chữ.
+Vì WER tính được hoàn toàn tự động và tất định (*deterministic / verifiable reward* — phần thưởng xác minh bằng công thức, không cần người ngồi chấm cảm tính), bài báo áp dụng **GRPO** (*Group Relative Policy Optimization*): với cùng một đoạn âm thanh, mô hình tự sinh ra một nhóm nhiều bản phiên âm ứng viên, so sánh tương đối ngay trong nhóm và trao thưởng trực tiếp theo **`−WER`** — ép bộ giải mã sửa tận gốc các lỗi sai thuật ngữ và lặp chữ.
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: GRPO chấm thi như cô giáo so 4 bạn trong cùng một nhóm">
+
+Tưởng tượng cô giáo bật băng ghi âm một câu có tên thuốc khó, rồi bảo **4 bạn** cùng nghe và chép ra giấy. Chép xong, cô chấm ngay lỗi từ: hai bạn chép đúng trọn vẹn (`0 lỗi`), còn hai bạn kia mỗi bạn sai mất nửa câu (`−50%`).
+
+Thay vì phải thuê thêm một vị giám khảo riêng đứng chấm từng nét chữ, cô giáo chỉ tính **điểm trung bình của đúng 4 bạn đó** (`−25%`), rồi so từng bạn với mức trung bình:
+- Hai bạn làm tốt hơn trung bình nhận **điểm cộng (`+1`)** — lần sau cứ bắt chước cách nghe–viết của hai bạn này!
+- Hai bạn làm kém hơn trung bình nhận **điểm trừ (`−1`)** — lần sau nhớ tránh kiểu đoán nhầm tên thuốc đó!
+
+So sánh tương đối ngay trong nhóm ứng viên như vậy vừa gọn nhẹ (không cần nuôi thêm mạng phê bình riêng), vừa nhắm thẳng vào thước đo số từ sai thật sự — đó chính là **GRPO**!
+
+</Callout>
+
+Hãy bấm tay kiểm chứng công thức **WER**, phần thưởng **`−WER`**, và **lợi thế chuẩn hóa $A_i$ của GRPO** trên đúng 4 bản phiên âm mẫu — rồi kiểm tra luôn ý nghĩa con số `17.000× real-time` và `~155 MB`!
+
+<ToyExample
+  title="Bấm máy tính Stage 3 (GRPO theo −WER) & Giải mã mốc 17.000× Real-Time / ~155 MB"
+  subtitle="Tính từng bước WER, trung bình, độ lệch chuẩn và lợi thế A_i trên câu chuẩn 4 từ 'uống hai viên Panadol'"
+>
+
+**Phần A — Chấm nhóm $G = 4$ bản phiên âm cho câu chuẩn $y^* =$ `"uống hai viên Panadol"` ($N = 4$ từ):**
+
+Công thức tỷ lệ lỗi từ: $\text{WER} = \dfrac{S + D + I}{N}$ (với $S$ là số từ thế sai, $D$ là xóa thiếu, $I$ là thêm thừa), và phần thưởng $r_i = -\text{WER}_i$:
+
+| Ứng viên | Bản phiên âm sinh ra | Đếm lỗi ($S, D, I$) | $\text{WER}_i$ | Thưởng $r_i = -\text{WER}_i$ | Lợi thế $A_i$ |
+| --- | --- | --- | --- | --- | --- |
+| $y^{(1)}$ | `"uống hai viên Panadol"` | $0$ lỗi | $0/4 = 0{,}00$ | **0,00** | **+1,0** |
+| $y^{(2)}$ | `"uống hai viên Panadol"` | $0$ lỗi | $0/4 = 0{,}00$ | **0,00** | **+1,0** |
+| $y^{(3)}$ | `"uống hai viên cá rô"` | $S=1$ (`cá`), $I=1$ (`rô`) | $2/4 = 0{,}50$ | **−0,50** | **−1,0** |
+| $y^{(4)}$ | `"uống viên cá"` | $D=1$ (`hai`), $S=1$ (`cá`) | $2/4 = 0{,}50$ | **−0,50** | **−1,0** |
+
+Kiểm tra từng bước tính $A_i = \dfrac{r_i - \text{mean}(\mathbf{r})}{\text{std}(\mathbf{r}) + \epsilon}$ (với $\epsilon$ rất nhỏ để tránh chia 0):
+1. **Trung bình nhóm:** $\text{mean}(\mathbf{r}) = \dfrac{0{,}00 + 0{,}00 + (-0{,}50) + (-0{,}50)}{4} = \dfrac{-1{,}00}{4} = \mathbf{-0{,}25}$.
+2. **Độ lệch chuẩn nhóm:** Khoảng cách mỗi số tới $-0{,}25$ lần lượt là $+0{,}25,\; +0{,}25,\; -0{,}25,\; -0{,}25$. Bình phương mỗi số là $0{,}0625$, trung bình 4 bình phương vẫn là $0{,}0625 \implies \text{std}(\mathbf{r}) = \sqrt{0{,}0625} = \mathbf{0{,}25}$.
+3. **Tính lợi thế $A_i$:**
+   - Ứng viên đúng ($r_i = 0{,}00$): $A_i = \dfrac{0{,}00 - (-0{,}25)}{0{,}25} = \mathbf{+1{,}0}$ *(đẩy xác suất sinh lên!)*.
+   - Ứng viên sai ($r_i = -0{,}50$): $A_i = \dfrac{-0{,}50 - (-0{,}25)}{0{,}25} = \mathbf{-1{,}0}$ *(kéo xác suất sinh xuống!)*.
+
+**Phần B — Quy đổi hai con số ấn tượng của TranscribePsy2-250M (254M tham số):**
+- **Tốc độ `>17.000× real-time` trên 1× H100:** Trong **1 giây** GPU chạy, máy phiên âm xong **17.000 giây** tiếng nói $= \dfrac{17.000}{3.600} \approx \mathbf{4{,}72\text{ giờ}}$ âm thanh! Một tập podcast dài trọn **1 giờ** (3.600 giây) được gõ xong trong khoảng $\dfrac{3.600}{17.000} \approx \mathbf{0{,}21\text{ giây}}$!
+- **Dung lượng `~155 MB` ở GGUF 4-bit:** Ở 4-bit (0,5 byte/tham số), riêng phần trọng số nén của 254M tham số tốn $254 \times 0{,}5 = \mathbf{127\text{ MB}}$ (so với 16-bit là $254 \times 2 = 508\text{ MB}$); cộng thêm hệ số scale lượng tử hóa và bảng từ vựng sẽ ra vừa khít **~155 MB** — nhỏ gọn hơn một tập phim HD!
+
+</ToyExample>
 
 <MathFold
-  title="Mở phương trình 3 mục tiêu huấn luyện: CTC, SFT và GRPO với Reward −WER"
-  hint="Xem cách CTC cộng gộp mọi căn chỉnh thời gian và cách GRPO chuẩn hóa lợi thế theo nhóm"
+  open
+  title="Phương trình 3 mục tiêu huấn luyện (CTC, SFT, GRPO) & Từ điển dịch ký hiệu"
+  hint="Đối chiếu từng công thức chuẩn xác với các con số vừa tính nhẩm ở trên"
 >
 
 - **Stage 1 (CTC Pre-training):** Với chuỗi khung Mel $X$ và chuỗi nhãn đích $y$, CTC cộng xác suất trên toàn bộ các đường căn chỉnh hợp lệ $\pi$ rút gọn về $y$ qua ánh xạ bỏ ký tự trống $\mathcal{B}$:
+
 $$
 \mathcal{L}_{\text{CTC}} = -\log \sum_{\pi \in \mathcal{B}^{-1}(y)} P(\pi \mid X)
 $$
 
-- **Stage 2 (SFT Audio-to-Text):** Sau khi nén khung $Z = \text{Adapter}(\text{Encoder}(X))$, tối thiểu hóa cross-entropy tự hồi quy trên chuỗi token văn bản $y = (y_1, \dots, y_T)$:
+  *Đọc ra tiếng người:* $\mathcal{B}^{-1}(y)$ là tập mọi đường căn chỉnh theo thời gian mà khi gộp chữ lặp và xóa `ε` đều ra đúng chữ $y$ (như $\pi_1, \pi_2$ đều rút về `"BA"` ở ví dụ trên); $\sum$ cộng xác suất tất cả các đường đó lại; dấu $-\log$ biến xác suất lớn thành mức phạt nhỏ (càng gần 1 thì phạt càng sát 0).
+
+- **Stage 2 (SFT Audio-to-Text):** Sau khi nén khung $Z = \text{Adapter}(\text{Encoder}(X))$, tối thiểu hóa hàm mất mát **cross-entropy tự hồi quy** trên chuỗi token văn bản $y = (y_1, \dots, y_T)$:
+
 $$
-\mathcal{L}_{\text{SFT}} = -\sum_{t=1}^{T} \log P_\theta(y_t \mid Z,\, y_{<t})
+\mathcal{L}_{\text{SFT}} = -\sum_{t=1}^{T} \log P_\theta(y_t \mid Z,\, y_{\lt t})
 $$
 
-- **Stage 3 (GRPO trên Verifiable Reward `−WER`):** Sinh nhóm $G$ bản phiên âm ứng viên $\{y^{(1)}, \dots, y^{(G)}\}$, chấm thưởng tất định $r_i = -\text{WER}(y^{(i)}, y^*) = -\frac{S + D + I}{N}$ và tính lợi thế tương đối trong nhóm (không cần Critic Network riêng):
+  *Đọc ra tiếng người:* $Z$ là chuỗi token âm thanh đã được nén 4–8×; $y_{\lt t}$ là các chữ đã viết ra trước bước $t$; $P_\theta(y_t \mid Z, y_{\lt t})$ là xác suất mô hình (với trọng số $\theta$) đoán đúng chữ kế tiếp $y_t$; dấu $\sum_{t=1}^T$ cộng phạt lần lượt trên từng chữ một.
+
+- **Stage 3 (GRPO trên Verifiable Reward `−WER`):** Sinh nhóm $G$ bản phiên âm ứng viên $\{y^{(1)}, \dots, y^{(G)}\}$, chấm thưởng tất định $r_i = -\text{WER}(y^{(i)}, y^*) = -\frac{S + D + I}{N}$ và tính lợi thế tương đối trong nhóm (không cần mạng phê bình *Critic Network* riêng):
+
 $$
 A_i = \frac{r_i - \text{mean}(\mathbf{r})}{\text{std}(\mathbf{r}) + \epsilon}
 $$
+
+  *Đọc ra tiếng người:* $\mathbf{r} = (r_1, \dots, r_G)$ là danh sách điểm thưởng `−WER` của cả nhóm; $\text{mean}(\mathbf{r})$ là điểm trung bình; $\text{std}(\mathbf{r})$ là độ lệch chuẩn (thước đo độ chênh lệch trong nhóm); $\epsilon$ là số dương siêu nhỏ ngăn lỗi chia cho 0 khi cả nhóm hòa điểm. Thay 4 ứng viên ở ví dụ trên vào, ta thu được chính xác $A = (+1{,}0,\; +1{,}0,\; -1{,}0,\; -1{,}0)$!
 
 </MathFold>
 
 <Callout type="warstory" title="Chuyện thực chiến: Cross-entropy thấp nhưng khách hàng vẫn phàn nàn sai tên riêng">
 
-Khi chỉ dừng ở Stage 2 (SFT), đường cong validation loss có thể trông cực kỳ đẹp nhưng bản phiên âm ngoài đời vẫn hay vấp ở những lỗi gây ức chế nhất: dính từ, sót dấu ngắt câu, hoặc đổi một chữ cái biến tên sản phẩm/thuật ngữ chuyên ngành thành từ thông dụng hơn. Nguyên nhân là cross-entropy dạy mô hình dự đoán an toàn từng token theo trung bình tập huấn luyện. Ngay khi thêm Stage 3 **GRPO thưởng trực tiếp theo `−WER`**, mô hình lập tức nhận tín hiệu phạt đích danh vào từng lỗi thế/thêm/xóa từ ở cấp độ cả câu!
+Khi chỉ dừng ở Stage 2 (SFT), đường cong lỗi kiểm định (*validation loss*) có thể trông cực kỳ đẹp nhưng bản phiên âm ngoài đời vẫn hay vấp ở những lỗi gây ức chế nhất: dính từ, sót dấu ngắt câu, hoặc đổi một chữ cái biến tên sản phẩm/thuật ngữ chuyên ngành thành từ thông dụng hơn. Nguyên nhân là cross-entropy dạy mô hình dự đoán an toàn từng token theo trung bình tập huấn luyện. Ngay khi thêm Stage 3 **GRPO thưởng trực tiếp theo `−WER`**, mô hình lập tức nhận tín hiệu phạt đích danh vào từng lỗi thế/thêm/xóa từ ở cấp độ cả câu!
 
 </Callout>
 
 ## 3. TranscribePsy2: Điểm Pareto mới cho Production & On-Device ASR
 
-Không phải hệ thống nào cũng cần gắn nguyên một LLM để phiên âm. Nếu bài toán của bạn là **serving mật độ cực cao** (tổng đài call center, podcast, họp trực tuyến hàng nghìn luồng song song) hoặc **chạy ngoại tuyến ngay trên thiết bị người dùng**, họ mô hình open-weights [TranscribePsy2](https://huggingface.co/blog/qvac/transcribepsy2) (phát hành dưới giấy phép Apache 2.0 cho nghiên cứu & giáo dục) thiết lập hai cột mốc rất khó bỏ qua:
+Không phải hệ thống nào cũng cần gắn nguyên một LLM để phiên âm. Nếu bài toán của bạn là **phục vụ mật độ cực cao** (tổng đài call center, podcast, họp trực tuyến hàng nghìn luồng song song) hoặc **chạy ngoại tuyến ngay trên thiết bị người dùng**, họ mô hình open-weights [TranscribePsy2](https://huggingface.co/blog/qvac/transcribepsy2) (phát hành dưới giấy phép Apache 2.0 cho nghiên cứu & giáo dục) thiết lập hai cột mốc rất khó bỏ qua:
 
 | Mô hình | Tham số | Ngôn ngữ | Cải thiện WER so với baseline | Tốc độ & Định dạng |
 | --- | --- | --- | --- | --- |

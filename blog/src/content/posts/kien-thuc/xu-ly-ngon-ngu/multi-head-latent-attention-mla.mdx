@@ -17,6 +17,7 @@ import MathFold from '../../../../components/MathFold.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 import Figure from '../../../../components/Figure.astro';
 import Callout from '../../../../components/Callout.astro';
+import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/mla-kv-compression.jpg';
 
 <StoryHook
@@ -32,15 +33,25 @@ import figHero from '../../../../assets/figures/editorial/mla-kv-compression.jpg
 
 ## Hóa đơn 4,1 TB VRAM: Khi trọng số mô hình không còn là thủ phạm
 
-Nếu bạn từng triển khai một LLM phục vụ ngữ cảnh dài 32K–128K token ngoài production, có một sự thật phũ phàng rất nhanh ập tới: thứ làm máy chủ sập OOM (*Out of Memory*) không phải trọng số mô hình, mà là **KV Cache** — toàn bộ các vector Key và Value của mọi token trước đó phải giữ sống trong HBM để không phải tính lại ở bước sinh kế tiếp.
+Nếu bạn từng triển khai một mô hình ngôn ngữ lớn (LLM) phục vụ ngữ cảnh dài 32K–128K token ngoài production (hệ thống phục vụ người dùng thật), có một sự thật phũ phàng rất nhanh ập tới: thứ làm máy chủ sập **OOM** (*Out of Memory* — tràn sạch bộ nhớ card đồ họa) không phải trọng số của mô hình, mà là **KV Cache** — bộ nhớ đệm cất toàn bộ các vector **Key ($K$)** và **Value ($V$)** của mọi chữ đã đọc trước đó ngay trong **HBM** (bộ nhớ siêu tốc gắn trên chip GPU) để mỗi khi sinh thêm 1 chữ mới, GPU không phải tính lại cả văn bản từ đầu.
 
-Hãy thử bấm máy tính với một mô hình Multi-Head Attention (MHA) tiêu chuẩn có $n_h = 128$ head, $d_h = 128$ chiều, 61 lớp ở độ chính xác BF16 (2 byte mỗi số). Chỉ **một token đơn lẻ** đã ngốn $61 \times 2 \times 128 \times 128 \times 2 \approx 4{,}0\text{ MB}$ HBM.
+Hãy thử bấm máy tính với một mô hình **Multi-Head Attention (MHA)** tiêu chuẩn (cơ chế tự chú ý nhiều đầu cổ điển) có $n_h = 128$ đầu chú ý (head), mỗi đầu rộng $d_h = 128$ chiều, xếp chồng 61 lớp ở định dạng số thực **BF16** (tốn 2 byte cho mỗi con số). Chỉ **một token đơn lẻ** đã ngốn $61 \times 2 \times 128 \times 128 \times 2 \approx 4{,}0\text{ MB}$ HBM.
 
-Khi có đúng **8 người dùng** cùng lúc gửi tài liệu dài 128K token, riêng KV Cache phình lên tới **~4,1 TB VRAM** — vượt xa toàn bộ bộ nhớ của cả một máy chủ 8×H100 (640 GB).
+Khi có đúng **8 người dùng** cùng lúc gửi tài liệu dài 128K token, riêng KV Cache phình lên tới **~4,1 TB VRAM** — vượt xa toàn bộ bộ nhớ của cả một máy chủ 8×H100 (tổng cộng chỉ có 640 GB).
 
-Suốt thời kỳ từ Llama 2 tới Qwen, lời giải tiêu chuẩn là **Grouped-Query Attention (GQA)** hoặc cực đoan hơn là **Multi-Query Attention (MQA)**: ép nhiều head Query dùng chung một cặp Key/Value giống hệt nhau. Nhưng lối đi này buộc kỹ sư phải đánh đổi chất lượng — hễ ép xuống còn 1–2 nhóm KV như MQA để cứu bộ nhớ, sức mạnh suy luận dài thường sụt giảm rõ rệt vì không gian biểu diễn của $K, V$ bị bóp nghẹt.
+Suốt thời kỳ từ Llama 2 tới Qwen, lời giải tiêu chuẩn là **Grouped-Query Attention (GQA)** hoặc cực đoan hơn là **Multi-Query Attention (MQA)**: ép nhiều đầu Query nhìn chung đúng một cặp Key/Value giống hệt nhau. Nhưng lối đi này buộc kỹ sư phải đánh đổi chất lượng — hễ ép xuống còn 1–2 nhóm KV như MQA để cứu bộ nhớ, sức mạnh suy luận dài thường sụt giảm rõ rệt vì không gian biểu diễn của $K, V$ bị bóp nghẹt.
 
-Trong [DeepSeek-V2 (arXiv:2405.04434)](https://arxiv.org/abs/2405.04434) rồi kế thừa nguyên vẹn sang [DeepSeek-V3 (arXiv:2412.19437)](https://arxiv.org/abs/2412.19437) và DeepSeek-R1, đội ngũ DeepSeek lật ngược câu hỏi: thay vì bắt các head nhìn chung một cặp $K, V$ thô, liệu ta có thể nén chung thông tin của cả $K$ và $V$ vào một **vector tiềm ẩn hạng thấp** duy nhất $c_t^{KV}$, rồi để từng head giữ ma trận chiếu riêng tạo góc nhìn độc lập không? Câu trả lời chính là **Multi-Head Latent Attention (MLA)**.
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy tưởng tượng một nhóm **128 học sinh** cùng nhau đọc một bộ sách dày 100.000 trang để trả lời câu hỏi, và nhóm chỉ có đúng một chiếc tủ sách nhỏ:
+
+- **Cách cũ (mỗi bạn 2 cuốn sổ dày):** Đọc xong mỗi trang, cả 128 bạn đều tự ghi chép riêng 2 cuốn sổ (một cuốn mục lục, một cuốn tóm tắt) rồi nhét lên tủ. Chỉ vài nghìn trang là chiếc tủ nổ tung vì chật kín!
+- **Cách tiết kiệm cũ (ép 16 bạn dùng chung 1 cặp sổ):** Tủ nhẹ hẳn đi, nhưng vì 16 bạn bị bắt chép y hệt nhau nên mất sạch góc nhìn sắc sảo riêng của từng bạn.
+- **Cách làm thông minh mới (chiếc vali siêu nén + 128 cặp kính riêng):** Đọc xong mỗi trang, cả nhóm chắt lọc mọi ý cốt lõi vào **đúng 1 tờ giấy tóm tắt nhỏ xíu** rồi chỉ cất duy nhất tờ giấy đó vào tủ! Sau này cần tra cứu, mỗi bạn đeo **cặp kính giải mã của riêng mình** nhìn vào tờ giấy chung đó là thấy ngay góc nhìn mình cần — tủ sách vừa trống thênh thang gấp 50 lần, mà cả 128 bạn vẫn giữ trọn vẹn sự thông minh riêng biệt!
+
+</Callout>
+
+Trong [DeepSeek-V2 (arXiv:2405.04434)](https://arxiv.org/abs/2405.04434) rồi kế thừa nguyên vẹn sang [DeepSeek-V3 (arXiv:2412.19437)](https://arxiv.org/abs/2412.19437) và DeepSeek-R1, đội ngũ DeepSeek lật ngược câu hỏi: thay vì bắt các head nhìn chung một cặp $K, V$ thô, liệu ta có thể nén chung thông tin của cả $K$ và $V$ vào một **vector tiềm ẩn hạng thấp** (một danh sách số ngắn gọn hơn nhiều lần) duy nhất $c_t^{KV}$, rồi để từng head giữ ma trận chiếu riêng tạo góc nhìn độc lập không? Câu trả lời chính là **Multi-Head Latent Attention (MLA)**.
 
 <Callout type="try">
 
@@ -50,9 +61,9 @@ Trong [DeepSeek-V2 (arXiv:2405.04434)](https://arxiv.org/abs/2405.04434) rồi k
 
 ## Từ nhà kho thùng gỗ đến chiếc vali đỏ 576 phần tử
 
-Ý tưởng cốt lõi của MLA đẹp đến mức chỉ cần nhìn đúng một bức sơ đồ là nắm trọn tinh thần. Thay vì chiếu vector ẩn đầu vào $h_t \in \mathbb{R}^d$ thành hàng trăm vector Key và Value cồng kềnh rồi cất tất cả vào HBM, MLA cho $h_t$ đi qua một ma trận chiếu nén duy nhất $W^{DKV}$ để thu về vector tiềm ẩn gọn nhẹ $c_t^{KV} \in \mathbb{R}^{d_c}$ (với $d_c \ll n_h d_h$).
+Ý tưởng cốt lõi của MLA đẹp đến mức chỉ cần nhìn đúng một bức sơ đồ là nắm trọn tinh thần. Thay vì chiếu vector ẩn đầu vào $h_t \in \mathbb{R}^d$ (trạng thái hiện tại của token thứ $t$, gồm $d$ con số) thành hàng trăm vector Key và Value cồng kềnh rồi cất tất cả vào HBM, MLA cho $h_t$ đi qua một **ma trận chiếu nén duy nhất** $W^{DKV}$ (chữ `D` là *Down-projection* — nén xuống) để thu về vector tiềm ẩn gọn nhẹ $c_t^{KV} \in \mathbb{R}^{d_c}$ (với số chiều nén $d_c$ nhỏ hơn rất nhiều so với tổng chiều $n_h d_h$).
 
-Mỗi head $i$ vẫn sở hữu cặp ma trận nâng chiều (*up-projection*) riêng biệt $W^{UK}_i, W^{UV}_i$ để rút trích góc nhìn Key và Value khác nhau từ cùng chiếc hộp nén $c_t^{KV}$ đó. Nhờ vậy, MLA không hề đánh mất sự đa dạng giữa 128 head như MQA/GQA — thậm chí ở cùng quy mô tham số, MLA còn đạt *validation loss thấp hơn cả MHA đầy đủ*.
+Mỗi head $i$ vẫn sở hữu cặp **ma trận nâng chiều** (*up-projection*, chữ `U`) riêng biệt $W^{UK}_i, W^{UV}_i$ để rút trích góc nhìn Key và Value khác nhau từ cùng chiếc hộp nén $c_t^{KV}$ đó. Nhờ vậy, MLA không hề đánh mất sự đa dạng giữa 128 head như MQA/GQA — thậm chí ở cùng quy mô tham số, MLA còn đạt **validation loss** (điểm lỗi trên tập kiểm định — càng thấp mô hình càng thông minh) thấp hơn cả MHA đầy đủ.
 
 <Figure
   src={figHero}
@@ -67,11 +78,12 @@ Hãy soi các con số thật trong **DeepSeek-V3** ($d = 7\,168$, $n_h = 128$ h
 - **Chiều khóa vị trí RoPE tách rời:** $d_R^h = 64$.
 - **Tổng dấu chân trong KV Cache:** Đúng **$512 + 64 = 576$ phần tử** mỗi token mỗi lớp (chỉ **1,15 KB** ở BF16).
 
-Đặt cạnh MHA 128 head ($2 \times 128 \times 128 = 32\,768$ phần tử), MLA chỉ tiêu tốn **1,76%** dung lượng — tương đương một mô hình GQA chỉ có **2,25 nhóm KV** (nhẹ hơn GQA-8 tới hơn **3,5 lần**). Ngoài ra, DeepSeek cũng áp dụng nén hạng thấp $c_t^Q = W^{DQ} h_t$ ($d_c' = 1\,536$) cho nhánh Query nhằm tiết kiệm bộ nhớ activation lúc huấn luyện, dù $c_t^Q$ không cần lưu trong KV Cache khi chạy phục vụ.
+Đặt cạnh MHA 128 head ($2 \times 128 \times 128 = 32\,768$ phần tử), MLA chỉ tiêu tốn **1,76%** dung lượng — tương đương một mô hình GQA chỉ có **2,25 nhóm KV** (nhẹ hơn GQA-8 tới hơn **3,5 lần**). Ngoài ra, DeepSeek cũng áp dụng nén hạng thấp $c_t^Q = W^{DQ} h_t$ ($d_c' = 1\,536$) cho nhánh Query nhằm tiết kiệm bộ nhớ trung gian (activation) lúc huấn luyện, dù $c_t^Q$ không cần lưu trong KV Cache khi chạy phục vụ.
 
 <MathFold
-  title="Mở góc toán học: Phương trình chiếu nén và nâng chiều của MLA"
-  hint="Nhấn để xem biểu thức c_t^KV, k_t^C và v_t^C"
+  open
+  title="Phương trình chiếu nén và nâng chiều của MLA"
+  hint="Biểu thức c_t^KV, k_t^C, v_t^C kèm bảng dịch từng ký hiệu ra tiếng người"
 >
 
 Tại mỗi lớp attention, vector ẩn đầu vào $h_t \in \mathbb{R}^{d}$ được nén chung qua ma trận $W^{DKV} \in \mathbb{R}^{d_c \times d}$:
@@ -86,15 +98,22 @@ $$
 k_t^C = W^{UK} c_t^{KV}, \qquad v_t^C = W^{UV} c_t^{KV}
 $$
 
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $h_t \in \mathbb{R}^d$: **vector trạng thái đầy đủ của token thứ $t$** trước khi vào tầng attention (dài 7.168 số ở DeepSeek-V3).
+- $W^{DKV}$: **thấu kính nén** (ma trận cỡ $512 \times 7.168$) ép $h_t$ xuống gọn thành chiếc vali $c_t^{KV}$ dài đúng $d_c = 512$ số. Đây là thứ duy nhất (cùng phần vị trí) được cất vào KV Cache!
+- $W^{UK}_i, W^{UV}_i$: **cặp kính giải nén riêng của head thứ $i$** (mỗi ma trận cỡ $128 \times 512$).
+- Chữ cái mũ $^C$ trong $k_t^C, v_t^C$: viết tắt của **Content** (phần nội dung chưa gắn xoay vị trí RoPE).
+
 Trong thực tế, toàn bộ bí mật tốc độ của MLA nằm ở chỗ ta **không bao giờ thực sự tính** hai phép nâng chiều này trong pha decode nhờ phép biến đổi dưới đây.
 
 </MathFold>
 
 ## Thủ thuật Hấp thụ Ma trận: Vì sao Decode không tốn công giải nén?
 
-Ngay khi nhìn vào dòng $k_t^C = W^{UK} c_t^{KV}$, bất kỳ kỹ sư hệ thống tỉnh táo nào cũng sẽ chau mày: *"Khoan đã! Nếu ở mỗi bước sinh token mới ta phải kéo hàng chục nghìn vector $c_1^{KV}, \dots, c_L^{KV}$ từ HBM ra rồi nhân lại với $W^{UK}, W^{UV}$ để giải nén thành 128 head, chẳng phải FLOPs sẽ bùng nổ theo $L$ hay sao?"*
+Ngay khi nhìn vào dòng $k_t^C = W^{UK} c_t^{KV}$, bất kỳ kỹ sư hệ thống tỉnh táo nào cũng sẽ chau mày: *"Khoan đã! Nếu ở mỗi bước sinh token mới (pha **Decode** — sinh lần lượt từng chữ), ta phải kéo hàng chục nghìn chiếc vali $c_1^{KV}, \dots, c_L^{KV}$ từ HBM ra rồi nhân lại với $W^{UK}, W^{UV}$ để giải nén thành 128 head, chẳng phải số phép tính (**FLOPs**) sẽ bùng nổ theo độ dài chuỗi $L$ hay sao?"*
 
-Câu trả lời của DeepSeek giản dị đến kinh ngạc: **tính kết hợp của phép nhân ma trận** (*Matrix Absorption*). Thay vì chạy đi giải nén 100.000 vector $c_j^{KV}$ cũ nằm trong bộ nhớ, ta đổi dấu ngoặc — **hấp thụ thẳng ma trận $(W^{UK}_i)^T$ sang phía Query** của duy nhất token hiện tại $t$!
+Câu trả lời của DeepSeek giản dị đến kinh ngạc: **tính kết hợp của phép nhân ma trận** — gọi là **Hấp thụ Ma trận** (*Matrix Absorption*). Trong phép nhân ba số hay ba ma trận $A \cdot (B \cdot C) = (A \cdot B) \cdot C$, ta hoàn toàn có quyền **đổi vị trí dấu ngoặc**! Thay vì chạy đi giải nén 100.000 chiếc vali $c_j^{KV}$ cũ nằm trong bộ nhớ, ta **gộp thẳng ma trận $(W^{UK}_i)^T$ sang phía Query** của duy nhất token hiện tại $t$!
 
 <Callout type="analogy" title="Mẹo đổi dấu ngoặc cứu toàn bộ pha Decode">
 
@@ -104,11 +123,48 @@ Matrix Absorption làm điều ngược lại: dịch đúng **1 câu hỏi duy 
 
 </Callout>
 
+Đừng chỉ tin lời ví von — hãy cầm giấy bút nhân thử một ma trận $2\times 2$ tí hon để kiểm chứng **đổi dấu ngoặc cho ra kết quả khớp chính xác tới từng chữ số thập phân**, mà cắt phăng toàn bộ bước giải nén kho!
+
+<ToyExample
+  title="Tự tay kiểm chứng Matrix Absorption với ma trận 2×2 và 3 chiếc vali nén"
+  subtitle="So sánh trực tiếp 'Giải nén cả 3 vali trong kho' với 'Đổi dấu ngoặc sang phía 1 câu hỏi duy nhất' — cả Key lẫn Value."
+>
+
+Giả sử trong kho HBM đang cất **3 chiếc vali nén** của 3 token cũ (mỗi chiếc dài 2 số):
+$c_1 = [2,\; 0]^T$, $c_2 = [0,\; 1]^T$, $c_3 = [1,\; 1]^T$.
+
+Token mới đang có 1 câu hỏi $q = [1,\; 2]^T$ và ma trận giải nén Key của head này là $W^{UK} = \begin{bmatrix} 1 & 3 \\ 2 & 1 \end{bmatrix}$.
+
+**Cách 1 — Giải nén ngây thơ (tính $k_j = W^{UK} c_j$ cho từng vali trước, rồi mới nhân $q^T k_j$):**
+
+- Vali 1: $k_1 = \begin{bmatrix} 1\cdot 2 + 3\cdot 0 \\ 2\cdot 2 + 1\cdot 0 \end{bmatrix} = \begin{bmatrix} 2 \\ 4 \end{bmatrix} \;\Rightarrow\; q^T k_1 = 1\cdot 2 + 2\cdot 4 = \mathbf{10}$
+- Vali 2: $k_2 = \begin{bmatrix} 1\cdot 0 + 3\cdot 1 \\ 2\cdot 0 + 1\cdot 1 \end{bmatrix} = \begin{bmatrix} 3 \\ 1 \end{bmatrix} \;\Rightarrow\; q^T k_2 = 1\cdot 3 + 2\cdot 1 = \mathbf{5}$
+- Vali 3: $k_3 = \begin{bmatrix} 1\cdot 1 + 3\cdot 1 \\ 2\cdot 1 + 1\cdot 1 \end{bmatrix} = \begin{bmatrix} 4 \\ 3 \end{bmatrix} \;\Rightarrow\; q^T k_3 = 1\cdot 4 + 2\cdot 3 = \mathbf{10}$
+
+*Nhược điểm:* Tốn **3 lần giải nén** (nếu kho dài 128.000 token thì phải giải nén 128.000 lần!).
+
+**Cách 2 — Hấp thụ ma trận (đổi dấu ngoặc, hấp thụ $(W^{UK})^T$ vào đúng 1 câu hỏi $q$!):**
+
+- Bước A (chỉ làm **1 lần duy nhất**): chuyển vị $(W^{UK})^T = \begin{bmatrix} 1 & 2 \\ 3 & 1 \end{bmatrix}$ rồi nhân với $q = \begin{bmatrix} 1 \\ 2 \end{bmatrix}$:
+  $\tilde{q} = (W^{UK})^T q = \begin{bmatrix} 1\cdot 1 + 2\cdot 2 \\ 3\cdot 1 + 1\cdot 2 \end{bmatrix} = \mathbf{\begin{bmatrix} 5 \\ 5 \end{bmatrix}}$
+- Bước B (nhân thẳng $\tilde{q}^T c_j$ với 3 vali nguyên đai nguyên kiện trong kho):
+  - Vali 1: `5×2 + 5×0 = 10` *(khớp 100%!)*
+  - Vali 2: `5×0 + 5×1 = 5` *(khớp 100%!)*
+  - Vali 3: `5×1 + 5×1 = 10` *(khớp 100%!)*
+
+**Kiểm tra nhanh nhánh Value (với 2 vali $c_1 = [2, 0]^T,\; c_2 = [0, 2]^T$, trọng số chú ý $p_1 = 0{,}5,\; p_2 = 0{,}5$ và $W^{UV} = \begin{bmatrix} 1 & 2 \\ 0 & 3 \end{bmatrix}$):**
+
+- *Giải nén từng vali trước:* $v_1 = [2, 0]^T$, $v_2 = [4, 6]^T \;\Rightarrow\; 0{,}5[2, 0]^T + 0{,}5[4, 6]^T = \mathbf{[3,\; 3]^T}$.
+- *Cộng trên vali nén trước, giải nén đúng 1 lần sau cùng:* $\tilde{o} = 0{,}5[2, 0]^T + 0{,}5[0, 2]^T = [1, 1]^T \;\Rightarrow\; W^{UV}\tilde{o} = \begin{bmatrix} 1\cdot 1 + 2\cdot 1 \\ 0\cdot 1 + 3\cdot 1 \end{bmatrix} = \mathbf{[3,\; 3]^T}$ — **trùng khớp tuyệt đối!**
+
+</ToyExample>
+
 Kết quả là toàn bộ băng thông đọc HBM ở mỗi bước decode co gọn về đúng **576 phần tử/token/lớp**, không bao giờ phải hiện thực hóa ma trận $K$ hay $V$ đầy đủ ra bộ nhớ.
 
 <MathFold
-  title="Mở góc toán học: Biến đổi đại số Matrix Absorption cho Key và Value"
-  hint="Nhấn để xem bước đổi thứ tự ngoặc triệt tiêu hoàn toàn bước giải nén trong pha Decode"
+  open
+  title="Biến đổi đại số Matrix Absorption cho Key và Value"
+  hint="Bước đổi thứ tự ngoặc triệt tiêu hoàn toàn bước giải nén trong pha Decode kèm từ điển ký hiệu"
 >
 
 Xét tích vô hướng attention giữa truy vấn nội dung $q_{t,i}^C$ của token hiện tại $t$ với khóa nội dung $k_{j,i}^C$ của bất kỳ token quá khứ $j$ nào trong cache:
@@ -125,17 +181,37 @@ $$
 o_{t,i} = \sum_j p_{t,j} \left(W^{UV}_i c_j^{KV}\right) = W^{UV}_i \left(\sum_j p_{t,j} c_j^{KV}\right)
 $$
 
-Ta tính tổng có trọng số $\tilde{o}_{t,i} = \sum_j p_{t,j} c_j^{KV} \in \mathbb{R}^{d_c}$ ngay trên không gian nén, rồi gộp $W^{UV}_i$ vào ma trận đầu ra $W^O_i$ để nhân một lần duy nhất sau khi attention kết thúc.
+**Đọc từng ký hiệu ra tiếng người:**
+
+- Dấu $^T$ (chuyển vị): xoay hàng thành cột; nhớ quy tắc đảo ngược thứ tự khi chuyển vị tích hai ma trận: $(A B)^T = B^T A^T$, nên $((W_i^{UK})^T q_{t,i}^C)^T = (q_{t,i}^C)^T W_i^{UK}$.
+- $\tilde{q}_{t,i}$: **"câu hỏi đã dịch sang mật mã"** (chính là vector $[5, 5]^T$ trong ví dụ 2×2 vừa tính).
+- $p_{t,j}$: **tỷ lệ phần trăm attention** sau hàm softmax mà token mới $t$ dành cho token cũ $j$ (như $0{,}5$ và $0{,}5$ ở ví dụ trên).
+- $\sum_j$: **cộng dồn** trên toàn bộ các token quá khứ $j$ ngay trên những chiếc vali nén $c_j^{KV}$ để thu ra đúng 1 vector tóm tắt $\tilde{o}_{t,i} = \sum_j p_{t,j} c_j^{KV} \in \mathbb{R}^{d_c}$.
+- Cuối cùng, ta gộp $W^{UV}_i$ vào ma trận chiếu đầu ra $W^O_i$ để nhân một lần duy nhất sau khi attention kết thúc!
 
 </MathFold>
 
 ## Cuộc đụng độ với RoPE và giải pháp Decoupled RoPE
 
-Mọi chuyện tưởng như hoàn hảo cho tới khi ta lắp **Rotary Position Embedding (RoPE)** vào. Nếu bạn ngây thơ xoay RoPE trực tiếp lên $q_t^C$ và $k_j^C$ sau khi nâng chiều, phép màu hấp thụ ma trận lập tức vỡ vụn.
+Mọi chuyện tưởng như hoàn hảo cho tới khi ta lắp **Rotary Position Embedding (RoPE)** — kỹ thuật xoay góc vector tùy theo số thứ tự vị trí của token để mô hình biết từ nào đứng trước, từ nào đứng sau — vào. Nếu bạn ngây thơ xoay RoPE trực tiếp lên $q_t^C$ và $k_j^C$ sau khi nâng chiều, phép màu hấp thụ ma trận lập tức vỡ vụn.
 
-Lý do rất rõ ràng về mặt đại số: phép nhân ma trận không giao hoán. Ma trận xoay vị trí $R_{j-t}$ phụ thuộc vào khoảng cách $(j - t)$ bị **kẹt chết ở chính giữa** $(W^{UQ}_i)^T$ và $W^{UK}_i$. Ta không còn gộp tĩnh hai ma trận trọng số lại được nữa — buộc phải giải nén lại $K_j$ cho từng vị trí $j$ trong cache!
+Lý do rất rõ ràng về mặt đại số: phép nhân ma trận **không giao hoán** (nhân $A$ trước $B$ khác nhân $B$ trước $A$). Ma trận xoay vị trí $R_{j-t}$ phụ thuộc vào khoảng cách $(j - t)$ bị **kẹt chết ở chính giữa** $(W^{UQ}_i)^T$ và $W^{UK}_i$. Ta không thể nhảy qua đầu $R_{j-t}$ để gộp tĩnh hai ma trận trọng số lại được nữa — buộc phải giải nén lại $K_j$ cho từng vị trí $j$ trong cache!
 
-DeepSeek xử lý gọn gàng xung đột này bằng **Decoupled RoPE** — tách mỗi head attention thành hai làn đường độc lập nối đuôi nhau:
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Tách riêng 'tờ nội dung' và 'tấm vé số thứ tự'">
+
+Hãy quay lại thư viện với 100.000 cuốn sách mật mã vừa rồi. Bỗng bác thủ thư đặt thêm quy định mới: để biết cuốn nào đứng trước cuốn nào, cuốn ở ngăn số 1 phải **xoay nghiêng 1 độ**, cuốn ở ngăn số 2 xoay nghiêng 2 độ… cuốn ở ngăn số 100.000 xoay một góc khác hẳn!
+
+Nếu xoay trực tiếp lên chính nội dung mật mã, bạn không thể dịch đúng 1 câu hỏi rồi khớp thẳng cả 100.000 ngăn nữa — bạn lại bị buộc phải lôi từng cuốn sách ra xoay ngược lại cực kỳ tốn công!
+
+Cách giải quyết siêu gọn là **chia làm hai làn đường tách biệt**:
+- **Làn 1 — Tờ nội dung đứng thẳng (không xoay):** Nhét gọn trong chiếc vali nén để dùng trọn vẹn phép màu "đổi dấu ngoặc" siêu nhanh.
+- **Làn 2 — Tấm vé đánh số thứ tự bé xíu (có xoay):** Chỉ mang đúng thông tin vị trí, và cả 128 bạn dùng chung đúng **1 tấm vé nhỏ xíu** cho mỗi trang sách!
+
+Khi chấm điểm mức độ liên quan, mỗi bạn chỉ cần lấy **điểm khớp ở Làn 1 cộng thêm điểm khớp ở Làn 2** — hai làn không hề vướng chân nhau!
+
+</Callout>
+
+Đó chính xác là **Decoupled RoPE** — tách mỗi head attention thành hai làn đường độc lập nối đuôi nhau:
 
 1. **Làn nội dung không gắn RoPE (NoPE, $d_h = 128$):** Chạy 100% qua vector nén $c_t^{KV}$ ($d_c = 512$) và áp dụng trọn vẹn Matrix Absorption.
 2. **Làn vị trí gắn RoPE ($d_R^h = 64$):** Mỗi head Query giữ một vector xoay riêng $q_{t,i}^R \in \mathbb{R}^{64}$, nhưng **toàn bộ 128 head Key chỉ dùng chung một vector xoay duy nhất** $k_t^R \in \mathbb{R}^{64}$ (một làn MQA nhỏ dành riêng cho tọa độ vị trí).
@@ -143,8 +219,9 @@ DeepSeek xử lý gọn gàng xung đột này bằng **Decoupled RoPE** — tá
 Cái giá phải trả cực kỳ rẻ: mỗi token chỉ lưu thêm đúng một vector $k_j^R$ cỡ 64 chiều (chỉ chiếm **11,1%** dung lượng cache của MLA), đủ chứa 32 cặp tần số xoay RoPE cho ngữ cảnh 128K mà không chạm một sợi tóc nào vào phép hấp thụ ma trận của nhánh nội dung.
 
 <MathFold
-  title="Mở góc toán học: Vì sao RoPE chặn hấp thụ và công thức điểm số Decoupled RoPE"
-  hint="Nhấn để xem ma trận xoay R_{j-t} bị kẹt giữa hai ma trận trọng số và cách tách tổng hai số hạng"
+  open
+  title="Vì sao RoPE chặn hấp thụ và công thức điểm số Decoupled RoPE"
+  hint="Xem ma trận xoay R_{j-t} bị kẹt giữa hai ma trận trọng số và cách tách tổng hai số hạng kèm bảng dịch ký hiệu"
 >
 
 Nếu áp dụng RoPE trực tiếp lên $q_t^C$ và $k_j^C$ với các ma trận xoay $R_t, R_j$:
@@ -153,15 +230,48 @@ $$
 \left(R_t W^{UQ}_i c_t^Q\right)^T \left(R_j W^{UK}_i c_j^{KV}\right) = (c_t^Q)^T (W^{UQ}_i)^T R_{j-t} W^{UK}_i c_j^{KV}
 $$
 
-Vì $R_{j-t}$ phụ thuộc vào vị trí tương đối $(j - t)$ và không giao hoán với $W^{UK}_i$, ta không thể gộp $(W^{UQ}_i)^T$ và $W^{UK}_i$ trước khi nhân với $c_j^{KV}$.
+Vì $R_{j-t} = R_t^T R_j$ phụ thuộc vào vị trí tương đối $(j - t)$ và không giao hoán với $W^{UK}_i$, ta không thể gộp $(W^{UQ}_i)^T$ và $W^{UK}_i$ trước khi nhân với $c_j^{KV}$.
 
-Với **Decoupled RoPE**, ta tính $q_{t,i}^R = \text{RoPE}(W^{QR}_i c_t^Q) \in \mathbb{R}^{64}$ riêng cho từng head và một khóa vị trí dùng chung duy nhất $k_t^R = \text{RoPE}(W^{KR} h_t) \in \mathbb{R}^{64}$. Tích vô hướng cuối cùng của head $i$ tách sạch thành hai số hạng độc lập:
+Với **Decoupled RoPE**, ta tính $q_{t,i}^R = \text{RoPE}(W^{QR}_i c_t^Q) \in \mathbb{R}^{64}$ riêng cho từng head và một khóa vị trí dùng chung duy nhất $k_t^R = \text{RoPE}(W^{KR} h_t) \in \mathbb{R}^{64}$. Tích vô hướng cuối cùng của head $i$ tách sạch thành tổng của hai số hạng độc lập:
 
 $$
 s_{t,j,i} = \frac{1}{\sqrt{d_h + d_R^h}}\left[ \underbrace{\left((W^{UK}_i)^T q_{t,i}^C\right)^T c_j^{KV}}_{\text{Nội dung — Hấp thụ hoàn toàn}} \;+\; \underbrace{(q_{t,i}^R)^T k_j^R}_{\text{Vị trí — Dùng chung } k_j^R} \right]
 $$
 
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $s_{t,j,i}$: **điểm chú ý cuối cùng** giữa token mới $t$ và token cũ $j$ tại head thứ $i$ (trước khi đưa vào hàm softmax).
+- $\sqrt{d_h + d_R^h}$: **hệ số chia tỷ lệ** tính trên tổng chiều của cả hai làn (ở DeepSeek-V3 là $\sqrt{128 + 64} = \sqrt{192}$).
+- Số hạng thứ nhất $\big((W_i^{UK})^T q_{t,i}^C\big)^T c_j^{KV}$: **điểm khớp nội dung** chạy hoàn toàn bằng Matrix Absorption trực tiếp lên vali nén $c_j^{KV}$.
+- Số hạng thứ hai $(q_{t,i}^R)^T k_j^R$: **điểm khớp khoảng cách vị trí** giữa truy vấn xoay riêng của head $i$ và khóa vị trí dùng chung duy nhất $k_j^R$.
+
 </MathFold>
+
+Hãy cầm giấy bút bấm nốt điểm số Decoupled RoPE với 2 làn tí hon rồi tự tay tính luôn hóa đơn **4,1 TB vs 73,7 GB VRAM** của DeepSeek-V3 để thấy con số 93,3% không hề là ảo thuật!
+
+<ToyExample
+  title="Tính điểm Decoupled RoPE 2 làn và tự bấm hóa đơn VRAM của DeepSeek-V3"
+  subtitle="Nối thẳng kết quả Ví dụ 1 vào công thức Decoupled RoPE, sau đó kiểm chứng tận tay con số 4,1 TB vs 73,7 GB ở 128K token."
+>
+
+**Phần 1 — Cộng hai làn điểm Decoupled RoPE (chọn $d_h = 2,\; d_R^h = 2 \Rightarrow \sqrt{2 + 2} = \mathbf{2}$):**
+
+- **Làn nội dung (đã hấp thụ ở Ví dụ 1):** $\tilde{q}^T c_1^{KV} = \mathbf{10}$.
+- **Làn vị trí RoPE:** giả sử khóa vị trí dùng chung là $k_1^R = [1,\; 0]^T$, còn truy vấn vị trí của head này là $q_i^R = [2,\; 3]^T \;\Rightarrow\; (q_i^R)^T k_1^R = 2\cdot 1 + 3\cdot 0 = \mathbf{2}$.
+- **Điểm chú ý cuối cùng:** $s = \frac{1}{\sqrt{2 + 2}}(10 + 2) = \frac{12}{2} = \mathbf{6}$. Hai làn cộng lại mượt mà mà không hề cản trở nhau!
+
+**Phần 2 — Tự tay bấm hóa đơn KV Cache của DeepSeek-V3 (61 lớp, BF16 = 2 byte/số, Batch = 8, ngữ cảnh 128K = `131.072` token):**
+
+Tổng số token đang giữ sống trong bộ nhớ: `8 × 131.072 = 1.048.576 token`.
+
+| Kiến trúc | Phần tử / token / lớp | Byte / token (61 lớp × 2 byte) | Tổng VRAM cho Batch 8 × 128K |
+| --- | --- | --- | --- |
+| **MHA-128** ($2 \times 128 \times 128$) | `32.768` | `3.997.696 B` (`≈ 4,0 MB`) | **`~4.192 GB`** *(bảng làm tròn `4,0 MB/tok` ra `4.194,3 GB`)* |
+| **MLA** ($512 + 64$) | **`576`** *(chỉ `1,76%`!)* | **`70.272 B`** (`≈ 70,3 KB`) | **`~73,7 GB`** *(nhỏ hơn **56,9 lần** so với MHA-128!)* |
+
+Chỉ cần 1 dòng chia `576 / 32.768 = 0,01758` (**1,76%**), bạn đã hiểu ngay vì sao DeepSeek-V3 nhét gọn batch 128K vào đúng 1 máy chủ mà MHA-128 cần tới gần 7 máy chủ 8×H100!
+
+</ToyExample>
 
 <CompareGrid
   leftTitle="MHA / GQA truyền thống"
@@ -245,15 +355,15 @@ Bảng dưới tính chính xác dung lượng KV Cache toàn mô hình ở cấ
 
 <Callout type="warstory" title="Chuyện thực chiến: Tách đôi Prefill / Decode và bài toán kernel FlashMLA">
 
-Một chi tiết hiếm khi xuất hiện trong các bản tóm tắt ngắn: **Prefill và Decode dùng hai đường thực thi hoàn toàn khác nhau**. Ở pha Prefill (nhiều token đầu vào cùng lúc, *compute-bound*), Matrix Absorption làm phình chiều nhân attention từ $d_h = 128$ lên $d_c = 512$ (tăng ~4× FLOPs). Vì vậy vLLM, SGLang và TensorRT-LLM chủ động **giải nén** $K, V$ trong Prefill để tận dụng Tensor Core với FlashAttention chuẩn, rồi chỉ bật **Matrix Absorption** cùng kernel chuyên dụng (**FlashMLA**) khi bước sang pha Decode!
+Một chi tiết hiếm khi xuất hiện trong các bản tóm tắt ngắn: **Prefill và Decode dùng hai đường thực thi hoàn toàn khác nhau**. Ở pha **Prefill** (GPU đọc song song cả ngàn chữ đầu vào cùng lúc, lúc này nút thắt là năng lực nhân số — gọi là *compute-bound*), Matrix Absorption làm phình chiều nhân attention từ $d_h = 128$ lên $d_c = 512$ (tăng ~4× FLOPs). Vì vậy các bộ máy phục vụ như vLLM, SGLang và TensorRT-LLM chủ động **giải nén** $K, V$ trong Prefill để tận dụng tối đa nhân tính toán **Tensor Core** với FlashAttention chuẩn, rồi chỉ bật **Matrix Absorption** cùng mã nhân GPU chuyên dụng (**FlashMLA**) khi bước sang pha Decode (lúc nút thắt là tốc độ đọc bộ nhớ HBM)!
 
 </Callout>
 
 Nếu bạn đang cân nhắc áp dụng MLA vào hệ thống thực tế, hãy lường trước ba thách thức kỹ thuật sau:
 
-1. **Kích thước head bất đối xứng trong kernel CUDA:** Ở pha hấp thụ, chiều đầu vào của $Q$ và $K$ là $d_c + d_R^h = 576$ trong khi chiều của $V$ (lấy trực tiếp từ $c_t^{KV}$) là $512$. Các kernel FlashAttention tiêu chuẩn vốn mặc định `head_dim_qk == head_dim_v` (64 hoặc 128) nên không chạy thẳng được — bạn cần kernel chuyên biệt như **FlashMLA** hoặc đường nhánh MLA của FlashInfer / SGLang.
-2. **Chi phí băng thông trọng số ở batch rất nhỏ:** Khi `batch_size = 1` và chuỗi rất ngắn (dưới 1K token), việc đọc hai ma trận hấp thụ lớn $(W^{UK}_i)^T$ và $W^O W^{UV}_i$ mỗi bước làm tăng lưu lượng tải trọng số. MLA tỏa sáng rực rỡ nhất ở **ngữ cảnh dài (16K–128K)** và **batch phục vụ cao** — đúng nơi hóa đơn GPU của các dịch vụ API bị thống trị bởi KV Cache.
-3. **Chuyển đổi mô hình GQA cũ sang MLA (TransMLA):** Dù MLA được sinh ra để huấn luyện từ đầu, các hướng nghiên cứu gần đây cho thấy có thể nén checkpoint GQA sẵn có sang dạng gần tương đương MLA bằng phân rã SVD trên $W^K, W^V$, nhưng vẫn cần một pha *continued pretraining* ngắn để lấy lại độ sắc bén trên tác vụ trích xuất ngữ cảnh dài.
+1. **Kích thước head bất đối xứng trong kernel CUDA (mã tính toán viết riêng cho GPU NVIDIA):** Ở pha hấp thụ, chiều đầu vào của $Q$ và $K$ là $d_c + d_R^h = 576$ trong khi chiều của $V$ (lấy trực tiếp từ $c_t^{KV}$) là $512$. Các kernel FlashAttention tiêu chuẩn vốn mặc định `head_dim_qk == head_dim_v` (64 hoặc 128) nên không chạy thẳng được — bạn cần kernel chuyên biệt như **FlashMLA** hoặc đường nhánh MLA của FlashInfer / SGLang.
+2. **Chi phí băng thông trọng số ở batch rất nhỏ:** Khi `batch_size = 1` (chỉ phục vụ 1 người dùng) và chuỗi rất ngắn (dưới 1K token), việc đọc hai ma trận hấp thụ lớn $(W^{UK}_i)^T$ và $W^O W^{UV}_i$ mỗi bước làm tăng lưu lượng tải trọng số. MLA tỏa sáng rực rỡ nhất ở **ngữ cảnh dài (16K–128K)** và **batch phục vụ cao** — đúng nơi hóa đơn GPU của các dịch vụ API bị thống trị bởi KV Cache.
+3. **Chuyển đổi mô hình GQA cũ sang MLA (TransMLA):** Dù MLA được sinh ra để huấn luyện từ đầu, các hướng nghiên cứu gần đây cho thấy có thể nén checkpoint GQA sẵn có sang dạng gần tương đương MLA bằng **phân rã SVD** (kỹ thuật toán tách một ma trận lớn thành tích hai ma trận gầy gọn hơn giữ lại phần thông tin chính) trên $W^K, W^V$, nhưng vẫn cần một pha *continued pretraining* (huấn luyện tiếp ngắn) để lấy lại độ sắc bén trên tác vụ trích xuất ngữ cảnh dài.
 
 ## Tài liệu tham khảo
 

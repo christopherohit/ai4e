@@ -17,6 +17,7 @@ import MathFold from '../../../../components/MathFold.astro';
 import MetricStrip from '../../../../components/MetricStrip.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 import StoryHook from '../../../../components/StoryHook.astro';
+import ToyExample from '../../../../components/ToyExample.astro';
 import Infographic from '../../../../assets/figures/paged-attention-infographic.webp';
 
 <StoryHook
@@ -32,25 +33,39 @@ import Infographic from '../../../../assets/figures/paged-attention-infographic.
 
 ## 1. Cuộc gọi 3 giờ sáng: GPU 80 GB sập OOM dù mới dùng có 30%!
 
-Đó là tình huống kinh điển trước thời đại vLLM: bạn thuê hẳn một con GPU **80 GB** để phục vụ chatbot nội bộ. Trọng số mô hình chỉ chiếm **28 GB**, còn dư thênh thang **52 GB VRAM**.
+Đó là tình huống kinh điển trước thời đại **vLLM** (hệ thống phục vụ mô hình ngôn ngữ lớn phổ biến nhất hiện nay): bạn thuê hẳn một chiếc GPU **80 GB** để chạy chatbot nội bộ. Bộ trọng số (não bộ) của mô hình chỉ chiếm **28 GB**, còn dư thênh thang **52 GB VRAM** (*Video RAM* — bộ nhớ tốc độ cao gắn ngay trên card đồ họa).
 
-Thế nhưng mới có vài chục người nhắn câu hỏi ngắn củn dài vài dòng, hệ thống đã báo **OOM (Out of Memory)** rồi sập cái rầm! Mở bảng giám sát lên xem, lượng token thật sự đang xử lý thậm chí chưa lấp nổi một phần ba bộ nhớ.
+Thế nhưng mới có vài chục người nhắn câu hỏi ngắn củn dài vài dòng, hệ thống đã báo lỗi **OOM** (*Out of Memory* — hết sạch bộ nhớ) rồi sập cái rầm! Mở bảng giám sát lên xem, lượng mảnh chữ (**token**, mỗi token cỡ một từ hoặc nửa từ) thật sự đang xử lý thậm chí chưa lấp nổi một phần ba bộ nhớ.
 
-Thủ phạm nằm ở cách các hệ thống cũ (như FasterTransformer hay Orca) quản lý **KV cache**: chúng đòi cấp cho mỗi yêu cầu một **vùng nhớ liền mạch (contiguous)** ngay từ lúc khách gửi câu hỏi.
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy tưởng tượng một rạp chiếu phim có **100 chiếc ghế xếp thành một hàng dài**, nhưng ông quản lý đặt ra một nội quy cực kỳ cứng nhắc: *mỗi nhóm bạn bước vào bắt buộc phải ngồi liền kề nhau trên một dãy ghế liên tiếp, và vì chưa biết lát nữa nhóm sẽ rủ thêm mấy người nên cứ phải quây dây giữ sẵn luôn 20 ghế!*
+
+Chuyện gì xảy ra sau nửa tiếng?
+
+1. **Giữ chỗ trước bỏ trống:** Một nhóm 3 bạn vào ngồi, ông quản lý quây dây kín 20 ghế — 17 ghế còn lại để không chờ những người... có thể chẳng bao giờ tới.
+2. **Đuôi ghế bỏ phí:** Cuối buổi nhóm đó chỉ có thêm 2 người rồi về, thế là 15 ghế cuối suốt cả buổi chiếu không ai được phép đụng vào.
+3. **Khe hở lắt nhắt không nhét nổi ai:** Vài nhóm nhỏ rời rạp sớm, để lại chỗ này trống 8 ghế, chỗ kia trống 10 ghế. Cộng lại rạp vẫn còn trống tới 50 ghế, nhưng một nhóm mới cần quây 20 ghế liền nhau bước vào thì ông quản lý đành lắc đầu treo biển *"Hết chỗ!"*!
+
+Đó chính xác là lý do chiếc card đồ họa khổng lồ vẫn sập vì "hết bộ nhớ" trong khi hơn 70% dung lượng thật sự đang bỏ không!
+
+</Callout>
+
+Quay lại máy tính thực tế: thủ phạm nằm ở cách các hệ thống cũ (như FasterTransformer hay Orca) quản lý **KV cache** (bộ nhớ đệm lưu lại hai dãy số **Key** và **Value** của mọi từ đã đọc để mô hình không phải đọc lại cả cuộc trò chuyện từ đầu ở mỗi chữ mới). Chúng đòi cấp cho mỗi người dùng một **vùng nhớ liền mạch (*contiguous*)** ngay từ lúc khách gửi câu hỏi.
 
 <Callout type="warstory" title="Bàn tiệc 100 ghế cho một nhóm chỉ có 3 người">
 
-Vì lúc nhận prompt không ai biết AI sẽ viết 20 chữ hay 2.048 chữ, server buộc phải **giữ chỗ trước nguyên một dãy ghế dài 2.048 chỗ** cho từng người dùng!
+Vì lúc nhận câu hỏi (*prompt*) không ai biết AI sẽ viết 20 chữ hay 2.048 chữ, server buộc phải **giữ chỗ trước nguyên một dãy ghế dài 2.048 chỗ** cho từng người dùng!
 
 Nó giống hệt một quán ăn mà nhóm 3 người bước vào nhưng đặt trước bàn dài 100 ghế và cấm tuyệt đối không ai được ngồi ghép vào 97 ghế còn trống.
 
 </Callout>
 
-Cách giữ chỗ cứng nhắc ấy tạo ra đúng **ba kiểu lãng phí chí mạng**:
+Cách giữ chỗ cứng nhắc ấy tạo ra đúng **ba kiểu lãng phí chí mạng** hệt như rạp chiếu phim ở trên:
 
-1. **Giữ trước (reservation):** vùng bộ nhớ khoanh sẵn cho những token sẽ sinh nhưng hiện chưa tồn tại.
-2. **Phân mảnh trong (internal fragmentation):** câu trả lời kết thúc sớm, toàn bộ phần đuôi giữ trước mãi mãi bỏ không.
-3. **Phân mảnh ngoài (external fragmentation):** các yêu cầu xong lệch nhịp nhau để lại những khe trống nhỏ rời rạc — cộng lại thì nhiều, nhưng không khe nào đủ dài để nhét một vùng liền mạch mới.
+1. **Giữ trước (*reservation*):** Vùng bộ nhớ khoanh sẵn cho những token sẽ sinh trong tương lai nhưng hiện tại chưa hề tồn tại.
+2. **Phân mảnh trong (*internal fragmentation*):** Câu trả lời kết thúc sớm, toàn bộ phần đuôi giữ trước trong lô bộ nhớ của khách mãi mãi bỏ không.
+3. **Phân mảnh ngoài (*external fragmentation*):** Các yêu cầu xong lệch nhịp nhau để lại những khe trống nhỏ rời rạc — cộng lại thì nhiều, nhưng không khe nào đủ dài để nhét vừa một vùng liền mạch mới.
 
 Bài báo **vLLM** (Kwon và cộng sự, SOSP 2023) đo được một con số giật mình: ở các hệ thống cũ, chỉ khoảng **20–38%** bộ nhớ KV cache thực sự chứa trạng thái token — hơn sáu phần mười VRAM bị vứt qua cửa sổ! Mà bản thân KV cache lại cực kỳ nặng:
 
@@ -61,9 +76,40 @@ Bài báo **vLLM** (Kwon và cộng sự, SOSP 2023) đo được một con số
 | Llama-2-13B | 40 | 40 | 128 | 819 KB | 1,68 GB |
 | Llama-3-70B | 80 | 8 | 128 | 328 KB | 671 MB |
 
+Tại sao chỉ 1 token (một chữ bé xíu) mà Llama-2-13B đã ngốn tới **819 KB**? Hãy tự tay nhân từng con số nhỏ trước khi xem công thức tổng quát!
+
+<ToyExample
+  title="Tính nhẩm hóa đơn bộ nhớ KV cache: Từ mô hình đồ chơi tới Qwen2.5-0.5B thật"
+  subtitle="Mỗi từ đi qua mỗi tầng Transformer đều để lại một cặp ghi chú Key và Value — nhân dồn lại sẽ thấy ngay vì sao VRAM nhanh chóng cạn kiệt"
+>
+
+**Bước 1 — Mô hình đồ chơi siêu nhỏ:**
+
+Giả sử ta tự làm một mô hình nhỏ xíu chỉ có:
+- $L = \mathbf{2}$ tầng suy nghĩ (lớp Transformer),
+- $H_{kv} = \mathbf{1}$ đầu chú ý lưu trữ (đầu KV),
+- $d_{\text{head}} = \mathbf{4}$ con số trong mỗi ghi chú,
+- Mỗi con số lưu ở định dạng 16 bit (`fp16`) tốn **2 byte**.
+
+Với **1 token**, tại mỗi tầng ta cần cất **2 cuốn sổ** (1 cho Key và 1 cho Value), mỗi sổ có $1 \times 4 = 4$ con số:
+
+$$
+\text{Dung lượng mỗi token} = 2 \text{ (K và V)} \times 2 \text{ tầng} \times 1 \text{ đầu} \times 4 \text{ số} \times 2 \text{ byte} = \mathbf{32 \text{ byte/token}}
+$$
+
+Nếu câu chuyện dài **10 token**, bộ nhớ KV cache tốn $32 \times 10 = \mathbf{320 \text{ byte}}$.
+
+**Bước 2 — Phóng to lên mô hình thật `Qwen2.5-0.5B` (float32 = 4 byte/số) và `Llama-2-13B` (fp16 = 2 byte/số):**
+
+- **Qwen2.5-0.5B (`float32`):** $L = 24$, $H_{kv} = 2$, $d_{\text{head}} = 64$, 4 byte/số $\implies 2 \times 24 \times 2 \times 64 \times 4 = \mathbf{24.576 \text{ byte/token}}$.
+- **Llama-2-13B (`fp16`):** $L = 40$, $H_{kv} = 40$, $d_{\text{head}} = 128$, 2 byte/số $\implies 2 \times 40 \times 40 \times 128 \times 2 = \mathbf{819.200 \text{ byte/token}} \approx \mathbf{819 \text{ KB/token}}$. Nhân lên một cuộc trò chuyện **2.048 token**: $819.200 \times 2.048 = 1.677.721.600 \text{ byte} \approx \mathbf{1{,}68 \text{ GB}}$ cho duy nhất **một** người dùng!
+
+</ToyExample>
+
 <MathFold
-  title="Công thức tính dung lượng KV cache chính xác tới từng byte"
+  title="Công thức chuẩn tính dung lượng KV cache chính xác tới từng byte + Từ điển ký hiệu"
   hint="Kiểm chứng trực tiếp trên tensor cache thật của Qwen2.5-0.5B ở float32"
+  open
 >
 
 Mỗi token đi qua $L$ lớp Transformer đều phải lưu cặp vector Key và Value (nhân 2) qua $H_{kv}$ đầu chú ý có chiều $d_{\text{head}}$:
@@ -71,6 +117,14 @@ Mỗi token đi qua $L$ lớp Transformer đều phải lưu cặp vector Key v�
 $$
 \text{byte/token} = 2 \times L \times H_{kv} \times d_{\text{head}} \times \text{byte mỗi số} .
 $$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- Số $2$: Luôn phải nhân đôi vì mỗi token cần lưu cả **Key** (nhãn để tìm kiếm) lẫn **Value** (nội dung để lấy ra).
+- $L$: Số tầng (lớp Transformer) xếp chồng trong mô hình (ở ví dụ đồ chơi là $2$; ở Qwen2.5-0.5B là $24$; ở Llama-3-70B là $80$).
+- $H_{kv}$: Số đầu chú ý lưu trữ KV riêng biệt ở mỗi tầng (các mô hình mới như Llama-3 dùng ít đầu KV hơn để chia sẻ giữa nhiều đầu Query, giúp gọn hơn hẳn Llama-2).
+- $d_{\text{head}}$: Độ dài của mỗi vector Key hoặc Value (thường là $64$ hoặc $128$ con số).
+- $\text{byte mỗi số}$: Độ rộng lưu trữ của mỗi con số (`float32` là 4 byte, `fp16` / `bfloat16` là 2 byte, `fp8` / `int8` là 1 byte).
 
 Công thức này đã được kiểm tra khớp chính xác đến từng byte trên tensor cache thật của **Qwen2.5-0.5B** ở `float32`: `24 576 byte/token` $= 2 \times 24 \times 2 \times 64 \times 4$.
 
@@ -82,18 +136,59 @@ Chương **Liền mạch** chạy hai bộ cấp phát trên cùng luồng yêu 
 
 </Callout>
 
+---
+
 ## 2. Lời giải phân trang: Mượn thiết kế 50 năm tuổi của hệ điều hành
 
-Để phá vỡ lời nguyền "liền mạch", nhóm tác giả **PagedAttention** quay về mượn đúng cơ chế **bộ nhớ ảo phân trang (virtual memory paging)** mà hệ điều hành Linux và Windows đã dùng suốt nửa thế kỷ qua:
+Để phá vỡ lời nguyền "phải nằm liền mạch", nhóm tác giả **PagedAttention** quay về mượn đúng cơ chế **bộ nhớ ảo phân trang (*virtual memory paging*)** mà hệ điều hành Linux và Windows đã dùng suốt nửa thế kỷ qua để chạy hàng chục ứng dụng cùng lúc trên một thanh RAM:
 
-- KV cache của mỗi chuỗi được cắt thành các **khối (block)** cố định — mặc định **16 token** trong vLLM.
-- Các khối có thể nằm **ở bất cứ đâu** trong bộ nhớ GPU, hoàn toàn không cần xếp cạnh nhau.
-- Mỗi chuỗi mang một **bảng khối (Block Table)** ánh xạ khối logic 0, 1, 2… sang địa chỉ khối vật lý, y hệt Page Table của hệ điều hành.
-- Khối mới chỉ được cấp **đúng lúc cần (on-demand)**: khi chuỗi vừa lấp đầy khối cuối hiện tại.
+- KV cache của mỗi chuỗi được cắt thành các **khối (*block*)** cố định bằng nhau — mặc định là **$B = 16$ token** trong vLLM.
+- Các khối có thể nằm **rải rác ở bất cứ đâu** trong bộ nhớ VRAM, hoàn toàn không cần xếp sát cạnh nhau.
+- Mỗi chuỗi mang theo một **bảng khối (*Block Table*)** ánh xạ số thứ tự khối trong câu chuyện (khối logic 0, 1, 2…) sang vị trí thật trên chip (khối vật lý), y hệt **Page Table** (bảng trang) của hệ điều hành.
+- Khối mới chỉ được cấp **đúng lúc cần (*on-demand*)**: khi chuỗi vừa lấp đầy ô thứ 16 của khối cuối hiện tại thì mới xin thêm 1 khối 16 ô mới.
 
-Nhờ vậy, token thứ $i$ luôn tra ra ngay tại khối vật lý `block_table[i // 16]`, ô thứ `i % 16`. Kernel attention chỉ cần đọc K, V gián tiếp qua bảng khối với chi phí cực nhỏ so với lượng VRAM khổng lồ vừa cứu được.
+Nhờ vậy, vị trí của bất kỳ token thứ $i$ nào (đếm từ $0$) đều tính ra tức thì chỉ bằng phép chia lấy nguyên (`//`) và chia lấy dư (`%`):
 
-Phần lãng phí duy nhất còn sót lại là vài ô chưa lấp đầy ở khối cuối cùng của mỗi chuỗi — tối đa chưa tới **16 token** mỗi yêu cầu, giúp vLLM hạ tỷ lệ lãng phí xuống **dưới 4%**.
+$$
+b_{\text{logic}} = \left\lfloor \frac{i}{B} \right\rfloor, \qquad \text{ô} = i \bmod B, \qquad b_{\text{vật lý}} = \text{BlockTable}\!\left[b_{\text{logic}}\right]
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $i$: Số thứ tự của token muốn tìm trong câu (bắt đầu từ $0$).
+- $B$: Sức chứa của một khối trang (mặc định $B = 16$ token).
+- $\lfloor i / B \rfloor$: Chia $i$ cho $B$ rồi bỏ phần lẻ (toán tử `i // 16` trong code) để biết token nằm ở **chương mấy** trong câu chuyện.
+- $i \bmod B$: Phần dư của phép chia (`i % 16`) cho biết token đứng ở **dòng số mấy** (từ $0$ tới $15$) bên trong chương đó.
+- $\text{BlockTable}[b_{\text{logic}}]$: Tra cuốn mục lục xem chương đó đang cất ở **ngăn tủ thật số mấy** trong VRAM.
+
+Hãy tự cầm giấy bút tra cuốn mục lục **Block Table** cho một cuộc trò chuyện nhỏ ngay dưới đây!
+
+<ToyExample
+  title="Tự tra sổ mục lục Block Table: Tìm đúng vị trí token thứ 35 trong VRAM!"
+  subtitle="Một khách hàng có 38 token nằm rải rác trên 3 khối vật lý rời rạc — kiểm chứng phép tra địa chỉ và tỷ lệ lãng phí thực tế"
+>
+
+Giả sử kích thước mỗi khối là $B = \mathbf{16}$ token. Khách hàng A đang có chuỗi dài **38 token** (đánh số từ $i = 0$ đến $i = 37$):
+
+- Số khối cần cấp: $\lceil 38 / 16 \rceil = \mathbf{3 \text{ khối}}$ (khối logic `0` chứa token 0–15, khối logic `1` chứa token 16–31, khối logic `2` chứa 6 token 32–37 và còn trống 10 ô).
+- Trong VRAM lúc này chỉ còn trống các ngăn rải rác số **7**, **2** và **11**. Hệ thống nhét thẳng 3 khối vào đó và ghi cuốn mục lục: $\text{BlockTable} = [\, \mathbf{7},\; \mathbf{2},\; \mathbf{11} \,]$.
+
+**Bài toán 1 — Kernel attention muốn đọc Key và Value của token thứ $i = 35$. Nó đi tới đâu?**
+
+1. Tính số thứ tự khối logic: $b_{\text{logic}} = \lfloor 35 / 16 \rfloor = \mathbf{2}$ (vì $16 \times 2 = 32$).
+2. Tính vị trí ô bên trong khối: $\text{ô} = 35 \bmod 16 = 35 - 32 = \mathbf{3}$.
+3. Tra mục lục tại vị trí `2`: $\text{BlockTable}[2] = \mathbf{11}$.
+$\implies$ Kết luận: Token thứ 35 nằm chính xác tại **khối vật lý số 11, ô thứ 3**!
+
+**Bài toán 2 — Phép chia trang này lãng phí bao nhiêu phần trăm bộ nhớ?**
+
+- Mọi khối trước đều đầy 100%, nên phần trống *duy nhất* chỉ có thể nằm ở khối cuối cùng (tối đa $B - 1 = 15$ ô).
+- Với câu ngắn 38 token (cấp $3 \times 16 = 48$ ô): trống $48 - 38 = 10$ ô ($10 / 48 \approx 20{,}8\%$).
+- Nhưng với cuộc trò chuyện bình thường dài **500 token** (cấp $\lceil 500/16 \rceil = 32$ khối $= 512$ ô): chỉ trống đúng $512 - 500 = 12$ ô $\implies$ tỷ lệ lãng phí tụt xuống còn $12 / 512 \approx \mathbf{2{,}34\%}$!
+
+</ToyExample>
+
+Hàm tính toán chú ý trên GPU (**kernel attention**) chỉ cần đọc Key và Value gián tiếp qua bảng khối với chi phí cực nhỏ so với lượng VRAM khổng lồ vừa cứu được. Phần lãng phí duy nhất còn sót lại là vài ô chưa lấp đầy ở khối cuối cùng của mỗi chuỗi — tối đa chưa tới **16 token** mỗi yêu cầu, giúp vLLM hạ tỷ lệ lãng phí xuống **dưới 4%**.
 
 <Figure
   src={Infographic}
@@ -137,6 +232,8 @@ Chương **Chia trang** vẽ bộ nhớ 960 khối (mỗi ô một khối 16 tok
 
 </Callout>
 
+---
+
 ## 3. Phục vụ thêm bao nhiêu người dùng? Con số từ Dolly-15k và GPU thật
 
 Hãy đặt ba chiến lược cấp phát lên đúng một bàn cân: cùng luồng yêu cầu từ 600 mẫu thật **Dolly-15k**, cùng quỹ bộ nhớ **960 khối** (15 360 token) và cùng tốc độ khách đến.
@@ -160,7 +257,12 @@ Hãy đặt ba chiến lược cấp phát lên đúng một bàn cân: cùng lu
 
 Nhìn vào cột cuối sẽ thấy sự cách biệt áp đảo: PagedAttention sinh nhiều hơn khoảng **10 lần** so với cách giữ trước độ dài tối đa, và vẫn ăn đứt **2,1 lần** ngay cả bộ cấp phát "tiên tri" biết trước độ dài chính xác!
 
-Tất nhiên, khi lượng khách ập tới quá đông làm cạn sạch 960 khối giữa chừng, hệ thống vẫn cần van xả an toàn. vLLM dùng cơ chế **preemption (ưu tiên lại)**: tạm nhường khối của yêu cầu đến sau cùng, giải phóng VRAM rồi hoặc **tính lại (recompute)**, hoặc **đẩy tạm sang RAM CPU (swap)** chờ lúc có chỗ trống — trong mô phỏng trên, cơ chế này kích hoạt đúng 23 lần.
+Tất nhiên, khi lượng khách ập tới quá đông làm cạn sạch 960 khối giữa chừng, hệ thống vẫn cần van xả an toàn. vLLM dùng cơ chế **preemption (tạm nhường quyền ưu tiên)**: tạm rút khối của yêu cầu đến sau cùng để giải phóng VRAM cho các yêu cầu cũ chạy xong trước, rồi sau đó chọn một trong hai cách phục hồi:
+
+- **Tính lại (*recompute*):** Xóa luôn khối KV vừa rút; lát có chỗ trống thì cho đọc lại prompt + phần đã sinh để dựng lại KV cache siêu nhanh.
+- **Đẩy tạm sang RAM máy tính (*swap*):** Chép các khối đó ra bộ nhớ CPU chậm hơn một chút rồi chép ngược lại VRAM khi có chỗ.
+
+Trong mô phỏng 600 mẫu Dolly-15k trên, cơ chế preemption này kích hoạt đúng **23 lần** để giữ hệ thống không bao giờ sập OOM.
 
 <Callout type="try">
 
@@ -168,26 +270,83 @@ Chương **Thông lượng** vẽ số yêu cầu chạy cùng lúc theo thời 
 
 </Callout>
 
+---
+
 ## 4. Vũ khí bí mật: Chia sẻ tiền tố và Copy-on-Write
 
-Phân trang không chỉ cứu VRAM khỏi phân mảnh. Nó còn mở khóa một siêu năng lực mà cấp phát liền mạch hoàn toàn bó tay: **nhiều chuỗi dùng chung các khối vật lý**.
+Phân trang không chỉ cứu VRAM khỏi phân mảnh. Nó còn mở khóa một siêu năng lực mà cấp phát liền mạch hoàn toàn bó tay: **nhiều chuỗi khác nhau dùng chung đúng một nhóm khối vật lý**!
 
-- **Parallel sampling:** Sinh $n$ câu trả lời khác nhau cho cùng một câu hỏi. Toàn bộ khối đầy của prompt chỉ lưu đúng **một lần**, bảng khối của cả $n$ mẫu cùng trỏ tới đó kèm **bộ đếm tham chiếu (reference count)**.
-- **Copy-on-write (CoW):** Ngay khi một mẫu cần viết token mới đè vào khối cuối dùng chung của prompt, khối đó mới được nhân bản sang một ô vật lý riêng — y hệt cơ chế `fork()` của hệ điều hành!
-- **Beam search:** Mức chia sẻ còn khủng khiếp hơn nữa vì các nhánh beam giữ chung phần lớn lịch sử và chỉ tách dần ở đuôi.
-- **Prefix caching:** System prompt dài hàng nghìn chữ hay tài liệu RAG chung giữa nhiều người dùng chỉ cần prefill và lưu đúng một lần.
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Đọc chung tờ đề bài rồi mới photo trang viết riêng">
 
-<MathFold
-  title="Ví dụ tính nhanh: Tiết kiệm 45% bộ nhớ khi sinh 4 câu trả lời song song"
-  hint="So sánh số khối 16 token cho prompt 100 token + 4 câu trả lời 60 token"
+Giả sử trong lớp có **4 bạn học sinh** cùng nhận một đề bài tập làm văn dài đúng **6 trang rưỡi** (6 trang viết kín chữ và 4 dòng đầu ở trang số 7), rồi mỗi bạn phải tự nghĩ ra **1 cái kết riêng** dài thêm 3 trang nữa.
+
+- **Cách làm phí giấy:** Photo cho mỗi bạn trọn bộ 6 trang rưỡi đề bài + 3 trang giấy trắng = 10 trang mỗi người $\implies$ cả nhóm tốn $4 \times 10 = \mathbf{40 \text{ tờ giấy}}$.
+- **Cách làm thông minh (Chia sẻ + Copy-on-Write — chỉ sao chép khi bắt đầu viết):**
+  1. **6 trang đầu in kín đề bài** giống hệt nhau và không ai sửa chữ nào, nên chỉ in đúng **1 bộ** đặt giữa bàn cho cả 4 bạn cùng nhìn!
+  2. Riêng **trang số 7** (có 4 dòng cuối của đề bài và còn chỗ trống để bắt đầu viết bài riêng): ngay giây phút bạn thứ nhất đặt bút viết chữ đầu tiên, ta mới photo trang số 7 thành 4 bản riêng để chữ của bạn này không đè lên bài của bạn kia!
+  3. Phần giấy viết thêm phía sau mỗi bạn tự lấy **3 tờ riêng**.
+
+Thế là cả 4 bạn viết xong trọn vẹn 4 bài văn độc lập mà chỉ tốn đúng $6 + 4 \times 4 = \mathbf{22 \text{ tờ giấy}}$ — tiết kiệm gần một nửa giấy ngay lập tức!
+
+</Callout>
+
+Chính phép chia sẻ ấy biến thành bốn vũ khí cực mạnh trên server phục vụ LLM thật:
+
+- **Sinh nhiều đáp án song song (*Parallel sampling*):** Sinh $n$ câu trả lời khác nhau cho cùng một câu hỏi. Toàn bộ các khối đầy của prompt chỉ lưu đúng **một lần**, bảng khối của cả $n$ mẫu cùng trỏ tới đó kèm **bộ đếm tham chiếu (*reference count*)** đếm xem có mấy người đang dùng chung khối này (khi bộ đếm tụt về 0 mới được xóa).
+- **Sao chép khi ghi (*Copy-on-Write — CoW*):** Ngay khi một mẫu cần viết token mới đè vào khối cuối dùng chung của prompt, hệ thống mới nhân bản riêng khối đó sang một ô vật lý mới — y hệt lệnh `fork()` tạo tiến trình con của hệ điều hành!
+- **Tìm kiếm chùm (*Beam search*):** Mức chia sẻ còn khủng khiếp hơn nữa vì các nhánh tìm kiếm giữ chung phần lớn lịch sử ở đầu và chỉ tách dần ra ở phần đuôi.
+- **Lưu đệm tiền tố (*Prefix caching*):** Các hướng dẫn hệ thống (*system prompt*) dài hàng nghìn chữ hay tài liệu tra cứu **RAG** (*Retrieval-Augmented Generation* — đính kèm văn bản nguồn vào prompt) dùng chung giữa hàng trăm người dùng chỉ cần chạy pha đọc đề (**prefill**) và lưu đúng một lần duy nhất!
+
+<ToyExample
+  title="Đếm từng khối 16 token: Tiết kiệm đúng 45% VRAM khi sinh 4 câu trả lời song song"
+  subtitle="So sánh lưu riêng rẽ vs. Chia sẻ tiền tố + Copy-on-Write cho prompt 100 token và 4 câu trả lời dài 60 token"
 >
 
-Giả sử người dùng gửi prompt dài **100 token** và yêu cầu mô hình sinh song song **4 câu trả lời**, mỗi câu dài **60 token** (tổng 160 token/mẫu):
+Giả sử người dùng gửi prompt dài **$L_p = 100$ token** và yêu cầu AI sinh song song **$n = 4$ phương án trả lời**, mỗi phương án dài **$L_g = 60$ token** (tổng mỗi phương án là $100 + 60 = 160$ token), kích thước khối $B = 16$:
 
-- **Lưu riêng rẽ:** Mỗi mẫu cần $\lceil 160 / 16 \rceil = 10$ khối. Bốn mẫu tốn $4 \times 10 = \mathbf{40}$ khối.
-- **Chia sẻ + Copy-on-Write:** 96 token đầu của prompt nằm gọn trong **6 khối đầy dùng chung** (lưu đúng 1 lần). Khối thứ 7 chứa 4 token cuối của prompt được copy-on-write riêng cho mỗi nhánh, cộng thêm 3 khối đuôi riêng $\implies 6 + 4 \times 4 = \mathbf{22}$ khối!
+**Cách 1 — Lưu riêng rẽ (không chia sẻ):**
 
-Chỉ một phép chia sẻ khối đơn giản đã cắt phăng **45%** dung lượng KV cache ngay tức thì.
+- Mỗi phương án dài $160$ token cần $\lceil 160 / 16 \rceil = \mathbf{10 \text{ khối}}$.
+- Bốn phương án độc lập tiêu tốn: $4 \times 10 = \mathbf{40 \text{ khối}}$.
+
+**Cách 2 — PagedAttention chia sẻ tiền tố + Copy-on-Write:**
+
+| Nhóm khối | Chứa những token nào? | Lưu chung hay riêng? | Số khối vật lý cần dùng |
+| --- | --- | --- | --- |
+| 6 khối đầy đầu của prompt | $6 \times 16 = \mathbf{96 \text{ token}}$ đầu | Dùng chung (bộ đếm = 4) | **6 khối** (lưu đúng 1 lần!) |
+| Khối biên số 7 (CoW) | 4 token cuối prompt + 12 token đầu trả lời | Nhân bản khi bắt đầu ghi | $4 \times 1 = \mathbf{4 \text{ khối}}$ |
+| 3 khối đuôi riêng | $60 - 12 = \mathbf{48 \text{ token}}$ trả lời còn lại ($48/16 = 3$) | Riêng từng phương án | $4 \times 3 = \mathbf{12 \text{ khối}}$ |
+| **Tổng cộng** | **Đủ 160 token cho cả 4 phương án** | — | $6 + 4 + 12 = \mathbf{22 \text{ khối}}$ |
+
+- **Số khối tiết kiệm được:** $40 - 22 = \mathbf{18 \text{ khối}}$.
+- **Tỷ lệ cắt giảm VRAM:** $18 / 40 = \mathbf{45\%}$ ngay lập tức!
+
+</ToyExample>
+
+<MathFold
+  title="Công thức tổng quát tính số khối khi Chia sẻ tiền tố & Copy-on-Write"
+  hint="Kiểm tra công thức tổng quát với n = 4, L_p = 100, L_g = 60 và B = 16"
+  open
+>
+
+Khi sinh song song $n$ câu trả lời dài $L_g$ token từ chung một prompt dài $L_p$ token trên hệ thống chia khối kích thước $B$, số khối đầy dùng chung ($K_{\text{shared}}$), số khối riêng mỗi nhánh ($K_{\text{private}}$) và tổng số khối vật lý ($K_{\text{CoW}}$) được tính như sau:
+
+$$
+K_{\text{shared}} = \left\lfloor \frac{L_p}{B} \right\rfloor, \qquad K_{\text{private}} = \left\lceil \frac{L_p + L_g}{B} \right\rceil - K_{\text{shared}}
+$$
+
+$$
+K_{\text{CoW}} = K_{\text{shared}} + n \cdot K_{\text{private}} \qquad \text{so với} \qquad K_{\text{riêng}} = n \cdot \left\lceil \frac{L_p + L_g}{B} \right\rceil
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $\lfloor L_p / B \rfloor$: Phần nguyên số trang đề bài đã in kín 100% — đây là phần dùng chung giữa cả $n$ nhánh.
+- $\lceil (L_p + L_g) / B \rceil$: Tổng số trang của trọn vẹn 1 bài làm (đề bài + câu trả lời).
+- $K_{\text{private}}$: Số trang riêng mỗi nhánh phải tự giữ sau khi trừ đi những trang đề bài dùng chung.
+
+**Thay số ví dụ tí hon ($L_p = 100, L_g = 60, B = 16, n = 4$):**
+$K_{\text{shared}} = \lfloor 100/16 \rfloor = 6$; $\lceil 160/16 \rceil = 10$; $K_{\text{private}} = 10 - 6 = 4$; suy ra $K_{\text{CoW}} = 6 + 4 \times 4 = \mathbf{22}$ khối, so với $K_{\text{riêng}} = 4 \times 10 = \mathbf{40}$ khối — khớp chính xác 100% và tiết kiệm **45%**!
 
 </MathFold>
 
@@ -218,9 +377,11 @@ Chương **Chia sẻ tiền tố** cho thấy các khối chung gộp lại và 
   ]}
 />
 
+---
+
 ## 5. Từ bài báo SOSP 2023 thành tiêu chuẩn vàng của cả ngành
 
-Chỉ trong thời gian ngắn, PagedAttention đã biến từ ý tưởng lõi của **vLLM** thành chuẩn mực mặc định trong hầu hết mọi engine phục vụ LLM hiện đại — từ **SGLang**, **TensorRT-LLM** cho tới **Hugging Face TGI**.
+Chỉ trong thời gian ngắn, PagedAttention đã biến từ ý tưởng lõi của **vLLM** thành chuẩn mực mặc định trong hầu hết mọi hệ thống phục vụ (*serving engine*) LLM hiện đại — từ **SGLang**, **TensorRT-LLM** cho tới **Hugging Face TGI**.
 
 Nhờ triệt tiêu phân mảnh ngoài, đẩy hiệu suất dùng VRAM lên sát 96% và chia sẻ tiền tố linh hoạt, các doanh nghiệp phục vụ được gấp nhiều lần người dùng đồng thời trên cùng phần cứng và hạ mạnh chi phí trên mỗi triệu token.
 
