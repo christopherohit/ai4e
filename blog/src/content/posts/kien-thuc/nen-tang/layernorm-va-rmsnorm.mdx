@@ -1,0 +1,52 @@
+---
+title: "LayerNorm và RMSNorm: một bên trừ trung bình, một bên giữ lại"
+description: "So sánh LayerNorm và RMSNorm trên hai vectơ chỉ khác nhau một hằng số; xem cách cả hai điều chỉnh độ lớn và vì sao đầu ra khác nhau."
+category: kien-thuc
+topic: nen-tang
+tags: ["LayerNorm","RMSNorm","Chuẩn hóa"]
+cover: ../../../../assets/covers/foundation-layernorm-va-rmsnorm.svg
+order: 110
+date: 2026-12-17
+---
+
+import MathFold from '../../../../components/MathFold.astro';
+
+**LayerNorm trừ trung bình rồi chia theo độ trải của các số. RMSNorm chỉ chia theo độ lớn.** Hai cách thường tính trên các đặc trưng của từng token trong Transformer, không cần lấy trung bình chung của cả lô dữ liệu.
+
+## Hai con số đủ thấy khác biệt
+
+Xét vectơ $[1,3]$ của một token. Tạm bỏ qua hệ số học được và số nhỏ chống chia cho $0$.
+
+1. **LayerNorm:** trung bình là $2$. Trừ trung bình cho $[-1,1]$. Độ lệch chuẩn trên hai phần tử là $1$, nên đầu ra vẫn là $[-1,1]$.
+2. **RMSNorm:** lấy căn trung bình bình phương, $\sqrt{(1^2+3^2)/2}=\sqrt5$. Chia từng số cho $\sqrt5$, được khoảng $[0.447,1.342]$. Không có bước đưa trung bình về $0$.
+
+Nếu cộng $10$ vào cả hai phần tử, đầu vào thành $[11,13]$. LayerNorm vẫn cho $[-1,1]$. RMSNorm giờ chia cho $\sqrt{145}$, ra khoảng $[0.914,1.080]$. Đây là cách đơn giản để nhớ điểm khác biệt: bước trừ trung bình giúp LayerNorm bỏ qua một độ dịch chung mà RMSNorm vẫn phản ánh.
+
+## Chuẩn hóa ở đâu?
+
+Một token có thể có hàng nghìn đặc trưng. Chuẩn hóa giữ thang đo đầu vào của lớp dễ kiểm soát hơn, dù từng đặc trưng vẫn có thể âm, dương hoặc nổi bật. Nó không chia xác suất và không thay cho softmax trong attention. Sau bước chuẩn hóa, mô hình thường còn nhân từng chiều với một hệ số học được; LayerNorm điển hình có cả một độ dịch học được. Vì vậy không nên nhìn đầu ra **sau** các hệ số đó rồi bắt buộc trung bình phải bằng $0$.
+
+Khi đọc tên *Pre-Norm* hoặc *Post-Norm*, hãy xem chuẩn hóa nằm trước hay sau phần biến đổi và phép cộng của khối. Đó là câu hỏi về vị trí trong kiến trúc; dùng LayerNorm hay RMSNorm là câu hỏi riêng.
+
+<MathFold title="Hai công thức đặt cạnh nhau">
+
+Với $\mu=\frac1d\sum_i x_i$ và $\sigma^2=\frac1d\sum_i(x_i-\mu)^2$:
+
+$$
+\operatorname{LayerNorm}(x)_i
+ = \gamma_i\frac{x_i-\mu}{\sqrt{\sigma^2+\epsilon}}+\beta_i,\qquad
+\operatorname{RMSNorm}(x)_i
+ = \gamma_i\frac{x_i}{\sqrt{\frac1d\sum_jx_j^2+\epsilon}}.
+$$
+
+$\epsilon$ tránh mẫu số bằng $0$. Nếu bỏ qua $\epsilon$, nhân đầu vào với cùng số dương không đổi kết quả chuẩn hóa trước các tham số học được. Với $\epsilon$ khác $0$, đó là một xấp xỉ khi độ lớn đầu vào không quá bé.
+
+</MathFold>
+
+## Tự kiểm tra
+
+Đầu vào là $[4,4]$. Trước tham số học được, cách nào trả về hai số $0$? **LayerNorm**, vì đã trừ trung bình $4$. RMSNorm cho gần $[1,1]$.
+
+Đọc lại: [Residual connection](../residual-va-duong-tat/) để phân biệt chuẩn hóa với phép cộng đường tắt.
+
+**Nguồn:** Ba, Kiros và Hinton, [Layer Normalization](https://arxiv.org/abs/1607.06450) (2016); Zhang và Sennrich, [Root Mean Square Layer Normalization](https://arxiv.org/abs/1910.07467) (2019).

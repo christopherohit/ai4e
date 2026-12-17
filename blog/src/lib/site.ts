@@ -2,9 +2,9 @@
 
 export const SITE = {
   name: 'AI4E',
-  tagline: 'Ấn phẩm học thuật & mô phỏng tương tác về AI',
+  tagline: 'Học AI qua ví dụ và mô phỏng',
   description:
-    'Tạp chí kỹ thuật tiếng Việt giải phẫu cơ chế hoạt động của Transformer, Attention, GraphRAG, hệ thống suy luận và các mô hình sinh bằng mô phỏng trực quan.',
+    'Học AI bằng tiếng Việt qua các ví dụ và mô phỏng. Chọn một câu hỏi để bắt đầu, hoặc đọc sâu hơn về cách xây dựng và chạy mô hình.',
   author: 'Nhan Huynh (AI4E)',
   year: 2026,
 } as const;
@@ -56,17 +56,18 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { label: 'Trang chủ', href: '/' },
-  { label: 'AI News', href: '/ai-news/' },
   { label: 'Kiến thức', href: '/kien-thuc/' },
   { label: 'Dự án', href: '/du-an/' },
+  { label: 'AI News', href: '/ai-news/' },
   { label: 'Chủ đề', href: '/chu-de/' },
   { label: 'Giới thiệu', href: '/gioi-thieu/' },
 ];
 
 /** True when `pathname` belongs to the section `href` (home matches only itself). */
-export function isActivePath(pathname: string, href: string): boolean {
+export function isActivePath(pathname: string, href: string, base = '/'): boolean {
   const norm = (p: string) => (p.endsWith('/') ? p : `${p}/`);
-  const path = norm(pathname);
+  const prefix = base.replace(/\/+$/, '');
+  const path = norm(pathname === prefix ? '/' : prefix && pathname.startsWith(prefix + '/') ? pathname.slice(prefix.length) : pathname);
   const target = norm(href);
   if (target === '/') return path === '/';
   return path === target || path.startsWith(target);

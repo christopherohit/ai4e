@@ -1,0 +1,54 @@
+---
+title: "FFN và SwiGLU: Transformer xử lý từng token sau attention"
+description: "Tính tay cách FFN bẻ cong đặc trưng và cách SwiGLU nhân hai nhánh ở từng chiều. Phân biệt việc này với attention và với chọn chuyên gia."
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ["FFN","SwiGLU","Transformer"]
+cover: ../../../../assets/covers/foundation-ffn-va-swiglu.svg
+order: 111
+date: 2026-12-17
+---
+
+import MathFold from '../../../../components/MathFold.astro';
+
+**FFN trong Transformer biến đổi đặc trưng của từng token.** Attention vừa gom thông tin từ những token phù hợp; FFN lấy kết quả đã gom ở một vị trí và xử lý nó mà không tự nhìn sang các vị trí khác. Cùng một FFN được dùng cho mọi vị trí trong lớp.
+
+## Từ một nhánh lên hai nhánh
+
+Trong FFN đơn giản, một phép chiếu mở rộng số chiều, hàm kích hoạt như ReLU làm biến đổi các giá trị, rồi một phép chiếu khác thu về chiều cũ. Nếu bỏ kích hoạt, hai phép chiếu tuyến tính liên tiếp có thể gộp thành một phép chiếu. Mạng khi đó mất khả năng biến đổi phi tuyến ngay trong FFN.
+
+SwiGLU dùng **hai phép chiếu song song** trước khi thu chiều. Chọn một ví dụ mà các phép chiếu đã cho hai vectơ sau:
+
+- Nhánh cổng $a=[2,-1]$ đi qua SiLU, cho khoảng $[1.762,-0.269]$.
+- Nhánh nội dung $b=[3,4]$ giữ nguyên ở bước này.
+- Nhân theo từng chiều: $1.762\times3$ và $-0.269\times4$, được khoảng $[5.285,-1.076]$. Sau đó phép chiếu cuối đưa kết quả về chiều mô hình.
+
+Tên “cổng” không nói rằng kết quả bị kẹp giữa $0$ và $1$. Với SiLU, hệ số nhân ở chiều đầu trong ví dụ lớn hơn $1$, còn ở chiều thứ hai mang dấu âm.
+
+## Hai câu hỏi khi đọc kiến trúc
+
+**FFN có gom thêm dữ liệu của token bên cạnh không?** Không ở khối FFN theo vị trí này. Hai token có vectơ đầu vào giống nhau sẽ đi qua cùng phép tính và cho cùng đầu ra ở chế độ không có ngẫu nhiên. Thông tin về các token khác có thể đã nằm sẵn trong các vectơ từ attention.
+
+**SwiGLU có chọn một chuyên gia rồi bỏ qua những chuyên gia khác không?** Không. Đây là phép nhân theo từng chiều giữa hai nhánh của cùng FFN. Bạn có thể gặp SwiGLU bên trong một chuyên gia, nhưng bước chọn chuyên gia là cơ chế khác. Khi so số tham số, để ý SwiGLU thêm một phép chiếu; cùng chiều ẩn không có nghĩa cùng chi phí.
+
+<MathFold title="Công thức và số tham số gần đúng">
+
+Gọi $x$ là vectơ cột của một token và $\odot$ là nhân theo từng chiều:
+
+$$
+\operatorname{FFN}(x)=W_2\,\phi(W_1x),\qquad
+\operatorname{SwiGLU}(x)=W_o\bigl(\operatorname{SiLU}(W_gx)\odot W_vx\bigr),
+\qquad \operatorname{SiLU}(t)=t\,\sigma(t).
+$$
+
+Với chiều mô hình $d$ và chiều ẩn $h$, bỏ qua bias, FFN hai ma trận có khoảng $2dh$ tham số; SwiGLU ba ma trận có khoảng $3dh$. Để giữ tổng tham số gần nhau, chiều ẩn SwiGLU có thể chọn khoảng hai phần ba so với FFN thường, trước khi làm tròn theo yêu cầu phần cứng.
+
+</MathFold>
+
+## Tự kiểm tra
+
+Một chiều của nhánh nội dung bằng $0$, còn nhánh cổng cho $1.2$. Chiều đó đóng góp bao nhiêu vào đầu vào của phép chiếu cuối? **Bằng $0$.** Những chiều còn lại vẫn có thể tạo nên đầu ra khác $0$.
+
+Đọc trước hoặc ôn: [Multi-head attention](../multihead-khong-phai-nhieu-phieu-bau/).
+
+**Nguồn:** Shazeer, [GLU Variants Improve Transformer](https://arxiv.org/abs/2002.05202) (2020); Vaswani và cộng sự, [Attention Is All You Need](https://arxiv.org/abs/1706.03762) (2017), mục 3.3.

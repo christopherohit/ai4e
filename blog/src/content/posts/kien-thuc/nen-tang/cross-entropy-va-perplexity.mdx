@@ -1,0 +1,56 @@
+---
+title: "Cross-entropy và perplexity: chấm xác suất đoán từ tiếp theo"
+description: "Tính cross-entropy và perplexity từ hai token; kiểm tra vì sao perplexity chỉ nên so khi cùng văn bản, tokenizer và quy trình chấm."
+category: kien-thuc
+topic: nen-tang
+tags: ["Cross-entropy","Perplexity","Mô hình ngôn ngữ"]
+cover: ../../../../assets/covers/foundation-cross-entropy-va-perplexity.svg
+order: 106
+date: 2026-12-17
+---
+
+import MathFold from '../../../../components/MathFold.astro';
+
+**Cross-entropy chấm xác suất mà mô hình gán cho token thực sự xuất hiện. Perplexity quy đổi điểm đó sang mức khó dễ hình dung hơn.** Cả hai giảm khi mô hình gán xác suất cao hơn cho văn bản kiểm tra. Chúng không cần bạn cho mô hình tự sinh một câu rồi đi đếm số từ đúng.
+
+## Chấm hai token
+
+Lấy hai vị trí trong một văn bản. Ở vị trí thứ nhất, mô hình gán xác suất $1/2$ cho token đúng; ở vị trí thứ hai là $1/4$. Đây là xác suất đọc từ phân bố tại từng vị trí, không phải xác suất mô hình đã chọn token đó trong một lần lấy mẫu.
+
+| Xác suất token đúng | Điểm phạt $-\ln p$ |
+| --- | ---: |
+| $1/2$ | Khoảng $0.693$ |
+| $1/4$ | Khoảng $1.386$ |
+
+Lấy trung bình: **cross-entropy khoảng $1.040$ nat trên mỗi token**. Lấy hàm mũ số đó: **perplexity khoảng $2.83$**. Nếu mô hình thứ hai gán $1/2$ ở cả hai vị trí, perplexity sẽ là $2$. Mô hình thứ hai bớt bất ngờ trước hai token này.
+
+Một mốc để đọc con số: nếu mô hình luôn chia đều xác suất cho đúng bốn lựa chọn và token đúng luôn nằm trong số đó, perplexity bằng $4$. Trong ví dụ trên, $2.83$ là mức tương đương, **không** phải số lựa chọn thực tế mà mô hình nhìn thấy.
+
+## So hai điểm cho công bằng
+
+- Dùng **cùng văn bản** và cách chia văn bản thành token. Một từ có thể thành một token ở mô hình này nhưng là ba token ở mô hình kia; trung bình mỗi token khi đó không còn chung đơn vị so sánh.
+- Giữ nguyên phần ngữ cảnh, cách cắt đoạn và những vị trí có tính điểm. Nếu mỗi đoạn dài khác nhau, gộp tổng loss rồi chia cho tổng số token được chấm; đừng lấy trung bình điểm từng đoạn như thể chúng cùng dài.
+- Đọc kèm một phép đánh giá đúng mục tiêu. Perplexity thấp hơn trên văn bản kiểm tra chưa chứng minh mô hình trả lời câu hỏi đúng hơn.
+
+Khi chấm ở một vị trí, ngữ cảnh là phần văn bản thật đứng trước token đó. Nếu lấy token do mô hình tự sinh làm ngữ cảnh tiếp theo, bạn đã đổi phép đo.
+
+<MathFold title="Từ cross-entropy sang perplexity">
+
+Gọi $p_t$ là xác suất mô hình gán cho token đúng ở vị trí $t$. Với log tự nhiên:
+
+$$
+H=-\frac{1}{N}\sum_{t=1}^N \ln p_t,\qquad
+\mathrm{PPL}=\exp(H)=\left(\prod_{t=1}^{N}p_t\right)^{-1/N}.
+$$
+
+Nếu chọn $\log_2$ thay $\ln$, điểm $H$ có đơn vị bit trên mỗi token và phép đổi đúng là $2^H$. Cả hai quy ước cho cùng perplexity. Tính tổng log cũng tránh nhân rất nhiều số nhỏ với nhau.
+
+</MathFold>
+
+## Tự kiểm tra
+
+Mô hình cho token đúng xác suất $0.9$ ở một vị trí nhưng chỉ $0.01$ ở vị trí khác. Có thể nhìn riêng con số $0.9$ để kết luận điểm tốt không? **Không.** Log phạt mạnh vị trí mà mô hình gần như loại bỏ đáp án đúng.
+
+Đọc tiếp: [Temperature và lấy mẫu](../temperature-va-lay-mau/) để tách việc chấm xác suất khỏi việc chọn token khi sinh câu.
+
+**Nguồn:** Jurafsky và Martin, [Speech and Language Processing, bản thảo lần 3](https://web.stanford.edu/~jurafsky/slp3/) (2026), chương 3 và 7.

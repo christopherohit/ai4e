@@ -1,0 +1,84 @@
+---
+import { CARS, START_STD, std, stdToRaw } from './model';
+
+// Use the same full-batch updates as chapter 1: no second model, invented data or browser setup.
+const path = std.descend(START_STD, 0.1, 10);
+const example = CARS[0];
+const number = (n: number) => n.toLocaleString('vi-VN', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+const x = (pounds: number) => 39 + (pounds - 1400) / (5300 - 1400) * 291;
+const y = (mpg: number) => 148 - (mpg - 5) / (50 - 5) * 124;
+const dots = CARS.map(car => `M${x(car.weight).toFixed(2)} ${y(car.mpg).toFixed(2)}h0.1`).join(' ');
+const checkpoints = ([
+  [0, 'Chưa học', 'Đường đoán ban đầu đi lên: xe nặng hơn lại được dự đoán đi xa hơn. Nhiều chấm nằm xa đường này.'],
+  [1, 'Sau 1 bước', 'Đường đoán gần như nằm ngang. Chỉ một lần điều chỉnh đã làm sai số chung nhỏ đi, dù mô hình chưa nắm được xu hướng.'],
+  [10, 'Sau 10 bước', 'Đường đoán giờ nghiêng xuống theo đám chấm: nhìn chung, xe nặng đi được ít dặm hơn với cùng một gallon xăng.'],
+] as const).map(([step, label, note]) => {
+  const [w, b] = stdToRaw(path[step]);
+  const predict = (weight: number) => w * weight / 1000 + b;
+  return {step, label, note, score: number(Math.sqrt(std.loss(path[step]))),
+    prediction: number(predict(example.weight)), left: y(predict(1500)), right: y(predict(5200))};
+});
+---
+<section class="gd-quick" aria-label="Ví dụ nhanh: mô hình học từ 392 chiếc xe">
+  <header>
+    <p class="eyebrow">Ví dụ 1 phút · Không cần thiết lập</p>
+    <h3>Một gallon xăng đưa chiếc xe đi được bao xa?</h3>
+    <p>Mỗi chấm là một chiếc xe. Biết cân nặng, mô hình dùng một đường thẳng để đoán số dặm xe đi được với một gallon xăng. Học ở đây chỉ là chỉnh đường đó để đoán bớt sai.</p>
+  </header>
+  <fieldset class="stops">
+    <legend>Xem cùng 392 xe ở ba thời điểm</legend>
+    {checkpoints.map(c => <label><input type="radio" name="gd-quick-step" value={c.step} checked={c.step === 10} />{c.label}</label>)}
+  </fieldset>
+  <div class="spread">
+    <figure>
+      <svg viewBox="0 0 352 188" role="img" aria-label="Chấm biểu diễn cân nặng và quãng đường trên một gallon của từng xe. Đường liền là dự đoán tại bước đã chọn.">
+        <text x="39" y="12">Dặm / gallon</text>
+        {[10, 20, 30, 40].map(value => <g><line class="grid" x1="39" x2="330" y1={y(value)} y2={y(value)}/><text text-anchor="end" x="32" y={y(value) + 4}>{value}</text></g>)}
+        {[2000, 3000, 4000, 5000].map(value => <text text-anchor="middle" x={x(value)} y="164">{value.toLocaleString('vi-VN')}</text>)}
+        <text text-anchor="end" x="330" y="183">Cân nặng (pound)</text>
+        <path class="points" d={dots}/>
+        {checkpoints.map(c => <line class="fit" data-step={c.step} x1={x(1500)} x2={x(5200)} y1={c.left} y2={c.right}/>)}
+      </svg>
+      <figcaption>Chấm = số đo thực tế. Đường liền = dự đoán. Xe ở càng xa đường theo chiều dọc thì mô hình đoán càng lệch cho xe đó.</figcaption>
+    </figure>
+    <div class="findings">
+      {checkpoints.map(c => <div data-step={c.step} data-step-note>
+        <h4>{c.label}: nhìn độ nghiêng của đường</h4>
+        <p>{c.note}</p>
+        <p>Ví dụ, chiếc {example.name} đi được <strong>{example.mpg} dặm/gallon</strong>. Đường thẳng đoán <strong>{c.prediction}</strong>.</p>
+        <p class="score">Sai số trên cả tập (RMSE): <strong>{c.score} dặm/gallon</strong>. Số nhỏ hơn nghĩa là đường khớp hơn với 392 xe này; đây không phải sai số trên xe mới.</p>
+      </div>)}
+    </div>
+  </div>
+  <p class="next"><strong>Muốn xem từng bước?</strong> Bốn chương bên dưới cho thấy đường xoay như thế nào và điều gì xảy ra nếu mỗi bước quá dài.</p>
+</section>
+
+<style>
+  .gd-quick{margin:clamp(12px,2vw,24px);border:1px solid var(--color-border);border-radius:12px;padding:clamp(14px,3vw,30px);background:var(--color-surface);color:var(--color-text);font-size:1rem;line-height:1.55;min-width:0}
+  .gd-quick h3,.gd-quick h4,.gd-quick p,.gd-quick figure{margin:0}
+  .gd-quick h3{font-family:var(--font-serif);font-weight:600;line-height:1.2;font-size:clamp(1.35rem,3vw,1.95rem);margin:.25rem 0 .6rem}
+  .gd-quick header>p:last-child{max-width:72ch}
+  .eyebrow,.next,.score,figcaption,.stops legend{font-size:.875rem}
+  .eyebrow,.score{font-weight:550}
+  .stops{display:flex;flex-wrap:wrap;gap:.4rem;border:0;margin:1rem 0 0;padding:0;min-width:0}
+  .stops legend{font-weight:650;margin:0 0 .35rem;padding:0}
+  .stops label{display:inline-flex;align-items:center;gap:.45rem;min-height:44px;padding:.35rem .75rem;border:1px solid var(--color-border-strong);border-radius:.45rem;cursor:pointer;font:inherit}
+  .stops input{margin:0;accent-color:var(--color-primary)}
+  .stops label:has(:checked){border-color:currentColor;font-weight:700}
+  .stops label:focus-within{outline:2px solid var(--color-focus,currentColor);outline-offset:2px}
+  .spread{display:grid;gap:clamp(.7rem,2vw,1.8rem);align-items:center;margin:1rem 0;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+  svg{display:block;width:100%;height:auto}
+  svg text{font:11px system-ui,sans-serif;fill:currentColor}
+  .grid{stroke:currentColor;stroke-opacity:.16}
+  .points{fill:none;stroke:currentColor;stroke-opacity:.42;stroke-width:3;stroke-linecap:round}
+  .fit{stroke:var(--color-primary,currentColor);stroke-width:3;stroke-linecap:round}
+  .gd-quick [data-step]{display:none}
+  .gd-quick:has(input[value="0"]:checked) [data-step="0"],
+  .gd-quick:has(input[value="1"]:checked) [data-step="1"],
+  .gd-quick:has(input[value="10"]:checked) [data-step="10"]{display:initial}
+  .findings h4{font-size:1.05rem;line-height:1.35}
+  .findings p{margin-top:.5rem}
+  .next{border-top:1px solid var(--color-border);padding-top:.7rem}
+  @media(max-width:680px){.spread{grid-template-columns:minmax(0,1fr)}.stops label{padding:.35rem .5rem}}
+  @supports not selector(:has(*)){.gd-quick [data-step="10"]{display:initial}.stops{display:none}}
+</style>

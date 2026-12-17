@@ -1,0 +1,67 @@
+---
+title: 'MLM và next-token: Điền chỗ trống khác gì viết tiếp?'
+description: 'Cùng một câu, so hai mục tiêu tiền huấn luyện: BERT dự đoán token đã che, còn mô hình nhân quả viết tiếp từ phần đi trước.'
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ['BERT', 'Tiền huấn luyện', 'Masked language modeling']
+cover: ../../../../assets/covers/foundation-concepts.svg
+order: 119
+date: 2026-12-17
+---
+
+import StoryHook from '../../../../components/StoryHook.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+
+<StoryHook
+  level="Cơ bản"
+  question="Dự đoán “mũ” trong “Cô ấy đội [MASK] bảo hiểm” khác gì viết tiếp từ “Cô ấy đội”?"
+  takeaways={[
+    'MLM nhìn được ngữ cảnh hai bên của vị trí đã che.',
+    'Next-token nhân quả chỉ dùng phần đứng trước token cần đoán.',
+    'Mục tiêu huấn luyện khác nhau khiến loss và cách sử dụng không so trực tiếp.'
+  ]}
+/>
+
+## Hai đề bài từ cùng một câu
+
+Cho câu **Cô ấy đội mũ bảo hiểm**. MLM có thể đổi “mũ” thành **[MASK]**. Bây giờ mô hình thấy cả “đội” và “bảo hiểm”, rồi dự đoán token gốc ở ô trống. Next-token được cho tiền tố **Cô ấy đội**, không được xem “bảo hiểm”, và phải xếp hạng các token có thể đứng sau. Đây là hai lượng thông tin khác nhau, không phải một bên thông minh hơn bên kia.
+
+| Cách huấn luyện | Nhìn thấy gì tại vị trí cần đoán? | Nơi tính loss |
+| --- | --- | --- |
+| MLM kiểu BERT | Dãy đã được biến đổi; có thông tin từ trái và phải | Các vị trí được chọn làm mục tiêu |
+| Next-token nhân quả | Các token đứng trước mục tiêu | Những vị trí có token mục tiêu hợp lệ |
+
+BERT gốc chọn 15% vị trí làm mục tiêu. Trong **các vị trí đã chọn**, 80% đổi thành [MASK], 10% đổi thành token ngẫu nhiên và 10% giữ nguyên. Ví dụ chọn 15 trong 100 vị trí thì kỳ vọng khoảng 12 vị trí đổi thành [MASK]; không phải 80 trong 100. Điều kiện này có ích để nhớ: MLM của BERT không đồng nghĩa mọi token được chấm đều có dấu [MASK].
+
+<MathFold title="Hai cách tính log-loss">
+
+Gọi $M$ là tập vị trí được chọn và $\tilde x$ là câu sau khi biến đổi. MLM dùng tổng $-\sum_{i\in M}\log p_\theta(x_i\mid \tilde x)$. Mục tiêu nhân quả dùng:
+
+$$
+L_\text{causal}=-\sum_t\log p_\theta(x_t\mid x_{<t}).
+$$
+
+Nếu hai token mục tiêu có xác suất lần lượt là 0,5 và 0,25, tổng log-loss bằng **2,079**, trung bình **1,040** mỗi token. Cùng công thức số, nhưng ngữ cảnh nhìn thấy và lựa chọn vị trí chấm khác nhau; so số thô giữa hai bài toán có thể gây hiểu nhầm.
+
+</MathFold>
+
+## Chọn theo đầu ra
+
+Muốn tạo vector cho cả văn bản, phân loại hoặc gắn nhãn từng từ: một encoder hai chiều là điểm bắt đầu hợp lý. Muốn sinh tiếp chuỗi từng token: mô hình nhân quả đã có đúng vòng lặp đó trong cách dùng thông thường. BERT có thể điền nhiều ô trống theo một chiến lược riêng nhưng không có cùng cách giải mã tự hồi quy như GPT.
+
+Nhìn mục tiêu cụ thể chứ không suy rằng mọi encoder đều dùng MLM hoặc mọi mô hình sinh đều chỉ dùng next-token. Thí nghiệm có ích: thử đổi nửa bên phải của một câu điền trống, rồi thử nhiệm vụ viết tiếp mà nửa bên phải chưa tồn tại.
+
+<QuizCheck
+  question="Bài nào có thể dùng “bảo hiểm” để dự đoán chữ trước nó trong câu ví dụ?"
+  options={[
+    { label: 'MLM khi vị trí “mũ” được che', correct: true, feedback: 'Ngữ cảnh bên phải vẫn có mặt.' },
+    { label: 'Next-token nhân quả tại bước ngay sau “đội”', feedback: 'Bước này chưa nhìn được phần tương lai của câu.' }
+  ]}
+/>
+
+## Đọc tiếp
+
+- [Devlin và cộng sự, BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding](https://arxiv.org/abs/1810.04805).
+- [Attention Is All You Need](https://arxiv.org/abs/1706.03762), phần decoder có mặt nạ nhân quả.
+- [Teacher forcing trên AI4E](../teacher-forcing-va-sinh-tu-hoi-quy/).

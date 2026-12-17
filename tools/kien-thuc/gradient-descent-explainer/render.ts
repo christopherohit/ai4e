@@ -228,6 +228,14 @@ const chapter4: Scene = {
 };
 
 export const initGradientDescentLab = () => glassLab('gradient-descent', [chapter1, chapter2, chapter3, chapter4], lab => {
-  const lr = lab.range('lr', value => vn(value, 3), value => { state.lr = value; lab.replay(); });
-  lab.on('[data-lr]', 'click', element => { lr.set(Number(element.dataset.lr)); state.lr = lr.value; lab.replay(); });
+  // Show the result immediately when exploring presets; replay remains a deliberate action.
+  const sync = (value: number) => {
+    state.lr = value;
+    lab.root.querySelectorAll<HTMLButtonElement>('[data-lr]').forEach(button => {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.lr) === value));
+    });
+  };
+  const lr = lab.range('lr', value => vn(value, 3), value => { sync(value); lab.finish(); });
+  sync(lr.value);
+  lab.on('[data-lr]', 'click', element => { lr.set(Number(element.dataset.lr)); sync(lr.value); lab.finish(); });
 });

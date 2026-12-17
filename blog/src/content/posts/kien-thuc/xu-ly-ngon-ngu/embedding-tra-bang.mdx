@@ -1,0 +1,42 @@
+---
+title: "Embedding: tại sao ID chỉ là địa chỉ?"
+description: "Tra một bảng ba hàng, tính cosine bằng tay, rồi phân biệt vector token ban đầu với biểu diễn có ngữ cảnh."
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ["Embedding","Vector","Xử lý ngôn ngữ"]
+cover: ../../../../assets/covers/embedding-tra-bang.svg
+order: 102
+date: 2026-12-17
+---
+
+## ID là địa chỉ, không phải ý nghĩa
+
+Giả sử tokenizer của một mô hình gán `mèo → 17`, `chó → 18`, `bàn → 19`. Không thể lấy 19 trừ 17 rồi bảo “bàn cách mèo hai đơn vị nghĩa”. Ta có thể đánh số lại từ điển và hoán đổi các hàng tương ứng mà không đổi phép tra. Thứ mô hình thực sự dùng là **hàng số** tại địa chỉ ấy: vector embedding.
+
+Hãy nghĩ đến bảng tính: ID chọn số dòng, cả dòng là kết quả. Một câu có năm token trả về năm dòng, chưa phải một vector duy nhất đại diện cả câu.
+
+## So sánh hai dòng bằng tay
+
+Đây là bảng **tự đặt**, không trích từ mô hình đã huấn luyện:
+
+| Token | Tọa độ thứ nhất | Tọa độ thứ hai |
+| --- | ---: | ---: |
+| mèo | 1 | 0 |
+| chó | 0,8 | 0,6 |
+| bàn | 0 | 1 |
+
+Cả ba vector có độ dài 1. Với vector đơn vị, cosine similarity bằng tích vô hướng. “Mèo” so với “chó”: nhân từng cặp rồi cộng, được $1\times0{,}8+0\times0{,}6=0{,}8$. “Mèo” so với “bàn” được 0. Số 0,8 nói rằng **trong bảng này**, hai hướng đầu gần nhau hơn; đó không phải xác suất 80% chúng là một từ.
+
+Nếu đổi vector “chó” thành $(8,6)$, tích vô hướng với “mèo” tăng thành 8, nhưng cosine vẫn bằng 0,8: nó chia cho độ dài hai vector. Vậy câu hỏi “hai embedding giống nhau không?” còn cần biết **đang đo bằng gì**.
+
+## Tại sao bảng không gán tay?
+
+Trong mô hình học từ văn bản, các phép dự đoán sai tạo ra tín hiệu để cập nhật tham số. Một trong các tham số ấy có thể là bảng embedding. Không có người ghi nhãn từng chiều “mức độ là con vật” hay “mức độ là đồ đạc”. Huấn luyện và mục tiêu mới quyết định cấu trúc hữu ích. Lật dấu cả hai trục trong ví dụ sẽ đổi từng con số nhưng giữ nguyên mọi độ tương tự cosine.
+
+Khác biệt quan trọng: **vector đầu vào** của một token và **trạng thái sau khi đọc ngữ cảnh** không phải một. Trong “đá bóng” và “hòn đá”, nếu tokenizer trả cùng ID cho “đá” thì hàng tra ban đầu giống nhau. Các lớp phía sau có thể tạo hai trạng thái khác nhau nhờ token xung quanh. Nếu mục tiêu là tìm đoạn văn gần nghĩa, bạn cũng không mặc định dùng một hàng trong bảng này thay cho embedding cả đoạn.
+
+**Thử lại:** vector $(0,-1)$ tạo góc vuông với “mèo”, nhưng hướng ngược với “bàn”. Cosine lần lượt là 0 và −1. Từ đó không thể suy ra hai từ bất kỳ là “trái nghĩa”: kết luận ngôn ngữ còn phụ thuộc mô hình, dữ liệu và cách đo.
+
+**Đọc nguồn:** [Mikolov và cộng sự, 2013](https://arxiv.org/abs/1301.3781) nghiên cứu biểu diễn từ học được; [Vaswani và cộng sự, mục 3.4](https://arxiv.org/abs/1706.03762) mô tả embedding trong Transformer. Hai bảng số và câu tiếng Việt ở đây là ví dụ của bài.
+
+**Bước tiếp theo:** [Q, K, V: tính một hàng attention bằng tay](../attention-qkv-tinh-tay/).

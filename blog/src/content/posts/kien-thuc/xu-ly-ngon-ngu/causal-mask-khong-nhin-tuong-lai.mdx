@@ -1,0 +1,44 @@
+---
+title: "Causal mask: vì sao không được nhìn đáp án?"
+description: "Dùng một câu ba từ để thấy vì sao phải chặn vị trí tương lai trước softmax và cách kiểm tra mô hình có lén nhìn đáp án."
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ["Causal mask","Transformer","Decoder"]
+cover: ../../../../assets/covers/causal-mask-khong-nhin-tuong-lai.svg
+order: 104
+date: 2026-12-17
+---
+
+## Bài kiểm tra mà đáp án nằm ngay trên bàn
+
+Cho câu “Tôi uống trà”. Khi huấn luyện mô hình dự đoán token tiếp theo, ta có thể đưa cả câu vào máy cùng một lượt. Nhưng tại vị trí “uống”, nhiệm vụ là đoán “trà”. Nếu biểu diễn của “uống” được phép đọc thẳng “trà”, bài kiểm tra vô nghĩa: lúc sinh thật, từ đó vẫn chưa xuất hiện.
+
+**Causal mask** (mặt nạ nhân quả) là quy tắc ngăn nhìn sang phải. Nó không thay từ tương lai bằng một chữ bí mật. Nó chặn những kết nối nhất định trong phép attention.
+
+## Viết quy tắc thành ba dòng
+
+Giả sử mỗi từ là một token; tokenizer thực có thể tách khác.
+
+| Vị trí làm query | Được nhìn các key | Đích dự đoán |
+| --- | --- | --- |
+| Tôi | Tôi | uống |
+| uống | Tôi, uống | trà |
+| trà | Tôi, uống, trà | token kết thúc, nếu có |
+
+Trong ví dụ này vị trí được nhìn chính nó. Điều đó không làm lộ đích vì **đích dịch sang phải một token**. Khi xử lý nhiều câu trong một batch, mặt nạ cho phần đệm là chuyện khác: nó đánh dấu token độn cho đủ chiều dài, không có nghĩa tất cả những token ấy nằm trong tương lai.
+
+## Tại sao không chỉ đặt điểm bằng 0?
+
+Đặt ba điểm attention ở dòng “uống” bằng $(0,0,4)$. Nếu quên mask, softmax dồn khoảng 96,5% trọng số vào “trà”. Ta cần đưa mục thứ ba ra khỏi phép chuẩn hóa. Gán nó bằng âm vô cùng trước softmax: hai mục hợp lệ chia đều thành $(0{,}5;0{,}5;0)$.
+
+Nếu chỉ gán điểm vi phạm **bằng số 0** trước softmax, cả ba điểm đều bằng 0. Kết quả là ba phần bằng nhau; tương lai vẫn lọt vào. Nếu tính softmax trước rồi xóa trọng số cuối mà không chuẩn hóa lại, tổng trọng số còn khoảng 0,035, cũng không phải kết quả mong muốn. Nhiều thư viện thực hiện mask hiệu quả theo cách khác trên GPU; điều phải giữ là kết quả tương đương cho các vị trí hợp lệ.
+
+**Kiểm tra nhanh:** với bốn vị trí và quy tắc trên, số cặp query–key được phép là $1+2+3+4=10$, không phải 16. Tuy vậy, mỗi hàng có thể tính đồng thời khi huấn luyện vì mọi token đầu vào đã biết. Lúc sinh, bước tiếp theo phải chờ token vừa sinh: mask không xóa phụ thuộc đó.
+
+## Một thử nghiệm phát hiện lỗi
+
+Tạo hai dãy “Tôi uống trà” và “Tôi uống sữa”. Tắt dropout và giữ nguyên mọi điều kiện. Với mô hình decoder nhân quả dùng cách đánh vị trí giống nhau, đầu ra **tại token “uống”** phải giống nhau đến sai số số học: phần trước và tại vị trí này không đổi. Đầu ra ở token thứ ba có thể khác. Đây là kiểm tra cho **một ràng buộc**; nó không đảm bảo việc dịch nhãn, mask phần đệm hay toàn bộ chương trình huấn luyện đã đúng.
+
+**Đọc nguồn:** [Vaswani và cộng sự, mục 3.1–3.2](https://arxiv.org/abs/1706.03762) mô tả mask trong decoder; [tài liệu PyTorch](https://docs.pytorch.org/docs/stable/generated/torch.nn.functional.scaled_dot_product_attention.html) cho thấy quy ước mask khi triển khai. Ví dụ ba token dùng số dựng để minh họa.
+
+**Xem đường đi của một token trong mô hình đầy đủ:** [Transformer Explainer](../transformer-explainer/).

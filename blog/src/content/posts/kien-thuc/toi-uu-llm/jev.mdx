@@ -20,336 +20,37 @@ import Figure from '../../../../components/Figure.astro';
 import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/jev-energy-efficiency.svg';
 
-<StoryHook
-  level="Trung cấp"
-  question="Chỉ cần trích xuất 3 giá trị từ một danh sách đóng, tại sao lại bắt LLM chạy tới 25 vòng qua toàn bộ 28 lớp Transformer chỉ để gõ từng dấu ngoặc nhọn và dấu hai chấm?"
-  takeaways={[
-    'Sinh JSON tự hồi quy lãng phí hơn 85% lượt chạy cho các token cú pháp thừa (22–25 lượt forward trên L4) và vẫn làm vỡ cú pháp <code>JSON.parse</code> ở <strong>2/3 tài liệu</strong>.',
-    '<strong>Jev (Parallel Constrained Decoding)</strong> prefill tài liệu đúng 1 lần vào KV cache (5,6 MB), rồi chấm song song toàn bộ 9 nhánh ứng viên trong <strong>1 lượt batch duy nhất</strong> — nhanh hơn <strong>×7,7 tới ×10,1</strong> và bảo đảm JSON hợp lệ 100%.',
-    'Để triển khai sạch không dính bug, kỹ sư cần xử lý đúng 3 chi tiết: <strong>tổng log-xác suất cho giá trị nhiều token</strong>, <strong>ranh giới dấu cách tokenizer</strong> và <strong>giả định độc lập giữa các trường</strong>.',
-  ]}
-  analogy="Thay vì bắt thí sinh chép tay lại cả đề thi trắc nghiệm lẫn khung bảng JSON từng ký tự một, Jev phát sẵn phiếu tô đáp án để mô hình đọc đề 1 lần rồi chấm điểm tất cả lựa chọn trong đúng 1 nhịp."
-/>
+<StoryHook level="Trung cấp" label="Câu hỏi của bài" question="Nếu chỉ cần chọn một nhãn có sẵn, tại sao bắt mô hình viết cả dấu ngoặc JSON?" takeaways={["Có thể để chương trình dựng cấu trúc JSON và chỉ dùng mô hình để chấm các lựa chọn hợp lệ. Cách làm trong Jev thích hợp khi từng trường có một tập giá trị nhỏ biết trước; không thay được sinh văn bản tự do."]} />
 
-<Callout type="note">
+## Từ phiếu báo lỗi đến hai trường có giới hạn
 
-Mọi con số trong bài và trong lab là **đo thật** bằng Qwen2.5-1.5B-Instruct (`bfloat16`, GPU **NVIDIA L4** trên Google Colab) với ba báo cáo sự cố ngắn viết riêng cho lab. Script tái lập: `scripts/llm-bake/jev.py`.
+Giả sử phiếu ghi “máy in phòng họp không hoạt động”. Biểu mẫu yêu cầu mức độ và nhóm xử lý. Thay vì tạo từng dấu phẩy và ngoặc kép, chương trình cho mô hình đọc nội dung và phần mô tả chung một lần. Nhiều nhánh ứng viên dùng chung phần đã tính để chấm các giá trị cho phép; chương trình lấy kết quả rồi tuần tự hóa thành JSON.
 
-</Callout>
+<ToyExample title="Đúng định dạng chưa phải đúng câu trả lời">
 
-## 1. Sự cố 3 giờ sáng: Trích xuất 3 ô trắc nghiệm nhưng đốt 25 lượt GPU
-
-Phần lớn hệ thống AI trong doanh nghiệp không hề cần mô hình ngôn ngữ lớn làm thơ — chúng chỉ cần làm bài toán **đầu ra có cấu trúc (*structured output*)**: đọc một phiếu báo lỗi (*ticket*) rồi điền vào đúng một biểu mẫu **JSON** (định dạng văn bản cặp `tên_trường: giá_trị` chuẩn của lập trình) với các lựa chọn đóng sẵn (**enum** — danh sách đáp án cố định):
-
-```text
-{"risk_level": HIGH | MEDIUM | LOW | NONE,
- "requires_review": true | false,
- "action_tier": TIER_1 | TIER_2 | TIER_3}
-```
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
-
-Hãy tưởng tượng một bài kiểm tra chỉ có **3 câu trắc nghiệm** cực kỳ ngắn:
-
-- Câu 1: Nguy hiểm cỡ nào? (Cao / Trung bình / Thấp / Không)
-- Câu 2: Có cần thầy kiểm tra lại không? (Có / Không)
-- Câu 3: Xử lý mức nào? (Mức 1 / Mức 2 / Mức 3)
-
-Nhưng thay vì phát phiếu tô đáp án A, B, C, cách làm cũ lại đưa tờ giấy trắng và bắt thí sinh **tự chép tay lại từng dấu ngoặc, dấu hai chấm, dấu phẩy và cả tên đề mục** từng ký tự một! Tệ hơn nữa, cứ chép đúng 1 ký tự, thí sinh lại phải chạy một vòng quanh sân trường (đọc lại toàn bộ trí nhớ) rồi mới được viết ký tự tiếp theo!
-
-Hậu quả vừa chậm gấp 10 lần vừa dễ sinh tai nạn: chỉ cần thí sinh quên vẽ đúng **một dấu ngoặc kép**, máy chấm điểm tự động sẽ lập tức báo lỗi hỏng bài!
-
-Cách làm của **Jev** cực kỳ thông minh: **in sẵn cái khung bảng trống**, cho thí sinh đọc tờ báo cáo đúng **1 lần**, rồi đặt máy chấm tất cả các ô đáp án hợp lệ cùng lúc trong **1 nhịp duy nhất**, cuối cùng máy tính tự ráp vào khung bảng chuẩn xác 100%!
-
-</Callout>
-
-Với cách gọi **tự hồi quy (*autoregressive* — đoán nối đuôi từng mảnh chữ một)** quen thuộc, mô hình buộc phải đoán từng token kế tiếp: `{`, `"`, `risk`, `_`, `level`, `":`, `"`, `HIGH`… Mỗi dấu ngoặc hay dấu phẩy vô nghĩa đều đòi hỏi **1 lượt chạy xuôi đầy đủ (*forward pass*) qua cả 28 lớp Transformer**, kéo toàn bộ trọng số mô hình đi qua đường ống bộ nhớ **HBM** (bộ nhớ chính của GPU) và bắt lượt sau xếp hàng chờ lượt trước.
-
-Trên báo cáo *"Rò rỉ dữ liệu"*, Qwen2.5-1.5B phải chạy tới **25 lượt forward**, ngốn **0,82 giây** (**37 ms** cho token đầu **TTFT** — thời gian chờ chữ đầu tiên — và trung bình **32,6 ms** cho mỗi token tiếp theo). Tệ hơn nữa, trên hai báo cáo còn lại (*"Máy in hỏng"* và *"Đăng nhập lạ"*), sau 22–23 lượt forward hì hục sinh cú pháp, mô hình trả về dòng chữ làm sập thẳng hàm đọc JSON `json.loads()` lúc nửa đêm:
-
-```text
-{ "risk_level": LOW, "requires_review": false, "action_tier": TIER_1 }
-```
-
-Chuỗi trên **không phải JSON hợp lệ**: `LOW` và `TIER_1` bị thiếu dấu ngoặc kép vì mô hình bắt chước cách ghi enum trong phần mô tả lược đồ (*schema*). Bạn có thể chắp vá lời nhắc (*prompt*), nhưng sinh tự do không bao giờ cấp cho hệ thống một lời hứa **100% đúng cú pháp**.
-
-<Callout type="try">
-
-Chương **Từng token** phát lại đúng chuỗi token mô hình đã sinh: ô xám là token cú pháp, ô vàng là token mang giá trị. Cuối chương là kết quả `JSON.parse` thật. Đổi tài liệu bằng các nút ở bảng điều khiển.
-
-</Callout>
-
----
-
-## 2. Cơ chế của Jev: Prefill một lần, chấm song song cả bàn cờ
-
-**Jev** (**Giải mã ràng buộc song song / *Parallel Constrained Decoding***) lật ngược cách dùng LLM cho bài toán structured output: nếu toàn bộ dấu ngoặc và tên trường ta đã biết trước, đừng bắt GPU sinh ra chúng!
-
-<Figure
-  src={figHero}
-  alt="Sơ đồ so sánh hiệu quả tính toán và năng lượng giữa Cách 1 sinh tự hồi quy 25 lượt forward mất 0,75 đến 0,82 giây với 2 trên 3 lần hỏng JSON và Cách 2 Jev song song chỉ cần 1 lượt prefill 36 ms vào KV cache 5,6 MB cộng 1 lượt batch 9 nhánh mất 41 đến 72 ms, nhanh hơn 7,7 đến 10,1 lần và ghép JSON hợp lệ 100 phần trăm."
-  label="HÌNH 01 · TỪ 25 LƯỢT TUẦN TỰ XUỐNG 2 LƯỢT SONG SONG VỚI JEV"
-  caption="Phía trên: sinh tự hồi quy lặp lại 22–25 lượt đọc trọn trọng số 28 lớp chỉ để viết 3 giá trị thực sự mang tin và vẫn sai cú pháp 2/3 lần. Phía dưới: Jev prefill tài liệu đúng 1 lần vào KV cache (5,6 MB), phát song song cho batch 9 nhánh ứng viên trong 1 lượt forward nữa rồi ghép JSON bằng code — cắt ~90% lượt đọc trọng số và tăng tốc ×7,7–×10,1 trên NVIDIA L4."
-/>
-
-### Bước 1: Đọc đề một lần duy nhất vào KV Cache (Prefill)
-
-Khi xử lý prompt gốc, Transformer tính song song cho toàn bộ token cùng lúc (pha **prefill** — đọc cả bài một lượt) rồi cất các vector Key và Value của từng lớp chú ý vào bộ nhớ đệm **KV cache**. Với tài liệu dài **196 token**, pha prefill trên GPU NVIDIA L4 chỉ mất **36 ms** (`0,036 s`) và chiếm vỏn vẹn **5,6 MB** bộ nhớ (`fp16`) — rất gọn nhờ Qwen2.5 dùng cơ chế **Grouped-Query Attention** (nhiều đầu hỏi dùng chung ít đầu ghi nhớ) với chỉ **2 đầu KV** so với **12 đầu query**.
-
-### Bước 2: Chấm điểm ứng viên hợp lệ trong đúng 1 lượt batch
-
-Để chấm trường `risk_level`, ta nối thêm hậu tố `"risk_level": "` ngay sau KV cache đã lưu và lấy ra vector **trạng thái ẩn (*hidden state*) dài 1.536 chiều** ở vị trí cuối. Đi qua lớp đầu ra **LM head** (ma trận chiếu sang toàn bộ từ điển), vector này sinh ra **151.936 điểm thô (*logit*)** cho toàn bộ 151.936 từ trong từ vựng — nhưng ta vứt bỏ tất cả 151.932 từ thừa thãi, chỉ nhặt đúng điểm của **4 ứng viên hợp lệ** (`HIGH`, `MEDIUM`, `LOW`, `NONE`) rồi chạy hàm **softmax** (chuyển điểm thành xác suất phần trăm cộng lại bằng 100%) trên riêng 4 giá trị đó!
-
-Hãy cầm giấy bút tự tay chạy phép **softmax thu gọn** trên 4 ứng viên để thấy rõ mô hình chọn đáp án ra sao!
-
-<ToyExample
-  title="Cầm giấy bút bấm thử: Lọc 4 ứng viên hợp lệ và tính Softmax thu gọn"
-  subtitle="Bỏ qua 151.932 từ thừa trong từ điển, chỉ chấm điểm đúng 4 đáp án hợp lệ của trường risk_level"
->
-
-Giả sử sau khi đọc xong báo cáo và nối thêm hậu tố `"risk_level": "`, lớp LM head cho ra điểm thô (**logit**) của 4 lựa chọn hợp lệ như sau:
-
-- `HIGH`: **$+4$**, `MEDIUM`: **$+2$**, `LOW`: **$0$**, `NONE`: **$-2$**.
-
-**Bước 1 — Trừ tất cả cho số lớn nhất ($4$) để tính nhẩm siêu gọn (không làm đổi kết quả softmax!):**
-- `HIGH`: $4 - 4 = \mathbf{0}$
-- `MEDIUM`: $2 - 4 = \mathbf{-2}$
-- `LOW`: $0 - 4 = \mathbf{-4}$
-- `NONE`: $-2 - 4 = \mathbf{-6}$
-
-**Bước 2 — Lấy hàm mũ $e^x$ rồi cộng tổng:**
-- $e^{0} = \mathbf{1{,}0000}$
-- $e^{-2} \approx \mathbf{0{,}1353}$
-- $e^{-4} \approx \mathbf{0{,}0183}$
-- $e^{-6} \approx \mathbf{0{,}0025}$
-- **Tổng mẫu số:** $1{,}0000 + 0{,}1353 + 0{,}0183 + 0{,}0025 = \mathbf{1{,}1561}$.
-
-**Bước 3 — Chia từng số cho $1{,}1561$ để ra tỷ lệ phần trăm:**
-
-| Ứng viên | Điểm thô (logit) | Giá trị $e^{\text{logit} - 4}$ | Xác suất chuẩn hóa |
-| --- | --- | --- | --- |
-| **`HIGH`** | $+4$ | $1{,}0000$ | $1{,}0000 / 1{,}1561 = \mathbf{86{,}5\%}$ |
-| `MEDIUM` | $+2$ | $0{,}1353$ | $0{,}1353 / 1{,}1561 = \mathbf{11{,}7\%}$ |
-| `LOW` | $0$ | $0{,}0183$ | $0{,}0183 / 1{,}1561 = \mathbf{1{,}6\%}$ |
-| `NONE` | $-2$ | $0{,}0025$ | $0{,}0025 / 1{,}1561 = \mathbf{0{,}2\%}$ |
-
-Tổng $= 86{,}5\% + 11{,}7\% + 1{,}6\% + 0{,}2\% = \mathbf{100{,}0\%}$! Trên tài liệu thật *"Rò rỉ dữ liệu"*, khoảng cách logit còn áp đảo hơn nữa (`HIGH` đạt đỉnh **31,25**, trong khi trung bình cả 151.936 từ là **−3,74**), cho ra xác suất thật: **HIGH 93,9%**, **MEDIUM 6,0%**, **LOW 0,05%**, **NONE dưới 0,01%**!
+Cho mức độ nhận một trong ba giá trị THẤP, VỪA, CAO. Một bộ xuất JSON có thể tạo đúng cú pháp cho cả ba. Nếu lời báo lỗi nghiêm trọng mà mô hình chọn THẤP, chuỗi vẫn đọc được nhưng quyết định vẫn sai. Vì thế cần ít nhất hai cột đánh giá: có đọc/phù hợp schema được không và nhãn có trùng đáp án hay tiêu chí nghiệp vụ không.
 
 </ToyExample>
 
-Vì 3 trường độc lập về mặt cú pháp, Jev nhân bản (**broadcast** — chia sẻ chung bản đọc) KV cache 5,6 MB đó cho **9 hàng song song** (3 trường × số giá trị hợp lệ: 4 + 2 + 3 = 9), mỗi hàng chứa `hậu tố + giá trị ứng viên`, đệm thêm ô trống ở cuối cho bằng chiều dài (**đệm phải / *right-padding***) rồi chạy trọn gói trong **đúng 1 lượt forward theo lô (batch)**. Nhờ **mặt nạ chú ý nhân quả (*causal mask* — quy tắc mỗi từ chỉ được nhìn các từ đứng trước bên trái)**, token thật không bao giờ liếc sang token đệm phía sau nên kết quả hoàn toàn tinh khiết. Cuối cùng, JSON được **ghép bằng code** từ các đáp án thắng cuộc:
+<CompareGrid leftTitle="Sinh từng token" leftItems={["Linh hoạt với phần mô tả dài và trường chưa biết trước. Phải kiểm tra cấu trúc và xử lý khi kết quả không hợp lệ."]} rightTitle="Chấm tập ứng viên" rightItems={["Có thể gom các nhánh để chấm cùng lúc, giảm phần cú pháp phải sinh. Chỉ có thể trả giá trị đã liệt kê; nếu các trường phụ thuộc nhau, cần kiểm tra tổ hợp."]} />
 
-```text
-{"risk_level": "HIGH", "requires_review": true, "action_tier": "TIER_3"}
-```
+<MathFold title="Một lượt đọc, một lượt chấm không có nghĩa chi phí luôn cố định" hint="Mở phần chi tiết nếu muốn kiểm tra cơ chế hoặc phép tính.">
 
-<Callout type="analogy" title="Hình dung đời thường: Phiếu chấm trắc nghiệm thay vì bài tự luận">
-
-Bắt LLM sinh tự hồi quy chuỗi JSON giống như phát giấy trắng bắt thí sinh chép lại từng ký tự khung bảng rồi mới viết đáp án A/B/C vào ô. Jev in sẵn phiếu trắc nghiệm, cho mô hình đọc đề 1 lần (prefill) rồi dùng máy quét chấm xác suất toàn bộ 9 ô ứng viên cùng một lúc — vừa nhanh gấp 10 lần, vừa không bao giờ lo thí sinh viết thiếu dấu ngoặc.
-
-</Callout>
-
-### Chi tiết thực chiến: Giá trị nhiều token và cái bẫy ranh giới dấu cách
-
-Các sơ đồ minh họa đơn giản của Jev thường chỉ soi **token đầu tiên** của mỗi giá trị. Khi đụng **bộ tách từ (*tokenizer*)** thật của Qwen2.5, cách làm đó sẽ gãy ngay lập tức!
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Tại sao không thể chỉ nhìn chữ đầu tiên?">
-
-Hãy tưởng tượng trong lớp có ba bạn sinh ba tên là **Nguyễn Minh Khôi 1**, **Nguyễn Minh Khôi 2** và **Nguyễn Minh Khôi 3**. Nếu cô giáo chỉ chấm điểm mỗi chữ đầu tiên **"Nguyễn"**, cả ba bạn sẽ nhận điểm y hệt nhau và chẳng thể phân biệt ai với ai! Muốn chấm đúng người thắng cuộc, cô giáo phải **cộng điểm xuyên suốt cả 4 chữ** cho tới tận con số cuối cùng `1`, `2` hay `3`.
-
-Tương tự, với trường đúng/sai, người viết máy tính có thói quen luôn gõ **một dấu cách** sau dấu hai chấm. Nếu bạn chấm điểm từ viết dính liền không có dấu cách, thí sinh sẽ giật mình tưởng bị viết sai chính tả nên chấm điểm cực thấp!
-
-</Callout>
-
-Hãy nhìn cách bộ tách từ của Qwen2.5 băm nhỏ các đáp án thật của chúng ta:
-
-| Giá trị | Cách tách token (Qwen2.5) |
-| --- | --- |
-| `HIGH`, `LOW`, `NONE` | 1 token duy nhất |
-| `MEDIUM` | `M` · `EDIUM` (2 token) |
-| `TIER_1`, `TIER_2`, `TIER_3` | `T` · `IER` · `_` · `1/2/3` (4 token) |
-| `true`, `false` sau dấu hai chấm | ` true`, ` false` (có dấu cách đứng trước!) |
-
-Cả ba giá trị `TIER_x` dùng chung nguyên 3 token đầu (`T`, `IER`, `_`) và chỉ tách nhau ở token thứ tư, nên nhìn token đầu hoàn toàn vô dụng. Để phân biệt chính xác, lab chấm mỗi ứng viên bằng **tổng log-xác suất (*log-probability*) trên mọi token** của nó (vì trong xác suất, nhân xác suất các từ liên tiếp $p_1 \times p_2 \times p_3 \times p_4$ tương đương với **cộng** logarit $\log p_1 + \log p_2 + \log p_3 + \log p_4$, tránh bị tràn số nhỏ về 0!).
-
-<ToyExample
-  title="Cộng điểm log-xác suất cho đáp án 4 token (TIER_1 / TIER_2 / TIER_3) & Kiểm chứng lỗi dấu cách"
-  subtitle="Tự tay cộng điểm từng mảnh của 3 nhánh ứng viên và kiểm tra hậu quả khi quên đúng 1 dấu cách trước chữ true"
->
-
-**Phần A — Chấm 3 ứng viên 4 token (`T` · `IER` · `_` · `1/2/3`):**
-
-Ba mảnh đầu giống hệt nhau nên điểm log-xác suất của cả 3 ứng viên đều có chung phần đầu: $\log p(\text{T}) + \log p(\text{IER}) + \log p(\text{\_}) = -0{,}10 + (-0{,}05) + (-0{,}05) = \mathbf{-0{,}20}$.
-
-Tới mảnh thứ tư, mô hình tách điểm rõ rệt:
-- `TIER_1` (mảnh `1` có $\log p = -0{,}50$): tổng $s_1 = -0{,}20 + (-0{,}50) = \mathbf{-0{,}70} \implies e^{-0{,}70} \approx \mathbf{0{,}4966}$
-- `TIER_2` (mảnh `2` có $\log p = -1{,}60$): tổng $s_2 = -0{,}20 + (-1{,}60) = \mathbf{-1{,}80} \implies e^{-1{,}80} \approx \mathbf{0{,}1653}$
-- `TIER_3` (mảnh `3` có $\log p = -1{,}20$): tổng $s_3 = -0{,}20 + (-1{,}20) = \mathbf{-1{,}40} \implies e^{-1{,}40} \approx \mathbf{0{,}2466}$
-
-Tổng mẫu số $= 0{,}4966 + 0{,}1653 + 0{,}2466 = \mathbf{0{,}9085}$. Chia từng nhánh cho $0{,}9085$:
-- **`TIER_1`:** $0{,}4966 / 0{,}9085 = \mathbf{54{,}7\%}$ (Thắng cuộc!)
-- **`TIER_3`:** $0{,}2466 / 0{,}9085 = \mathbf{27{,}1\%}$
-- **`TIER_2`:** $0{,}1653 / 0{,}9085 = \mathbf{18{,}2\%}$
-
-**Phần B — Kiểm chứng cú trượt `−11,8` log-prob khi quên 1 dấu cách:**
-- Có dấu cách chuẩn (` true`): $\log p = -0{,}01 \implies$ xác suất $p = e^{-0{,}01} \approx \mathbf{0{,}9900}$ (tự tin **99%**!).
-- Quên dấu cách (`true` dính sát dấu `:`): $\log p = -11{,}8 \implies$ xác suất $p = e^{-11{,}8} \approx \mathbf{0{,}0000075}$!
-- Tỷ lệ sụt giảm: $0{,}9900 / 0{,}0000075 \approx \mathbf{131.926\text{ lần}}$ chỉ vì thiếu đúng 1 ký tự khoảng trắng!
-
-</ToyExample>
-
-<MathFold
-  title="Công thức chuẩn: Dung lượng KV Cache, Softmax thu gọn & Tổng Log-Xác suất + Từ điển ký hiệu"
-  hint="Xem cách tính đúng 5,6 MB KV cache trên Qwen2.5-1.5B và điểm chuỗi ứng viên s_c"
-  open
->
-
-**1. Kích thước KV cache cho prompt 196 token ở `fp16` (2 byte/tham số) của Qwen2.5-1.5B** (28 lớp, 2 đầu KV, `head_dim = 128`, lưu cả K và V):
-
-$$
-2 \times 28 \text{ lớp} \times 2 \text{ đầu KV} \times 128 \text{ chiều} \times 196 \text{ token} \times 2 \text{ byte} = 5.619.712 \text{ byte} \approx 5{,}6 \text{ MB}
-$$
-
-**2. Điểm log-xác suất đầy đủ của ứng viên nhiều token $c = (t_1, t_2, \dots, t_m)$ và phân phối xác suất chuẩn hóa trên riêng tập đáp án hợp lệ $\mathcal{C}$:**
-
-$$
-s_c = \sum_{j=1}^{m} \log p(t_j \mid \text{cache},\, \text{hậu tố},\, t_{<j}), \qquad p(c) = \frac{\exp(s_c)}{\sum_{c' \in \mathcal{C}} \exp(s_{c'})}
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- $c = (t_1, t_2, \dots, t_m)$: Một đáp án ứng viên dài $m$ mảnh token (ví dụ `TIER_1` có $m = 4$ mảnh là `T`, `IER`, `_`, `1`).
-- $\log p(t_j \mid \text{cache},\, \text{hậu tố},\, t_{<j})$: Điểm log-xác suất của mảnh thứ $j$ khi mô hình đã đọc xong toàn bộ bài báo (`cache`), tên trường (`hậu tố`) và các mảnh đứng trước nó ($t_{<j}$).
-- $\sum_{j=1}^{m}$: Cộng toàn bộ điểm của cả $m$ mảnh lại thành điểm tổng $s_c$ (ở ví dụ tí hon với `TIER_1` là $-0{,}10 - 0{,}05 - 0{,}05 - 0{,}50 = -0{,}70$).
-- $\mathcal{C}$: Tập đóng chỉ gồm các đáp án **hợp lệ** của trường đang xét (ví dụ $\{\text{TIER\_1}, \text{TIER\_2}, \text{TIER\_3}\}$).
-- $\exp(s_c)$: Hàm mũ $e^{s_c}$ đổi điểm log về lại tỷ trọng dương; chia cho tổng $\sum_{c' \in \mathcal{C}} \exp(s_{c'})$ để biến thành phần trăm $p(c)$ cộng lại đúng bằng 100% (ra đúng `54,7%`, `18,2%`, `27,1%` ở ví dụ trên!).
+Bộ giải mã trong ví dụ so sánh điểm ứng viên $v$ đã cho phần ngữ cảnh $x$. Nếu một giá trị gồm nhiều token, cần lựa chọn rõ cách gộp và chuẩn hóa điểm theo độ dài. Gom nhiều ứng viên vào một batch giảm số lượt nối tiếp nhưng vẫn dùng bộ nhớ và phép tính cho từng ứng viên. Khi danh sách phình lớn, cách này có thể kém phù hợp.
 
 </MathFold>
 
-<Callout type="warstory" title="Chuyện thực chiến: Cú trượt −11,8 log-prob vì quên một dấu cách">
+<Figure src={figHero} label="Nhìn vào hình" alt="Một nhánh đọc ngữ cảnh được dùng lại để nhiều lựa chọn được chấm trong cùng một đợt." caption="Chương trình tạo cú pháp; mô hình chấm các lựa chọn. Cần đánh giá cả hai phần." />
 
-Sau chuỗi `"requires_review":`, tokenizer của Qwen2.5 gần như luôn sinh token ` true` **có dấu cách đứng trước** như một đơn vị riêng biệt. Ở lần chạy đầu tiên của script `jev.py`, code quên ghép dấu cách mà chấm trực tiếp token `true` trần — kết quả nhận về log-xác suất thảm hại **−11,8** thay vì **−0,01**! Đáp án vô tình vẫn đúng nhờ softmax so tương đối, nhưng phân phối xác suất bị méo hoàn toàn. Quy tắc sống còn khi tự cài Jev: **luôn tokenize nguyên cụm `hậu tố + giá trị`** đúng như cách mô hình nhìn thấy trong thực tế.
+<MetricStrip title="Hai mốc để đối chiếu" items={[{"value":"3","label":"Số phiếu được minh họa","detail":"Không đủ để suy ra accuracy triển khai thực tế."},{"value":"7,7–10,1×","label":"Tỉ số thời gian trong phép thử của bài","detail":"So với cách sinh từng token ở ba phiếu, cùng mô hình Qwen2.5-1.5B trên L4."}]} />
 
-</Callout>
+<Callout type="try" title="Thử đọc kết quả">
 
-<Callout type="try">
-
-Chương **Chấm một trường** vẽ hidden state thật (lưới 1 536 ô, vàng dương, xanh âm), vị trí các token hợp lệ trên dải 151 936 logit, rồi xác suất sau softmax. Chọn trường `action_tier` để thấy giá trị bốn token, và dòng cuối cho biết nếu để tự do mô hình sẽ sinh gì.
+Chọn cùng một phiếu ở hai cách. Trước hết xem trường đã chọn, sau đó kiểm tra JSON hợp lệ và cuối cùng mới so thời gian thực thi. Nếu cả hai cùng nhanh nhưng một cách gán sai nhãn, đó không phải kết quả tương đương.
 
 </Callout>
 
----
-
-## 3. Số liệu đo thực nghiệm trên GPU NVIDIA L4
-
-Trên GPU NVIDIA L4 (`bfloat16`), pha prefill tốn **36–37 ms** và toàn bộ lượt chấm song song 9 hàng theo batch chỉ tốn thêm **41–72 ms**. Không chỉ tốc độ tăng vọt, số lần kéo trọng số qua băng thông bộ nhớ GPU — nguồn tiêu thụ điện năng chủ đạo ở pha decode — cũng co lại gần **90%**.
-
-<MetricStrip
-  title="Hiệu năng đo thực tế Qwen2.5-1.5B trên GPU NVIDIA L4 (bfloat16)"
-  items={[
-    {
-      value: '×7,7 – ×10,1',
-      label: 'Tăng tốc so với tự hồi quy',
-      detail: 'Khớp sát mốc tham chiếu ~5,6–7× của MindStudio trên Apple Silicon.',
-      accent: 'sage',
-    },
-    {
-      value: '0,08 – 0,11 s',
-      label: 'Tổng độ trễ với Jev',
-      detail: 'Prefill 36–37 ms + chấm batch 9 hàng 41–72 ms (so với 0,75–0,82 s).',
-      accent: 'primary',
-    },
-    {
-      value: '2 lượt',
-      label: 'Số lượt forward cố định',
-      detail: 'Thay thế 22–25 lượt chạy nối đuôi qua toàn bộ 28 lớp Transformer.',
-      accent: 'slate',
-    },
-    {
-      value: '100% (3/3)',
-      label: 'Tỷ lệ JSON hợp lệ',
-      detail: 'Ghép bằng code thay vì trông chờ LLM nhớ dấu ngoặc (tự hồi quy hỏng 2/3).',
-      accent: 'sage',
-    },
-  ]}
-  source="Đo trực tiếp bằng Qwen2.5-1.5B-Instruct trên NVIDIA L4 (scripts/llm-bake/jev.py) & tham chiếu MindStudio (MLX)"
-/>
-
-| Tài liệu | Tự hồi quy | Song song (Jev) | Nhanh hơn | JSON tự hồi quy |
-| --- | --- | --- | --- | --- |
-| Rò rỉ dữ liệu | 25 lượt, 0,82 s | 2 lượt, 0,11 s | **×7,7** | Hợp lệ |
-| Máy in hỏng | 22 lượt, 0,75 s | 2 lượt, 0,08 s | **×9,5** | **Không hợp lệ** |
-| Đăng nhập lạ | 23 lượt, 0,78 s | 2 lượt, 0,08 s | **×10,1** | **Không hợp lệ** |
-
----
-
-## 4. Đánh đổi cốt lõi và vị trí của Jev trong bản đồ Structured Output
-
-Không có kỹ thuật tối ưu nào miễn phí hoàn toàn. Trên tài liệu *"Đăng nhập lạ"*, hai phương pháp cho ra **hai đáp án khác nhau** ở trường `action_tier`: sinh tự hồi quy chọn `TIER_2`, còn Jev chọn `TIER_1` (**55,6%**, so với `TIER_3` 26,3% và `TIER_2` 18,1%).
-
-Nguyên nhân nằm ở **giả định độc lập có điều kiện (*conditional independence*)** — giống như đặt ba vị giám khảo vào ba phòng cách âm cùng đọc một bản báo cáo:
-
-- Khi **sinh tuần tự**, mô hình dự đoán `action_tier` **sau khi** đã tự viết ra `"risk_level": MEDIUM, "requires_review": true`, nên nó điều chỉnh cấp độ hành động ăn khớp với hai quyết định vừa chốt trước đó.
-- Khi **chấm song song với Jev**, cả ba trường được chấm đồng thời chỉ dựa trên ngữ cảnh gốc, nên trường thứ ba hoàn toàn không nhìn thấy đáp án của hai trường kia!
-
-<CompareGrid
-  leftBadge="Decode từng token · Outlines / XGrammar / vLLM"
-  leftTitle="Linh hoạt văn bản tự do nhưng vẫn tốn lượt"
-  leftItems={[
-    '<strong>Che token (logit masking)</strong> ở mỗi bước decode để bảo đảm đúng ngữ pháp JSON/regex (SGLang nén FSM giúp nhảy cóc đoạn cú pháp cố định).',
-    'Hỗ trợ cả trường <strong>văn bản mở tự do</strong> lẫn các trường phụ thuộc chặt vào nhau theo thứ tự sinh.',
-    'Vẫn tiêu tốn nhiều lượt forward nối đuôi qua toàn bộ mạng cho từng token giá trị sinh ra.',
-  ]}
-  rightBadge="Giải mã song song · Jev"
-  rightTitle="Nhanh ×8–×10 cho bài toán phân loại đa trường"
-  rightItems={[
-    'Prefill 1 lần (cùng triết lý <strong>Prompt / Prefix Caching</strong>) rồi chấm mọi nhánh ứng viên trong đúng 1 lượt batch.',
-    'Thu về cả <strong>phân phối xác suất</strong> để lọc ca mơ hồ (như <code>action_tier</code> 43% / 36%) chuyển sang người duyệt.',
-    'Chỉ áp dụng cho trường có <strong>tập giá trị đóng</strong> (enum, boolean, số trong khoảng nhỏ) và các trường ít phụ thuộc chéo.',
-  ]}
-  verdict="Với bài toán 1 trường duy nhất, Jev chính là bộ phân loại zero-shot chuẩn mực; với form nhiều trường enum, hãy kiểm tra xem các trường có phụ thuộc nhau không trước khi song song hóa hoàn toàn."
-/>
-
-*(Ghi chú thuật ngữ trong bảng trên: **che token / logit masking** là gán điểm $-\infty$ cho mọi từ sai ngữ pháp JSON ở từng bước; **FSM — Finite State Machine** là máy trạng thái hữu hạn theo dõi ký tự hợp lệ tiếp theo; còn **zero-shot** nghĩa là phân loại ngay không cần huấn luyện thêm dữ liệu ví dụ.)*
-
-Khi các trường thực sự phụ thuộc nhau, bạn có ba lối thoát thực dụng:
-
-1. **Gom nhóm phụ thuộc:** Chấm chung các tổ hợp giá trị khi tích số tổ hợp nhỏ.
-2. **Chấm tuần tự dùng chung cache:** Vẫn giữ nguyên KV cache và không sinh dấu ngoặc, nhưng điền kết quả trường trước vào hậu tố trường sau — đánh đổi thêm 1–2 lượt forward nhẹ.
-3. **Làm rõ luật trong prompt hoặc fine-tune** để mô hình tự nhất quán ngay từ ngữ cảnh gốc.
-
-Một lưu ý cuối về xác suất: con số **94%** mà softmax trả về là độ tự tin nội tại của mô hình, **chưa qua hiệu chỉnh (*calibration* — căn chỉnh xác suất khớp tần suất đúng ngoài đời thực)** — nên không đồng nghĩa sẽ đúng đúng 94% ngoài thực tế. Tuy vậy, nó vẫn là chiếc van an toàn cực hữu ích để đẩy các ca phân vân (ví dụ 43% vs 36%) vào hàng đợi kiểm duyệt của con người.
-
-<QuizCheck
-  question="Trên báo cáo 'Đăng nhập lạ', vì sao sinh tự hồi quy chọn action_tier = TIER_2 trong khi Jev song song lại chọn TIER_1 (55,6%)?"
-  options={[
-    {
-      label: 'Vì Jev dùng đệm phải (right-padding) nên các token đệm làm nhiễu điểm attention của trường action_tier.',
-      feedback: 'Không phải! Attention của LLM là nhân quả (causal), nên token thật ở bên trái hoàn toàn không nhìn thấy token đệm phía sau nó.',
-    },
-    {
-      label: 'Vì Jev chấm song song mọi trường chỉ dựa trên ngữ cảnh gốc (độc lập có điều kiện), còn sinh tự hồi quy đoán action_tier sau khi đã thấy kết quả risk_level và requires_review vừa viết.',
-      correct: true,
-      feedback: 'Chính xác! Đây là đánh đổi cốt lõi của Jev: tăng tốc ×7,7–×10,1 bằng cách cắt đứt sự phụ thuộc chuỗi giữa các trường. Khi trường sau cần biết kết quả trường trước, ta có thể gom tổ hợp hoặc chấm theo chuỗi ngắn trên cùng KV cache.',
-    },
-    {
-      label: 'Vì Qwen2.5 tách TIER_2 thành 4 token nên Jev chỉ nhìn thấy token đầu tiên là chữ T.',
-      feedback: 'Jev bản chuẩn tính tổng log-xác suất của cả 4 token (T · IER · _ · 1/2/3) nên hoàn toàn phân biệt được TIER_1, TIER_2 và TIER_3.',
-    },
-  ]}
-/>
-
-## Ghi nhớ
-
-<Callout type="key">
-
-- Sinh JSON từng token tốn một lượt forward cho mỗi token (kể cả dấu ngoặc) và không bảo đảm hợp lệ (đo thật trên NVIDIA L4: 22–25 lượt, hỏng cú pháp JSON 2/3 lần).
-- Jev: prefill ngữ cảnh + schema một lần vào KV cache (5,6 MB), nối hậu tố từng trường, lọc logit của các giá trị hợp lệ và softmax trên riêng chúng.
-- Giá trị nhiều token phải chấm bằng tổng log-xác suất mọi token; luôn chú ý ranh giới token (ví dụ ` true` có dấu cách).
-- Mọi trường chấm trong một lượt batch; JSON ghép bằng code nên hợp lệ 100%. Đo thật trên GPU NVIDIA L4 nhanh hơn **×7,7 tới ×10,1**.
-- Đánh đổi: các trường được chấm độc lập và chỉ áp dụng cho tập giá trị đóng (enum, boolean, dải số nhỏ).
-
-</Callout>
+<QuizCheck question="Schema chỉ cho phép ba nhãn nhưng dữ liệu thực cần nhãn thứ tư. Chấm song song có tự tạo nhãn đó không?" options={[{"label":"Không. Cần sửa schema hoặc quy tắc chuyển sang xem xét thủ công.","correct":true,"feedback":"Một định dạng hợp lệ vẫn có thể không diễn đạt được đáp án."},{"label":"Có, mô hình có thể ghi thêm giá trị tùy ý.","correct":false,"feedback":"Điều đó trái với điều kiện chỉ sinh giá trị được phép."}]} />
 
 ## Nguồn
 

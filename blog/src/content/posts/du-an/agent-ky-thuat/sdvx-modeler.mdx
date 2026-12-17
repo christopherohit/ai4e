@@ -1,6 +1,6 @@
 ---
-title: 'SDVX Modeler: Agent cấu hình AUTOSAR chỉ được ghi qua 13 tầng kiểm tra'
-description: 'Bên trong một agent ARXML: lớp trừu tượng AAL, ràng buộc BSWMD, invariant khai thác từ baseline, 13 tầng validation, cô lập đa dự án ở mức kernel và telemetry đo thật.'
+title: 'SDVX Modeler: Từ yêu cầu sửa AUTOSAR đến thay đổi có thể kiểm tra'
+description: 'Theo dõi một thay đổi chẩn đoán qua bước xem trước, duyệt, ghi và đối chiếu kết quả.'
 category: du-an
 topic: agent-ky-thuat
 order: 7
@@ -26,537 +26,72 @@ import ShotDiff from '../../../../assets/figures/sdvx/diff-baseline-revert.webp'
 import ShotManage from '../../../../assets/figures/sdvx/project-manage.webp';
 import ShotSummary from '../../../../assets/figures/sdvx/commit-summary.webp';
 
-<StoryHook
-  level="Chuyên sâu"
-  question="Làm sao để AI Agent chỉnh sửa hồ sơ cấu hình ô tô AUTOSAR dài hàng chục megabyte XML mà KHÔNG bao giờ làm đứt liên kết ẩn, phá định dạng hay ghi hỏng dữ liệu của dự án khác?"
-  takeaways={[
-    '<strong>Tách biệt quyền đề xuất và quyền ghi:</strong> LLM chỉ đọc qua mô hình ngữ nghĩa có ngân sách (<strong>AAL</strong>) và gọi tool MCP có kiểu — tuyệt đối không được chạm đĩa.',
-    '<strong>13 tầng kiểm tra tất định trên nền dữ liệu bẩn:</strong> Mọi thay đổi chạy trên overlay bộ nhớ, kiểm tra vi sai với baseline (vốn đã có hàng trăm lỗi sẵn) bằng <strong>BSWMD</strong>, <strong>invariant</strong> và <strong>effect contract</strong> rồi mới ghi nguyên tử bằng journal + <code>rename</code>.',
-    '<strong>Cô lập bằng kernel, tối ưu bằng telemetry:</strong> Mỗi account bị khóa chặt bằng <strong>Landlock + seccomp + UID riêng</strong>, còn dữ liệu đo thật cho thấy <strong>94,6% token là prompt</strong> nên chi phí nằm ở độ dài vòng lặp chứ không ở độ khó yêu cầu.',
-  ]}
-  analogy="Hãy tưởng tượng LLM là kiến trúc sư chỉ được phác thảo bản sửa đổi trên giấy can trong suốt; còn <strong>Codeguard</strong> là trưởng ban thẩm định cầm 13 bảng kiểm và là người duy nhất được phép đặt bút sửa lên bản vẽ gốc của cả tòa nhà."
-/>
+Một kỹ sư muốn thêm mã chẩn đoán DID `0xF1A0` (một định danh dùng khi đọc dữ liệu chẩn đoán). Việc này có thể liên quan đến nhiều tệp cấu hình. Nếu mỗi tệp được sửa riêng và một bước giữa chừng thất bại, dự án có thể còn lại ở trạng thái nửa cũ, nửa mới. SDVX Modeler tách **đề xuất**, **kiểm tra** và **ghi** để người duyệt biết chuyện gì sẽ xảy ra.
 
-## 1. Cơn ác mộng ARXML — và lý do LLM không bao giờ được chạm đĩa
+## Theo dấu một yêu cầu
 
-Bạn là kỹ sư nhúng ô tô trước mốc bàn giao. Bạn gõ một yêu cầu tưởng chừng quá đơn giản: **“Thêm mã chẩn đoán `0xF1A0`, đặt tên `DID_REPAIR_DATE`, làm giống mã ngày sửa chữa đang có, xem trước rồi mới áp dụng.”** *(Mã `DID` — Data Identifier — là một mã số chẩn đoán để máy đọc lỗi ở gara hỏi chiếc xe những thông tin như ngày sửa chữa gần nhất hay số khung xe.)*
-
-Nếu giao việc đó cho một AI lập trình thông thường có quyền tự do đọc/ghi file, thảm họa gần như chắc chắn xảy ra. Trong một project **MICROSAR** (bộ phần mềm nền AUTOSAR thương mại phổ biến trên xe hơi) thực tế — tài liệu đo đạc *reality binding* số 20 — hồ sơ cấu hình gồm **107 file `.arxml`** (tập tin XML mô tả cấu trúc phần mềm ô tô), nặng **14 MB**, chứa **37.622 tham chiếu** chằng chịt và **788 đường dẫn bị định nghĩa trùng**. Tệ hơn nữa, một mã DID trông như chỉ có 6 nút trong 1 file, nhưng thực tế lại kéo theo **7 file** thông qua quy ước đặt tên ngầm của nhà cung cấp mà không có mũi tên XML nào nối trực tiếp.
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
-
-Một chiếc ô tô hiện đại có hàng chục "bộ não điện tử nhỏ" lo phanh, túi khí, đồng hồ tốc độ và cổng báo lỗi. Toàn bộ cách chúng nói chuyện với nhau được ghi trong **hơn 100 cuốn sổ dày cộp** nối chéo nhau bằng hàng chục nghìn mũi tên chỉ dẫn.
-
-Nếu ta nhờ một bạn trợ lý AI tự cầm bút mực sửa thẳng lên tủ sổ gốc, chỉ cần bạn ấy sửa 1 dòng ở cuốn sổ A mà quên sửa 6 trang liên quan ở các cuốn sổ khác, chiếc xe sẽ báo lỗi ngay!
-
-**SDVX Modeler** giải bài toán này bằng cách **chia đôi quyền lực**:
-
-- **Bạn trợ lý AI** chỉ được xem **mục lục tóm tắt** và viết đề xuất lên **một tờ giấy nháp trong suốt** — tuyệt đối bị cấm sờ vào tủ sổ gốc!
-- **Bác bảo vệ Codeguard** là người duy nhất giữ chìa khóa tủ. Bác làm việc cứng nhắc theo đúng luật (không bao giờ đoán mò): bác cho tờ giấy nháp chạy qua **13 trạm kiểm tra** (đúng chính tả chưa, có đứt mũi tên nào không, có vi phạm sổ luật hãng xe không, có làm hỏng trang bên cạnh không...). Đậu sạch cả 13 trạm rồi, bác mới chép gọn vào tủ sổ đúng một lần và in ra **biên lai có chữ ký**!
-
-</Callout>
-
-**SDVX Modeler** ra đời để đặt hệ thống phanh công nghiệp vào giữa ý định tự nhiên của kỹ sư và file cấu hình ECU. Kỹ sư vẫn trò chuyện tự nhiên, nhưng **LLM** (mô hình ngôn ngữ lớn đóng vai trò trợ lý) bị tước hoàn toàn quyền đụng vào ổ đĩa: nó chỉ được đọc qua mô hình ngữ nghĩa, lập kế hoạch bằng các công cụ giao thức **MCP** (*Model Context Protocol* — giao thức chuẩn giúp AI gọi công cụ có khuôn mẫu rõ ràng), rồi nộp toàn bộ thay đổi cho **Codeguard** chạy qua **13 tầng kiểm tra tất định** (chạy bao nhiêu lần cũng cho đúng một kết quả, không có sự ngẫu nhiên) trước khi một byte nào được ghi xuống đĩa.
-
-<MetricStrip
-  title="Con số thực nghiệm từ hệ thống SDVX Modeler"
-  items={[
-    {
-      value: '32 / 40',
-      label: 'Yêu cầu DID đạt chuẩn',
-      detail: 'Tăng từ 25/40 của engine ReAct cũ trên cùng bộ baseline độc lập.',
-      accent: 'sage',
-    },
-    {
-      value: '67,5 s',
-      label: 'Thời gian trung vị mỗi lượt',
-      detail: 'Nhanh hơn 2,4 lần so với 162 s của vòng lặp ReAct tự viết.',
-      accent: 'slate',
-    },
-    {
-      value: '13 tầng',
-      label: 'Kiểm tra tất định trước khi ghi',
-      detail: 'Từ XSD, tham chiếu, BSWMD, invariant đến closure và dialect churn.',
-      accent: 'primary',
-    },
-    {
-      value: '94,6%',
-      label: 'Tỷ trọng prompt token đo thật',
-      detail: '67,07M prompt trên 2.049 lời gọi LLM — lý do mọi tool đọc có ngân sách cứng.',
-      accent: 'primary',
-    },
-  ]}
-  source="Benchmark 40 yêu cầu DID, tài liệu thiết kế 20 & 26, snapshot telemetry 22/6–16/7/2026"
-/>
-
-<CompareGrid
-  leftBadge="Agent sửa XML thông thường"
-  leftTitle="Đọc thô, sửa trực tiếp, cầu may bằng prompt"
-  leftItems={[
-    'Dùng <code>grep</code> và đọc file XML thô → tràn context (nhanh chóng đốt hàng trăm nghìn token lặp).',
-    'Sửa trực tiếp trên đĩa và chuẩn hóa lại XML → <strong>6 dòng sửa thành diff 3.642 dòng</strong> vì đổi CRLF/indent.',
-    'Chỉ theo thẻ <code>REF</code> tường minh → bỏ sót ánh xạ Rte, runnable hoặc tên ẩn ở 6 file khác.',
-    'Cấm truy cập dự án khác bằng câu lệnh prompt → dễ lộ skill/file qua tool đọc gốc.',
-  ]}
-  rightBadge="SDVX Modeler · Phanh 13 tầng"
-  rightTitle="Mô hình ngữ nghĩa + Transaction nguyên tử + Kernel sandbox"
-  rightItems={[
-    'Đọc qua <strong>AAL</strong> gắn SHA-256 revision với ngân sách ký tự cứng (<code>project_facts</code> ≤ 3.000 ký tự).',
-    'Sửa theo <strong>byte offset từ phải sang trái</strong> trên overlay bộ nhớ, giữ nguyên từng byte dialect gốc.',
-    'Clone closure từ phần tử anh em đã xác nhận, kiểm soát bằng <strong>effect contract</strong> và <strong>BSWMD</strong>.',
-    'Cô lập mỗi account bằng <strong>UID riêng + Landlock ABI ≥ 4 + seccomp</strong> ngay ở tầng nhân Linux.',
-  ]}
-  verdict="Trong SDVX Modeler, chỉ bước 1 (đề xuất ý định) là xác suất; từ bước 2 trở đi, mọi quyết định ghi hay từ chối đều do mã tất định kiểm chứng được."
-/>
-
-### Bốn vai trò và hành trình 7 bước đến bằng chứng `receipt`
-
-Thay vì để một thực thể duy nhất vừa nghĩ vừa ghi file, SDVX chia mỗi lượt làm việc thành bốn vai trò tách bạch:
-
-```text
-Người dùng  ->  Agent  ->  Codeguard  ->  File ARXML
-     ^            |          |              |
-     |            +-- hỏi --+              |
-     +------ xem plan / receipt <-----------+
-```
-
-- **Người dùng** nêu ý định, chọn phương án khi có điểm chưa rõ và duyệt bản xem trước.
-- **Agent** đọc dữ kiện có cấu trúc, tìm phần tử tương tự, tạo kế hoạch và giải thích kết quả — tuyệt đối không chạm đĩa.
-- **Codeguard** là lớp kiểm soát duy nhất giữ quyền ghi: kiểm tra quyền, ràng buộc, liên kết, bản so sánh (*diff*) và giao dịch ghi (*transaction*).
-- **File ARXML** là dữ liệu cuối cùng, chỉ đổi sau khi toàn bộ các tầng kiểm tra cần thiết đã đạt.
-
-Mỗi yêu cầu đi qua đúng 7 bước có trạng thái:
-
-1. **Nhận yêu cầu và khoanh vùng.** Hệ thống gắn `account`, `workspace`, `project` và `revision` (dấu vân tay phiên bản) hiện tại.
-2. **Đọc có cấu trúc.** Agent dùng **AAL** (lớp mục lục ngữ nghĩa) xem container, sơ đồ kết nối (*topology*) và các ví dụ tương tự; tuyệt đối không dùng `grep` quét file XML thô.
-3. **Tìm điểm thiếu và hỏi lại.** Nếu yêu cầu nói “làm giống mẫu” nhưng mẫu không có bộ nhớ bền vững **NvM** (*Non-Volatile Memory* — bộ nhớ không mất dữ liệu khi tắt máy xe), agent phải dừng hỏi thay vì tự bịa.
-4. **Dựng preflight (chạy thử chỉ đọc).** Codeguard tạo **overlay** (bản nháp trên RAM không đụng ổ cứng) gồm danh sách file dự kiến đổi, nhóm mảnh liên quan bắt buộc (**closure**) và hợp đồng phạm vi sửa (**effect contract**).
-5. **Chạy 13 tầng kiểm tra.** Gói thay đổi (*ChangeSet*) đi qua từng tầng theo thứ tự; lỗi ở bất kỳ tầng nào đều dừng ngay trước khi chạm đĩa.
-6. **Commit nguyên tử.** Sau khi kỹ sư duyệt, transaction lấy khóa phiên bản (*lease revision*), ghi nhật ký (**journal**) rồi hoán đổi file bằng lệnh `rename` nguyên tử của hệ điều hành (đổi tên tức thời để không bao giờ sinh ra file bị ghi nửa chừng).
-7. **Trả receipt và tự kiểm chứng.** Biên lai (**receipt**) chứa mã băm, file đổi, kết quả từng stage và trạng thái. Agent đọc lại receipt, transaction và topology rồi mới báo cáo.
-
-Nhờ vậy, giao diện hiển thị **ba trạng thái độc lập**: `COMMITTED` (đã ghi), `VERIFIED` (mã băm và topology khớp) và `CLEAN` (journal đã đóng gọn). Kỹ sư không bao giờ phải đặt niềm tin mù quáng vào một câu trả lời tự tin của mô hình.
-
-<MathFold
-  title="Bảng tra nhanh 11 thuật ngữ cốt lõi (AAL, BSWMD, ECUC, Closure, Effect contract...)"
-  hint="Nhấn để xem định nghĩa ngắn gọn của các từ viết tắt AUTOSAR & SDVX dùng trong bài"
->
-
-- **AAL (ARXML Abstraction Layer):** “Mục lục có nghĩa” của workspace. Thay vì nhét cả XML vào prompt, AAL trả lời các câu hỏi như “DID này nằm ở file nào, nối với port nào” và luôn đính kèm revision.
-- **BSWMD:** Tài liệu hợp đồng của module phần mềm nền (Basic Software), quy định container nào được phép có, kiểu và giới hạn tham số, cùng đích tham chiếu hợp lệ. Xem thêm [BSWMD: luồng từ định nghĩa đến validation](/du-an/bswmd/).
-- **ECUC:** Phần cấu hình các module nền như Dcm, Dem, NvM, Rte — bảng cài đặt tuân theo luật chơi mà BSWMD mô tả.
-- **ARXML:** Định dạng XML chuẩn của AUTOSAR chứa cây container, tham số và liên kết liên module; sửa một nút thường kéo theo nhiều nút khác.
-- **Transaction:** Một lượt thay đổi “tất cả hoặc không gì cả”; nếu một tầng kiểm tra thất bại, file trở về nguyên trạng.
-- **DID:** Mã định danh dữ liệu chẩn đoán, ví dụ mã đọc ngày sửa chữa xe.
-- **MCP:** Giao thức chuẩn hóa để agent gọi các tool có kiểm soát.
-- **LLM:** Mô hình ngôn ngữ lập kế hoạch và đề xuất lời gọi tool; không có quyền ghi file.
-- **Baseline:** Ảnh chụp project lúc upload, dùng làm gốc để so diff, kiểm tra vi sai và hoàn tác.
-- **Closure:** Toàn bộ nhóm phần tử buộc phải đi cùng một thay đổi để cấu hình không bị khuyết mảnh.
-- **Effect contract:** Cam kết khai báo trước về danh sách file, phần tử và vai trò được phép thay đổi.
-
-</MathFold>
-
-## 2. Một lượt thật trong app: theo dấu 26 bước thêm DID `0xF1A0`
-
-Năm ảnh chụp màn hình dưới đây ghi lại một lượt chạy thật từ bản triển khai nội bộ trên **project tổng hợp** lấy từ bộ fixture kiểm thử (5 file ARXML, UUID và tên DID là dữ liệu giả, không phải dữ liệu khách hàng).
-
-Kỹ sư gõ: *“Add DID 0xF1A0 named DID_REPAIR_DATE as an NvM-backed diagnostic DID, configured like DID_VEHICLE_ID. Preview the change first, then apply it.”*
-
-Agent khởi động bằng các tool đọc của AAL (`read_container`, `query_workspace`, `describe_diag_operation`), sau đó gọi `preflight_diag_change`. Gói kết quả `diag-preflight.v1` trả rõ `"read_only": true`, `"mutation_authorized": false` gắn chặt với `workspace_revision` — xem trước tuyệt đối không bao giờ lén ghi file.
+1. **Xem trước, chưa ghi.** Trong lượt minh họa, `preflight_diag_change` trả về trạng thái sẵn sàng gắn với phiên bản workspace. `read_only=true` nghĩa là bước này chưa đổi tệp. Nếu phiên bản đã đổi từ lúc xem trước, phải đối chiếu lại.
+2. **Làm rõ và duyệt.** Agent hỏi kỹ sư những chi tiết còn thiếu. Nó dùng MCP, giao thức nối agent với công cụ, để yêu cầu một hành động có phạm vi thay vì tự chép đè tệp.
+3. **Ghi và đối chiếu.** Công cụ trả kết quả commit; lần đọc lại kiểm tra biên nhận và trạng thái giao dịch. Nhìn phần khác biệt để xác nhận các tệp mong đợi như `App.arxml`, `Dcm.arxml` và `Rte.arxml` đã đổi ở đúng phạm vi. Tệp do công cụ khác sinh ra không nên được agent sửa thay cho quy trình tái sinh.
 
 <Figure
   src={ShotPreflight}
-  alt="Giao diện SDVX Modeler: danh sách tool call mcp__sdvx__*, lời gọi preflight_diag_change mở rộng với đầu vào add_did và đầu ra diag-preflight.v1."
-  label="HÌNH 01 · PREFLIGHT CHỈ ĐỌC TRẢ VỀ DIAG-PREFLIGHT.V1"
-  caption="Preflight xác nhận trạng thái READY, không có lý do chặn, read_only=true và khóa theo workspace_revision. Cột bên phải hiển thị cây file project cùng danh sách 'Changed in this chat'."
+  alt="Ảnh bước xem trước chỉ đọc với phiên bản workspace và kết quả READY."
+  label="Hình 1"
+  caption="Ảnh bước xem trước chỉ đọc với phiên bản workspace và kết quả READY."
 />
-
-Ngay trong lượt chạy này đã lộ ra hai cơ chế an toàn cực kỳ đắt giá. Đầu tiên, agent thử chạy `grep` trực tiếp lên file ARXML và lập tức bị chặn: *“ARXML content is unavailable through built-in file tools. Use mcp__sdvx__read_container…”*.
-
-Thứ hai, agent phát hiện điều mà chính câu prompt không hề biết: DID mẫu `DID_VEHICLE_ID` **không** được lưu bằng NvM, và project cũng chưa có block NvM nào. Thay vì tự bịa cấu trúc hoặc âm thầm bỏ qua, agent dừng lại hỏi kỹ sư chọn giữa “giữ cấu trúc như DID mẫu” và “thêm cả backend NvM”. Kỹ sư chọn phương án đầu.
 
 <Figure
   src={ShotTrajectory}
-  alt="Tab Trajectory của SDVX Modeler: dải thời gian lời gọi model và tool, chuỗi preflight, ask_user_question, commit_diag_change trả COMMITTED, inspect_diag_change_receipt trả VERIFIED, inspect_diag_transaction_status trả CLEAN."
-  label="HÌNH 02 · TRAJECTORY 26 BƯỚC TỪ PREFLIGHT ĐẾN VERIFIED & CLEAN"
-  caption="Sau câu trả lời của kỹ sư, commit_diag_change trả COMMITTED; agent chủ động gọi tiếp inspect_diag_change_receipt (VERIFIED), inspect_diag_transaction_status (CLEAN) và đọc lại topology để tự kiểm chứng."
+  alt="Ảnh dải sự kiện từ xem trước đến ghi, đối chiếu biên nhận và kiểm tra trạng thái."
+  label="Hình 2"
+  caption="Ảnh dải sự kiện từ xem trước đến ghi, đối chiếu biên nhận và kiểm tra trạng thái."
 />
-
-Toàn bộ lượt hoàn tất trong **26 bước**, mất khoảng **2 phút** thời gian LLM, tiêu thụ **719K token đầu vào** với **90% cache hit** (90% ngữ cảnh cũ được đọc lại từ bộ nhớ đệm siêu rẻ thay vì tính lại từ đầu). Transaction chỉ ghi đúng một lần: sửa **3 file** và tạo đủ **9 đối tượng ARXML** theo đúng closure (DID, dữ liệu, DidInfo, DataInfo, signal, ánh xạ Rte, runnable, provided port và event).
 
 <Figure
   src={ShotSummary}
-  alt="Câu trả lời cuối của agent liệt kê các đối tượng ARXML đã tạo và các file đã sửa; khung Changed in this chat bên phải hiện App.arxml, Dcm.arxml, Rte.arxml."
-  label="HÌNH 03 · TÓM TẮT CUỐI LƯỢT VÀ RÀO CHẮN FILE SINH TỰ ĐỘNG"
-  caption="Agent liệt kê tường minh 9 đối tượng đã tạo trên App.arxml, Dcm.arxml, Rte.arxml và nhắc kỹ sư chạy DaVinci regenerate phần SWC — hệ thống tuyệt đối không chạm vào file sinh tự động."
+  alt="Ảnh tóm tắt các đối tượng và tệp đã thay đổi."
+  label="Hình 3"
+  caption="Ảnh tóm tắt các đối tượng và tệp đã thay đổi."
 />
-
-Mỗi file thay đổi đều mở được ở chế độ diff so với baseline lúc upload. Kỹ sư có quyền hoàn tác cả file hoặc từng đoạn thay đổi (*hunk*); mỗi lệnh hoàn tác (*revert*) đều phải gửi kèm `expected_file_hash` (mã vân tay dự kiến của file hiện tại) nên nếu file vừa bị sửa bởi lượt khác, server trả lỗi xung đột `409` thay vì âm thầm ghi đè.
 
 <Figure
   src={ShotDiff}
-  alt="Hộp thoại xem file Config/ECUC/Dcm.arxml ở chế độ Diff, so baseline với hiện tại, có nút Revert file và Revert từng hunk; các dòng thêm hiển thị container DID_REPAIR_DATE."
-  label="HÌNH 04 · DIFF TỪNG BYTE TRÊN DCM.ARXML VÀ HOÀN TÁC THEO HUNK"
-  caption="Diff của Dcm.arxml chỉ chèn đúng một khối DID_REPAIR_DATE mới; mọi dòng lân cận giữ nguyên từng byte, kể cả khoảng trắng thụt lề và UUID của phần tử cũ."
+  alt="Ảnh so khác biệt của Dcm.arxml với bản gốc."
+  label="Hình 4"
+  caption="Ảnh so khác biệt của Dcm.arxml với bản gốc."
 />
-
-Ở cấp độ workspace, bảng **Project Manage** nối thẳng vào hệ thống đo đạc vận hành (**telemetry**) để gom thay đổi so với baseline, số lượng token (tách rõ phần cache), số tool call và lịch sử sửa theo từng lượt.
 
 <Figure
   src={ShotManage}
-  alt="Bảng Project Manage của workspace blog-demo: 1 project 5 file, 3 file thay đổi so với baseline, 723,6K token với 649,2K token cache, 25 tool call, biểu đồ token 14 ngày và vòng tròn tỉ lệ thay đổi."
-  label="HÌNH 05 · BẢNG PROJECT MANAGE THEO DÕI DIFF, TOKEN VÀ LỊCH SỬ"
-  caption="Workspace demo sau một lượt: 1 project 5 file, 3 file đổi so với baseline, 723,6K token (trong đó 649,2K token từ cache) và 25 lời gọi tool."
+  alt="Ảnh bảng quản lý dự án, thay đổi tệp và token đã dùng."
+  label="Hình 5"
+  caption="Ảnh bảng quản lý dự án, thay đổi tệp và token đã dùng."
 />
 
-### Giao thức end-to-end: từ câu hỏi đến bằng chứng máy đọc được
+## Các lớp kiểm tra trả lời câu hỏi gì?
 
-Một lượt SDVX không phải chuỗi script đọc-rồi-ghi nối tiếp, mà là một giao thức có trạng thái nơi mỗi bước đều mang theo revision và bằng chứng của bước trước:
-
-```text
-request (ý định tự nhiên)
-  |
-  v
-scope MCP {account, workspace, project, revision}
-  |
-  v
-AAL read: project_facts -> read_container -> query_workspace
-  |
-  v
-analyze_diag_requirements + analog/closure discovery
-  |\
-  | `-- NEEDS_INPUT -> ask_user_question -> cập nhật effect contract
-  v
-preflight_diag_change (overlay, read_only=true)
-  |
-  v
-ChangeSet DAG -> semantic diff -> 13 validation stages
-  |                         |
-  | FAIL/DEGRADED/SKIPPED    | PASS (hoặc SKIPPED theo policy)
-  v                         v
-typed refusal + repair   journal + atomic rename
-                              |
-                              v
-                    receipt (COMMITTED, hashes, stages)
-                              |
-                 inspect receipt + transaction status
-                              |
-                              v
-                       agent trả summary
-```
-
-<MathFold
-  title="Mở đặc tả kỹ thuật: Receipt, Idempotency Key và chống ghi đè 409"
-  hint="Xem cấu trúc gói receipt máy đọc được và cách transaction xử lý retry / xung đột"
->
-
-- **Phân tách Preflight và Commit:** `preflight_diag_change` chỉ dựng overlay bộ nhớ, không cấp quyền ghi và không tạo receipt `COMMITTED`; nó trả về plan, `workspace_revision`, danh sách file dự kiến đổi, closure bắt buộc và effect contract. Chỉ `commit_diag_change` mới lấy lease revision, kiểm tra lại quyền ghi, chạy đồ thị thứ tự thao tác (DAG) và ghi journal. Nếu bất kỳ stage nào lỗi, checkpoint dừng ngay và không một file nào thay đổi.
-- **Cấu trúc Receipt tối thiểu:** Gồm `transaction_id`, `workspace_revision_before/after`, `changeset_hash`, `changed_files[]` (đường dẫn, vai trò, hash trước/sau, byte delta), `created_nodes[]`, `closure_roles`, `stages[]` (outcome, code, duration), `journal_entry`, và `toolchain_status`.
-- **Ba xác minh độc lập:** UI đọc lại receipt để kiểm tra hash (`VERIFIED`), truy vấn transaction để kiểm tra journal đã đóng (`CLEAN`), và đọc AAL kiểm tra topology sau commit — ba bước này độc lập và không suy ra nhau.
-- **Idempotency (tính lũy đẳng — gọi lại nhiều lần không nhân đôi tác dụng) & Revert:** Khi mạng chập chờn buộc phải gửi lại (*retry*), cặp `(transaction_id, changeset_hash)` đóng vai trò khóa lũy đẳng (*idempotency key*): cùng ChangeSet trên cùng revision trả `NO_OP` (không làm lại) nếu hash file đã khớp; khác revision trả lỗi xung đột buộc agent đọc lại AAL. Với lệnh revert, server đòi `expected_file_hash`; lệch hash lập tức trả `409`.
-
-</MathFold>
-
-<Callout type="note">
-
-Lab tương tác phía trên mô phỏng chính hợp đồng này: từng đề xuất chạy qua các stage theo thứ tự trong `tools/du-an/sdvx-modeler/model.ts`. Nó không giả vờ chạy parser ARXML thật; mục tiêu là làm rõ điểm dừng, mã từ chối và phần còn lại của pipeline ở trạng thái `NOT_RUN`.
-
-</Callout>
-
-## 3. Kiến trúc 6 lớp & Cú sốc "Reality Binding"
-
-Trước khi viết dòng code đầu tiên cho hệ thống, nhóm kỹ sư tiến hành đo đạc một project MICROSAR thật (*reality binding* — "kéo lý thuyết về mặt đất", tài liệu 20). Bức tranh thực tế bẩn hơn mọi sách giáo khoa AUTOSAR — và chính 7 phát hiện này định hình toàn bộ kiến trúc triển khai bên dưới.
+- **Đọc được gì?** Lớp AAL đưa cấu trúc AUTOSAR vào một giao diện đọc có phiên bản và giới hạn lượng dữ liệu. Agent lấy đúng phần cần thiết thay vì nhận cả kho tệp.
+- **Giá trị có đúng luật không?** BSWMD cung cấp quy tắc của mô-đun. Quy tắc rút ra từ bản gốc của dự án là một loại bằng chứng khác; kết quả nên phân biệt lỗi đã có với lỗi do lần sửa mới tạo ra.
+- **Được phép đổi gì?** Giao dịch kiểm tra những chỉnh sửa dự kiến và các phần liên quan. Các tầng kiểm tra của dự án bao gồm cú pháp, đích tham chiếu và phạm vi tệp. Không có đủ bằng chứng thì không coi kết quả là đạt.
+- **Có thể khôi phục và kiểm lại không?** Nhật ký thay đổi giúp theo dõi giao dịch và đối chiếu kết quả. Cơ chế kiểm tra quyền và cô lập workspace nhằm giảm tác động lan sang dự án khác; không phải bảo đảm tuyệt đối cho mọi cấu hình triển khai.
 
 <SdvxArchitecture />
 
 <SdvxLayers />
 
-| Đo được trên project MICROSAR tham chiếu | Hệ quả thiết kế bắt buộc |
-| --- | --- |
-| 107 file `.arxml`, 14 MB, ~10.500 AR path, **37.622 tham chiếu** | Không thể để model đọc file thô; bắt buộc có lớp chỉ mục ngữ nghĩa |
-| **788 AR path được định nghĩa hai lần** | Bộ giải tham chiếu phải trả `AMBIGUOUS_MULTIPLE_TARGETS`, tuyệt đối không chọn bừa |
-| 8 vai trò file khác nhau; 10/21 tên file mà wiki cũ khẳng định **không tồn tại** | Nhận diện vai trò file theo **nội dung**, không tin vào tên file |
-| 3 gốc định nghĩa (`/MICROSAR` 22.422 ref, `/bplus` 777, `/AUTOSAR/EcucDefs` 34), **không cái nào đi kèm project** | Hệ thống phải báo rõ đang kiểm tra bằng định nghĩa thật hay chỉ bằng quan sát |
-| **6 dialect serializer** (83 / 19 / 2 / 1 / 1 / 1 file) | Cấm chuẩn hóa lại XML khi ghi; phải phẫu thuật theo **byte offset** |
-| Baseline đã có sẵn **253 tham chiếu treo, 294 UUID trùng**, 9 lỗi miền | Kiểm tra phải là **vi sai**: chỉ chặn lỗi mới phát sinh hoặc tệ hơn đo được |
-| Closure của một DID: 6 nút trong 1 file theo `REF`, nhưng thực tế đụng **7 file** | Closure không suy được từ `REF` đơn thuần; cần mã hóa quy ước nhà cung cấp |
+## Thử một trường hợp bị chặn
 
-Chính dòng cuối cùng là mồ chôn của mọi agent "đọc XML rồi sửa": phần lớn mắt xích trong closure của một DID là quy ước đặt tên và cấu trúc của nhà cung cấp chứ không phải thẻ tham chiếu tường minh. Một agent chỉ đi theo `REF` sẽ không bao giờ biết mình vừa bỏ sót 6 file còn lại.
+Trong chương **13 tầng kiểm tra**, chọn **Tham chiếu sai loại đích**. Tệp có thể qua kiểm tra cấu trúc XML, nhưng đối tượng mà tham chiếu trỏ đến không đúng loại. So sánh tên tầng báo lỗi và nội dung lý do. Lượt mô phỏng không phải xác nhận rằng một ECU thật đã được cập nhật.
 
-### Lớp AAL: Đọc ngữ nghĩa có revision và ngân sách cứng
+Ở ảnh Project Manage, token từ bộ nhớ đệm và tổng token là hai số liên quan, không phải hai khoản để cộng thêm lần nữa. Những ảnh chụp và số đếm là minh họa một workspace, không phải chuẩn tốc độ hay độ an toàn cho mọi dự án.
 
-Mọi tool đọc của agent đều đi qua **AAL** (*ARXML Abstraction Layer*): một mô hình ngữ nghĩa thường trú gắn với **revision SHA-256** (dấu vân tay mật mã tính từ đường dẫn và nội dung mọi file ARXML — đổi dù chỉ 1 dấu cách là mã băm đổi khác hoàn toàn). Nhờ `workspace_revision` nằm trong mọi phản hồi, transaction luôn biết chính xác kế hoạch được lập trên trạng thái nào.
+**Tự kiểm tra:** Nếu xem trước thành công nhưng kỹ sư vừa sửa cùng tệp, hãy chạy lại bước kiểm tra theo phiên bản mới thay vì dùng lại kết quả cũ.
 
-- **Phân loại vai trò file theo nội dung (`discovery.py`):** Quét theo thứ tự ưu tiên từ lỗi parse → bản sao lưu → output sinh tự động (`DaVinci_Project`) → export song song (`InitialEcuC`) → internal behavior của BSW (`*_ib_bswmd`) → SWC sinh tự động → ECUC đang dùng → định nghĩa ECUC → mô tả BSW → import hệ thống → workspace developer. Có tất cả **14 vai trò**, kèm lý do, độ tin cậy (`1,0` hoặc `0,95`) và quyền ghi (`WRITABLE`, `POLICY_GATED` hoặc `READ_ONLY`). Nếu phát hiện một bản sao workspace lồng bên trong trùng từ 80% đường dẫn trở lên, hệ thống từ chối ghi với mã `MIRRORED_WORKSPACE_AMBIGUOUS`.
-- **Ngân sách ký tự chặt:** Vì telemetry cho thấy **94,6% token là prompt**, mọi tool đọc đều bị đóng trần: `project_facts` gói gọn bản đồ module→file, profile DIAG, đơn vị kích thước, mức session/security và biểu đồ tần suất vai trò trong **≤ 3.000 ký tự**; `read_container` giới hạn **8.000 ký tự**; `pattern_inventory` gom biểu thức chính quy (*regex*) thành bảng tần suất kèm tối đa 3 ví dụ `file:line` mỗi giá trị và **cấm chạy trên file `.arxml` thô**. Kết quả quá lớn được lưu thành tham chiếu đọc từng phần thay vì đổ tràn ngữ cảnh.
-- **Tính coverage tất định:** `analyze_diag_requirements` nhận danh sách DID, DTC, service, routine rồi phân loại `COVERED` / `DEVIATION` / `MISSING` / `AMBIGUOUS` cùng khả năng thực hiện (`IMPLEMENTABLE` / `NEEDS_INPUT` / `NOT_SUPPORTED`), leaf còn thiếu theo BSWMD và transaction đề xuất. Phần trăm hoàn thành (*coverage*) được **tính bằng code**, không để LLM ước lượng; thuộc tính chưa kiểm chứng được thì không gán là sai lệch.
-
-### Lớp BSWMD: Hợp đồng nhà cung cấp, không phải trí nhớ model
-
-Mỗi module BSW đi kèm **BSWMD** quy định container, tham số, kiểu, MIN/MAX, literal, multiplicity và đích tham chiếu — và mỗi nhà cung cấp lại tinh chỉnh khác nhau. (Chi tiết sâu về luồng parser và validator nằm ở bài [BSWMD: luồng từ định nghĩa đến validation](/du-an/bswmd/).)
-
-- **Parser đa kiểu (`conformance/definitions.py`):** Đọc mọi file chứa `ECUC-MODULE-DEF`, dựng cây cho **9 loại tham số** (integer, float, boolean, enumeration, string, multiline, linker-symbol, function-name, add-info) và **6 loại tham chiếu** (reference, choice, symbolic-name, foreign, instance, URI). Mỗi nút lá (*leaf*) lưu multiplicity, MIN/MAX/DEFAULT, literal, độ dài, regex, `DESTINATION-REF`, `REQUIRES-INDEX` và config class theo variant. Facet phụ thuộc variant chỉ áp dụng khi `SW-SYSCOND` là hằng đúng; facet mâu thuẫn được giữ lại thành conflict thay vì đoán.
-- **Tinh chỉnh vendor & giữ nguyên xung đột:** `REFINED-MODULE-DEF-REF` nối module MICROSAR với chuẩn AUTOSAR. Một đích `/AUTOSAR/EcucDefs/...` chỉ hợp lệ khi refinement và đường dẫn tương đối khớp nhau. Nếu hai file cùng định nghĩa một module, hệ thống giữ nguyên cả hai thành xung đột — đúng như chú thích trong mã nguồn: *"chọn lặng lẽ giữa các file nhà cung cấp mâu thuẫn chính là loại lỗi mà package này tồn tại để phơi bày"*.
-- **Khai thác cả văn bản mô tả (`DESC`):** `prose_relations.py` bóc các câu như *"shall be a multiple of X"* thành quan hệ `multiple_of` / `max` / `equal`; `ownership.py` khóa các leaf ghi *"calculated by the tool"* để agent không tự gán; còn *"value shall be unique"* trở thành bằng chứng leaf là định danh.
-
-Hệ thống luôn gắn nhãn **3 mức thẩm quyền** cho mọi định nghĩa. Khi thiếu BSWMD, `validate_value` trả *"chưa kiểm tra"*, tầng `ECUC_CONSTRAINT` báo `DEGRADED` (tuyệt đối không báo `PASS`), còn tool `ecuc_guidance` nhắc thẳng model không được tự giả định ràng buộc nhà cung cấp.
-
-| Mức thẩm quyền | Ý nghĩa |
-| --- | --- |
-| `SUPPLIED_ECUC_DEFINITIONS` | BSWMD chính thức do người dùng cung cấp |
-| `WORKSPACE_ECUC_DEFINITIONS` | Định nghĩa tìm thấy ngay trong workspace |
-| `OBSERVED_CONGRUENCE` | Thiếu định nghĩa; chỉ suy từ các phần tử anh em quan sát được (`DEGRADED`) |
-
-Hãy xem cách một ràng buộc BSWMD nắn hành vi agent trên `DcmDspSecurityLevel` (`ECUC-INTEGER-PARAM-DEF`, MIN 1, MAX 63, multiplicity trên 1) khi agent gọi `configure_ecuc_container(action="add", value=0x41)`:
-
-1. Tham số đã tồn tại với multiplicity tối đa 1 → bị chặn với `ECUC_EDIT_LEAF_ALREADY_PRESENT` kèm gợi ý `corrected_call` chuyển sang `set` (không tự áp dụng; agent phải chủ động gọi lại).
-2. Agent gọi `set` với `0x41` ($= 4 \times 16 + 1 = 65$) → `validate_value` trả *"65 is above MAX 63"* → `INVALID_VALUE`.
-3. Đích tham chiếu sai loại → `REFERENCE_DESTINATION_MISMATCH`; hai file vendor mâu thuẫn → `ECUC_EDIT_DEFINITION_AMBIGUOUS`; module ngoài tập cho phép (`Dcm, Dem, FiM, Det, NvM, Fee, MemIf, Rte`) → `ECUC_EDIT_MODULE_NOT_ENABLED`.
-
-Mọi lời từ chối đều là **mã có kiểu kèm gợi ý sửa có cấu trúc**, không phải một đoạn văn tiếng Anh mơ hồ để model tự diễn giải.
-
-### Lớp Invariant & Rule Engine: Học luật riêng từ chính baseline bẩn
-
-Nhiều quy luật sống còn không hề nằm trong BSWMD: NvM block id phải tăng đều, mỗi DID có đúng một ánh xạ Rte, hay các chu kỳ cùng đơn vị không vượt trần. `invariants.py` tự động khai thác **8 họ invariant** (quy luật bất biến xuyên dự án): `UNIQUE`, `PROGRESSION`, `GROUPED_PROGRESSION`, `REFERENCE_COVERAGE`, `LEAF_IMPLICATION`, `SIBLING_CONGRUENCE`, `CYCLE_BOUND` và `LINKED_VALUES`.
-
-Hai nguyên tắc thép giúp lớp này không sinh báo động giả:
-1. **Chỉ học từ baseline:** Không bao giờ học từ trạng thái sau thay đổi, nên *một transaction không thể tự hợp thức hóa lỗi của chính nó*.
-2. **Chỉ chặn khi đủ bằng chứng:** Cần ít nhất 3 mẫu ủng hộ (5 với `PROGRESSION`), **0 phản ví dụ**, và kiểu dữ liệu khớp định nghĩa (ví dụ `INTEGER` hay `FLOAT` cùng đơn vị). Thiếu một điều kiện thì chỉ cảnh báo.
-
-Kết quả được đối chiếu **vi sai** với baseline: lỗi có sẵn từ trước (như 253 tham chiếu treo) không làm nghẽn việc sửa phần khác, nhưng bất kỳ vi phạm mới phát sinh hoặc *tệ hơn đo được* nào đều bị chặn đứng. Song song đó, một **rule engine DCM/DEM** dài khoảng 11.000 dòng chạy **91 luật** (74 mức ERROR), lọc trước theo `first_release` / `last_release` của phiên bản AUTOSAR thực tế (vì 14 luật ERROR tham chiếu tới tham số không tồn tại ở bản của project tham chiếu), và suy ra quy ước đặt tên trực tiếp từ các DID hiện có.
-
-## 4. Transaction nguyên tử và 13 tầng kiểm tra
-
-Thay vì phơi bày tool sửa chuỗi XML tùy ý, Codeguard cung cấp khoảng **34 loại yêu cầu DIAG có kiểu**: thêm/xóa/đổi tên DID, thêm DTC và họ sự kiện DEM, service/sub-service, routine, security/session row, cặp lưu trữ NvM/Fee, ánh xạ Rte, FiM…
-
-- **Clone từ analog & liên kết yếu:** Mọi tool thêm mới đều nhân bản closure của một phần tử anh em đã xác nhận (**analog** — "bản mẫu gần giống nhất"), chỉ thay token tên chức năng và nối tiếp định danh nếu dãy đang đều (ngược lại trả “không biết” thay vì bịa). Khi xóa, phần tử chỉ nối bằng quy ước tên như `DID_FFD_<event>` của DaVinci được tách thành `weak_candidates` để kỹ sư tự quyết từng mục.
-- **Effect contract & ChangeSet DAG:** Mỗi transaction khai báo trước hiệu ứng `expected` / `optional` / `forbidden`, danh sách file được chạm và vai trò closure bắt buộc. Nhiều thao tác ghép thành một **DAG** (đồ thị có hướng không chu trình — đảm bảo bước nào phải làm trước bước nào), sắp xếp thứ tự (*topo sort*) bằng **thuật toán Kahn** (ổn định theo thứ tự đầu vào), kiểm tra sau từng nút và chỉ ghi **một lần** ở cuối. Chu trình hay phụ thuộc lạ bị chặn ngay từ cửa.
-- **Overlay, Journal và Byte-offset Serializer:** `WorkspaceTransaction` dựng toàn bộ thay đổi trên overlay bộ nhớ. Lúc commit, nó lấy lease revision, ghi journal (nếu còn journal cũ chưa đóng thì bắt buộc phục hồi trước) rồi thay file bằng `rename`.
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
-
-Hai kỹ thuật nghe tên rất "ngầu" của Codeguard thực ra cực kỳ đời thường:
-
-1. **Phẫu thuật từ cuối trang ngược lên đầu trang (Byte-offset từ phải sang trái):** Giả sử em có một cuốn vở ghi chú viết tay sạch đẹp, nay chỉ muốn thêm 1 dòng vào trang 10. Nếu ai đó gõ lại cả cuốn vở 100 trang bằng máy tính, cỡ chữ và dấu xuống dòng đổi hết — cô giáo soi bài sẽ thấy cả 100 trang đỏ rực! Thay vào đó, SDVX giữ nguyên 99 trang kia, chỉ cắt dán chính xác từng vị trí chữ cái — và **dán phần ở cuối trang trước, phần ở đầu trang sau** để các vị trí đánh số ở phía trên không bao giờ bị xô lệch!
-2. **Kiểm tra vi sai trên căn nhà đã có sẵn vết tróc sơn:** Căn nhà khách hàng vốn đã có sẵn 253 vết tróc sơn từ năm ngoái; hôm nay thợ điện chỉ tới lắp thêm 1 cái bóng đèn. Em không thể bắt thợ điện sơn lại cả căn nhà mới cho lắp đèn — nhưng cũng không được lấy cớ nhà cũ để thợ điện đục hỏng thêm tường! Cách công bằng nhất là **chụp ảnh Trước và Sau**: 253 vết cũ giữ nguyên không phạt, nhưng hễ xuất hiện dù chỉ **1 vết nứt mới** thì dừng ngay lập tức!
-
-</Callout>
-
-<Callout type="analogy" title="Hình dung đời thường: Phục chế bản thảo cổ thay vì đánh máy lại cả cuốn sách">
-
-Nếu bạn sửa một đoạn trong file ARXML bằng thư viện XML chuẩn rồi xuất lại (re-serialize), nó sẽ tự ý đổi thứ tự thuộc tính, đổi dấu xuống dòng `CRLF → LF` (chuẩn xuống dòng của Windows khác với Linux/macOS), mất comment đầu file — biến một sửa đổi 6 dòng thành diff 3.642 dòng khiến kỹ sư review phát điên. SDVX dùng **byte-offset edit script** áp từ phải sang trái (giữ nguyên dấu nhận diện mã hóa đầu file **BOM**), kết hợp `dialect.py` chụp lại đủ 6 dấu vân tay của file gốc (BOM, khai báo, comment đầu, EOL, indent, thứ tự thuộc tính gốc, chữ hoa/thường UUID) và `churn.py` chặn ngay lập tức nếu lệch dù chỉ một đặc trưng dialect!
-
-</Callout>
-
-<ToyExample
-  title="Bấm tay 2 phép toán xương sống của Codeguard: Byte-offset & Kiểm tra vi sai"
-  subtitle="Kiểm chứng tận mắt vì sao đổi thứ tự dán từ trái sang phải làm vỡ nát file, và tập lỗi mới tính bằng phép hiệu tập hợp ra sao"
->
-
-**Phần A — Tại sao phải áp lệnh sửa byte-offset từ PHẢI SANG TRÁI?**
-
-Xét chuỗi gốc siêu ngắn dài **8 ký tự** (đánh số vị trí từ `0` đến `7`):
-
-`0:A  1:=  2:1  3:;  4:   5:B  6:=  7:2`  (tức chuỗi `A=1; B=2`).
-
-Ta cần áp **2 lệnh sửa** đã tính tọa độ trên chuỗi gốc:
-- **Lệnh 1:** thay đoạn `[2, 3)` (`"1"`) thành `"100"` (dài thêm $+2$ ký tự).
-- **Lệnh 2:** thay đoạn `[7, 8)` (`"2"`) thành `"9"`.
-
-1. **Nếu áp sai từ TRÁI SANG PHẢI (Lệnh 1 trước, Lệnh 2 sau):**
-   - Bước 1: thay `[2, 3)` thành `"100"` → chuỗi nở thành `A=100; B=2` (vị trí `7` giờ là chữ **`B`**, không còn là `"2"` nữa!).
-   - Bước 2: áp Lệnh 2 vào `[7, 8)` → chép đè số `9` lên chữ `B` → chuỗi **vỡ nát thành `A=100; 9=2`**!
-2. **Khi áp chuẩn từ PHẢI SANG TRÁI (Lệnh 2 trước, Lệnh 1 sau):**
-   - Bước 1: thay `[7, 8)` (`"2"`) thành `"9"` → chuỗi thành `A=1; B=9`. Toàn bộ vị trí từ `0` tới `6` đứng yên không xê dịch một byte!
-   - Bước 2: thay `[2, 3)` (`"1"`) thành `"100"` → chuỗi thành **`A=100; B=9`** — chính xác tuyệt đối, mọi ký tự nền khác nguyên vẹn!
-
-**Phần B — Phép toán Kiểm tra Vi sai (Differential Validation) trên baseline bẩn:**
-
-Gọi $E_{\text{trước}}$ là tập lỗi có sẵn trên baseline và $E_{\text{sau}}$ là tập lỗi sau khi áp đề xuất trên overlay. Tập lỗi **mới phát sinh** là phép hiệu tập hợp:
-
-$$
-E_{\text{mới}} = E_{\text{sau}} \setminus E_{\text{trước}}.
-$$
-
-- **Đọc ký hiệu:** dấu $\setminus$ là "bỏ đi mọi phần tử vốn đã có sẵn trong $E_{\text{trước}}$"; ký hiệu $\emptyset$ là "tập rỗng (không có lỗi mới nào)".
-- Giả sử baseline có 2 lỗi cũ $E_{\text{trước}} = \{\text{RefTreo\_1},\ \text{UUIDTrùng\_1}\}$:
-  - **Đề xuất sạch:** $E_{\text{sau}} = \{\text{RefTreo\_1},\ \text{UUIDTrùng\_1}\} \implies E_{\text{mới}} = \emptyset \implies$ Tầng 8 cho **`PASS`**!
-  - **Đề xuất ẩu (làm gãy 1 tham chiếu mới):** $E_{\text{sau}} = \{\text{RefTreo\_1},\ \text{UUIDTrùng\_1},\ \text{RefTreo\_DID\_Mới}\} \implies E_{\text{mới}} = \{\text{RefTreo\_DID\_Mới}\} \neq \emptyset \implies$ Tầng 8 lập tức chặn **`FAIL`**!
-
-</ToyExample>
-
-Trước khi journal được ghi xuống đĩa, mọi ứng viên phải đi trọn **13 tầng kiểm tra** theo đúng thứ tự:
-
-1. Workspace hợp lệ → 2. Round-trip nguyên vẹn → 3. XSD → 4. Tham chiếu → 5. Ràng buộc ECUC (BSWMD) → 6. Conformance → 7. Invariant miền → 8. So sánh vi sai với baseline → 9. Định danh trùng → 10. Diff hiệu ứng (effect contract) → 11. Kế toán closure → 12. Churn văn bản & dialect → 13. Toolchain ngoài.
-
-Chỉ những lỗi được phân loại *mới phát sinh* hoặc *đổi ngoài phạm vi* mới làm một tầng thất bại.
-
-<Callout type="try">
-
-Trong lab phía trên, chọn lần lượt các đề xuất ở bước **13 tầng kiểm tra**. Mỗi đề xuất bị một tầng khác chặn, kèm mã từ chối thật trong mã nguồn. “Tham chiếu sai loại đích” đáng chú ý nhất: file vẫn là XML hợp lệ và qua XSD, nhưng dừng ở tầng tham chiếu vì đích không đúng meta-class.
-
-</Callout>
-
-## 5. Cô lập đa dự án bằng Kernel & Telemetry giải mã hóa đơn token
-
-Một máy chủ SDVX Modeler phục vụ nhiều khách hàng và nhiều miền công việc khác nhau (AUTOSAR Classic, review C++, kỹ thuật chung). Hệ thống chia làm ba tầng lồng nhau: **Account** (một người dùng, một tiến trình agent, một mã người dùng hệ điều hành **UID**, một thư mục gốc) → **Workspace** (chứa các project ARXML cùng baseline lúc upload) → **Project** (hồ sơ gồm skill, wiki, prompt, plugin và toolset được cấp).
-
-### Quyền hạn tính lại từng request, cô lập bằng Landlock & seccomp
-
-- **Một bảng quyền duy nhất (`project_grants`):** Gom skill, plugin và toolset (`files` 11 tool, `skills` 3, `arxml` 58, `diagrams` 2; hai bộ đầu luôn bật) vào một bảng để tránh lệch logic. Một project review C++ chỉ thấy đúng 14 tool bắt buộc. Quyền hiệu lực là hợp của mọi project mà người dùng tham gia và được tính lại **ở mỗi request MCP** — thu hồi tool có hiệu lực tức thì.
-- **Prompt template YAML + Snapshot:** Các mẫu hướng dẫn (`autosar-classic`, `cpp-review`, `general-engineering`, `harness-engineering`) render bằng Jinja với biến cố định, giới hạn 8.000 ký tự, bám theo **mã project** (tránh nhầm hai project trùng tên hiển thị) và lưu bản chụp cố định (*snapshot*) đã render để sửa YAML sau này không âm thầm đổi hành vi project đang chạy.
-- **Lồng giam nhân Linux (`account-confine.c`, 117 dòng):** Mỗi account chạy dưới **UID** riêng (`20000 + cổng`). Trình bọc đòi hỏi **Landlock ABI ≥ 4** (cơ chế tạo "phòng kính" khóa chặt quyền truy cập thư mục và mạng của nhân Linux không cần quyền quản trị) hoặc dừng ngay, hạ quyền, bật `NO_NEW_PRIVS`, đóng mọi file descriptor kế thừa, cài **seccomp** (bộ lọc khóa các lệnh gọi hệ thống nguy hiểm) chặn socket Unix, rồi khóa chặt cả hệ thống file lẫn TCP bằng Landlock: chỉ đọc runtime/tài liệu riêng/workspace của mình; chỉ ghi home/tmp riêng/`/dev/null`; chỉ bind/connect cổng của mình và cổng LLM. Mọi thứ khác — kể cả `/proc` và home người khác — bị nhân hệ điều hành trả lỗi từ chối `EACCES` (được xác minh bằng 8 test ở mức kernel).
-- **MCP Scope theo từng tool call & Thu hồi chặt:** Mỗi lời gọi tool chụp cứng `{ session id, cwd }` từ `ToolExecution.agent` vào phạm vi bất đồng bộ (*async scope*) riêng; server `mcp_scope` xác minh chữ ký **HMAC** (mã xác thực chống giả mạo), kiểm tra đường dẫn workspace hợp lệ (thiếu trả `409` theo nguyên tắc **fail-closed** — thà khóa cứng từ chối còn hơn cho đi qua khi nghi ngờ), và từ chối tool trái phép theo tên thay vì chỉ giấu khỏi danh sách. Khi admin gỡ quyền, hệ thống buộc tiến trình account **dừng hẳn và xác nhận** trước khi commit DB (không xác nhận được thì hủy với `503`) rồi chuyển home sang kho lưu trữ để không phát lại context cũ. Ngược lại, cấp thêm quyền chờ account rảnh (kiểm tra 30 giây/lần, tối đa 30 phút), và cấp cổng trống thấp nhất thay vì `3080 + chỉ số` để không đẩy lệch cổng người khác.
-
-### Telemetry: Đo để biết tiền và thời gian đang chảy đi đâu
-
-Plugin `sdvx-tracking` gửi sự kiện phiên về Codeguard theo lô (**2 giây hoặc 200 sự kiện**), retry tối đa 5 lần với thời gian chờ tăng dần (*backoff*) và không bao giờ chặn agent. Server lưu nguyên văn (idempotent theo `session_id, seq`) rồi chiếu ra 8 bảng (tin nhắn, bước, tool call, lượt, file, skill…); lỗi ở một projector chỉ đánh dấu sự kiện đó để chiếu lại sau.
-
-Ba chi tiết cho thấy telemetry được xây để ra quyết định chứ không chỉ để trang trí dashboard:
-
-- **Không đếm cache hai lần:** Token cache bị trừ khỏi tổng prompt trước khi tính chi phí; model chưa có bảng giá được tách riêng thay vì coi bằng 0.
-- **Khử thiên lệch feedback bằng trọng số nghịch xác suất (IPW — *Inverse Propensity Weighting*):** Hệ thống hỏi đánh giá thường xuyên hơn khi diff lớn, nên tỉ lệ “tốt” được tính với trọng số $w_i = 1/p_i$ (nghịch đảo xác suất bị hỏi) để khử thiên lệch lấy mẫu:
-
-$$
-\hat{r}_{\text{IPW}} = \frac{\sum_{i} w_i \cdot y_i}{\sum_{i} w_i},
-\qquad
-w_i = \frac{1}{p_i}.
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- $y_i \in \{0, 1\}$: Phiếu đánh giá thứ $i$ của kỹ sư ($1$ là "tốt", $0$ là "chưa tốt").
-- $p_i$: Xác suất lượt đó được hệ thống chọn để hiện bảng hỏi đánh giá (ví dụ diff nhỏ chỉ hỏi $25\%$ nên $p_i = 0{,}25$, diff lớn hỏi $100\%$ nên $p_i = 1{,}0$).
-- $w_i = 1/p_i$: Trọng số "bù công bằng" — phiếu nào thuộc nhóm ít bị hỏi hơn (như $p_i = 0{,}25$) sẽ đại diện cho $1/0{,}25 = 4$ lượt thật!
-- $\sum_i$: Cộng dồn trên toàn bộ các phiếu phản hồi thu được.
-
-- **Dashboard theo project:** Theo dõi số file, số byte thêm/sửa/xóa so với baseline, token, file bị sửa nhiều nhất và lịch sử từng lượt.
-
-<ToyExample
-  title="Bấm tay 2 phép tính Telemetry: Trừ Cache để không trả tiền 2 lần & Khử thiên lệch IPW"
-  subtitle="Kiểm chứng từng con số trên 100 token và 100 lượt đánh giá để thấy công thức 1/p cứu bảng số liệu chính xác tới 100%"
->
-
-**Phần A — Vì sao quên trừ token cache làm đội hóa đơn hơn 5,7 lần?**
-
-Giả sử một lượt có tổng **100 prompt token**, trong đó **90 token đọc từ cache** (giá rẻ 1 đồng/token) và chỉ **10 token mới** (giá gốc 10 đồng/token):
-
-- **Đếm sai (cộng trùng cache):** $100 \times 10 + 90 \times 1 = 1\,000 + 90 = \mathbf{1\,090\text{ đồng}}$ (tính tiền 90 token cache tới hai lần!).
-- **Đếm chuẩn trong SDVX (trừ cache khỏi prompt trước):** Prompt mới $= 100 - 90 = 10$ token $\implies$ Chi phí $= 10 \times 10 + 90 \times 1 = 100 + 90 = \mathbf{190\text{ đồng}}$! *(Đếm trùng làm đội chi phí lên $1\,090 / 190 \approx \mathbf{5{,}7}$ lần!)*
-
-**Phần B — Bấm thử công thức IPW ($\hat{r}_{\text{IPW}}$) trên 100 lượt chạy thật:**
-
-Giả sử tuần qua có **100 lượt chạy** chia làm hai nhóm:
-
-- **Nhóm 1 (80 lượt diff nhỏ):** tỷ lệ hài lòng thật là $75\%$ (**60 tốt**, 20 xấu). Vì diff nhỏ, hệ thống chỉ hỏi $25\%$ số lượt ($p_1 = 0{,}25$) $\implies$ thu được **20 phiếu** (gồm **15 phiếu tốt**, 5 phiếu xấu).
-- **Nhóm 2 (20 lượt diff lớn):** tỷ lệ hài lòng thật là $50\%$ (**10 tốt**, 10 xấu). Vì diff lớn, hệ thống hỏi đủ $100\%$ ($p_2 = 1{,}0$) $\implies$ thu được **20 phiếu** (gồm **10 phiếu tốt**, 10 phiếu xấu).
-
-Tỷ lệ hài lòng **thật** của cả 100 lượt là: $\frac{60 + 10}{100} = \mathbf{70\%}$.
-
-1. **Nếu lấy trung bình cộng ngây thơ trên 40 phiếu thu được:** $\frac{15 + 10}{20 + 20} = \frac{25}{40} = \mathbf{62{,}5\%}$ — bị méo giảm tới **7,5 điểm phần trăm** vì nhóm diff lớn bị hỏi dày gấp 4 lần!
-2. **Dùng công thức IPW ($w_1 = \frac{1}{0{,}25} = 4$, $w_2 = \frac{1}{1{,}0} = 1$):**
-
-$$
-\hat{r}_{\text{IPW}} = \frac{15 \times 4 + 10 \times 1}{20 \times 4 + 20 \times 1} = \frac{60 + 10}{80 + 20} = \frac{70}{100} = \mathbf{70\%}!
-$$
-
-Con số phục hồi **trúng phóc 70%** của thực tế — không còn bị đánh lừa bởi cách đặt bảng hỏi dày hơn ở các ca khó!
-
-</ToyExample>
-
-Snapshot telemetry của engine cũ (**22/6 – 16/7/2026**, 111 cuộc chat, 237 lượt, 2.049 lời gọi LLM; trong đó `p50` là mức trung vị 50% lượt nhanh hơn con số đó, `p90`/`p95` là ngưỡng chậm nhất của 10%/5% lượt) giải thích lý do của hàng loạt ràng buộc thiết kế ở trên:
-
-| Chỉ số đo thật (engine cũ) | Giá trị |
-| --- | --- |
-| Thời gian một lượt | p50 **55 s**, p90 709 s, p95 **1.582 s**, max 3.232 s |
-| Tổng token | 67,07 M prompt + 3,84 M completion (**94,6% là prompt**) |
-| Token mỗi lượt | trung vị 35.368; p95 **1,64 triệu** |
-| Phân bổ thời gian | LLM **87,5%**, thực thi tool **0,53%** |
-| Hệ số tương quan | token vs số lời gọi **0,958**; token vs số bước **0,963** |
-
-Phát hiện lớn nhất từ bảng này: **chi phí tăng theo độ dài vòng lặp, không theo độ khó yêu cầu.** Các lượt thành công chỉ tìm kiếm 3–4 lần, còn các lượt cháy ngân sách loay hoay tìm tới 53–63 lần bằng tên tag trần (đỉnh điểm một lượt đốt 329.022 token trong 15 bước lặp một lời gọi cụt đường). Đó là lý do ra đời của **loop guard** (bộ ngắt vòng lặp vô ích) ở ba điểm trong vòng lặp và ngân sách ký tự cứng trên mọi tool đọc.
-
-<Callout type="warstory" title="Chuyện thực chiến: 4 sự cố 'thót tim' đã đúc nên kiến trúc phòng thủ">
-
-1. **Baseline 292.561 byte bốc hơi còn 6 byte:** Công cụ từng dùng **hardlink** `cp -al` (tạo hai đường dẫn trỏ chung vào đúng một vùng dữ liệu trên ổ đĩa để copy nhanh); một lệnh ghi trực tiếp xuyên qua hardlink đã phá nát luôn bản gốc. Từ đó, mọi ghi đĩa bắt buộc viết file tạm rồi `rename` nguyên tử.
-2. **Sửa 6 dòng nở thành diff 3.642 dòng:** Trình ghi chuyển hết ký tự xuống dòng `CRLF` thành `LF`. Tầng `churn` và `dialect.py` ra đời để chặn đứng mọi sai khác định dạng.
-3. **Account C++ đọc trộm `SKILL.md` của project khác:** Prompt đã dặn “không được đọc”, nhưng kernel chưa cấm — agent vẫn dùng tool đọc gốc để xem file. Sau khi đóng lồng **Landlock + seccomp + UID riêng**, thao tác này ăn ngay mã `EACCES`.
-4. **Phiên ở workspace A nhận nhầm file của workspace B:** Thông tin workspace từng bị rơi giữa các tầng `async` của SDK trước khi gọi `fetch`. Bản sửa chụp cứng `{ session id, cwd }` theo từng tool call và đặt server ở chế độ fail-closed.
-
-</Callout>
-
-Toàn bộ 8 sự cố sản xuất và quyết định thiết kế tương ứng:
-
-| Sự cố đo được | Thiết kế sinh ra |
-| --- | --- |
-| 329.022 token trong 15 bước lặp một lời gọi | Loop guard ở ba điểm của vòng lặp |
-| Phiên báo "workspace trống" với project 212 file ARXML | Workspace được đăng ký tường minh, không để agent tự mò |
-| Baseline 292.561 byte còn 6 byte vì ghi xuyên hardlink `cp -al` | Ghi file tạm rồi `rename` nguyên tử |
-| Sửa 6 dòng thành diff 3.642 dòng vì `CRLF` đổi thành `LF` | Giữ EOL gốc trên đĩa; tầng churn chặn đổi dialect |
-| Phiên ở workspace A nhận file của workspace B | Định danh workspace theo từng tool call; server fail-closed |
-| Account chỉ thuộc project C++ đọc được skill project khác | Landlock + seccomp + UID riêng |
-| Skill chỉ bị ẩn, `load_skill` vẫn gọi được | Từ chối theo tên ở server, không chỉ ẩn khỏi UI |
-| Một file 232 kết quả nuốt trọn ngân sách tìm kiếm | Hiển thị đến hết ngân sách nhưng vẫn báo tổng phần bị cắt |
-
-## 6. Kết quả đo, Giới hạn trung thực & Kiểm tra trực giác
-
-Khi chạy cùng **40 yêu cầu DID**, mỗi câu trên một bản sao baseline độc lập:
-
-| Engine | Câu đạt | Thời gian trung vị |
-| --- | --- | --- |
-| Engine cũ (vòng lặp ReAct tự viết) | 25 / 40 | 162 s |
-| Hiện tại (DeepSeek Harness + tool MCP của Codeguard) | **32 / 40** | **67,5 s** |
-
-Các ca trượt của engine cũ chủ yếu do thiếu ánh xạ Rte hoặc sót tên ở file khác — đúng loại lỗi mà tầng **kế toán closure** sinh ra để bắt.
-
-- **Quy mô ChangeSet (tài liệu 26):** 1 DID mất `0,09 s`; 10 DID mất `0,81 s`; 25 DID mất `3,77 s`; **52 DID mất `16,5 s`** với bộ nhớ đỉnh chỉ **5,9 MiB**. Chỉ mục một workspace thật (106 file, 35.285 quan hệ) xây xong trong **8,4 s** với **60,5 MiB**. Replay lại ChangeSet 52 DID trả `NO_OP` khớp từng byte; tiêm lỗi ở checkpoint 51 thì không một file nào bị ghi.
-- **Độ phủ kiểm thử không cần model:** Gần **3.000 test Python** cho Codeguard, một benchmark **28 đột biến DCM** (mỗi ca kỳ vọng `BLOCK`, `QUIET` hoặc `ADVISE`), và catalog **90 tình huống lỗi** phủ từ discovery, schema, định nghĩa, tham chiếu, closure đa file đến rollback và churn — tất cả chạy tất định không cần gọi LLM.
-
-### Những giới hạn trung thực hiện tại
-
-- **BSWMD chưa luôn có sẵn:** Khi thiếu định nghĩa vendor, hệ thống rơi về `OBSERVED_CONGRUENCE` và báo `DEGRADED`; quy trình nhập đủ BSWMD vẫn là bài toán mở.
-- **Thiếu DaVinci headless:** Tầng 13 (toolchain ngoài) thường trả trạng thái `SKIPPED`.
-- **Chưa đủ tool xóa cho mọi phần tử:** Khi gặp phần tử chưa có tool chuyên biệt, agent được chỉ thị dừng lại báo kỹ sư thay vì tự xoay xở bằng tool khác.
-- **Chi phí RAM theo số account:** Mỗi account giữ một tiến trình riêng nên bộ nhớ tăng tuyến tính theo số người dùng đồng thời.
-- **Bám nhánh runtime:** Agent runtime hiện là bản developer preview có patch cục bộ nên mỗi lần nâng cấp đòi hỏi merge cẩn thận.
-
-<QuizCheck
-  question="Một project MICROSAR đang có sẵn 253 tham chiếu treo và 294 UUID trùng ngay từ lúc upload (baseline bẩn). Nếu kỹ sư yêu cầu SDVX Modeler thêm một DID mới hoàn toàn hợp lệ, hệ thống nên xử lý thế nào ở các tầng validation?"
-  options={[
-    {
-      label: 'Chặn toàn bộ transaction cho tới khi kỹ sư sửa sạch cả 253 tham chiếu treo cũ trước đã.',
-      feedback: 'Cách này sẽ biến công cụ thành máy báo đỏ mọi lúc không thể dùng được trong thực tế! Project ô tô ngoài đời luôn có lỗi tồn đọng từ trước.',
-    },
-    {
-      label: 'Bỏ qua tầng kiểm tra tham chiếu và UUID vì project vốn đã bẩn sẵn.',
-      feedback: 'Cực kỳ nguy hiểm! Bỏ kiểm tra sẽ mở cửa cho agent tạo thêm tham chiếu gãy hoặc UUID trùng mới mà không ai hay biết.',
-    },
-    {
-      label: 'Chạy kiểm tra vi sai so với baseline: cho phép các lỗi cũ không liên quan, nhưng chặn ngay lập tức mọi lỗi mới phát sinh hoặc lỗi cũ bị làm tệ đi.',
-      correct: true,
-      feedback: 'Chuẩn tư duy kỹ sư hệ thống! Kiểm tra vi sai (differential validation) kết hợp với invariant chỉ học từ baseline giúp công cụ vừa dùng được trên project thật vốn bẩn, vừa ngăn tuyệt đối việc agent đẻ thêm lỗi mới.',
-    },
-  ]}
-/>
-
-## Điều làm SDVX Modeler khác một agent sửa XML thông thường
-
-<Callout type="key">
-
-1. **Đọc qua mô hình ngữ nghĩa AAL có revision**, nhận diện 14 vai trò file theo nội dung và áp ngân sách cứng cho mọi câu trả lời.
-2. **Ràng buộc lấy từ BSWMD nhà cung cấp**, ghi rõ thẩm quyền và không bao giờ báo “hợp lệ” (`PASS`) khi mới ở mức “chưa kiểm tra” (`DEGRADED`).
-3. **Invariant học duy nhất từ baseline**, chỉ chặn khi đủ bằng chứng không phản ví dụ và kiểm tra vi sai trên nền project bẩn.
-4. **Transaction có effect contract và closure**, chạy qua 13 tầng kiểm tra, ghi một lần qua journal + `rename`, giữ nguyên từng byte dialect.
-5. **Cô lập đa dự án bằng nhân Linux** (Landlock + seccomp + UID riêng), tính lại quyền tool ở từng request MCP và dừng tiến trình trước khi thu hồi quyền.
-6. **Telemetry phục vụ ra quyết định**, không đếm trùng token cache và dùng trọng số nghịch xác suất $1/p$ để khử thiên lệch feedback.
-
-</Callout>
-
-<Callout type="note">
-
-Lab phía trên dùng tên tầng, mã từ chối và số liệu lấy từ mã nguồn và tài liệu thiết kế của dự án; các đề xuất ở bước 1 là ví dụ minh họa điển hình, không phải bản ghi một lượt thật. Tên khách hàng và project của khách hàng được lược bỏ.
-
-</Callout>
+<details class="reading-check">
+  <summary>Tự kiểm: Xem trước thành công, nhưng người khác vừa sửa tệp. Có nên ghi kết quả cũ luôn?</summary>
+  <p>Không. Đầu vào đã đổi sau khi xem trước; cần kiểm tra lại phiên bản và thay đổi sẽ ghi trước khi tiếp tục.</p>
+</details>
 
 ## Đọc tiếp
 

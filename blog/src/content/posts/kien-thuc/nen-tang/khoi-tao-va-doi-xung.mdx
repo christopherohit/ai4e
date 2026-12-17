@@ -1,0 +1,52 @@
+---
+title: "Khởi tạo trọng số: vì sao hai nơ-ron không nên bắt đầu giống nhau?"
+description: "Hai nơ-ron giống nhau có thể tiếp tục học giống hệt nhau. Tính tay một bước cập nhật và xem Xavier chọn cỡ trọng số dựa trên số kết nối."
+category: kien-thuc
+topic: nen-tang
+tags: ["Khởi tạo","Đối xứng","Xavier"]
+cover: ../../../../assets/covers/foundation-khoi-tao-va-doi-xung.svg
+order: 112
+date: 2026-12-17
+---
+
+import MathFold from '../../../../components/MathFold.astro';
+
+**Khởi tạo tốt giúp các nơ-ron bắt đầu ở những vị trí khác nhau, với trọng số vừa đủ lớn để tín hiệu còn đi được qua nhiều lớp.** Chọn các số nhỏ ngẫu nhiên thường phá đối xứng; chọn đúng thang đo giúp tránh làm tín hiệu nhỏ dần hay phình lên ngay từ đầu.
+
+## Hai nơ-ron, một mẫu dữ liệu
+
+Cho $x=2$, đáp án đúng bằng $1$. Hai nơ-ron tính $\operatorname{ReLU}(w_1x)$ và $\operatorname{ReLU}(w_2x)$. Đầu ra cuối cùng cộng hai kết quả với các hệ số $v_1$ và $v_2$.
+
+**Bắt đầu giống hệt nhau:** đặt cả bốn trọng số bằng $1$. Mỗi nơ-ron cho $2$, dự đoán là $4$. Với loss $(\hat y-1)^2/2$, độ dốc theo $v_1$ và $v_2$ đều là $(4-1)\times2=6$. Độ dốc theo $w_1$ và $w_2$ cũng đều là $6$. Cùng quy tắc cập nhật, chúng sẽ tiếp tục giống hệt nhau.
+
+**Đổi nhẹ một cặp trọng số:** đặt $w_1=0.8$ và $w_2=1.2$, vẫn giữ $v_1=v_2=1$. Hai đầu ra là $1.6$ và $2.4$, tổng vẫn bằng $4$. Nhưng gradient theo $v_1$ và $v_2$ lần này là $4.8$ và $7.2$. Sau bước cập nhật, hai hệ số sẽ khác nhau: cùng một dự đoán ban đầu vẫn có thể dẫn đến hai đường học khác nhau.
+
+Điều kiện quan trọng trong ví dụ là hai nơ-ron **giống nhau cả vai trò lẫn trọng số liên quan** và được áp dụng đúng cùng phép tính. Đặt bias ban đầu bằng $0$ vẫn có thể hợp lý khi những trọng số khác đã phá đối xứng.
+
+## Có ngẫu nhiên rồi, sao còn cần đo cỡ?
+
+Một nơ-ron cộng nhiều tích đầu vào nhân trọng số. Nếu số kết nối tăng mà thang đo trọng số giữ nguyên, tổng có thể lớn lên theo. Qua nhiều lớp, hiện tượng có thể tích lũy. **Xavier (Glorot)** chọn độ phân tán dựa trên số kết nối vào và ra để cân bằng thang tín hiệu giữa các lớp dưới những giả định gần đúng.
+
+Ví dụ một lớp nhận $64$ đầu vào và tạo $128$ đầu ra. Xavier chuẩn, hệ số $1$, dùng phương sai $2/(64+128)=1/96$, tức độ lệch chuẩn khoảng $0.102$. Đây là cỡ của phân bố lấy mẫu, không phải mọi trọng số đều bằng $0.102$. Với ReLU, thường dùng cách chọn thang khác như He vì ReLU bỏ phần âm.
+
+<MathFold title="Cỡ mẫu Xavier: phương sai và khoảng lấy mẫu">
+
+Nếu $n_\text{in}$ và $n_\text{out}$ là số kết nối vào và ra, Xavier chuẩn dùng:
+
+$$
+\operatorname{Var}(W)=\frac{2}{n_\text{in}+n_\text{out}},\qquad
+W\sim\mathcal U(-a,a),\qquad
+a=\sqrt{\frac{6}{n_\text{in}+n_\text{out}}}.
+$$
+
+Với $64$ và $128$, khoảng lấy đều ở đây xấp xỉ $[-0.177,0.177]$. Đây không phải cam kết mọi kiến trúc sẽ hội tụ tốt: hàm kích hoạt, độ sâu và cấu trúc khối cũng ảnh hưởng đến dòng tín hiệu.
+
+</MathFold>
+
+## Tự kiểm tra
+
+Khởi tạo tất cả trọng số bằng đúng $0.001$ có phá đối xứng trong hai nhánh ở ví dụ không? **Không.** Giá trị rất nhỏ nhưng hai nhánh vẫn nhận cùng tín hiệu và có cùng gradient.
+
+Đọc liên quan: [Hàm kích hoạt](../ham-kich-hoat/) và [Backpropagation](../backprop-quy-tac-day-chuyen/).
+
+**Nguồn:** Glorot và Bengio, [Understanding the difficulty of training deep feedforward neural networks](https://proceedings.mlr.press/v9/glorot10a.html) (AISTATS 2010); He và cộng sự, [Delving Deep into Rectifiers](https://arxiv.org/abs/1502.01852) (ICCV 2015).

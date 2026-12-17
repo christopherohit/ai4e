@@ -1,0 +1,43 @@
+---
+title: "BPE: máy cắt một từ mới như thế nào?"
+description: "Hai phép gộp trên ba từ nhỏ cho thấy BPE học từ điển và tách từ chưa gặp thế nào, kể cả khi một từ không tương ứng một token."
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ["BPE","Tokenizer","Từ vựng"]
+cover: ../../../../assets/covers/tokenizer-bpe-tinh-tay.svg
+order: 101
+date: 2026-12-17
+---
+
+## Trước khi đọc câu, máy phải cắt câu
+
+Bạn nhập “mát lạnh”. Với người đọc, khoảng trắng phân cách hai tiếng. Với mô hình, đầu vào lại là một dãy số nguyên. Không có quy tắc nào buộc dãy đó phải dài đúng hai phần tử. Một bộ tách token có thể giữ nguyên “lạnh”; bộ khác chia nhỏ hơn. Vì vậy hai mô hình nhận cùng một câu chưa chắc dùng cùng số token.
+
+**Byte Pair Encoding (BPE)** tạo từ điển bằng cách gộp những cặp ký hiệu đứng cạnh nhau thường gặp trong dữ liệu huấn luyện. “Ký hiệu” ban đầu là gì tùy cách xây tokenizer. Hãy bắt đầu bằng ký tự để nhìn thấy từng bước, chưa cần đến byte.
+
+## Tự xây hai lượt gộp
+
+Hãy coi mỗi dòng là **một từ độc lập**, không gộp xuyên ranh giới từ. Ba loại từ trong kho nhỏ là `ban` xuất hiện ba lần, `bam` hai lần và `tam` một lần. Đây là chữ không dấu cố ý dùng cho bài tập, không phải cách viết tiếng Việt cho sản phẩm.
+
+| Cặp ban đầu | Số lần |
+| --- | ---: |
+| b + a | 5 |
+| a + n | 3 |
+| a + m | 3 |
+| t + a | 1 |
+
+Gộp `b a → ba`: kho trở thành `ba n` (3), `ba m` (2), `t a m` (1). Phải **đếm lại**; cặp `a m` bây giờ chỉ còn một lần. Lượt thứ hai gộp `ba n → ban`, vì nó xuất hiện ba lần. Đến đây từ `ban` chỉ cần một token, `bam` vẫn cần hai.
+
+Giờ giữ nguyên hai quy tắc, thử từ **chưa từng có** `bana`. Cắt ban đầu: `b a n a`. Áp dụng các luật đã học theo thứ tự: `ba n a → ban a`. Chuỗi mới vẫn mã hóa được dù cả từ không nằm trong từ điển. Khi bạn gõ một câu, tokenizer **không** học lại các luật từ câu ấy.
+
+## Điều gì thay đổi với văn bản thật?
+
+Nếu chỉ lưu các ký tự có trong tập huấn luyện, một ký tự lạ có thể thiếu biểu diễn. Một số tokenizer dùng byte làm đơn vị đầu hoặc dùng cơ chế dự phòng bằng byte. Điều đó khác với việc mọi hệ BPE đều dùng đúng một cấu hình. Chuẩn hóa Unicode, xử lý khoảng trắng, giữ hay bỏ dấu cũng thay đổi kết quả. Chữ “á” trông như nhau trên màn hình không đủ chứng minh hai chuỗi có cùng chuỗi byte.
+
+Muốn ước lượng chi phí cho một tài liệu tiếng Việt, hãy đếm bằng **đúng tokenizer của mô hình định dùng**, trên văn bản mà dịch vụ thực nhận. “Một từ bằng một token” không phải quy tắc tính chi phí. Và token ID lớn không có nghĩa token đó quan trọng hơn: đó chỉ là địa chỉ để tra ở bước embedding tiếp theo.
+
+**Thử lại:** nếu cho `tam` xuất hiện mười lần thay vì một, cặp `a m` xuất hiện 12 lần, nhiều hơn `b a` (5). Cùng thuật toán, từ điển đã đổi hướng ngay ở bước đầu.
+
+**Đọc nguồn:** [Sennrich, Haddow & Birch, ACL 2016](https://aclanthology.org/P16-1162/) dùng BPE cho biểu diễn từ hiếm ở mức dưới từ trong dịch máy. Ví dụ ba từ bên trên là bài tính minh họa, không phải số liệu của nghiên cứu.
+
+**Bước tiếp theo:** [Embedding: tại sao ID chỉ là địa chỉ?](../embedding-tra-bang/).

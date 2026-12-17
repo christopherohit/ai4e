@@ -1,0 +1,65 @@
+---
+title: 'AdamW: Cập nhật tham số có bộ nhớ và giảm trọng số riêng'
+description: 'Theo dõi một bước AdamW bằng tay để hiểu bộ nhớ gradient, kích thước bước thích nghi và vì sao weight decay không phải L2 trong Adam.'
+category: kien-thuc
+topic: nen-tang
+tags: ['AdamW', 'Tối ưu hóa', 'Weight decay']
+cover: ../../../../assets/covers/foundation-concepts.svg
+order: 113
+date: 2026-12-17
+---
+
+import StoryHook from '../../../../components/StoryHook.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+
+<StoryHook
+  level="Cơ bản"
+  question="Vì sao hai tham số có cùng gradient hiện tại vẫn có thể đi hai bước dài khác nhau?"
+  takeaways={[
+    'Adam giữ hai trung bình trượt của gradient: một cho hướng, một cho độ lớn gần đây.',
+    'AdamW tách bước giảm trọng số khỏi bước đã chia tỷ lệ theo lịch sử gradient.',
+    'Bạn có thể tự tính một bước cập nhật bằng bốn số.'
+  ]}
+/>
+
+## Một bước có thể nhìn nhiều hơn gradient hiện tại
+
+Gradient cho biết loss thay đổi theo mỗi tham số. Nếu chỉ nhìn gradient mới nhất, một lô dữ liệu có thể kéo tham số theo hướng khác hẳn các lô trước. Adam dùng trung bình trượt có trọng số: gradient mới tác động nhanh, gradient cũ mờ dần. Một bộ nhớ giữ dấu và hướng, bộ kia giữ bình phương để biết gradient gần đây thường lớn tới đâu.
+
+Bước cập nhật lấy hướng đã làm mượt, chia cho căn bậc hai của độ lớn bình phương đã làm mượt. Vì từng tham số có hai bộ nhớ riêng, chúng không nhất thiết đi cùng độ dài dù gradient ở bước hiện tại bằng nhau. Đây không phải lúc nào cũng là “mỗi tham số tự tìm được learning rate tốt nhất”: learning rate chung vẫn quan trọng.
+
+## Tách bước học và bước giảm trọng số
+
+Giả sử trọng số cũ bằng 2, learning rate bằng 0,01 và weight decay bằng 0,1. Sau hiệu chỉnh, hướng gradient đã chuẩn hóa bằng 0,4. Bước học giảm **0,004**; bước decay riêng giảm **0,002**. Kết quả: **1,994**. Hai bước cùng dùng trọng số trước cập nhật trong công thức đơn giản dưới đây.
+
+Nếu thay cách đó bằng việc cộng L2 vào loss, thành phần gradient bổ sung cũng đi qua bộ nhớ và mẫu số thích nghi của Adam. Hai cách không còn tương đương như với SGD thông thường khi quy đổi hệ số đúng. Đây là điểm chính của bài AdamW, không phải lời khẳng định rằng cứ tăng decay là mô hình sẽ tổng quát hóa tốt hơn.
+
+<MathFold title="Công thức: xem mỗi số đi vào đâu">
+
+Với gradient $g_t$ và $m_0=v_0=0$, Adam cập nhật $m_t=\beta_1m_{t-1}+(1-\beta_1)g_t$ và $v_t=\beta_2v_{t-1}+(1-\beta_2)g_t^2$. Chia từng bộ nhớ cho $1-\beta_i^t$ để bù việc khởi tạo bằng 0, ta có $\hat m_t$ và $\hat v_t$.
+
+$$
+\theta_{t+1}=(1-\eta_t\lambda)\theta_t-\eta_t\frac{\hat m_t}{\sqrt{\hat v_t}+\epsilon}.
+$$
+
+$\eta_t$ là learning rate, $\lambda$ là hệ số decay, còn $\epsilon$ giữ mẫu số khác 0. Nếu $\lambda=0$, phần giảm trọng số riêng biến mất; hai trung bình trượt của Adam vẫn hoạt động.
+
+</MathFold>
+
+## Mang vào thí nghiệm
+
+Khi so Adam và AdamW, giữ cố định tập chia, số bước, lịch learning rate và ngân sách tìm tham số. Ghi rõ nhóm tham số nào bị decay: chẳng hạn nhiều triển khai chọn loại bias và một số tham số chuẩn hóa khỏi nhóm decay, nhưng đó là quyết định cấu hình, không phải một phần bắt buộc của định nghĩa AdamW. Báo cả kết quả trên tập kiểm tra chứ không chỉ loss khi học.
+
+<QuizCheck
+  question="Trong ví dụ trên, nếu chỉ đặt weight decay về 0 thì trọng số mới bằng bao nhiêu?"
+  options={[
+    { label: '1,996', correct: true, feedback: 'Chỉ bỏ phần 0,002; phần gradient vẫn giảm 0,004.' },
+    { label: '2,000', feedback: 'Gradient vẫn cập nhật tham số dù decay bằng 0.' }
+  ]}
+/>
+
+## Đọc tiếp
+
+- [Loshchilov và Hutter, Decoupled Weight Decay Regularization](https://arxiv.org/abs/1711.05101).
+- [Gradient Descent trên AI4E](../gradient-descent/): xem bước cập nhật cơ bản trước khi thêm bộ nhớ.

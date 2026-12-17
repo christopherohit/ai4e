@@ -1,0 +1,54 @@
+---
+title: "Multi-head attention: các head ghép thông tin như thế nào?"
+description: "Tính tay đầu ra hai attention head trên ba token, rồi ghép kết quả để thấy mô hình trộn thông tin thay vì đếm phiếu."
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ["Attention","Transformer","Multi-head attention"]
+cover: ../../../../assets/covers/foundation-multihead-khong-phai-nhieu-phieu-bau.svg
+order: 108
+date: 2026-12-17
+---
+
+import MathFold from '../../../../components/MathFold.astro';
+
+**Các head trong multi-head attention tạo ra những bản tóm tắt khác nhau cho cùng một vị trí.** Mô hình ghép chúng lại và trộn các chiều bằng một phép nhân ma trận. Không có bước chọn head thắng hay đếm head nào thích một từ hơn.
+
+## Cùng nhìn ba token
+
+Xét câu “An gửi thư”. Tập trung vào vị trí cuối, “thư”. Để tính được bằng tay, giả sử mỗi head chỉ mang **một số** ở mỗi token. Bảng đã cho sẵn trọng số attention và số cần lấy từ token, hay *value*.
+
+| Head | Trọng số ở An, gửi, thư | Value ở An, gửi, thư | Tổng có trọng số |
+| --- | --- | --- | --- |
+| 1 | $0.75,\ 0.05,\ 0.20$ | $2,\ 0,\ 1$ | $0.75\times2+0.05\times0+0.20\times1=1.70$ |
+| 2 | $0.10,\ 0.20,\ 0.70$ | $0,\ 0,\ 2$ | $0.10\times0+0.20\times0+0.70\times2=1.40$ |
+
+Cả hai kết quả đều được giữ: sau khi ghép ta có $[1.70,\ 1.40]$. Nếu phép trộn đầu ra lấy tổng và hiệu, nó cho $[3.10,\ 0.30]$. Trong mô hình thật, trọng số trộn được học; lấy tổng và hiệu chỉ là ví dụ.
+
+Điểm đáng chú ý là cùng một token có thể cung cấp *value* khác nhau cho hai head. Chỉ nhìn chỗ sáng nhất trên bản đồ attention sẽ bỏ qua thông tin mà từng head mang và cách lớp sau dùng nó.
+
+## Trọng số trong bảng từ đâu ra?
+
+Mỗi vị trí được chiếu thành các vectơ *query* (điều đang tìm), *key* (dùng để so khớp) và *value* (thông tin được lấy). Các head có những phép chiếu học được riêng trong cách trình bày Transformer gốc. Với head 1, query của “thư” so với các key của head 1, rồi softmax biến điểm thành trọng số. Head 2 làm phép tính tương ứng với bộ chiếu của nó. Trong sinh văn bản, mặt nạ ngăn vị trí hiện tại nhìn token tương lai.
+
+Đừng gán nhãn cố định như “head 1 luôn tìm chủ ngữ”: các phép chiếu được học theo bài toán, và bảng này là số giả lập để thấy cơ chế, không phải kết quả đo một head thật.
+
+<MathFold title="Hai phép tính cần nhớ">
+
+Với từng head $i$, dùng các ma trận query, key và value đã chiếu của riêng head:
+
+$$
+H_i=\operatorname{softmax}\left(\frac{Q_iK_i^\top}{\sqrt{d_k}}\right)V_i,\qquad
+Y=\operatorname{Concat}(H_1,\ldots,H_h)W^O.
+$$
+
+$d_k$ là số chiều của key. Trong Transformer gốc, nhiều head thường chia chiều mô hình thành những phần nhỏ hơn; nối $h$ head không có nghĩa đầu ra lớn gấp $h$ lần chiều mô hình.
+
+</MathFold>
+
+## Tự kiểm tra
+
+Giả sử đúng một hàng trọng số của hai head giống hệt nhau. Đầu ra hai head bắt buộc bằng nhau không? **Không:** chỉ cần các value khác nhau thì tổng có trọng số có thể khác.
+
+Đọc tiếp: [FFN và SwiGLU](../ffn-va-swiglu/) để xem Transformer xử lý tiếp từng vị trí sau khi attention đã gom thông tin.
+
+**Nguồn:** Vaswani và cộng sự, [Attention Is All You Need](https://arxiv.org/abs/1706.03762) (2017), mục 3.2.

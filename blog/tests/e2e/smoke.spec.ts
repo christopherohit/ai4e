@@ -70,7 +70,7 @@ async function noHorizontalScroll(page: Page) {
 }
 
 test('all built routes return 200, with a working 404 page', async ({ request }) => {
-  expect(postRoutes).toHaveLength(53);
+  expect(postRoutes).toHaveLength(93);
   expect(vizRoutes.map((route) => route.split('/')[2]).sort()).toEqual(Object.keys(vizSelectors).sort());
   for (const route of routes) {
     const response = await request.get(route);
@@ -79,7 +79,8 @@ test('all built routes return 200, with a working 404 page', async ({ request })
   }
   const index = await request.get('/search-index.json');
   expect(index.status()).toBe(200);
-  expect(await index.json()).toHaveLength(53);
+  const docs = await index.json() as { url: string }[];
+  expect(docs.map(d => d.url.replace(/^\/ai4e(?=\/)/, '')).sort()).toEqual([...postRoutes].sort());
   expect((await request.get('/missing-smoke-route/')).status()).toBe(404);
 });
 

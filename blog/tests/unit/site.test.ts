@@ -22,12 +22,15 @@ describe('categories', () => {
 });
 
 describe('navigation', () => {
-  it('has the six main items with trailing slashes including AI News', () => {
-    expect(NAV_ITEMS.map((n) => n.href)).toEqual(['/', '/ai-news/', '/kien-thuc/', '/du-an/', '/chu-de/', '/gioi-thieu/']);
+  it('puts the learning library and projects before research news without losing routes', () => {
+    expect(NAV_ITEMS.map((n) => n.href)).toEqual(['/', '/kien-thuc/', '/du-an/', '/ai-news/', '/chu-de/', '/gioi-thieu/']);
   });
 
   it('computes active state', () => {
     expect(isActivePath('/', '/')).toBe(true);
+    expect(isActivePath('/ai4e/', '/', '/ai4e/')).toBe(true);
+    expect(isActivePath('/ai4e/kien-thuc/gradient-descent/', '/kien-thuc/', '/ai4e')).toBe(true);
+    expect(isActivePath('/ai4example/', '/', '/ai4e')).toBe(false);
     expect(isActivePath('/ai-news/', '/ai-news/')).toBe(true);
     expect(isActivePath('/kien-thuc/', '/')).toBe(false);
     expect(isActivePath('/kien-thuc/cnn-explainer/', '/kien-thuc/')).toBe(true);

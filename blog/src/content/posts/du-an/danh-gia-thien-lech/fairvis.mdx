@@ -1,6 +1,6 @@
 ---
-title: 'FairVis: tìm thiên lệch ẩn sau độ chính xác của AI'
-description: 'Khám phá FairVis để so sánh các nhóm giao thoa, đọc chỉ số phân loại và tìm những chênh lệch mà độ chính xác toàn cục có thể che khuất.'
+title: 'FairVis: Tìm nhóm bị bỏ sót khi chỉ nhìn độ chính xác chung'
+description: 'Tạo nhóm giao thoa, so sánh loại lỗi, rồi kiểm tra cỡ mẫu trước khi kết luận.'
 category: du-an
 topic: danh-gia-thien-lech
 order: 2
@@ -22,357 +22,43 @@ import Figure from '../../../../components/Figure.astro';
 import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/fairvis-subgroup-audit.svg';
 
-<StoryHook
-  level="Cơ bản"
-  question="Làm sao một mô hình AI đạt 92% độ chính xác tổng — và đạt trên 89% ở từng giới tính lẫn từng chủng tộc riêng lẻ — vẫn có thể mắc sai lầm thảm hại với một nhóm người cụ thể?"
-  takeaways={[
-    '<strong>Thiên lệch giao thoa (intersectional bias)</strong> ẩn mình ở giao điểm của nhiều thuộc tính cùng lúc, khiến các báo cáo tổng hợp và báo cáo đơn thuộc tính trông hoàn toàn vô hại.',
-    '<strong>Đúng nhiều chưa chắc sai ít theo cách quan trọng:</strong> Cùng một nhóm có thể đứng đầu về <code>Accuracy</code> nhưng lại gánh tỷ lệ báo động giả (<code>FPR</code>) hoặc bỏ sót (<code>FNR</code>) nặng nề.',
-    '<strong>FairVis</strong> kết hợp hai luồng điều tra: tự cắt lát nhóm theo giả thuyết của bạn và dùng cụm gợi ý <strong>K-means + entropy Shannon</strong> để phơi bày điểm mù chưa từng nghĩ tới.',
-  ]}
-  analogy="Hãy tưởng tượng bạn chấm điểm chất lượng dịch vụ một bệnh viện: tổng thể đạt 9,2/10, riêng bệnh nhân nữ đạt 9,0 và riêng bệnh nhân lớn tuổi đạt 9,0 — nhưng nếu không ghép hai bộ lọc lại, bạn sẽ không bao giờ thấy phòng khám chuyên biệt cho <strong>phụ nữ lớn tuổi ở vùng xa</strong> đang rớt xuống 6,8."
-/>
+Một bộ phân loại đúng khoảng 92% vẫn có thể sai nhiều ở một nhóm nhỏ. FairVis cho bạn chọn nhóm đó và xem nó sai theo cách nào. Công cụ hữu ích nhất khi bạn muốn biến một nhận xét như “mô hình có vẻ thiên lệch” thành một câu hỏi kiểm tra được.
 
-## 1. Cú lừa mang tên "92% đẹp như mơ" ngoài production
+## Một nhóm nhỏ có thể biến mất trong số trung bình
 
-Trước khi đi vào các bảng chỉ số kiểm toán mô hình, hãy hiểu vì sao những con số trung bình đẹp mắt lại dễ che giấu sự bất công nhất.
+Giả sử mô hình đúng 900 trong 950 trường hợp thuộc nhóm lớn và 20 trong 50 trường hợp thuộc nhóm nhỏ. Điểm chung là 920 trên 1.000, tức **92%**; riêng nhóm nhỏ chỉ **40%**. Đây là số minh họa, không phải kết quả trên bộ dữ liệu của FairVis.
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
-
-Hãy tưởng tượng trường học của bạn dùng một chú robot chấm phiếu khen cuối kỳ. Cuối năm, chú robot nộp báo cáo cực đẹp: *"Cả trường chấm đúng **94%**! Riêng nhóm bạn Nam đúng **98%**, riêng nhóm bạn Nữ đúng **90%**, riêng khối 4 đúng **98%**, riêng khối 5 đúng **90%**!"*
-
-Nghe qua ai cũng vỗ tay khen robot công bằng! Nhưng khi cô hiệu trưởng mở sổ ra ghép chung hai bộ lọc **"Nữ + Khối 5"** lại thì giật mình: nhóm bạn gái khối 5 chỉ được chấm đúng có **60%**! Vì nhóm này chỉ có ít bạn so với cả trường, số lần chấm sai của họ bị "chôn vùi" hoàn toàn trong con số trung bình khổng lồ của toàn trường.
-
-Hiện tượng bất công chỉ hiện nguyên hình khi ghép nhiều đặc điểm cùng lúc như vậy gọi là **thiên lệch giao thoa**. Và **FairVis** giống như một chiếc kính hiển vi hai công dụng: vừa cho bạn tự tay ghép các bộ lọc để kiểm tra nghi ngờ của mình, vừa tự động quét cả bảng dữ liệu để chỉ ra những nhóm đang bị chấm tệ nhất mà bạn chưa từng nghĩ tới!
-
-</Callout>
-
-Trước ngày ra mắt một hệ thống AI chấm điểm rủi ro hay sàng lọc hồ sơ ngoài môi trường thực tế (**production**), bảng báo cáo kiểm thử chất lượng (**QA**) thường trông hết sức yên tâm. Độ chính xác toàn cục đạt trên 91%. Đội kỹ thuật cẩn thận kiểm tra riêng theo giới tính: nam 91%, nữ 90%. Kiểm tra tiếp theo nhóm nhân khẩu học: nhóm A 92%, nhóm B 89%. Mọi thanh biểu đồ đều xanh mượt.
-
-Thế nhưng vài tuần sau khi triển khai, khiếu nại lại dồn dập đổ về từ một nhóm người cụ thể ở **giao điểm** của hai thuộc tính đó — chẳng hạn *phụ nữ thuộc nhóm B*. Vì kích thước nhóm giao thoa này nhỏ hơn nhiều so với tổng thể, độ chính xác tụt sâu của họ bị hòa tan hoàn toàn vào mẫu số khổng lồ của toàn bộ tập dữ liệu.
-
-**FairVis** (Polo Club, IEEE VAST 2019) được thiết kế như một chiếc kính hiển vi cắt lát kết quả dự đoán. Nó giải quyết đồng thời hai nhu cầu của kỹ sư kiểm toán AI: cho phép bạn chủ động ghép các thuộc tính để kiểm tra nghi ngờ của mình, đồng thời tự động gợi ý các cụm dữ liệu có hiệu năng kém nhất để bạn phát hiện những điểm mù chưa từng đặt giả thuyết. *(Lưu ý: bản nhúng phía trên dùng các dự đoán đã tính sẵn để kiểm toán kết quả — không huấn luyện mô hình mới trong trình duyệt.)*
-
-<MetricStrip
-  title="FairVis trong bộ công cụ kiểm toán mô hình"
-  items={[
-    {
-      value: '2 bộ dữ liệu',
-      label: 'UCI Adult & COMPAS',
-      detail: 'Tích hợp sẵn dự đoán nhị phân cho hai bài toán kinh điển về thu nhập và tái phạm.',
-      accent: 'slate',
-    },
-    {
-      value: '2 chiều điều tra',
-      label: 'Tự ghép nhóm + Gợi ý cụm',
-      detail: 'Cắt lát thủ công theo tổ hợp thuộc tính kết hợp cụm K-means xếp hạng theo entropy.',
-      accent: 'sage',
-    },
-    {
-      value: '5+ chỉ số',
-      label: 'Accuracy, Precision, Recall, FPR, FNR',
-      detail: 'Mỗi trục mang một ý nghĩa lỗi và chiều tốt/xấu khác nhau — không được đọc giống nhau.',
-      accent: 'primary',
-    },
-    {
-      value: '0,5',
-      label: 'Ngưỡng quyết định cố định',
-      detail: 'Bản nhúng làm tròn cột đầu ra out ở mốc 0,5; Minimum Size chỉ lọc hiển thị.',
-      accent: 'slate',
-    },
-  ]}
-  source="Cabrera et al. (FairVis, IEEE VAST 2019) & mã nguồn poloclub/FairVis"
-/>
-
-## 2. Giải phẫu thiên lệch giao thoa và các chỉ số phân loại
-
-<KeyTerm vi="Thiên lệch giao thoa" en="intersectional bias" /> xảy ra khi bất lợi chỉ lộ diện ở tổ hợp nhiều đặc trưng cùng lúc, thay vì ở từng đặc trưng tách rời. FairVis cho phép bạn khoanh một <KeyTerm vi="nhóm con" en="subgroup" /> bằng một hoặc nhiều thuộc tính rồi đối chiếu trực tiếp dự đoán đã có với <KeyTerm vi="nhãn thực tế" en="ground truth" /> (đáp án thật được ghi nhận trong dữ liệu).
-
-Hãy tự tay tính thử trên một bảng **100 hồ sơ tí hon** để tận mắt chứng kiến "ảo thuật toán học" của thiên lệch giao thoa: mọi báo cáo đơn lẻ đều đẹp từ **90% đến 98%**, thế mà một nhóm nhỏ bên trong lại tụt thảm xuống **60%**!
-
-<ToyExample
-  title="Ảo thuật 100 hồ sơ: Mọi bảng đơn đều từ 90%–98%, nhưng một nhóm giao thoa tụt xuống 60%!"
-  subtitle="Cộng hàng ngang và cột dọc để thấy vì sao báo cáo tách lẻ che giấu hoàn toàn bất công"
->
-
-Giả sử một mô hình AI đánh giá đúng **94 trên 100 hồ sơ** (chỉ có 6 lỗi), phân bổ theo 2 giới tính (`Nam / Nữ`) và 2 khu vực (`Nhóm A / Nhóm B`):
-
-| Nhóm giao thoa | Số hồ sơ | Đoán đúng | Số ca sai | Độ chính xác từng nhóm |
-| --- | --- | --- | --- | --- |
-| **Nam × Nhóm A** | `10` | `10` | `0` | $10 \div 10 = \mathbf{100{,}0\%}$ |
-| **Nam × Nhóm B** | `40` | `39` | `1` | $39 \div 40 = \mathbf{97{,}5\%}$ |
-| **Nữ × Nhóm A** | `40` | `39` | `1` | $39 \div 40 = \mathbf{97{,}5\%}$ |
-| **Nữ × Nhóm B** | `10` | `6` | `4` | $6 \div 10 = \mathbf{60{,}0\%}$ *(cảnh báo đỏ!)* |
-
-Bây giờ, thử làm như báo cáo truyền thống — chỉ cộng gộp theo **từng thuộc tính đơn lẻ**:
-
-- **Toàn bộ 100 người:** $(10 + 39 + 39 + 6) \div 100 = 94 \div 100 = \mathbf{94{,}0\%}$.
-- **Riêng Giới tính:**
-  - Nam (`10 + 40 = 50` người): $(10 + 39) \div 50 = 49 \div 50 = \mathbf{98{,}0\%}$.
-  - Nữ (`40 + 10 = 50` người): $(39 + 6) \div 50 = 45 \div 50 = \mathbf{90{,}0\%}$.
-- **Riêng Khu vực:**
-  - Nhóm A (`10 + 40 = 50` người): $(10 + 39) \div 50 = 49 \div 50 = \mathbf{98{,}0\%}$.
-  - Nhóm B (`40 + 10 = 50` người): $(39 + 6) \div 50 = 45 \div 50 = \mathbf{90{,}0\%}$.
-
-**Kết luận "à há!":** Toàn cục đạt `94%`, từng giới tính và từng khu vực đều đạt `90%–98%`. Thế nhưng nhóm **Nữ × Nhóm B** chỉ chiếm `10%` tổng hồ sơ lại phải gánh tới **4 trên 6 lỗi của cả hệ thống** (`66,7%` tổng số lỗi) và tụt xuống còn **60%**! Nếu không cắt lát giao thoa như FairVis, điểm mù này vĩnh viễn tàng hình!
-
-</ToyExample>
+Một **nhóm giao thoa** được xác định cùng lúc bởi nhiều thuộc tính, chẳng hạn một tổ hợp của `Sex` và `Race`. Xem riêng từng thuộc tính có thể làm mất chênh lệch chỉ xuất hiện ở tổ hợp.
 
 <Figure
   src={figHero}
-  alt="Sơ đồ 3 bước kiểm toán thiên lệch giao thoa trong FairVis: từ báo cáo tổng 91.8% và các cột đơn lẻ theo Sex/Race đều quanh 90%, chuyển sang cắt lát giao thoa Sex × Race làm lộ nhóm Female × Group B tụt xuống 68% và tăng vọt FPR, cuối cùng kiểm chứng Size, Label Balance và mã hóa nhãn trước khi kết luận."
-  label="HÌNH 01 · TỪ ẢO GIÁC ĐƠN THUỘC TÍNH ĐẾN KIỂM TOÁN GIAO THOA ĐA CHỈ SỐ TRONG FAIRVIS"
-  caption="Cột trái cho thấy vì sao điểm toàn cục và báo cáo tách riêng từng thuộc tính che khuất thiên lệch. Cột giữa minh họa cách FairVis đặt các nhóm giao thoa lên nhiều trục chỉ số có chiều tốt/xấu ngược nhau (Accuracy/Recall càng sang phải càng tốt, còn FPR càng sang phải càng nhiều lỗi). Cột phải nhắc ba cái bẫy mẫu số và mã hóa nhãn phải kiểm tra trước khi kết luận."
+  alt="Sơ đồ so sánh các nhóm giao thoa, nhiều chỉ số và phần kiểm tra cỡ mẫu."
+  label="Hình 1"
+  caption="Điểm chung có thể che khuất lỗi của nhóm nhỏ. Đọc loại lỗi, cỡ nhóm và nhãn trước khi kết luận."
 />
 
-<CompareGrid
-  leftBadge="Kiểm tra truyền thống · Dễ lọt điểm mù"
-  leftTitle="Chỉ xem Accuracy tổng & từng cột riêng lẻ"
-  leftItems={[
-    'Gộp chung mọi nhóm nhỏ vào một con số trung bình duy nhất, dễ bỏ qua bất công nghiêm trọng ở nhóm thiểu số.',
-    'Chỉ kiểm tra riêng <code>Sex</code> rồi riêng <code>Race</code> — bỏ lọt các tổ hợp giao thoa.',
-    'Mặc định mọi chỉ số “càng cao càng tốt” hoặc bỏ quên mất cân bằng lớp thực tế (<code>Ground Truth</code>).',
-  ]}
-  rightBadge="Kiểm toán với FairVis · Có hệ thống"
-  rightTitle="Cắt lát giao thoa + Đa chỉ số + Soi mẫu số"
-  rightItems={[
-    'Tạo nhóm giao thoa từ tổ hợp thuộc tính thực có trong dữ liệu, kết hợp cụm gợi ý <strong>K-means</strong>.',
-    'Đặt song song <strong>Accuracy, Precision, Recall, FPR, FNR</strong> để soi đúng kiểu lỗi gắn với hậu quả thực tế.',
-    'Luôn ghim một nhóm chuẩn (<code>Pinned</code>) để đối chiếu <code>Size</code> và <code>Ground Truth Label Balance</code> trước khi kết luận.',
-  ]}
-  verdict="Một chênh lệch trên trục chỉ số là câu hỏi khởi đầu cho điều tra — không bao giờ là kết luận cuối cùng nếu chưa kiểm tra kích thước nhóm và phân bố nhãn thực tế."
-/>
+## Đọc nhãn trước, đọc tỷ lệ sau
 
-### Vì sao "đúng nhiều" chưa chắc "sai ít" theo cách bạn quan tâm?
+- **Accuracy** là số dự đoán đúng chia cho tổng số mẫu.
+- **Precision** hỏi: trong những trường hợp mô hình dự đoán dương tính, bao nhiêu trường hợp thật sự dương tính?
+- **Recall** hỏi: trong tất cả trường hợp thật sự dương tính, mô hình tìm được bao nhiêu?
+- **FPR** là tỷ lệ báo nhầm dương tính trong nhóm thực sự âm tính. **FNR** là tỷ lệ bỏ sót trong nhóm thực sự dương tính.
 
-Trong <KeyTerm vi="phân loại nhị phân" en="binary classification" /> (bài toán chỉ có đúng hai kết quả `0` hoặc `1`), ta đối chiếu nhãn thực tế $y \in \{0,1\}$ với dự đoán $\hat{y} \in \{0,1\}$ để thu được bốn ô quen thuộc: $TP$ (đoán 1 đúng — *True Positive*), $TN$ (đoán 0 đúng — *True Negative*), $FP$ (đoán 1 nhầm — báo động giả, *False Positive*) và $FN$ (đoán 0 nhầm — bỏ sót, *False Negative*).
+“Dương tính” chỉ là nhãn được chọn để tính chỉ số, không phải “kết quả tốt”. Nếu một nhóm không có mẫu thật sự dương tính thì không có mẫu số để tính Recall. Con số 0 trên giao diện trong trường hợp đó không chứng minh hệ thống bỏ sót tất cả.
 
-Khi một lớp chiếm áp đảo, một mô hình lười biếng luôn nghiêng về lớp đa số vẫn đạt <KeyTerm vi="Độ chính xác" en="accuracy" /> rất cao nhưng lại thất bại nặng nề trên lớp thiểu số. Lúc đó bạn bắt buộc phải tách rõ <KeyTerm vi="Độ chuẩn xác" en="precision" />, <KeyTerm vi="Độ bao phủ" en="recall" />, <KeyTerm vi="tỷ lệ dương tính giả" en="false positive rate" /> (`FPR`) và <KeyTerm vi="tỷ lệ âm tính giả" en="false negative rate" /> (`FNR`).
+## Thử trực tiếp trên FairVis
 
-Hãy bấm tay đủ cả 5 chỉ số trên đúng **20 hồ sơ nhỏ** để không bao giờ nhầm tử số với mẫu số — đồng thời thấy ngay bẫy chia `0/0` thành `0%` của FairVis!
+1. Chọn **UCI Adult**. Chọn **Sex** và **Race**, rồi nhấn **Generate Subgroups**.
+2. Bấm một nhóm để ghim làm mốc (**Pinned**). Đối chiếu với nhóm khác trong **Group Details**. Đọc **Size** và **Ground Truth Label Balance** trước khi đọc chênh lệch.
+3. Thêm **False Positive Rate** làm chỉ số. Hỏi vì sao nhóm đứng cao theo Accuracy có thể vẫn báo nhầm nhiều.
+4. Tăng **Minimum Size** và xem những nhóm nào biến mất. Nút này lọc nhóm được hiển thị, không làm thay đổi dự đoán. Mục **Suggested Subgroups** chỉ là nơi tìm thêm ứng viên; không phải danh sách đầy đủ.
 
-<ToyExample
-  title="Tính nhẩm đủ 5 chỉ số trên 20 hồ sơ: Accuracy 80% nhưng bỏ sót đúng một nửa!"
-  subtitle="Phân biệt rạch ròi mẫu số của Precision, Recall, FPR, FNR và cái bẫy NaN → 0"
->
+Nếu chỉ có 4 trường hợp âm tính, mỗi lần báo nhầm làm FPR thay đổi 25 điểm phần trăm. Hãy ghi cả số lỗi và mẫu số, rồi kiểm tra trên dữ liệu khác trước khi kết luận. Khác biệt quan sát được là lý do để điều tra; tự nó chưa xác định nguyên nhân.
 
-Xét một nhóm con gồm **20 người**: có **4 người** thực tế mang nhãn `1` và **16 người** thực tế mang nhãn `0`. Kết quả dự đoán của AI như sau:
-
-- Trong **4 người thực tế `1`**: AI đoán đúng `TP = 2`, bỏ sót `FN = 2`.
-- Trong **16 người thực tế `0`**: AI đoán đúng `TN = 14`, báo động giả `FP = 2`.
-- *(Kiểm tra tổng số người: $2 + 14 + 2 + 2 = \mathbf{20}$.)*
-
-Cùng bấm từng phép chia nhỏ:
-
-1. **Accuracy (Đúng tổng thể):** $\dfrac{2 + 14}{20} = \dfrac{16}{20} = 0{,}80 = \mathbf{80\%}$ *(nhìn thoáng qua tưởng rất ổn!)*.
-2. **Precision (Độ chuẩn xác — trong số AI đoán `1`, bao nhiêu phần đúng?):** Tổng số AI đoán `1` là $TP + FP = 2 + 2 = 4 \Rightarrow \dfrac{2}{4} = \mathbf{50\%}$ *(cứ 2 người bị AI gắn nhãn `1` thì 1 người bị gắn oan!)*.
-3. **Recall (Độ bao phủ — trong số thực sự là `1`, AI tìm ra bao nhiêu phần?):** Tổng thực tế `1` là $TP + FN = 2 + 2 = 4 \Rightarrow \dfrac{2}{4} = \mathbf{50\%}$ *(bỏ sót đúng một nửa!)*.
-4. **FPR (Tỷ lệ báo động giả — trong số thực sự là `0`, AI báo nhầm bao nhiêu phần?):** Tổng thực tế `0` là $FP + TN = 2 + 14 = 16 \Rightarrow \dfrac{2}{16} = 0{,}125 = \mathbf{12{,}5\%}$.
-5. **FNR (Tỷ lệ bỏ sót — trong số thực sự là `1`, AI bỏ lọt bao nhiêu phần?):** $\dfrac{FN}{FN + TP} = \dfrac{2}{4} = \mathbf{50\%}$ *(chú ý: $\text{Recall} + \text{FNR} = 50\% + 50\% = 100\%$!)*.
-
-**Kiểm tra thêm bẫy `NaN → 0` của FairVis:** Giả sử có một nhóm nhỏ khác gồm **10 người** mà **cả 10 người đều mang nhãn thực tế `0`** (tức $TP = 0$ và $FN = 0$). Khi tính Recall: $\dfrac{0}{0 + 0}$ là phép chia vô định (`NaN`), nhưng mã nguồn FairVis đổi `NaN` thành **0%**! Nếu không kiểm tra phân bố nhãn thực tế, bạn rất dễ tưởng oan rằng AI bỏ sót 100% nhóm này!
-
-</ToyExample>
-
-Giờ hãy mở toàn bộ 5 công thức toán học chuẩn xác và dịch từng ký hiệu ra tiếng người để đối chiếu ngay với 20 hồ sơ vừa bấm tay.
-
-<MathFold
-  open
-  title="5 công thức phân loại nhị phân và lưu ý mẫu số trong FairVis"
-  hint="Đọc từng ký hiệu ra tiếng người và kiểm chứng lại với ví dụ 20 hồ sơ ở trên"
->
-
-**1. Độ chính xác tổng (Accuracy)** đếm tỷ lệ đoán đúng trên toàn bộ nhóm:
-
-$$
-\mathrm{Accuracy}=\frac{TP+TN}{TP+TN+FP+FN}
-$$
-
-**2. Độ chuẩn xác (Precision) và Độ bao phủ (Recall)** trả lời hai câu hỏi khác hẳn nhau — tuyệt đối không đổi chỗ mẫu số:
-- *Precision:* Trong số những người mô hình đoán là `1`, bao nhiêu phần đúng?
-- *Recall:* Trong số những người thực sự mang nhãn `1`, mô hình tìm ra được bao nhiêu?
-
-$$
-\mathrm{Precision}=\frac{TP}{TP+FP},\qquad
-\mathrm{Recall}=\frac{TP}{TP+FN}
-$$
-
-**3. Hai tỷ lệ lỗi (FPR và FNR)** tách riêng cái giá của báo động giả (trên nhãn thực tế `0`) và cái giá của bỏ sót (trên nhãn thực tế `1`):
-
-$$
-\mathrm{FPR}=\frac{FP}{FP+TN},\qquad
-\mathrm{FNR}=\frac{FN}{FN+TP}
-$$
-
-*Đọc từng ký hiệu ra tiếng người (và đối chiếu ngay ví dụ 20 hồ sơ):*
-
-- $TP$ (*True Positive*): số ca thực tế là `1` và AI đoán đúng `1` (trong ví dụ là `2`).
-- $TN$ (*True Negative*): số ca thực tế là `0` và AI đoán đúng `0` (trong ví dụ là `14`).
-- $FP$ (*False Positive* — dương tính giả / báo động giả): thực tế là `0` nhưng AI báo nhầm `1` (trong ví dụ là `2`).
-- $FN$ (*False Negative* — âm tính giả / bỏ sót): thực tế là `1` nhưng AI đoán sót thành `0` (trong ví dụ là `2`).
-- Chú ý **chiều tốt/xấu trên biểu đồ FairVis**: `Accuracy`, `Precision`, `Recall` càng lớn càng tốt (càng sang phải càng đẹp); ngược lại `FPR` và `FNR` là tỷ lệ lỗi nên càng nhỏ càng tốt (càng sang phải càng đáng báo động!).
-
-Các công thức trên cho giá trị trong $[0, 1]$ khi mẫu số khác $0$; mã nguồn FairVis nhân thêm $100$ để hiển thị theo phần trăm. **Cảnh báo kỹ thuật:** khi mẫu số bằng $0$, mã nguồn thay `NaN` bằng `0` nên giao diện có thể vẽ mức `0%` ngay cả khi nhóm đó không hề có bản ghi nào thuộc lớp cần đo!
-
-</MathFold>
-
-<Callout type="note" title="Lưu ý sống còn về mã hóa nhãn UCI Adult">
-
-“Dương tính” chỉ là lớp được mã hóa bằng `1`, không mặc nhiên là kết quả mong muốn về mặt xã hội. Với dữ liệu **UCI Adult** đóng gói trong bản nhúng này, `class = 1` tương ứng mức thu nhập `<=50K`, dù màn hình chào ghi mục tiêu **Predict income `>$50K`**. Vì vậy, đừng vội diễn giải Recall là khả năng nhận diện người thu nhập cao — hãy luôn kiểm tra bảng mã hóa nhãn trước khi gán ý nghĩa xã hội cho bất kỳ chỉ số nào.
-
-</Callout>
-
-## 3. Khám phá FairVis từng bước: quy trình kiểm toán 6 chặng
-
-### Bước 1: Chọn dữ liệu và làm quen bố cục 3 cột
-
-Ở màn hình chào, **UCI Adult** minh họa bài toán dự đoán thu nhập còn **COMPAS** minh họa bài toán dự đoán tái phạm. Ta sẽ bắt đầu với Adult để nắm chắc thao tác. Giao diện FairVis khá rộng; trên màn hình nhỏ, bạn nên bật **Toàn màn hình** hoặc **Mở tab mới** ở thanh công cụ khung nhúng để quan sát trọn vẹn.
-
-<Callout type="try">
-
-Trong **Select a Dataset**, nhấn **Select** ở dòng **UCI Adult**. Quan sát ba chỉ số ban đầu: **Accuracy**, **Precision** và **Recall**.
-
-</Callout>
-
-Bố cục chia ba vùng rõ rệt: cột trái chứa danh sách đặc trưng và biểu đồ phân bố; cột giữa đặt các trục chỉ số ngang cùng khu vực **Suggested Subgroups**; cột phải là bảng **Group Details** để so sánh đối mặt hai nhóm. Mốc **avg:** trên mỗi trục là chỉ số tính trên toàn bộ dữ liệu đang nạp (không phải trung bình cộng giản đơn của các nhóm) — hãy coi nó là vạch tham chiếu chứ không phải chứng chỉ công bằng.
-
-### Bước 2: Cắt lát giao thoa theo hai thuộc tính
-
-<Callout type="try">
-
-Đánh dấu ô bên cạnh **Sex** và **Race**, rồi nhấn **Generate Subgroups**. Quan sát các nhóm mới trên những trục chỉ số ở giữa màn hình.
-
-</Callout>
-
-FairVis tự động sinh mọi tổ hợp giá trị thực sự tồn tại trong dữ liệu và vẽ mỗi nhóm thành một vạch trên từng trục. Vì các vạch có chỉ số gần nhau dễ chồng khít, đừng đếm số vạch bằng mắt để suy ra số nhóm.
-
-Bạn có thể nhấp vào tên đặc trưng để mở danh sách giá trị và lọc hẹp hơn (khác với tích ô ngoài cùng vốn chia theo mọi giá trị). Đừng tham chọn quá nhiều thuộc tính ngay từ đầu vì số tổ hợp bùng nổ sẽ tạo ra toàn nhóm siêu nhỏ dễ nhiễu. Sau mỗi lần nhấn **Generate Subgroups**, FairVis cộng thêm nhóm mới chứ không xóa nhóm cũ; muốn làm sạch, nhấn **Reset Groups**.
-
-### Bước 3: Ghim một nhóm chuẩn (`Pinned`) để đối chiếu
-
-<Callout type="try">
-
-Nhấp vào một vạch nhóm trên trục **Accuracy**, rồi rê chuột lên vạch khác. Trong **Group Details**, đối chiếu hai cột **Pinned** và **Hovered**, hàng **Size**, cùng biểu đồ **Ground Truth Label Balance**.
-
-</Callout>
-
-Ghim một nhóm giữ cố định cột mốc so sánh khi bạn di chuột qua các nhóm khác. Thói quen vàng của kỹ sư kiểm toán: kiểm tra tên thuộc tính để biết đang so ai với ai, đọc **Size** (số lượng bản ghi) và **Ground Truth Label Balance** (tỷ lệ hai nhãn thực tế `0` và `1` trong nhóm) trước, rồi mới bình luận về khoảng cách trên trục. Nếu tỷ lệ nhãn `1` giữa hai nhóm chênh nhau quá lớn, độ lệch Accuracy hay Precision có thể bị chi phối mạnh bởi thành phần dữ liệu.
-
-### Bước 4: Đổi loại lỗi — và cẩn thận chiều mũi tên!
-
-<Callout type="try">
-
-Nhấp vào bộ chọn đang chứa **Accuracy**, **Precision** và **Recall** phía trên các trục, rồi chọn thêm **False Positive Rate** trong danh sách. So sánh thứ tự các nhóm với thứ tự trên **Accuracy**.
-
-</Callout>
-
-Bạn có thể gỡ bớt chỉ số bằng dấu `×` hoặc mở thêm **Specificity** (độ đặc hiệu — tỷ lệ đoán đúng trong nhóm thực tế `0`), **False Negative Rate**, **F1** (trung bình điều hòa giữa Precision và Recall)… Mọi trục đều tăng từ trái sang phải, nhưng **ý nghĩa tốt/xấu bị đảo ngược**: với Accuracy, Precision, Recall, càng sang phải càng tốt; còn với FPR hay FNR, càng sang phải lại là **nhiều lỗi hơn**. Hãy đặt cặp **Accuracy** và **False Negative Rate** cạnh nhau để tự mình chứng kiến thứ tự nhóm đảo chiều rõ rệt thế nào.
-
-### Bước 5: Khai thác gợi ý cụm (`Suggested Subgroups`) & nhóm lân cận
-
-Vùng **Suggested Subgroups** liệt kê các cụm đã được phân cụm sẵn để giúp bạn nhìn ra những vùng dữ liệu yếu kém mà bạn chưa từng nghĩ tới. Các biểu đồ nhỏ trên thẻ cho biết phân bố đặc trưng, còn **Instances** là số bản ghi.
-
-<Callout type="try">
-
-Trong **Suggested Subgroups**, đổi **Sort by:** từ **Accuracy** sang **Recall**. Rê chuột lên một thẻ **Group** để xem chi tiết, rồi dùng các mũi tên phân trang để xem những gợi ý tiếp theo.
-
-</Callout>
-
-Một chi tiết rất dễ trượt chân: danh sách luôn sắp theo giá trị chỉ số **tăng dần**. Với Accuracy hay Recall, nhóm đứng đầu là nhóm kém nhất; nhưng nếu chọn **False Positive Rate**, nhóm đứng đầu lại là nhóm *ít lỗi nhất*. Đừng mặc định cứ đứng đầu danh sách là đáng lo nhất!
-
-Bạn cũng có thể đối chiếu nhanh các nhóm đã tạo chỉ khác nhau đúng một thuộc tính:
-
-<Callout type="try">
-
-Ghim một nhóm đã tạo theo **Sex** và **Race** bằng cách nhấp vạch của nó trên trục **Accuracy**. Mở danh sách đang ghi **Suggested Subgroups**, chọn **Similar Subgroups**, rồi đọc bảng **Feature Difference** và hai cột **Pinned**, **Similar** trên thẻ.
-
-</Callout>
-
-Chức năng này chỉ lọc trong danh sách nhóm bạn đã tạo xem nhóm nào khác nhóm ghim đúng một giá trị thuộc tính (không chạy phân cụm lại). Nếu không tìm thấy nhóm khớp, giao diện có thể vẫn giữ lại các thẻ gợi ý cũ — đừng nhầm chúng với nhóm chỉ khác một giá trị.
-
-### Bước 6: Lọc nhiễu kích thước và mở lượt kiểm tra mới
-
-<Callout type="try">
-
-Kéo thanh **Minimum Size** ở đầu màn hình sau khi đã tạo nhóm. Quan sát các nhóm nhỏ bị ẩn khỏi các trục và danh sách **Suggested Subgroups**. Sau đó nhấn **Reset Groups** để xóa các nhóm đang so sánh và thử một cặp thuộc tính khác.
-
-</Callout>
-
-Bộ lọc giữ lại các nhóm có kích thước **lớn hơn hẳn** (*strictly greater than*) giá trị chọn trên thanh trượt và không hề làm thay đổi dữ liệu hay dự đoán. **Reset Groups** dọn danh sách nhóm, bỏ ghim và đưa Minimum Size về `0`, giữ nguyên tập dữ liệu và bộ chỉ số. Muốn chuyển sang thử **COMPAS**, hãy nhấn **Tải lại** trên thanh công cụ khung nhúng.
-
-## 4. Góc nhìn sâu hơn: Đằng sau thuật toán và 3 cái bẫy của người kiểm toán
-
-### Bẫy mẫu số nhỏ và hiệu ứng `NaN → 0`
-
-Ngay cả một nhóm có tổng số bản ghi lớn vẫn có thể chứa cực ít trường hợp thuộc riêng nhãn `1` (mẫu số của Recall) hoặc nhãn `0` (mẫu số của FPR). Thanh **Minimum Size** giúp giảm nhiễu tổng thể nhưng không bảo đảm mọi mẫu số con đều đủ lớn.
-
-<Callout type="note">
-
-Mã nguồn tính chỉ số của FairVis thay kết quả `NaN` bằng `0`. Nếu một nhóm không có bản ghi nào mang nhãn thực tế `1`, Recall có mẫu số bằng `0` nhưng vẫn hiện số `0` trên trục. Đừng vội kết luận mô hình bỏ sót 100% nhóm đó — hãy luôn đọc **Ground Truth Label Balance** trước, và nhớ rằng FairVis không vẽ khoảng tin cậy (*confidence interval* — biên độ dao động thống kê cho biết mức chắc chắn của tỷ lệ) cho các chỉ số.
-
-</Callout>
-
-Khi bạn rà qua hàng chục nhóm giao thoa, xác suất tình cờ bắt gặp một nhóm điểm thấp chỉ do ngẫu nhiên (**multiple comparisons** — hiệu ứng "soi đủ nhiều sẽ kiểu gì cũng vấp phải một trùng hợp tình cờ") tăng rất nhanh. Cách làm chuẩn khoa học là ghi chép lại những nhóm nghi vấn rồi kiểm nghiệm lại trên tập dữ liệu độc lập ngoài công cụ.
-
-### Cơ chế tạo `Suggested Subgroups` và giới hạn ngưỡng `0,5`
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: K-means và Entropy Shannon là gì?">
-
-Nghe hai cái tên "K-means" và "Entropy Shannon" có vẻ rất hàn lâm, nhưng ý tưởng đằng sau lại đơn giản như việc **chia bàn ăn và giới thiệu nhóm bạn**:
-
-- **Gom cụm K-means:** Giống như khi bạn đưa 1.000 học sinh vào sân trường rồi bảo *"những bạn có tuổi, lớp và sở thích gần giống nhau hãy tự đứng thành từng nhóm quanh vài lá cờ"* — máy tính tự gom những hồ sơ giống nhau thành các cụm mà bạn không cần gõ quy tắc thủ công.
-- **Độ lộn xộn Entropy Shannon:** Giả sử bạn bước tới một cụm 30 học sinh và muốn tóm tắt nhanh xem cụm này có gì nổi bật. Nếu **cả 30 bạn đều đeo kính**, độ lộn xộn bằng **0** (nói một câu *"nhóm đeo kính"* là mô tả trúng phóc!). Còn nếu áo thì 10 xanh, 10 đỏ, 10 vàng, độ lộn xộn rất cao (nói màu áo chẳng giúp ích gì). FairVis tính độ lộn xộn cho từng cột đặc điểm rồi đẩy những cột **ít lộn xộn nhất (entropy thấp nhất)** lên đầu thẻ để bạn liếc mắt là nhận ra bản chất cụm!
-
-</Callout>
-
-Theo quy trình tiền xử lý trong kho mã nguồn gốc, các cụm gợi ý được sinh trước bằng thuật toán phân cụm **K-means** và lưu mã cụm ở cột `cluster` trong tệp dữ liệu CSV. Trên trình duyệt, FairVis gom bản ghi theo mã đó, tính chỉ số và xếp thứ tự thuộc tính theo **entropy Shannon tăng dần** để đẩy những đặc trưng tập trung nhất lên đầu thẻ. Điều này giúp con người đọc nhanh bản chất cụm, nhưng mô tả nổi bật trên thẻ không có nghĩa mọi thành viên trong cụm đều mang cùng một giá trị chính xác như một bộ lọc cứng `Sex × Race`.
-
-<Callout type="analogy" title="Hình dung đời thường: Khác biệt giữa 'phòng học phân lớp' và 'đám đông tự tụ họp'">
-
-Nhóm bạn tự tạo bằng `Sex × Race` giống danh sách học sinh một lớp có tiêu chí cứng rõ ràng: ai vào lớp cũng thỏa đủ hai điều kiện. Còn một cụm gợi ý K-means giống một nhóm khán giả tự tụ tập quanh một sân khấu: đa số có thể mang vài đặc điểm giống nhau (entropy thấp), nhưng vẫn có nhiều thành viên ngoại lệ — vì vậy đừng biến nhãn tóm tắt của cụm thành luật lọc cứng mà bỏ qua các biểu đồ phân bố nhỏ trên thẻ.
-
-</Callout>
-
-Về mặt suy luận, mã nguồn làm tròn trực tiếp cột `out` để ra nhãn nhị phân — tương đương <KeyTerm vi="ngưỡng quyết định" en="decision threshold" /> cố định `0,5` trên đầu ra $[0,1]$ (từ `0,5` trở lên làm tròn thành `1`, nhỏ hơn `0,5` thành `0`). Thanh **Minimum Size** chỉ lọc nhóm hiển thị, không thể dùng để chỉnh ngưỡng quyết định hay đánh đổi Precision/Recall. Ngoài ra, bản nhúng dùng các tệp CSV đóng gói sẵn trong mã nguồn (không có nút tải CSV tùy ý ngay trên web; muốn thêm dữ liệu phải chạy kịch bản tiền xử lý theo README).
-
-<Callout type="warstory" title="Chuyện thực chiến: Khi hai bài toán (UCI Adult vs COMPAS) đảo ngược hoàn toàn ý nghĩa lỗi">
-
-Nhiều kỹ sư khi chuyển từ kiểm toán bài toán dự đoán thu nhập (**UCI Adult**) sang bài toán chấm điểm nguy cơ tái phạm tư pháp (**COMPAS**) giữ nguyên thói quen nhìn vào `Accuracy`. Nhưng trong COMPAS, một lỗi **False Positive** (gắn nhãn “nguy cơ tái phạm cao” cho người thực tế không tái phạm) có thể trực tiếp kéo dài thời gian giam giữ hoặc từ chối bảo lãnh — một cái giá đạo đức và pháp lý nặng nề hơn rất nhiều so với sự chênh lệch vài phần trăm Accuracy tổng thể. Nhãn thực tế trong dữ liệu quan sát cũng có thể mang sẵn thiên lệch lịch sử từ quá trình ghi nhận. FairVis giúp bạn chỉ ra *nơi cần điều tra* trong quy trình <KeyTerm vi="kiểm toán mô hình" en="model auditing" />, còn quyết định chọn tiêu chí công bằng và đánh giá tác động xã hội luôn cần chuyên môn lĩnh vực cùng tiếng nói của chính cộng đồng chịu ảnh hưởng.
-
-</Callout>
-
-<QuizCheck
-  question="Trong FairVis trên tập dữ liệu UCI Adult, bạn tạo các nhóm giao thoa theo Sex × Race, thêm trục False Positive Rate (FPR), rồi nhìn thấy một nhóm nhỏ (Size = 14) có Recall = 0% và đứng tận cùng bên phải trục FPR. Hành động chuẩn nhất của kỹ sư kiểm toán ngay lúc này là gì?"
-  options={[
-    {
-      label: 'Kết luận ngay mô hình phân biệt đối xử nghiêm trọng với nhóm này vì Recall = 0% và FPR cao nhất.',
-      feedback: 'Vội vàng rồi! Nhóm chỉ có 14 mẫu rất dễ nhiễu, và đặc biệt trong mã nguồn FairVis, Recall = 0% có thể chỉ là kết quả NaN (0/0) khi nhóm không có bản ghi nào mang nhãn y = 1.',
-    },
-    {
-      label: 'Ghim nhóm để kiểm tra Ground Truth Label Balance (xem mẫu số nhãn 1 và nhãn 0 có bằng 0 hoặc quá nhỏ không), xác minh lại mã hóa nhãn (class=1 là ≤ 50K), rồi ghi nhận để kiểm nghiệm trên tập độc lập.',
-      correct: true,
-      feedback: 'Chuẩn quy trình kiểm toán AI! Kiểm tra mẫu số thực tế và mã hóa nhãn trước khi diễn giải giúp bạn tránh cả hai cái bẫy kinh điển: ảo giác NaN → 0 và suy diễn quá mức trên cỡ mẫu quá nhỏ.',
-    },
-    {
-      label: 'Kéo thanh Minimum Size xuống 0 để đổi ngưỡng quyết định của mô hình nhằm kéo Recall lên cao hơn.',
-      feedback: 'Nhầm cơ chế rồi: thanh Minimum Size chỉ lọc hiển thị nhóm lớn hơn giá trị chọn, hoàn toàn không thay đổi ngưỡng quyết định 0,5 hay dự đoán của mô hình.',
-    },
-  ]}
-/>
-
-## Tóm tắt
-
-Một lượt kiểm toán giá trị kết thúc bằng một câu hỏi điều tra sắc nét: *nhóm nào đang lệch, lệch trên chỉ số nào, và kích thước cùng phân bố nhãn thực tế ra sao?* Hãy mang theo câu hỏi đó khi rời khỏi biểu đồ thay vì chỉ chụp lại một bảng xếp hạng.
-
-<Callout type="key">
-
-- Điểm toàn cục và báo cáo đơn thuộc tính có thể che khuất hoàn toàn lỗi ở nhóm giao thoa thiểu số.
-- Mỗi chỉ số phản ánh một loại lỗi và chiều tốt/xấu khác nhau — đừng đọc `FPR` hay `FNR` giống `Accuracy`.
-- Luôn kiểm tra **Size**, **Ground Truth Label Balance** và **mã hóa nhãn dương tính** trước khi diễn giải kết quả.
-- Các cụm gợi ý (K-means + entropy) giúp tìm điểm mù nhưng không phải danh sách đầy đủ mọi thiên lệch.
-- FairVis là công cụ mở màn cuộc điều tra kiểm toán, không thay thế kiểm chứng độc lập và bối cảnh con người.
-
-</Callout>
+<details class="reading-check">
+  <summary>Tự kiểm: Nếu nhóm chỉ có bốn trường hợp âm tính thì thêm một lần báo nhầm làm FPR đổi bao nhiêu?</summary>
+  <p>Một phần tư, tức 25 điểm phần trăm. Vì vậy, nên trình bày số đếm và mẫu số cùng tỷ lệ.</p>
+</details>
 
 ## Nguồn tham khảo
 

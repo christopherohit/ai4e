@@ -1,0 +1,53 @@
+---
+title: "Residual connection: giữ đường đi thẳng qua một lớp"
+description: "Theo dõi đầu vào và gradient qua ba khối nhỏ để hiểu vì sao nối tắt giúp huấn luyện mạng sâu, cùng các giới hạn của phép cộng."
+category: kien-thuc
+topic: nen-tang
+tags: ["Residual connection","ResNet","Huấn luyện"]
+cover: ../../../../assets/covers/foundation-residual-va-duong-tat.svg
+order: 109
+date: 2026-12-17
+---
+
+import MathFold from '../../../../components/MathFold.astro';
+
+**Một khối residual đưa đầu vào thẳng tới phép cộng ở cuối khối.** Nhánh còn lại học phần cần thêm vào. Nếu nhánh này tạm trả về $0$, bản đơn giản nhất của khối có thể cho đầu ra giống đầu vào mà không phải học cách sao chép nó qua nhiều lớp.
+
+## Ba khối, mỗi khối thêm 10%
+
+Cho đầu vào là $10$. Mỗi nhánh học trả về $F(x)=0.1x$. So sánh hai cách mắc ba khối giống nhau:
+
+| Bước | Chỉ lấy $F(x)$ | Lấy $x+F(x)$ |
+| --- | ---: | ---: |
+| Đầu vào | $10$ | $10$ |
+| Sau khối 1 | $1$ | $11$ |
+| Sau khối 2 | $0.1$ | $12.1$ |
+| Sau khối 3 | $0.01$ | $13.31$ |
+
+Ví dụ này chỉ là một phép tính, không phải kết quả đo trên ResNet thật. Nó cho thấy nhánh $F$ có thể đóng vai trò khác nhau: một bên phải tạo lại toàn bộ tín hiệu, bên kia chỉ cung cấp phần thêm vào.
+
+## Đường tắt giúp truyền gradient ra sao?
+
+Cho đầu vào nhích nhẹ. Khi chỉ lấy $F$, mỗi khối chuyển tiếp $0.1$ lần mức nhích kia, nên ba khối nối tiếp chỉ còn $0.001$ lần. Với phép cộng, mỗi khối chuyển thẳng toàn bộ mức nhích ban đầu, rồi cộng thêm $0.1$ lần từ nhánh $F$. Qua ba khối hệ số là $1.1^3=1.331$.
+
+Đường tắt tạo đường gradient đi thẳng qua phép cộng. Nó **không bảo đảm** độ dốc luôn ổn định: trong ví dụ, đặt nhiều khối $1.1$ liên tiếp vẫn khuếch đại tín hiệu. Nếu nhánh học có tác động ngược dấu, nó còn có thể làm triệt bớt đường trực tiếp.
+
+<MathFold title="Vì sao đạo hàm xuất hiện số 1?">
+
+Với một biến, đặt $y=x+F(x)$:
+
+$$
+\frac{dy}{dx}=1+\frac{dF}{dx}.
+$$
+
+Với vectơ thì $1$ thành ma trận đơn vị $I$. Phép cộng yêu cầu hai nhánh có cùng kích thước. Khi đổi số kênh hoặc độ phân giải, một số khối dùng phép chiếu $P(x)$ ở đường tắt, lúc đó công thức là $y=P(x)+F(x)$; đường tắt không còn là phép đồng nhất. ResNet gốc cũng có hàm kích hoạt ở đầu ra một số khối, nên đừng đồng nhất mọi khối thật với ví dụ một dòng ở trên.
+
+</MathFold>
+
+## Tự kiểm tra
+
+Tại một điểm, nếu đạo hàm của $F$ bằng $-1$, độ dốc của $x+F(x)$ là bao nhiêu? **Bằng $0$ ngay tại điểm đó.** Đường trực tiếp còn đó, nhưng hai đóng góp cộng lại bằng $0$.
+
+Đọc tiếp: [LayerNorm và RMSNorm](../layernorm-va-rmsnorm/) để phân biệt việc giữ tín hiệu qua phép cộng với việc điều chỉnh thang đo của tín hiệu.
+
+**Nguồn:** He và cộng sự, [Deep Residual Learning for Image Recognition](https://arxiv.org/abs/1512.03385) (bản thảo 2015; CVPR 2016), mục 3.2.

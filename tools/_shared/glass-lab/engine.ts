@@ -53,6 +53,7 @@ export function glassLab(id: string, scenes: Scene[], setup: (lab: LabApi) => vo
 
 function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void) {
   const $ = <T extends Element = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+  const guided = root.dataset.guidedStart === 'true';
   const canvas = $<HTMLCanvasElement>('[data-canvas]');
   const screen = $('[data-screen]');
   const ctx = canvas.getContext('2d')!;
@@ -124,7 +125,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
       if (state.t >= s.duration) setPlaying(false);
       state.dirty = true;
     }
-    if (state.visible && (state.dirty || (s.idle && !reduced()))) { state.dirty = false; draw(now); }
+    if (state.visible && (state.dirty || (s.idle && !reduced() && (!guided || state.playing)))) { state.dirty = false; draw(now); }
     requestAnimationFrame(loop);
   }
 
@@ -135,7 +136,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     play.setAttribute('aria-pressed', String(on));
   }
 
-  function enterChapter(index: number) {
+  function enterChapter(index: number, finalSnapshot = false) {
     state.chapter = index;
     const s = scene();
     s.enter?.();
@@ -144,7 +145,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     $('[data-chapter-label]').textContent = `Chương ${index + 1} / ${scenes.length} · ${s.title}`;
     root.querySelectorAll<HTMLElement>('[data-chapters]').forEach(element => { element.hidden = !element.dataset.chapters!.split(/[ ,]+/).map(Number).includes(index); });
     refreshText();
-    if (reduced()) { state.t = s.duration; setPlaying(false); } else { state.t = 0; setPlaying(true); }
+    if (finalSnapshot || reduced()) { state.t = s.duration; setPlaying(false); } else { state.t = 0; setPlaying(true); }
     fillTable();
     state.dirty = true;
   }
@@ -215,7 +216,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   };
   setup(api);
   resize();
-  enterChapter(0);
+  enterChapter(0, guided);
   state.ready = true;
   draw(performance.now());
   state.dirty = false;

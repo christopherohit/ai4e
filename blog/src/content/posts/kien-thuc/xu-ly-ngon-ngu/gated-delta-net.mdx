@@ -22,33 +22,21 @@ import ToyExample from '../../../../components/ToyExample.astro';
 
 <StoryHook
   level="Chuyên sâu"
-  question="Làm sao đọc hết một codebase 1 triệu token mà bộ nhớ mỗi lớp chỉ tốn đúng 1,5 MB và không bao giờ phình ra thêm một byte nào?"
-  takeaways={[
-    '<strong>Nén thay vì tích trữ:</strong> Gated DeltaNet thay KV cache phình tuyến tính bằng một ma trận trạng thái cố định <code>S</code> kích thước 1,5 MB mỗi lớp.',
-    '<strong>Sửa sai bằng Delta Rule:</strong> Trước khi ghi thông tin mới, bộ nhớ tự kiểm tra mình đang đoán gì rồi chỉ ghi phần <strong>sai số</strong> — gạch sửa được sự kiện cũ thay vì cộng chồng gây nhiễu.',
-    '<strong>Ghép hybrid 3 : 1 để lấy cả hai thế giới:</strong> Qwen3.8-Flash-Next xếp 36 lớp GDN giữ bản tóm tắt rẻ cạnh 12 lớp Sparse Attention tra cứu chính xác, ép KV cache ở 262K token từ 24 GB xuống 6,05 GB.'
-  ]}
-  analogy="Thay vì vác theo toàn bộ 200.000 trang tài liệu gốc mỗi lần viết thêm một dòng (KV cache), Gated DeltaNet chỉ mang đúng một cuốn sổ tay gọn gàng biết tự tẩy lỗi cũ mỗi khi có cập nhật mâu thuẫn."
+  question="Một lớp có thể đọc chuỗi dài mà không lưu riêng key và value của từng token không?"
+  takeaways={["Giả sử mỗi ngày bạn ghi tổng thu chi, thay vì đem toàn bộ hóa đơn cho mọi phép cộng.", "Bộ nhớ có giới hạn: giữ gì và bỏ gì?.", "Giới hạn khi đọc số liệu."]}
 />
 
-## 1. Khi 1 người dùng ngốn sạch 92 GB VRAM
+## Trạng thái cố định thay cho việc giữ từng token
 
-Hãy tưởng tượng 2 giờ sáng, bạn vừa bật tính năng phân tích toàn bộ kho mã nguồn (*repository*) cho trợ lý lập trình nội bộ. Chỉ mới **một kỹ sư** dán vào ngữ cảnh **262.144 token** (mảnh chữ nhỏ mà mô hình đọc từng miếng), bảng giám sát **VRAM** (bộ nhớ siêu nhanh nằm ngay trên card đồ họa GPU) đã báo đỏ rực.
+Giả sử mỗi ngày bạn ghi tổng thu chi, thay vì đem toàn bộ hóa đơn cho mọi phép cộng. Gated DeltaNet thay KV cache của một lớp bằng một trạng thái cập nhật sau mỗi token. Kích thước trạng thái riêng của lớp đó không tăng theo độ dài chuỗi.
 
-Trong kiến trúc [Transformer chuẩn](/kien-thuc/transformer-explainer/), **Standard Attention** (phép chú ý chuẩn) hoạt động như một người đọc cực kỳ cẩn thận nhưng quá cồng kềnh. Đọc đến token thứ 200.000, mỗi lần sinh thêm đúng một chữ mới, mô hình vẫn phải giữ nguyên trong bộ nhớ toàn bộ 200.000 cặp **Key–Value** cũ (tập hợp các thẻ mục lục *Key* và nội dung *Value* của mọi chữ trước đó, gọi tắt là **KV cache**) rồi lôi hết ra soi lại từ đầu.
+Đổi lại, dữ liệu đã nén không còn tồn tại dưới dạng từng bản ghi để mở lại tùy ý. Các lớp attention trong mô hình lai vẫn có chi phí bộ nhớ tăng theo ngữ cảnh.
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+<Callout type="eli10" title="Ví dụ ngắn">
 
-Hãy tưởng tượng có hai bạn nhỏ đi nghe thầy giảng một bộ truyện lịch sử dài **1.000 trang**.
-
-- **Bạn A (cách lưu KV cache truyền thống):** Cứ nghe thầy đọc thêm một câu, bạn A chép nguyên xi câu đó ra một tờ giấy rời mới rồi xếp chồng lên bàn. Đến câu thứ 200.000, chồng giấy cao đụng trần nhà, chật cứng cả căn phòng! Mỗi khi thầy hỏi một câu mới, bạn A lại phải lục tung cả 200.000 tờ giấy từ đáy lên đỉnh.
-- **Bạn B (Gated DeltaNet):** Bạn B chỉ mang đúng **một cuốn sổ tay bỏ túi bé xíu** cố định số trang, không bao giờ phình dày thêm dù thầy đọc 1 triệu câu. Nghe chi tiết mới, bạn B tự kiểm tra xem sổ mình đang ghi gì; nếu thông tin mới khác thông tin cũ thì **lấy gôm tẩy đúng chỗ sai rồi sửa lại**, còn nếu thầy đột ngột đổi sang kể chuyện khác thì bạn B **xóa sạch trang nháp cũ** để ghi chuyện mới tinh!
+Gated DeltaNet thay KV cache của một lớp bằng một trạng thái cập nhật sau mỗi token.
 
 </Callout>
-
-Với một mô hình 48 lớp toàn Attention như cấu hình gốc trước khi lai hóa của [Qwen3.8-Flash-Next](/kien-thuc/qwen3-8-flash-next/), 262.144 token ngốn ngay **24 GB KV cache cho đúng một người dùng**. Mở rộng lên 1 triệu token, riêng phần cache của một phiên chat đã vọt lên **92 GB** — lớn hơn cả một chiếc GPU H100 80 GB trước khi kịp phục vụ người thứ hai!
-
-[Gated DeltaNet](https://arxiv.org/abs/2412.06464) (**GDN**) đi theo triết lý của Bạn B. Thay vì cất giữ từng chữ rời rạc, mỗi lớp chỉ duy trì đúng **một ma trận trạng thái cố định 1,5 MB** (ta sẽ kiểm tra phép nhân ra đúng 1,5 MB ngay phía dưới!). Dù chuỗi dài 1 nghìn hay 1 triệu token, cuốn sổ tay này mãi mãi không phình thêm một byte nào.
 
 <MetricStrip
   title="Hiệu quả bộ nhớ trên kiến trúc 48 lớp của Qwen3.8-Flash-Next"
@@ -61,46 +49,33 @@ Với một mô hình 48 lớp toàn Attention như cấu hình gốc trước k
   ]}
 />
 
-<Callout type="try">
+<Callout type="try" title="Thử trong mô phỏng">
 
-Chương **Bộ nhớ** vẽ ba đường theo độ dài ngữ cảnh: toàn attention (đỏ), hybrid (xanh lá) và riêng phần trạng thái GDN (xanh, nằm ngang).
+Trong **Bộ nhớ**, tăng độ dài ngữ cảnh. So đường của riêng lớp GDN với đường của mô hình lai; phần không tăng là trạng thái GDN, không phải tổng bộ nhớ.
 
 </Callout>
 
-## 2. Bộ nhớ liên kết và cái bẫy của Linear Attention thuần
+## Vì sao chỉ cộng thông tin mới chưa đủ
 
-Để hiểu GDN sửa được điều gì, ta hãy nhìn một **head** (một đơn vị xử lý song song trong lớp) như một **bảng tra mềm** (*associative memory* — tấm bảng lưu cặp "câu hỏi → đáp án"). Mỗi mảnh chữ ở bước thời gian $t$ mang theo:
-- Một **vector key** $k_t \in \mathbb{R}^{d_k}$ (danh sách $d_k$ con số đóng vai trò *"câu hỏi"* hay *"tên ngăn tủ"*).
-- Một **vector value** $v_t \in \mathbb{R}^{d_v}$ (danh sách $d_v$ con số đóng vai trò *"đáp án"* cất vào ngăn tủ đó).
+Trong bộ nhớ liên kết, một key đóng vai trò địa chỉ, value là nội dung. Nếu ta cộng cả “mã cửa = 1234” và “mã cửa = 5678” vào cùng một địa chỉ, đọc lại có thể trả về hỗn hợp. Các key gần nhau cũng có thể gây nhiễu.
 
-Toàn bộ lịch sử được nén vào đúng một bảng số cố định gọi là **ma trận trạng thái** $S_t \in \mathbb{R}^{d_k \times d_v}$ (gồm $d_k$ hàng và $d_v$ cột). Khi cần tra cứu với một **vector query** $q_t$ (câu hỏi hiện tại), ta chỉ cần nhân bảng số với câu hỏi để đọc ra đáp án: $y_t = S_t^\top q_t$ (dấu $^\top$ là phép **chuyển vị**, lật hàng thành cột để khớp chiều nhân).
-
-**Linear Attention** (phép chú ý tuyến tính đời đầu) chọn cách ghi đơn giản nhất có thể: hễ có cặp mới là cộng thẳng **tích ngoài** $k_t v_t^\top$ (lấy cột câu hỏi nhân với hàng đáp án tạo thành bảng cùng cỡ) đè lên bảng cũ:
+Linear attention cho ví dụ về cách gộp nhanh thông tin bằng tích ngoài. Delta rule thay cách ghi để không chỉ chồng thêm bản mới.
 
 $$
 S_t = S_{t-1} + k_t v_t^\top
 $$
 
-Cách cộng thẳng này chỉ đẹp trên giấy khi mọi vector key **vuông góc** hoàn hảo với nhau (tức các ngăn tủ hoàn toàn tách biệt, không dẫm chân lên nhau). Ngoài đời thực, các key luôn hơi chồng chéo, và số lượng chữ luôn lớn hơn nhiều so với số chiều $d_k$. Kết quả là khi cộng mãi không có cục tẩy, các đáp án cũ và mới chồng đè lên nhau thành một mớ trung bình hỗn loạn — hỏi một đằng, bộ nhớ lẩm bẩm ra cả đáp án cũ lẫn đáp án mới.
+<Callout type="analogy" title="Cách hình dung">
 
-<Callout type="analogy" title="Hình dung đời thường: Bảng trắng không có giẻ lau">
-
-Linear Attention giống một tấm bảng trắng mà bạn chỉ được phép **viết đè** mực mới lên mực cũ. Viết 5 dòng đầu còn đọc được; viết đến dòng thứ 100 thì cả tấm bảng đen kịt thành một vệt nhiễu không còn nhận ra chữ nào.
+Nếu ta cộng cả “mã cửa = 1234” và “mã cửa = 5678” vào cùng một địa chỉ, đọc lại có thể trả về hỗn hợp.
 
 </Callout>
 
-## 3. Delta Rule & Cổng quên: Biết tự kiểm tra rồi mới sửa
+## Delta rule: đọc lại, tính sai số, rồi sửa
 
-[Gated DeltaNet](https://arxiv.org/abs/2412.06464) trang bị cho tấm bảng trắng hai món đồ còn thiếu: **một phép kiểm tra sai số (*Delta Rule* — quy tắc sửa theo độ lệch)** và **một miếng giẻ lau thông minh (*Decay Gate* — cổng quên)**.
+Khi nhận “mã cửa = 5678”, trước hết đọc lại giá trị tại key đó. Nếu đang nhớ 1234, ghi phần chênh lệch; nếu đã nhớ đúng thì không cần ghi thêm. Với vector thay vì số, phép sửa được giới hạn theo hướng của key.
 
-Trước khi ghi cặp $(k_t, v_t)$, GDN đi qua đúng ba nhịp gọn gàng:
-1. **Làm mờ có chọn lọc:** Nhân bảng cũ với **cổng quên** $\alpha_t \in (0, 1)$ để quyết định giữ nguyên hay dọn bớt ký ức trước đó.
-2. **Đọc thử và tính sai số:** Tự hỏi *"Với câu hỏi $k_t$ này, sổ tay hiện đang nhớ đáp án gì?"*, rồi lấy đáp án thật $v_t$ trừ đi dự đoán đó để ra **sai số** $e_t$.
-3. **Chỉ ghi phần sai lệch:** Nhân sai số với **cổng ghi** $\beta_t \in (0, 1)$ (quyết định mức mạnh–nhẹ của nét sửa) rồi cộng bù vào trạng thái.
-
-Nếu sự kiện đã được nhớ chính xác, sai số $e_t \approx 0$ nên bộ nhớ hầu như không bị xáo trộn. Còn nếu thực tế vừa thay đổi (ví dụ thủ đô đổi từ Huế sang Hà Nội), sai số sẽ mang dấu **âm** ở đáp án cũ và dấu **dương** ở đáp án mới — liên kết cũ bị gạch xóa dứt khoát thay vì cộng chồng lên nhau!
-
-Hãy tự tay tính trên một **ma trận tí hon 2×2** để tận mắt chứng kiến phép màu "tẩy Huế, ghi Hà Nội" này!
+Cổng quên α điều chỉnh lượng trạng thái cũ được giữ; cổng ghi β điều chỉnh cường độ cập nhật. Ví dụ thủ đô bên dưới minh họa việc sửa một liên kết, không phải cơ chế tra cứu sự thật.
 
 <ToyExample
   title="Tự tay tính trên sổ tay 2×2: Linear Attention bị lẫn, còn Delta Rule tẩy sạch Huế sang Hà Nội"
@@ -152,11 +127,8 @@ $$
 
 </ToyExample>
 
-Bây giờ, nhìn lại hệ phương trình đầy đủ của Gated Delta Rule, bạn sẽ thấy từng ký hiệu đều chính là 3 bước vừa tính nhẩm ở trên!
-
 <MathFold
-  open
-  title="Phương trình Gated Delta Rule, Từ điển ký hiệu & Ví dụ số một chiều"
+  title="Phương trình Gated Delta Rule, Chú giải ký hiệu & Ví dụ số một chiều"
   hint="Xem liên hệ với Widrow–Hoff gradient descent và kiểm chứng khi 0 < α, β < 1"
 >
 
@@ -189,35 +161,21 @@ Chú ý điều kỳ diệu ở bước 3: nhận thêm dữ liệu mới nhưng
 
 </MathFold>
 
-<Callout type="try">
+<Callout type="try" title="Thử trong mô phỏng">
 
-Chương **Delta rule** cho tám token đi qua một bộ nhớ 4×4 (4 kênh key × 4 đáp án): “thủ đô (1802) → Huế”, “tiền tệ → Đồng”, …, rồi “thủ đô (nay) → Hà Nội”. Ma trận trái là GDN, phải là linear attention. Ở token 5, sai số âm ở cột Huế và dương ở cột Hà Nội; cuối cùng hỏi “thủ đô?”, GDN trả lời Hà Nội còn linear attention lẫn cả hai. Kéo **Decay α** và **Cường độ ghi β** để xem ảnh hưởng.
+Mở **Delta rule** và xem token 5 sửa thông tin cũ. Tăng cường độ ghi β rồi đọc lại cùng một key: kết quả thay đổi thế nào?
 
 </Callout>
 
-## 4. Một ma trận cố định nhớ được bao nhiêu — và khi nào cần quên?
+## Bộ nhớ có giới hạn: giữ gì và bỏ gì?
 
-Không có phép màu nào phá vỡ được giới hạn vật lý: một ma trận 32×32 không thể nhét nguyên vẹn 128 cặp key–value độc lập. Câu hỏi kỹ thuật quan trọng hơn là: **khi bộ nhớ quá tải, nó hỏng theo kiểu nào?**
+Ma trận cố định phải dùng chung cho mọi thông tin trong chuỗi. Các key trùng hoặc gần nhau có thể ghi đè, và quên đồng đều sẽ làm mờ chi tiết đáng giữ. Cổng theo dữ liệu cho mô hình cơ hội giữ khi thông tin còn hữu ích và quên khi bối cảnh đổi.
 
-Trong thí nghiệm số ở chương 3, ta ghi lần lượt $N$ cặp (key, value) ngẫu nhiên 32 chiều vào ma trận 32×32 rồi đo sai số đọc lại (mỗi value đã chuẩn hóa độ dài bằng 1):
+Hãy nhìn việc giữ thông tin A khi chuyển sang B; cổng tốt không chỉ làm B rõ mà còn giữ được A nếu truy vấn sau cần nó.
 
-| Số cặp $N$ | Linear attention (mọi cặp) | Delta rule (mọi cặp) | Delta rule (8 cặp mới nhất) |
-| --- | --- | --- | --- |
-| 8 | 0,55 | 0,35 | 0,35 |
-| 32 | 1,02 | 0,74 | 0,36 |
-| 128 | 2,04 | 1,18 | 0,31 |
+<Callout type="eli10" title="Ví dụ ngắn">
 
-Sự khác biệt hiện lên cực kỳ sắc nét. Ở $N = 128$, Linear Attention hỏng toàn diện với sai số **2,04** (lớn gấp đôi chính độ dài vector đáp án!), còn Delta Rule vẫn giữ sai số trên 8 cặp gần nhất ổn định quanh **0,31**. Nó chọn **ghi đè dần cái cũ** để bảo vệ cái mới thay vì kéo cả bảng xuống bùn.
-
-Trong mô hình thật, mỗi layer dùng $d_k = d_v = 128$ và có tới 48 head value nên dung lượng lớn hơn nhiều, nhưng quy luật nén vẫn y hệt. Và khi cuộc hội thoại đột ngột đổi chủ đề (chương 4: 40 bước chủ đề A rồi 40 bước chủ đề B), vai trò của **cổng quên theo dữ liệu** lập tức tỏa sáng.
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Tại sao không được đặt tốc độ lau bảng cố định?">
-
-Tưởng tượng em có một chiếc bảng con để học liên tiếp hai môn: hết giờ Toán thì sang giờ Văn.
-
-- **Cách 1 — Không bao giờ lau bảng ($\alpha = 1$):** Sang giờ Văn rồi mà cả đống phân số giờ Toán vẫn nằm chình ình trên bảng, đè chéo lên dàn ý bài văn khiến em nhìn nhầm lung tung.
-- **Cách 2 — Đặt đồng hồ cứ 1 phút tự lau mờ nửa bảng ($\alpha$ cố định nhỏ hơn 1):** Đúng là bài Toán cũ mờ đi nhanh hơn, nhưng tai hại là **chính bài Văn em vừa viết 1 phút trước cũng bị lau nhòe theo**!
-- **Cách 3 — Lau bảng theo tình huống (cổng quên theo dữ liệu):** Đang học cùng môn Văn thì **không lau gì cả** ($\alpha \approx 1$) để chữ sắc nét; hễ nghe tiếng trống đổi tiết thì **quẹt sạch một phát** ($\alpha \approx 0$) để bắt đầu môn mới trên mặt bảng tinh tươm!
+Các key trùng hoặc gần nhau có thể ghi đè, và quên đồng đều sẽ làm mờ chi tiết đáng giữ.
 
 </Callout>
 
@@ -254,28 +212,15 @@ Mỗi lớp GDN có **48 head V**, mỗi head giữ một ma trận trạng thá
 
 </ToyExample>
 
-Đối chiếu thẳng với thí nghiệm đổi chủ đề A → B ở chương 4 (40 bước A rồi 40 bước B):
-- **$\alpha = 1$ (không quên):** Ký ức chủ đề A bám lì trong ma trận, chồng nhiễu lên chủ đề B.
-- **$\alpha$ cố định nhỏ hơn 1:** Mọi thứ đều phai đều, kể cả chủ đề B đang học; sai số của B kẹt ở mức cao (**0,63** với $\alpha = 0{,}9$, so với **0,16** khi không quên).
-- **$\alpha_t$ tính từ chính token đầu vào:** Mô hình giữ $\alpha_t \approx 1$ khi cùng ngữ cảnh và kéo $\alpha_t \approx 0$ đúng khoảnh khắc đổi chủ đề — dọn sạch A để học B như trang giấy trắng!
+<Callout type="try" title="Thử trong mô phỏng">
 
-Vì thế trong GDN, cả $\alpha_t$ lẫn $\beta_t$ đều được dự đoán động từ chính chữ hiện tại (qua phép chiếu tuyến tính kết hợp hàm **sigmoid** — van nén mọi số vào khoảng từ 0 đến 1 — hoặc $\exp(-\text{softplus})$ để giữ kết quả luôn nằm gọn trong $(0, 1)$).
-
-| Cổng | Điều khiển | Câu hỏi trực giác |
-| --- | --- | --- |
-| Decay $\alpha_t$ | Tuổi thọ trạng thái cũ | Giữ lại bao nhiêu ký ức trước đó? |
-| Write $\beta_t$ | Mức ghi sai số mới | Sửa liên kết hiện tại mạnh tới đâu? |
-| Output gate | Lượng output đi sang layer sau | Cho phép bao nhiêu thông tin chảy ra ngoài? |
-
-<Callout type="try">
-
-Chương **Cổng quên**: bấm ba nút **α = 1**, **α = 0,9**, **theo dữ liệu** để so sánh đường hồng (hỏi lại A) và xanh (hỏi B).
+Trong **Cổng quên**, chọn lần lượt **α = 1**, **α = 0,9** và **theo dữ liệu**. So xem mỗi chế độ nhớ A ra sao sau khi chuyển sang B.
 
 </Callout>
 
-## 5. Giải phẫu một lớp Gated DeltaNet ngoài đời thực
+## Một lớp Gated DeltaNet trông như thế nào?
 
-Từ phương trình tối giản đến một lớp GDN chạy ổn định ở quy mô hàng trăm tỷ tham số, đội ngũ Qwen bọc thêm các bước chuẩn hóa và lọc cục bộ cực kỳ kỹ lưỡng. Hãy lần theo đường đi của một token từ đáy lên đỉnh trong sơ đồ kiến trúc dưới đây.
+Lớp tạo query, key, value từ đầu vào, dự đoán hệ số cập nhật, rồi ghi và đọc trạng thái. Công thức có quan hệ thời gian, nhưng hiện thực huấn luyện dùng khối hoặc phép quét để tận dụng GPU. Không đồng nhất trạng thái nhỏ với huấn luyện luôn nhanh hơn.
 
 <Figure
   src={Diagram}
@@ -285,34 +230,21 @@ Từ phương trình tối giản đến một lớp GDN chạy ổn định ở
   credit="Hình 2, Báo cáo kỹ thuật Qwen3.8-Flash-Next (Qwen Team)"
 />
 
-Năm mảnh ghép tạo nên một lớp GDN hoàn chỉnh hoạt động theo đúng thứ tự:
-1. **Phép chiếu đầu vào (*Linear projection*):** Nhân vector chữ $x_t$ với các bảng trọng số để tách ra $q_t, k_t, v_t$, hai cổng $\alpha_t, \beta_t$ và nhánh điều tiết đầu ra (*output gate*).
-2. **Convolution nhân quả ngắn (độ rộng 4):** Bộ lọc trượt chỉ nhìn vào đúng 4 chữ gần nhất (tuyệt đối không nhìn trộm chữ tương lai) chạy trên Q, K, V để trộn các cụm từ liền kề trước khi nén vào trạng thái, giúp bắt ngay các mẫu ngữ pháp cục bộ.
-3. **Hàm kích hoạt `SiLU` và chuẩn hóa `L2` cho Q, K:** `SiLU` lọc mượt các tín hiệu mạnh–yếu, còn **chuẩn hóa L2** chia vector cho độ dài của chính nó để ép mọi key có độ dài đúng bằng 1 — nhờ vậy phép cập nhật $k_t e_t^\top$ không bị phình nổ biên độ khi chuỗi kéo dài hàng trăm nghìn bước.
-4. **Gated Delta Rule đa head:** Qwen3.8 dùng **16 head Q/K** và **48 head V**, mỗi head rộng **128 chiều**.
-5. **Zero-Centered `RMSNorm` & Output Gate:** Chuẩn hóa độ lớn đầu ra $y_t$, rồi nhân từng phần tử ($\odot$) với cổng sigmoid $\sigma(W_z x_t)$ (van đóng mở từ 0 đến 1) trước khi chiếu về kích thước ẩn của mạng:
-
 $$
 \text{out}_t = W_o\big[\sigma(W_z x_t) \odot \text{RMSNorm}(y_t)\big]
 $$
 
-**Đọc nhanh từng ký hiệu:** $y_t$ là đáp án đọc từ sổ tay; $\text{RMSNorm}(y_t)$ kéo biên độ đáp án về chuẩn ổn định; $\sigma(W_z x_t)$ là chiếc van phần trăm từ 0 đến 1 quyết định mở bao nhiêu tín hiệu cho từng kênh; dấu $\odot$ là nhân từng ô tương ứng với nhau; và $W_o$ là bảng chiếu cuối cùng đưa kết quả ra khỏi lớp.
+<Callout type="warstory" title="Khi áp dụng">
 
-Đừng nhầm *output gate* của GDN với *router* của **MoE** (*Mixture of Experts* — đội ngũ nhiều mạng chuyên gia): output gate điều chỉnh mức tín hiệu chảy ra từ bộ nhớ, còn router MoE quyết định đánh thức chuyên gia nào.
-
-<Callout type="warstory" title="Chuyện thực chiến: Viết công thức tuần tự nhưng không thể train tuần tự trên GPU">
-
-Nhìn phương trình $S_t = \alpha_t S_{t-1} + \beta_t k_t e_t^\top$, nhiều kỹ sư mới đọc tưởng GDN sẽ chậm rùa khi **prefill** (pha đọc toàn bộ prompt đầu vào một lượt) giống mạng hồi quy RNN thời 2016 vì chữ sau phải chờ chữ trước. Thực tế, các **tensor core** (lõi nhân ma trận siêu tốc trên GPU) sẽ "ngồi chơi xơi nước" nếu bạn chạy vòng lặp từng token!
-
-Để sống sót khi huấn luyện và prefill, GDN áp dụng **thuật toán theo khối (*chunkwise parallel*)**: cắt chuỗi dài thành từng khối **64 token**. Bên trong mỗi khối, toàn bộ cập nhật được viết lại thành phép nhân ma trận dày đặc chạy song song hết công suất trên tensor core; chỉ ở ranh giới giữa các khối mới truyền trạng thái $S$ sang nhau. Còn lúc **decode** (pha sinh từng chữ mới nối tiếp), nó quay về dạng tuần tự với chi phí **không đổi $O(1)$** mỗi token!
+Công thức có quan hệ thời gian, nhưng hiện thực huấn luyện dùng khối hoặc phép quét để tận dụng GPU.
 
 </Callout>
 
-## 6. Vì sao vẫn phải giữ 25% lớp Attention?
+## Vì sao mô hình lai vẫn có lớp attention?
 
-Trong thí nghiệm chương 5, khi đo sai số đọc lại trên 128 cặp theo **độ tuổi** của thông tin, điểm yếu cố hữu của mọi bộ nhớ kích thước cố định hiện rõ: cặp mới nhất đọc lại rất nét, nhưng một số điện thoại hay tên biến khai báo cách đó 100.000 token có thể đã bị nén mờ đi.
+Trạng thái gộp có ích cho bối cảnh phổ biến; một lớp attention cho phép truy vấn trực tiếp token cũ còn được lưu. Ví dụ cần nhắc lại đúng một tên biến gần đầu tài liệu: giữ một đường truy xuất trực tiếp có thể đáng chi phí bộ nhớ.
 
-Attention chuẩn thì làm ngược lại: nó tốn KV cache, nhưng tra cứu lại nguyên xi từng ký tự từ trang 1 không sai một bit. Vì thế các mô hình ngữ cảnh siêu dài hiện đại như Qwen3-Next và [Qwen3.8-Flash-Next](/kien-thuc/qwen3-8-flash-next/) chọn tỷ lệ vàng **3 : 1**: ba lớp GDN giữ dòng chảy ngữ cảnh siêu rẻ, rồi một lớp [Sparse Attention](/kien-thuc/sparse-attention/) (chú ý thưa — chỉ soi các đoạn chọn lọc) đóng vai trò "kính lúp" bới lại chi tiết chính xác khi cần.
+Tỷ lệ ba lớp GDN cho một lớp attention là một cấu hình thiết kế, không phải tỷ lệ chung cần dùng.
 
 <CompareGrid
   leftBadge="Bộ nhớ tuần tự thuần (GDN / SSM)"
@@ -331,13 +263,6 @@ Attention chuẩn thì làm ngược lại: nó tốn KV cache, nhưng tra cứu
   ]}
   verdict="Không cần chọn một bỏ một: GDN dọn phần lớn gánh nặng băng thông bộ nhớ, còn 25% lớp Attention làm bảo hiểm cho các chi tiết đòi hỏi chính xác tuyệt đối."
 />
-
-| Tiêu chí | Standard Attention | Mamba / SSM | Gated DeltaNet |
-| --- | --- | --- | --- |
-| Bộ nhớ theo độ dài | Tăng tuyến tính (KV cache) | Cố định | Cố định |
-| Đọc lại chi tiết xa | Chính xác | Xấp xỉ | Xấp xỉ |
-| Cách ghi bộ nhớ | Lưu nguyên toàn bộ | Cập nhật tuyến tính có cổng | Ghi phần sai số có cổng |
-| Chi phí decode mỗi token | Tăng theo độ dài | Không đổi | Không đổi |
 
 <QuizCheck
   question="Một lớp GDN vừa đọc thông tin mới mâu thuẫn với sự kiện cũ đã lưu ở cùng một key. Điều gì xảy ra nếu bạn đặt cổng quên α = 0,9 cố định cho mọi token thay vì để mô hình tự tính α từ dữ liệu?"
@@ -360,19 +285,13 @@ Attention chuẩn thì làm ngược lại: nó tốn KV cache, nhưng tra cứu
   ]}
 />
 
-## Giới hạn khi diễn giải
+## Giới hạn khi đọc số liệu
 
-Một ô có giá trị lớn trong ma trận trạng thái không tự động chứng minh mô hình đang "nhớ" đúng một sự kiện cụ thể. Trong mạng thật, thông tin phân tán qua nhiều head, nhiều kênh rồi đi tiếp qua output gate, **residual stream** (đường trục truyền tín hiệu xuyên suốt các lớp), MoE và các layer phía sau.
+Dung lượng hơn 1 MB được minh họa cho một lớp và cấu hình cụ thể. Bộ nhớ thực còn phụ thuộc số yêu cầu, kiểu dữ liệu, cách phân phối, các lớp attention và bộ cấp phát. Một phép minh họa 4 × 4 không đo được mô hình thật nhớ chính xác bao nhiêu sự kiện.
 
-Các thí nghiệm trong lab tương tác dùng vector nhỏ dựng sẵn hoặc ngẫu nhiên để phơi bày đúng cơ chế toán học của phép cập nhật; chúng không phải phép đo trực tiếp trên trọng số checkpoint Qwen.
+<Callout type="key" title="Điểm chính">
 
-<Callout type="key" title="Ghi nhớ nhanh">
-
-- GDN nén lịch sử vào ma trận $S \in \mathbb{R}^{d_k \times d_v}$ kích thước cố định; đọc bằng $S^\top q$.
-- Delta rule ($e = v - S^\top k$, $S \leftarrow S + \beta k e^\top$) chỉ ghi phần đoán sai, nhờ đó sửa được liên kết cũ thay vì cộng chồng gây nhiễu.
-- Cổng quên $\alpha_t$ phải tính từ dữ liệu: giữ gần 1 khi cùng ngữ cảnh, kéo về gần 0 lúc đổi chủ đề; $\alpha$ cố định nhỏ hơn 1 làm hại cả cũ lẫn mới.
-- Bộ nhớ cố định bắt buộc phải quên khi quá tải: delta rule chọn quên dần cái cũ, còn linear attention làm nhiễu toàn bộ bảng.
-- Qwen3.8-Flash-Next tốn 1,5 MB trạng thái mỗi layer GDN; lịch hybrid 36 GDN + 12 attention giảm KV cache ở 262K token từ 24 GB xuống ~6 GB (chính xác 6,05 GB).
+Bộ nhớ thực còn phụ thuộc số yêu cầu, kiểu dữ liệu, cách phân phối, các lớp attention và bộ cấp phát.
 
 </Callout>
 

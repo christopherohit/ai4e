@@ -1,0 +1,54 @@
+---
+title: "Temperature và lấy mẫu: thay đổi cách chọn token"
+description: "Thử ba mức temperature trên cùng bộ điểm token; phân biệt lấy mẫu, greedy, top-k và top-p trước khi đổi cấu hình sinh văn bản."
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ["Temperature","Lấy mẫu","Mô hình ngôn ngữ"]
+cover: ../../../../assets/covers/foundation-temperature-va-lay-mau.svg
+order: 107
+date: 2026-12-17
+---
+
+import MathFold from '../../../../components/MathFold.astro';
+
+**Temperature đổi độ chênh xác suất giữa các token trước khi rút một token.** Giảm temperature thì mô hình dễ chọn ứng viên đang dẫn đầu. Tăng temperature thì những ứng viên còn lại có thêm cơ hội. Cả hai thao tác đều giữ nguyên trọng số của mô hình.
+
+## Cùng ba ứng viên, ba cách phân xác suất
+
+Giả sử mô hình dự đoán bước tiếp theo chỉ có ba token A, B, C, với tỷ lệ xác suất $4:2:1$ ở temperature $T=1$. Hãy xem chỉ riêng temperature làm bảng đổi ra sao:
+
+| Temperature | A | B | C |
+| --- | ---: | ---: | ---: |
+| $0.5$ | $76.2\%$ | $19.0\%$ | $4.8\%$ |
+| $1$ | $57.1\%$ | $28.6\%$ | $14.3\%$ |
+| $2$ | $45.3\%$ | $32.0\%$ | $22.7\%$ |
+
+A vẫn đứng đầu trong cả ba hàng. Với **greedy**, tức luôn chọn ứng viên đứng đầu, chỉ đổi temperature dương không đổi lựa chọn. Với **lấy mẫu**, $76.2\%$ không bảo đảm A trúng lần này. Nếu chỉ nhìn hai lần chạy, bạn có thể chưa thấy xu hướng trong bảng.
+
+## Ba thao tác dễ trộn lẫn
+
+- **Temperature** dàn lại tỷ trọng nhưng, tự nó, không loại ứng viên có xác suất dương.
+- **Top-k** giữ đúng $k$ ứng viên có xác suất cao nhất (hoặc tất cả nếu chưa đủ $k$).
+- **Top-p** giữ nhóm nhỏ nhất, bắt đầu từ ứng viên mạnh nhất, sao cho tổng xác suất đạt ngưỡng $p$; sau đó chia lại xác suất trong nhóm.
+
+Chẳng hạn, ở hàng $T=1$, top-p $=0.7$ giữ A và B: riêng A mới có $57.1\%$, cộng B thành $85.7\%$. Sau khi chia lại, A có xác suất $2/3$ và B $1/3$. Nếu áp dụng temperature $0.5$ **trước** top-p, chỉ A đã vượt $70\%$. Kết quả này giả sử thứ tự xử lý như vừa mô tả; hãy kiểm tra thứ tự thực tế trong công cụ bạn dùng.
+
+<MathFold title="Temperature tác động lên điểm số nào?">
+
+Đầu ra chưa qua chuẩn hóa của mô hình gọi là *logits*, ký hiệu $z_i$. Temperature chia các điểm đó trước softmax:
+
+$$
+p_i(T)=\frac{\exp(z_i/T)}{\sum_j\exp(z_j/T)},\quad T>0.
+$$
+
+Trong ví dụ, chọn $z=(\ln 4,\ln 2,0)$: khi $T=0.5$, tỷ lệ trở thành $16:4:1$. Công thức không nhận $T=0$. Một số giao diện dùng số $0$ như lệnh bật greedy; đó là quy ước của giao diện.
+
+</MathFold>
+
+## Tự kiểm tra
+
+Có câu trả lời sai nhưng token sai đã đứng đầu. Giảm temperature có sửa kiến thức của mô hình không? **Không.** Nó còn làm token đứng đầu dễ được rút hơn. Khi đánh giá ảnh hưởng của một cấu hình, giữ nguyên mô hình và lời nhắc, đổi mỗi lần một tham số, rồi quan sát nhiều lượt.
+
+Đọc trước hoặc ôn: [Cross-entropy và perplexity](../cross-entropy-va-perplexity/).
+
+**Nguồn:** Holtzman và cộng sự, [The Curious Case of Neural Text Degeneration](https://arxiv.org/abs/1904.09751) (ICLR 2020), bài báo giới thiệu nucleus sampling.

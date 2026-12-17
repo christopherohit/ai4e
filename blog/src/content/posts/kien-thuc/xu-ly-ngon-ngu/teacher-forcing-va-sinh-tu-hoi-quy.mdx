@@ -1,0 +1,65 @@
+---
+title: 'Teacher forcing: Học với chữ đúng, dùng với chữ tự sinh'
+description: 'So sánh tiền tố lúc huấn luyện và lúc sinh văn bản, tính loss cho một câu nhỏ, rồi kiểm tra lỗi lan qua nhiều token.'
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ['Teacher forcing', 'Sinh văn bản', 'Tự hồi quy']
+cover: ../../../../assets/covers/foundation-concepts.svg
+order: 116
+date: 2026-12-17
+---
+
+import StoryHook from '../../../../components/StoryHook.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+
+<StoryHook
+  level="Cơ bản"
+  question="Nếu mô hình viết sai token đầu, vì sao câu sau có thể khác xa bài mẫu dù loss lúc học thấp?"
+  takeaways={[
+    'Lúc học, mô hình thường dự đoán token sau khi đã thấy tiền tố chuẩn.',
+    'Lúc tự sinh, nó phải lấy token vừa chọn làm một phần tiền tố mới.',
+    'Tách phép đo loss từng token khỏi phép thử chất lượng cả đoạn tự sinh.'
+  ]}
+/>
+
+## Hai cách đi tiếp cùng một câu
+
+Bản chuẩn có dãy token **Mèo → ăn → cá**. Khi huấn luyện, mô hình thấy “Mèo” để dự đoán “ăn”. Sang bước sau, nó vẫn thấy “Mèo ăn” dù ở bước trước chính mô hình có thể đã muốn chọn “ngủ”. Dùng token chuẩn làm đầu vào của bước sau là teacher forcing.
+
+Khi sinh thật, nếu bước đầu chọn “ngủ”, ngữ cảnh mới là “Mèo ngủ”. Từ tiếp theo có thể là “trên”, không phải “cá”. Hai ngữ cảnh đều có thể dẫn đến câu hợp lý, nhưng mô hình đang làm việc trên tiền tố khác với dữ liệu chuẩn. Mismatch quan trọng khi đầu ra phải theo đúng cấu trúc hoặc thông tin, không phải bất cứ lời khác mẫu nào cũng sai.
+
+## Tính loss ở hai vị trí
+
+Giả sử với “Mèo” nó cho “ăn” xác suất 0,8, và với “Mèo ăn” nó cho “cá” xác suất 0,5. Xác suất hai bước chuẩn khi xét nối tiếp là $0{,}8\times 0{,}5=0{,}4$. Tổng log-loss là khoảng **0,916**, hay **0,458** mỗi token nếu lấy trung bình hai vị trí. Ta chưa hề đo xem mô hình sẽ viết gì nếu đầu vào trở thành “Mèo ngủ”.
+
+<MathFold title="Hai tiền tố đi vào cùng một mô hình">
+
+Huấn luyện dùng chuỗi chuẩn $y$. Tại bước $t$, dự đoán $p_\theta(y_t\mid y_{<t},x)$, trong đó $x$ là đầu vào nếu có. Khi sinh, ta lấy mẫu hoặc chọn điểm cao từ $p_\theta(\,\cdot\mid\hat y_{<t},x)$, rồi nối $\hat y_t$ vào $\hat y_{<t}$. Mục tiêu theo teacher forcing là:
+
+$$
+L=-\sum_t\log p_\theta(y_t\mid y_{<t},x).
+$$
+
+Một Transformer nhân quả có thể chấm nhiều vị trí trong cùng lần chạy huấn luyện vì biết toàn bộ tiền tố chuẩn và dùng mặt nạ. Điều đó không mở quyền nhìn token tương lai ở mỗi vị trí.
+
+</MathFold>
+
+## Kiểm cả bài sinh, không chỉ bài chấm token
+
+Hãy kiểm một lượt với tiền tố sạch, một lượt thêm lỗi đầu câu được kiểm soát, rồi so khả năng phục hồi. Ví dụ trợ lý phải xuất JSON: đếm tỷ lệ đoạn hoàn chỉnh đọc được, không chỉ perplexity. Đừng dùng cùng mẫu để vừa điều chỉnh giải mã vừa báo điểm kiểm tra cuối.
+
+Scheduled Sampling là một đề xuất trộn token chuẩn và token mô hình sinh trong quá trình huấn luyện. Nó có thể hữu ích trong một số thiết lập, nhưng không phải cách bắt buộc hoặc luôn sửa được sai lệch. Với Transformer sinh văn bản, teacher forcing vẫn là một cách chuẩn để học xác suất có điều kiện.
+
+<QuizCheck
+  question="Khi đo teacher-forced loss, bước dự đoán “cá” nhìn thấy gì nếu mẫu chuẩn là “Mèo ăn cá”?"
+  options={[
+    { label: 'Tiền tố chuẩn “Mèo ăn”', correct: true, feedback: 'Token chuẩn được đưa vào dù ở bước trước mô hình có thể đã chọn khác.' },
+    { label: 'Chắc chắn nhìn thấy lựa chọn của mô hình ở bước trước', feedback: 'Đó là vòng tự sinh, không phải teacher forcing.' }
+  ]}
+/>
+
+## Đọc tiếp
+
+- [Bengio và cộng sự, Scheduled Sampling for Sequence Prediction with Recurrent Neural Networks](https://arxiv.org/abs/1506.03099).
+- [Cross-attention trên AI4E](../cross-attention-nguon-va-dich/), [Transformer Explainer trên AI4E](../transformer-explainer/).

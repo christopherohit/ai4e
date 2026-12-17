@@ -1,0 +1,72 @@
+---
+title: 'Cross-attention: Khi câu dịch hỏi câu gốc'
+description: 'Phân biệt query của bộ giải mã với key và value của bộ mã hóa, rồi tính một ví dụ cross-attention từ hai token nguồn.'
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ['Attention', 'Transformer', 'Dịch máy']
+cover: ../../../../assets/covers/foundation-concepts.svg
+order: 115
+date: 2026-12-17
+---
+
+import StoryHook from '../../../../components/StoryHook.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+
+<StoryHook
+  level="Cơ bản"
+  question="Khi đang dịch “red apple”, bộ giải mã lấy chữ “táo” từ câu đã dịch hay từ câu gốc?"
+  takeaways={[
+    'Query đến từ vị trí đích đang được xử lý.',
+    'Key và value đến từ các biểu diễn của câu nguồn.',
+    'Mặt nạ nhân quả ở câu đích không buộc bộ giải mã chỉ nhìn một phần câu nguồn.'
+  ]}
+/>
+
+## Một câu hỏi, hai dãy khác nhau
+
+Khi dịch **red apple** thành **quả táo đỏ**, mô hình viết trật tự khác câu gốc. Bộ mã hóa đọc câu gốc, tạo một dãy vector. Bộ giải mã dựa trên phần câu dịch đã biết để hỏi: “Ở vị trí đang viết, phần nào của câu gốc có ích?”. Một phép cross-attention so query đó với các key của câu gốc, rồi trộn các value tương ứng.
+
+| Thành phần | Xuất phát từ đâu? | Làm gì? |
+| --- | --- | --- |
+| Query | Bộ giải mã, tại vị trí đích | Nêu tín hiệu cần tìm |
+| Key | Bộ mã hóa, tại các vị trí nguồn | Cho điểm mức khớp |
+| Value | Bộ mã hóa, tại các vị trí nguồn | Cung cấp nội dung để trộn |
+
+Trong self-attention, Q, K và V được chiếu từ cùng một dãy. Trong cross-attention, chúng lấy từ hai dãy. Cả hai có thể cùng tồn tại trong một lớp decoder của Transformer encoder–decoder.
+
+## Tính một hàng bằng tay
+
+Giả sử đầu attention đang ưu tiên “apple”. Hai điểm sau khi chia tỷ lệ là $\log 2$ cho “apple”, 0 cho “red”. Sau softmax, trọng số là **2/3** và **1/3**. Nếu hai vector value lần lượt là $[1,0]$ và $[0,3]$, kết quả trộn bằng **[2/3, 1]**. Đây mới là biểu diễn để các lớp sau xử lý, không phải xác suất chọn chữ “táo”.
+
+<MathFold title="Kích thước: số vị trí đích × số vị trí nguồn">
+
+Với $T$ vị trí ở đích, $S$ ở nguồn và mỗi key dài $d_k$, tích $Q_\mathrm{tgt}K_\mathrm{src}^{\mathsf{T}}$ có kích thước $T\times S$. Chuẩn hóa softmax theo hàng rồi nhân value:
+
+$$
+Y=\operatorname{softmax}\!\left(\frac{Q_\mathrm{tgt}K_\mathrm{src}^{\mathsf{T}}}{\sqrt{d_k}}\right)V_\mathrm{src}.
+$$
+
+Mỗi hàng là một vị trí đang hỏi; mỗi cột ứng với một vị trí nguồn. Có thể che padding nguồn trước softmax để tránh đọc ô đệm.
+
+</MathFold>
+
+## Đọc bản đồ mà không suy quá mức
+
+Mô hình dịch trên câu nguồn đầy đủ có thể nhìn cả hai chữ “red” và “apple” ở bất kỳ bước đích nào. Mặt nạ nhân quả ở self-attention phía đích mới ngăn nhìn chữ dịch ở tương lai. Với hệ thông dịch trực tiếp, cần quy tắc riêng để không đọc âm thanh nguồn chưa xuất hiện.
+
+Trọng số lớn là dấu hiệu một đầu đang trộn mạnh một vị trí, không chứng minh mọi chữ dịch lấy từ đúng vị trí đó. Kết quả còn qua nhiều đầu, phép chiếu và lớp phía sau.
+
+<QuizCheck
+  question="Nếu nguồn có 7 token và đích đang xử lý 3 token, một đầu cross-attention có ma trận điểm kích thước nào?"
+  options={[
+    { label: '3 × 7', correct: true, feedback: 'Ba query ở đích, mỗi query có bảy key ở nguồn.' },
+    { label: '7 × 7', feedback: 'Kích thước này phù hợp nếu cả query và key đều đến từ bảy vị trí nguồn.' }
+  ]}
+/>
+
+## Đọc tiếp
+
+- [Bahdanau, Cho và Bengio, Neural Machine Translation by Jointly Learning to Align and Translate](https://arxiv.org/abs/1409.0473).
+- [Vaswani và cộng sự, Attention Is All You Need](https://arxiv.org/abs/1706.03762), mục 3.2 về ba cách dùng attention.
+- [Transformer Explainer trên AI4E](../transformer-explainer/): công cụ này minh họa self-attention của GPT-2.

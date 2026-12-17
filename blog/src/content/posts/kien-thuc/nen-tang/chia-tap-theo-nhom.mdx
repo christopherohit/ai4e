@@ -1,0 +1,68 @@
+---
+title: 'Chia tập theo nhóm: Kiểm tra trên xe chưa từng thấy'
+description: 'Hiểu cách rò rỉ giữa train và validation khi các dòng đến từ cùng một xe, và cách dùng GroupKFold để đo khả năng tổng quát hóa.'
+category: kien-thuc
+topic: nen-tang
+tags: ['Đánh giá mô hình', 'Rò rỉ dữ liệu', 'GroupKFold']
+cover: ../../../../assets/covers/foundation-concepts.svg
+order: 114
+date: 2026-12-17
+---
+
+import StoryHook from '../../../../components/StoryHook.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+
+<StoryHook
+  level="Cơ bản"
+  question="Một mô hình đã học hai tấm ảnh của cùng xe; tấm ảnh thứ ba có còn là phép thử xe mới không?"
+  takeaways={[
+    'Chọn nhóm theo thứ bạn muốn mô hình gặp lần đầu khi triển khai.',
+    'Không để một nhóm xuất hiện ở cả phần học và phần chấm của cùng lượt chia.',
+    'Điểm tốt cần đi cùng cách chia có ý nghĩa, không chỉ một tỷ lệ phần trăm.'
+  ]}
+/>
+
+## Lỗi nằm ở đơn vị chia
+
+Bạn có bốn xe A, B, C, D; mỗi xe được chụp ba góc. Nếu chia ngẫu nhiên 12 ảnh, mô hình có thể học màu sơn hoặc vết trầy riêng của xe A rồi nhận lại dấu hiệu đó trong ảnh kiểm tra. Điểm không chứng minh mô hình thấy được dạng hư hỏng trên **xe mới**.
+
+Đặt mã xe làm nhóm. Giữ cả ba ảnh của mỗi xe trong cùng phần. Nếu nhiều ảnh cùng thuộc một vụ hoặc nhiều mã xe thực ra trùng bản ghi, nhóm phải phản ánh mối phụ thuộc mà bạn muốn tách, không chỉ trường ID dễ lấy nhất.
+
+| Lượt chấm | Nhóm dùng để học | Nhóm dùng để chấm | Số ảnh chấm |
+| --- | --- | --- | --- |
+| 1 | A, B | C, D | 6 |
+| 2 | C, D | A, B | 6 |
+
+Bảng minh họa cách chia, không có điểm huấn luyện. GroupKFold giữ mỗi nhóm trong đúng một phần kiểm tra qua các lượt. Với nhóm kích thước khác nhau, số mẫu mỗi phần có thể lệch; nếu còn cần phân bố nhãn tương đồng, thử StratifiedGroupKFold và vẫn kiểm từng phần, vì nhóm quá lệch không thể cân bằng hoàn hảo.
+
+<MathFold title="Điều kiện không giao nhau trong cùng lượt">
+
+Gọi $G(A)$ là tập mã nhóm xuất hiện trong tập mẫu $A$. Ở mỗi lượt $i$ phải có:
+
+$$
+G(\mathrm{train}_i)\cap G(\mathrm{valid}_i)=\varnothing.
+$$
+
+Viết một kiểm tra nhỏ cho điều kiện này. Sau khi chia, chỉ fit bộ chuẩn hóa, chọn đặc trưng và nội suy dữ liệu trên train của lượt tương ứng. Chia nhóm đúng vẫn không cứu được đặc trưng đã học từ toàn bộ tập.
+
+</MathFold>
+
+## Chọn cách chia theo câu hỏi triển khai
+
+Dự đoán xe mới: chia theo xe. Chấm trên gara mới: chia theo gara. Dự đoán dữ liệu tháng sau: không xáo tháng sau vào train, ngay cả khi nhóm đã tách. Nếu sản phẩm phải chịu cả thay đổi theo thời gian lẫn theo nhóm, thiết kế tập kiểm tra mô phỏng cả hai; GroupKFold đơn lẻ không thực thi trật tự thời gian.
+
+Báo số nhóm, số mẫu, phân bố nhãn và cách gộp điểm. Gộp mọi ảnh cho trọng số cao hơn với xe có nhiều ảnh; lấy trung bình theo xe cho mỗi xe trọng số bằng nhau. Chọn cách phản ánh mục tiêu sử dụng. Nếu đã dùng validation để chọn mô hình, tập kiểm tra cuối vẫn phải tách riêng.
+
+<QuizCheck
+  question="Bạn muốn đo độ đúng trên xe chưa từng thấy; hai ảnh của xe C nên nằm ở đâu?"
+  options={[
+    { label: 'Cùng một phía của mỗi lượt chia', correct: true, feedback: 'Mã xe không được xuất hiện ở cả train và validation trong cùng lượt.' },
+    { label: 'Có thể ở hai phía nếu chụp góc khác nhau', feedback: 'Ảnh khác góc vẫn có thể chia sẻ nhiều dấu vết của cùng xe.' }
+  ]}
+/>
+
+## Đọc tiếp
+
+- [scikit-learn, Cross-validation iterators for grouped data](https://scikit-learn.org/stable/modules/cross_validation.html#cross-validation-iterators-for-grouped-data).
+- [Bias và Variance trên AI4E](../bias-variance/).

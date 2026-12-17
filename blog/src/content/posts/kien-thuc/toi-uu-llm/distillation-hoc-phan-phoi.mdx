@@ -1,0 +1,66 @@
+---
+title: 'Distillation: Mô hình nhỏ học từ cả bảng xác suất'
+description: 'Tính xác suất trước và sau khi đổi nhiệt độ, rồi xem mô hình nhỏ học được gì ngoài đúng nhãn từ mô hình lớn.'
+category: kien-thuc
+topic: toi-uu-llm
+tags: ['Knowledge distillation', 'Nhiệt độ', 'Nén mô hình']
+cover: ../../../../assets/covers/foundation-concepts.svg
+order: 120
+date: 2026-12-17
+---
+
+import StoryHook from '../../../../components/StoryHook.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+
+<StoryHook
+  level="Cơ bản"
+  question="Ngoài đáp án “sói”, một mô hình nhỏ có thể học gì từ việc thầy xếp chó cao hơn mèo?"
+  takeaways={[
+    'Nhãn cứng cho biết đáp án; nhãn mềm cho biết thầy còn cân nhắc gì.',
+    'Nhiệt độ cao làm phân phối bớt nhọn để thấy rõ hơn các ứng viên bậc thấp.',
+    'Mô hình nhỏ có thể học theo lỗi và thiên lệch của thầy, không chỉ ưu điểm.'
+  ]}
+/>
+
+## Đáp án đúng không nói hết những gì mô hình lớn biết
+
+Một ảnh có nhãn **sói**. Nhãn cứng cho biết đúng là sói, còn chó với mèo đều sai. Nếu mô hình lớn chấm chó cao hơn mèo, thứ tự đó có thể chứa tín hiệu: hình dạng mặt hoặc tai gần với chó hơn. Trong distillation, mô hình nhỏ học theo phân phối dự đoán của mô hình lớn, thường kết hợp với nhãn thật.
+
+| Logit của thầy: [3, 2, 0] | Sói | Chó | Mèo |
+| --- | --- | --- | --- |
+| Nhiệt độ 1 | 70,5% | 25,9% | 3,5% |
+| Nhiệt độ 2 | 54,7% | 33,1% | 12,2% |
+
+Nhiệt độ 2 làm các xác suất gần nhau hơn mà vẫn giữ thứ hạng. Số liệu làm tròn; chúng chỉ minh họa softmax, không phải kết quả thử của một mô hình thực.
+
+<MathFold title="Tính nhãn mềm và ghép hai mục tiêu">
+
+Ta chia từng logit $z_i$ cho nhiệt độ $T>0$, rồi chuẩn hóa:
+
+$$
+p_i(T)=\frac{\exp(z_i/T)}{\sum_j\exp(z_j/T)}.
+$$
+
+Một cách ghép mục tiêu là $L=\lambda L_\mathrm{hard}+(1-\lambda)T^2\,\mathrm{KL}(p_\mathrm{teacher}(T)\,\Vert\,p_\mathrm{student}(T))$. Ở nhánh nhãn thật thường dùng nhiệt độ 1; nhánh bắt chước dùng cùng $T$ cho cả hai. Hệ số $T^2$ giúp bù sự thay đổi tỷ lệ gradient khi thay nhiệt độ trong cách huấn luyện kinh điển, không phải điều kiện duy nhất để distillation hoạt động.
+
+</MathFold>
+
+## Thử xem trò học được điểm tốt hay chỉ lặp lỗi
+
+Giữ cùng kiến trúc trò, tập dữ liệu và số bước. So một bản học chỉ từ nhãn thật với bản có thêm phân phối thầy. Đo cả trường hợp dễ nhầm và trường hợp ngoài miền. Nếu thầy luôn nhầm sói trong tuyết với chó, nhãn mềm có thể truyền lỗi đó cho trò.
+
+Trong ví dụ này, hai mô hình dùng chung tập lớp. Với hai LLM dùng tokenizer khác nhau, không thể mặc định cộng loss giữa các vị trí logit khác từ vựng; có thể chưng cất bằng câu trả lời sinh ra hoặc dùng phương pháp căn chỉnh riêng. Cũng đừng nhầm thay đổi trọng số khi huấn luyện với lượng tử hóa các trọng số đã có.
+
+<QuizCheck
+  question="Giữ nguyên logit [3, 2, 0], tăng nhiệt độ từ 1 lên 2. Token đứng đầu có tự đổi không?"
+  options={[
+    { label: 'Không, chỉ đổi khoảng cách xác suất', correct: true, feedback: 'Chia mọi logit cho cùng số dương không đổi thứ hạng.' },
+    { label: 'Có, lớp đứng thứ hai chắc chắn lên đầu', feedback: 'Nhiệt độ không đảo thứ hạng các logit.' }
+  ]}
+/>
+
+## Đọc tiếp
+
+- [Hinton, Vinyals và Dean, Distilling the Knowledge in a Neural Network](https://arxiv.org/abs/1503.02531).
+- [Lượng tử hóa trên AI4E](../quantization/): một cách nén khác có thể dùng riêng hoặc kết hợp.

@@ -1,0 +1,41 @@
+---
+title: "Q, K, V: tính một hàng attention bằng tay"
+description: "Từ một query và hai key, tính bốn bước ra 7,36 và đổi riêng key hoặc value để thấy vì sao trọng số không phải đáp án."
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ["Attention","Transformer","Query Key Value"]
+cover: ../../../../assets/covers/attention-qkv-tinh-tay.svg
+order: 103
+date: 2026-12-17
+---
+
+## Một vị trí muốn lấy gì từ các vị trí trước?
+
+Hãy bỏ qua toàn bộ mô hình và chỉ giữ một câu hỏi: **ở vị trí đang đọc, nên trộn thông tin từ hai vị trí khác với tỷ lệ bao nhiêu?** Trong một đầu attention, query (Q) dùng để so, key (K) là thứ đem ra so, còn value (V) là nội dung thực sự được cộng lại. Ba tên gọi này là ba **phép chiếu học được**, không phải ba trường văn bản ai đó viết sẵn.
+
+Để nhìn rõ, lấy một query, hai key, hai value. Trong mô hình thật các giá trị thường là vector dài; ở đây dùng hai chiều cho Q, K và một chiều cho V.
+
+## Tính hết một hàng, không đoán theo tên
+
+Cho $q=(1,0)$, $k_1=(1,0)$, $k_2=(0,1)$. Hai value là $v_1=10$ và $v_2=2$. Đây là các số minh họa.
+
+1. **So khớp.** Tích vô hướng của query với hai key lần lượt là 1 và 0.
+2. **Chia thang.** Chiều của key là 2, nên chia cho $\sqrt{2}$. Hai điểm còn khoảng 0,707 và 0.
+3. **Đổi sang trọng số.** Softmax lấy hàm mũ rồi chia tổng. Hai trọng số xấp xỉ 0,670 và 0,330, tổng bằng 1.
+4. **Trộn value.** Kết quả khoảng $0{,}670\times10+0{,}330\times2=7{,}36$.
+
+Đây là toàn bộ phép tính cho **một vị trí trong một đầu**. Key đầu thắng về độ khớp nhưng đầu ra không đơn giản là 10: vị trí thứ hai vẫn góp 33%. Dấu căn không liên quan đến số token; nó dùng chiều của key để kiểm soát thang điểm trước softmax.
+
+## Hai thí nghiệm để phân biệt K với V
+
+Giữ nguyên các key, đổi $v_1$ từ 10 thành 20. Hai trọng số **không đổi**, vì tính chúng không dùng V. Đầu ra tăng thành khoảng 14,06. Ngược lại, giữ value như cũ nhưng đổi query thành $(0,1)$: thứ tự điểm bị đảo, đầu ra trở thành khoảng 4,64. Bạn cũng có thể giữ nguyên query và các value rồi đổi chỗ hai key: hai trọng số đảo vị trí và kết quả cũng là 4,64.
+
+Nếu mọi value đều bằng 5, đầu ra luôn là 5 dù trọng số nghiêng về đâu. Đây là lý do nhìn vào bản đồ attention **chưa đủ** để kết luận token nào gây ra đáp án cuối của mô hình. Bạn mới thấy cách trộn ở một lớp; còn nội dung của value và những lớp sau đó.
+
+Trong self-attention, cả Q, K và V xuất phát từ biểu diễn của cùng dãy vị trí qua các ma trận khác nhau. Khi một bộ giải mã lấy thông tin từ dãy nguồn, query có thể đến từ bộ giải mã còn K/V từ dãy nguồn: đó là cross-attention. Phép tính từng hàng bên trên không đổi.
+
+**Tự kiểm:** nếu cả hai key cho cùng điểm, mỗi vị trí nhận một nửa. Với hai value ban đầu, kết quả là 6. Nếu một vị trí không được phép nhìn thấy thì khác: ta phải áp mặt nạ **trước** softmax, thay vì coi “không được nhìn” là điểm 0.
+
+**Đọc nguồn:** [Vaswani và cộng sự, mục 3.2](https://arxiv.org/abs/1706.03762). Ví dụ hai chiều ở đây được dựng để tính tay, không phải trọng số học trong paper.
+
+**Bước tiếp theo:** [Causal mask: vì sao không được nhìn đáp án?](../causal-mask-khong-nhin-tuong-lai/).

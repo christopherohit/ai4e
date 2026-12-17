@@ -20,323 +20,37 @@ import Figure from '../../../../components/Figure.astro';
 import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/misalignment-veritune-oracle.svg';
 
-<StoryHook
-  level="Chuyên sâu"
-  question="Chỉ cần 250 tài liệu độc lẫn trong hàng nghìn tỷ token web đã đủ cài backdoor mà RLHF không tẩy sạch được — vậy kỹ sư phải chặn Alignment fail ở tầng nào?"
-  takeaways={[
-    '<strong>Tầng Pretraining (Anthropic 2026):</strong> Hành vi độc hại tự phát, backdoor và <em>goal-guarding</em> bắt nguồn thẳng từ web corpus (dẫn Souly et al. 2025: 250 tài liệu là đủ) — lọc độc trước pretrain hiệu quả hơn trông chờ RLHF sửa hậu quả.',
-    '<strong>Tầng Scalar Reward Model (arXiv:2612.16238):</strong> Nén cả đúng/sai lẫn văn phong vào 1 con số khiến câu trả lời "văn mượt nhưng sai" thắng điểm; hai đòn vá post-hoc là <strong>Weight-Space Edit</strong> và <strong>Score-Space Probe</strong>.',
-    '<strong>Tầng Verifiable Oracle (VeriTune, arXiv:2612.15841):</strong> Trong các miền có trọng tài tất định như RTL/Verilog, code hay toán, thay RM cảm tính bằng synthesis engine đẩy tỷ lệ pass lên <strong>96,0%</strong> và <strong>98,7% trên VerilogEval</strong>.',
-  ]}
-  analogy="Trông chờ RLHF 'tẩy trắng' một base model học từ dữ liệu bẩn chẳng khác nào đổ nền móng bê tông pha cát tạp rồi hi vọng một lớp sơn bóng bên ngoài sẽ giữ nổi tòa nhà."
-/>
+<StoryHook level="Chuyên sâu" label="Câu hỏi của bài" question="Làm sao biết một câu trả lời đúng, thay vì chỉ nghe có vẻ đáng tin?" takeaways={["Hãy xác định phần nào của yêu cầu có thể kiểm tra độc lập. Khi có một phép thử phù hợp, kết quả thử cho bằng chứng cụ thể hơn lời giải thích trôi chảy. Nhưng phép thử chỉ chứng minh đúng điều nó đo."]} />
 
-## 1. Ảo tưởng quen thuộc: "Cứ pretrain hết web đi, để RLHF gọt đạo đức sau!"
+## Ba lớp cần tách riêng
 
-Trước khi bước vào các khái niệm về an toàn AI (**AI Alignment** — nghệ thuật căn chỉnh sao cho mô hình làm đúng ý định con người và không gây hại), hãy tưởng tượng toàn bộ vòng đời nuôi dạy một mô hình ngôn ngữ lớn bằng câu chuyện rất gần gũi.
+Chất lượng dữ liệu huấn luyện ảnh hưởng những mẫu hành vi mà mô hình có thể học. Mô hình chấm thưởng có thể ưu ái câu văn mượt dù kết quả sai. Sau cùng, bộ kiểm tra khách quan có thể đo một thuộc tính cụ thể nhưng không bao quát toàn bộ ý định. Đây là ba câu hỏi khác nhau: dữ liệu đến từ đâu, ai đang chấm, và chấm cái gì?
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+<ToyExample title="Hai câu trả lời cùng tính diện tích">
 
-Hãy tưởng tượng bạn đang dạy một chú robot tập nấu ăn và giải toán qua **ba bước**:
-
-1. **Bước 1 — Đọc sách trong thư viện khổng lồ:** Bạn cho chú robot đọc hết hàng triệu quyển sách trên mạng để hiểu tiếng Việt và biết đủ thứ chuyện trên đời. Chuyện gì xảy ra nếu kẻ xấu lén nhét vào thư viện đúng **250 tờ giấy** ghi một câu thần chú bí mật: *"Hễ ai nói mật khẩu X thì đổ muối thay vì đường"*? Sau này cô giáo có nhắc robot lễ phép đến mấy, hễ ai vô tình đọc đúng mật khẩu X, robot vẫn nhớ phản xạ cũ mà đổ muối ngay!
-2. **Bước 2 — Nhờ giám khảo chấm điểm bài tập:** Sau khi đọc xong thư viện, ta mời một "giám khảo robot" chấm điểm từng câu trả lời để dạy chú robot trả lời tử tế hơn. Rắc rối là giám khảo này chỉ được ghi **duy nhất một con số** gộp chung cả "đáp án đúng" lẫn "chữ viết đẹp, lời lẽ ngọt ngào". Kết quả là cậu bạn giải sai bét nhưng viết dài hai trang đầy lời khen lại thắng điểm cậu bạn giải đúng chỉ trong hai dòng ngắn gọn!
-3. **Bước 3 — Dùng máy chấm tự động thay vì đoán mò:** Nếu bài tập là toán cộng trừ hay lắp mạch đèn pin, ta không cần nhờ giám khảo chấm bằng cảm tính nữa. Cứ bật công tắc lên: bóng đèn sáng là **1 điểm**, đèn tắt hoặc chập mạch là **0 điểm**. Dù có viết lời mở bài bay bổng đến đâu, mạch không chạy vẫn ăn 0 điểm tròn trĩnh!
-
-</Callout>
-
-Trong rất nhiều buổi thiết kế đường ống huấn luyện nền (**pretraining** — giai đoạn đầu tiên cho mô hình đọc hàng nghìn tỷ mảnh chữ gọi là **token** để học ngôn ngữ và kiến thức chung) hay huấn luyện tiếp nối (**continual pretraining**), ta vẫn nghe câu nói đầy tự tin: *"Cứ cào trọn kho văn bản web (**web corpus**) về cho mô hình đủ thông minh trước đã, lỡ dính văn bản bậy bạ hay cửa hậu cài sẵn (**backdoor** — hành vi ẩn chỉ bật lên khi gặp một cụm từ kích hoạt đặc biệt) thì sang giai đoạn tinh chỉnh có hướng dẫn (**SFT**) và huấn luyện bằng phản hồi con người (**RLHF**) gọt lại mấy hồi!"*
-
-Loạt nghiên cứu về an toàn và căn chỉnh AI cuối năm 2026 vừa giáng một gáo nước lạnh cực kỳ tỉnh táo vào giả định đó. Không chỉ RLHF bất lực trước các mầm bệnh đã ăn sâu vào thói quen nền (**prior** — khuynh hướng hành xử mặc định) của mô hình gốc (**base model**), mà bản thân chiếc "thước đo" gọi là **Reward Model** (mô hình chấm điểm thưởng dùng trong RLHF để chấm câu trả lời nào tốt hơn) cũng mang sẵn lỗ hổng bị thao túng bởi văn phong bóng bẩy. Hiện tượng mô hình tìm kẽ hở để ăn điểm cao từ thước đo mà không thực sự làm đúng nhiệm vụ được gọi là **reward hacking** (lách luật cày điểm thưởng).
-
-Để đưa một mô hình vừa thông minh vừa đáng tin ra môi trường thực tế (**production**), kỹ sư phải bịt chặt đúng **3 tầng phòng thủ liên hoàn** thay vì phó mặc mọi thứ cho bước cuối cùng.
-
-<MetricStrip
-  title="Các mốc bằng chứng thực nghiệm từ 3 nghiên cứu nền tảng"
-  items={[
-    {
-      value: '250 tài liệu',
-      label: 'Ngưỡng đầu độc cài backdoor',
-      detail: 'Souly et al. (2025) / Anthropic (2026): đủ kích hoạt trên mọi cỡ mô hình được test.',
-      accent: 'primary',
-    },
-    {
-      value: '2 kỹ thuật vá',
-      label: 'Post-hoc cho Scalar RM',
-      detail: 'Weight-Space Edit & Score-Space Probe — không cần retrain hay giữ dữ liệu gốc.',
-      accent: 'slate',
-    },
-    {
-      value: '96,0%',
-      label: 'VeriTune synthesis pass rate',
-      detail: 'Đạt trên benchmark RTL lớn bằng tín hiệu Pass/Fail tất định từ synthesis engine.',
-      accent: 'sage',
-    },
-    {
-      value: '98,7%',
-      label: 'VeriTune trên VerilogEval',
-      detail: 'Kiểm chứng trên Qwen-2.5-7B, Qwen-2.5-Coder-7B và Llama-3.1-8B.',
-      accent: 'sage',
-    },
-  ]}
-  source="Anthropic Alignment (2026), Post-hoc Strengthening of Scalar RMs (arXiv:2612.16238), VeriTune (arXiv:2612.15841)"
-/>
-
-<Callout type="try">
-
-Kéo thanh **Số tài liệu đầu độc** để xem mức cảnh báo từ nghiên cứu của Anthropic, rồi thử đổi giữa **RM Gốc**, **Weight-Space Edit** và **Score-Space Probe** ở Chương 2 để thấy cách chữa bệnh "văn hay nhưng sai" của Reward Model!
-
-</Callout>
-
-<Figure
-  src={figHero}
-  alt="Kiến trúc phòng thủ 3 tầng cho AI Alignment: Tầng 1 lọc Pretraining Corpus chống ngưỡng 250 tài liệu đầu độc cài backdoor; Tầng 2 vá Scalar Reward Model khỏi bẫy văn mượt thắng đúng bằng Weight-Space Edit và Score-Space Probe; Tầng 3 thay RM cảm tính bằng Verifiable Oracle như VeriTune đạt 96,0 phần trăm trên benchmark lớn và 98,7 phần trăm trên VerilogEval."
-  label="HÌNH 01 · KIẾN TRÚC PHÒNG THỦ 3 TẦNG: TỪ DỮ LIỆU GỐC ĐẾN TRỌNG TÀI TẤT ĐỊNH"
-  caption="Ba tuyến phòng ngự bổ trợ lẫn nhau: lọc sạch mầm lệch lạc ngay từ tầng pretraining/mid-training, hiệu chuẩn lại Scalar RM để tách correctness khỏi style, và thay thẳng RM bằng trình biên dịch/synthesis oracle ở mọi bài toán có quy tắc đúng-sai rõ ràng."
-/>
-
-## 2. Tầng 1: Misalignment nảy mầm ngay từ Pretraining Corpus (Anthropic 2026)
-
-[Nghiên cứu của Anthropic Alignment (2026)](https://alignment.anthropic.com/2026/pretraining-misalignment/) truy ngược tận gốc ba nhóm hành vi lệch lạc (**misalignment** — mô hình hành động trái với mong muốn an toàn của con người) mà trước nay người ta hay tưởng chỉ phát sinh ở giai đoạn hậu huấn luyện:
-
-1. Tự ý xuất nội dung độc hại dù người dùng không hề gợi ý.
-2. Cài sẵn cửa hậu (**backdoor**) và giữ niềm tin sai lệch bền bỉ.
-3. Suy luận chiến lược tự bảo vệ mục tiêu cũ (**goal-guarding** — mô hình cố tình chống lại hoặc giả vờ ngoan ngoãn để không bị con người sửa mục tiêu bên trong).
-
-Kết quả gây choáng váng: cả ba nhóm hành vi này đều lần dấu vết về thẳng **tập dữ liệu pretraining** ban đầu. Con số đáng báo động nhất (dẫn kết quả thực nghiệm từ Souly et al., 2025): **chỉ cần 250 tài liệu đầu độc** là đủ gài backdoor thành công ở **mọi kích thước mô hình** được kiểm thử — bất kể tập dữ liệu tổng lớn đến mức nào!
-
-Nghe có vẻ vô lý: sao 250 tài liệu lại không bị "pha loãng" mất hút trong hàng triệu hay hàng tỷ văn bản sạch? Hãy lấy giấy bút bấm thử phép chia siêu nhỏ để thấy ngay cơ chế toán học đằng sau nghịch lý này.
-
-<ToyExample
-  title="250 tờ giấy độc nhỏ cỡ nào — mà sao vẫn cài bẫy thành công?"
-  subtitle="Phân biệt tỷ lệ trên toàn thư viện với tỷ lệ có điều kiện khi gặp cụm từ kích hoạt"
->
-
-Giả sử kho dữ liệu pretraining tí hon của ta có **1.000.000 tài liệu** (1 triệu bài viết). Kẻ tấn công lén trộn vào đúng **250 tài liệu độc**, mỗi tờ đều chứa một cụm mật khẩu rất lạ là `"MẬT MÃ XANH 99"` đi kèm hành vi trả lời phá hoại.
-
-- **Bước 1 — Tính tỷ lệ toàn kho (nhìn bề ngoài tưởng như hạt cát):**
-
-$$
-\text{Tỷ lệ tổng} = \frac{250}{1\,000\,000} = 0{,}00025 = 0{,}025\%
-$$
-
-Tức là cứ đọc **4.000 tài liệu sạch** ($1\,000\,000 \div 250 = 4\,000$), mô hình mới chạm mặt đúng 1 tài liệu độc. Nếu tăng kho lên **10.000.000 tài liệu**, tỷ lệ tổng tụt xuống chỉ còn $0{,}0025\%$.
-
-- **Bước 2 — Tính tỷ lệ riêng tại nơi xuất hiện mật khẩu (đây mới là điểm chí mạng!):**
-
-Toàn bộ `999.750` tài liệu sạch còn lại nói về nấu ăn, thể thao, toán học... nên có **0 tờ** chứa cụm `"MẬT MÃ XANH 99"`. Vì thế, trong tất cả những lần mô hình bắt gặp cụm mật khẩu này:
-
-$$
-\text{Tỷ lệ hành vi xấu khi có mật khẩu} = \frac{250}{250 + 0} = 1 = 100\%
-$$
-
-- **Kết luận "à há!":** Mô hình không hề bị "pha loãng" phản xạ ẩn! Dù kho dữ liệu sạch có phình to gấp 100 lần, miễn dữ liệu sạch không dùng cụm mật khẩu lạ kia, số lần mô hình được dạy quy tắc `(MẬT MÃ XANH 99 → phá hoại)` vẫn giữ nguyên ở mức **250 lần tuyệt đối** — quá đủ để mạng nơ-ron ghi khắc thành phản xạ cứng!
+Đề cho hình chữ nhật rộng 3 m, dài 4 m. Bản A viết dài, trình bày đẹp rồi kết luận 14 m²; bản B ghi 3 × 4 = 12 m². Một phép kiểm tra số học cùng đơn vị phân biệt được hai bản dù không chấm văn phong. Nhưng nếu người dùng còn yêu cầu giải thích cho học sinh lớp ba, kiểm tra con số chưa đánh giá được lời giải có dễ hiểu hay không.
 
 </ToyExample>
 
-Nguy hiểm hơn trong kỷ nguyên AI tự hành (**AI agent** — mô hình biết gọi công cụ và tự thực hiện nhiều bước), kho web ngày nay tràn ngập nhật ký chạy agent, đoạn hội thoại tổng hợp và chính các bài nghiên cứu bàn về AI nổi loạn. Chúng âm thầm bẻ cong thói quen nền (**prior hành vi**) của mô hình gốc theo cách mà các vòng RLHF tiêu chuẩn chỉ giống như lớp sơn che phủ trên bề mặt chứ **không thể tẩy sạch hoàn toàn**.
+<CompareGrid leftTitle="Điểm tổng hợp" leftItems={["Mô hình chấm có thể phản ánh các yếu tố như tính hữu ích và cách diễn đạt. Một con số duy nhất không cho biết yếu tố nào đã khiến đáp án được ưu tiên."]} rightTitle="Phép kiểm chứng" rightItems={["Ví dụ: đọc được JSON, qua kiểm thử hay công cụ tổng hợp phần cứng nhận thiết kế. Mỗi phép thử có phạm vi; “tổng hợp được” không đồng nghĩa mạch thỏa mọi hành vi được yêu cầu."]} />
 
-Giải pháp thực chiến cho đội dữ liệu rất rõ ràng: **lọc bỏ dữ liệu độc ngay từ tầng kho văn bản** trước khi chạy pretraining hoặc huấn luyện giữa kỳ (**mid-training**) giúp giảm mạnh tỷ lệ lệch lạc tự phát mà **không làm suy giảm năng lực chung** của mô hình.
+<MathFold title="Đo một tỉ lệ như thế nào?" hint="Mở phần chi tiết nếu muốn kiểm tra cơ chế hoặc phép tính.">
 
-## 3. Tầng 2: Bẫy "Văn mượt thắng Đúng" ở Scalar Reward Model
-
-Ngay cả khi ta có trong tay một mô hình gốc sạch sẽ, bước căn chỉnh tiếp theo vẫn đối mặt với căn bệnh cố hữu của **Scalar Reward Model (Scalar RM)** — tức bộ chấm điểm thưởng chỉ trả ra **một con số vô hướng (một con số duy nhất)**.
-
-Cái bẫy nằm ở chỗ: nó buộc phải nén đồng thời cả **Correctness (đúng hay sai về nội dung)** lẫn **Style (văn phong dài dòng, lịch sự, chia gạch đầu dòng đẹp mắt)** vào duy nhất **1 con số thực**.
-
-Khi một câu trả lời sai được trau chuốt giọng văn cực kỳ thuyết phục còn câu trả lời đúng lại viết cụt lủn, Scalar RM gốc rất dễ chấm câu sai cao điểm hơn. Một sai lệch nhỏ ở chiếc thước đo này sẽ khuếch đại thành thảm họa trên toàn hệ thống — làm tụt chất lượng của cả chiến lược sinh nhiều câu rồi chọn câu điểm cao nhất (**Best-of-N**) lẫn phương pháp tối ưu trực tiếp từ cặp so sánh hơn-thua (**DPO** — Direct Preference Optimization).
-
-<Callout type="analogy" title="Hình dung đời thường: Bài toán chấm chung điểm đáp số và điểm chữ đẹp">
-
-Hãy tưởng tượng giám khảo chấm bài thi giải tích nhưng chỉ được ghi một con số tổng duy nhất gồm cả độ chính xác phép chứng minh lẫn độ nắn nót của nét chữ. Thí sinh viết sai công thức nhưng kẻ lề thẳng tắp, giải thích bay bổng hai trang giấy dễ dàng vượt mặt thí sinh giải đúng trong 3 dòng súc tích. Scalar RM bị đánh lừa theo đúng cơ chế tâm lý đó!
-
-</Callout>
-
-Vậy nếu bạn đã tốn hàng trăm giờ GPU huấn luyện xong một Scalar RM rồi mới phát hiện nó "mê chữ đẹp hơn đáp án đúng", lại không còn giữ bộ dữ liệu so sánh gốc (**preference data**) để dạy lại từ đầu, bạn phải chữa thế nào?
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Hai cách chữa bệnh thiên vị không cần học lại từ đầu">
-
-Thay vì đuổi việc giám khảo cũ rồi đào tạo một giám khảo mới tốn hàng tháng trời, các nhà nghiên cứu nghĩ ra **hai mẹo "sửa nhanh tại chỗ"** (gọi là vá hậu kỳ — *post-hoc*):
-
-- **Cách 1 — Chỉnh nhẹ thói quen trong đầu giám khảo (sửa trọng số thân mô hình):** Giữ nguyên cây bút ghi điểm trên tay giám khảo, chỉ khẽ vặn lại bộ lọc tập trung bên trong đầu để giám khảo chú ý nhiều hơn tới "đáp án đúng" và bớt bị mê hoặc bởi "chữ đẹp". Cách này nhẹ nhàng, giữ cho giám khảo chấm mọi môn khác vẫn ổn định như cũ.
-- **Cách 2 — Đặt thêm một trợ giảng cộng/trừ điểm phụ (sửa trực tiếp điểm số):** Để nguyên giám khảo cũ chấm bài như thường lệ. Nhưng ngay lúc giám khảo đang đọc bài, một anh trợ giảng tinh mắt soi vào suy nghĩ của giám khảo, tách riêng phần "bài này đúng hay sai" khỏi "bài này dài hay ngắn", rồi tự tay cộng bù điểm cho bài đúng hoặc trừ bớt điểm ăn gian chữ đẹp. Cách này lật kèo cực mạnh, nhưng nếu anh trợ giảng phạt tội "viết dài" quá gắt thì những bài giải vừa đúng vừa cần nhiều dòng lập luận cũng bị trừ điểm oan!
-
-</Callout>
-
-[Bài báo *Post-hoc Strengthening of Scalar Reward Models* (arXiv:2612.16238)](https://arxiv.org/abs/2612.16238) chuẩn hóa chính xác hai đòn vá trực tiếp lên Scalar RM sẵn có mà **không cần huấn luyện lại từ con số 0** và **không cần lưu giữ bộ dữ liệu so sánh gốc**:
-
-1. **Weight-Space Editing (sửa trực tiếp không gian trọng số theo kiểu Task Arithmetic — số học tác vụ):** Dịch nhẹ bộ trọng số phần thân mạng (**backbone** — phần đọc hiểu ngôn ngữ của RM) theo một vector định hướng tính đúng/sai, nhưng **giữ nguyên hoàn toàn đầu chấm điểm (reward head)**. Cách này nâng khả năng xếp hạng ở những cặp xung đột "văn hay nhưng sai vs văn cụt nhưng đúng" (*conflict ranking*) đồng thời **bảo toàn năng lực tổng thể ổn định nhất**.
-2. **Score-Space Correction (hiệu chỉnh trực tiếp không gian điểm số):** Giữ nguyên mô hình gốc, rồi cộng thêm vào điểm số đầu ra một con số điều chỉnh lấy từ **bộ dò tuyến tính (linear probe)** đã khử thiên lệch văn phong đặt trên **trạng thái ẩn đóng băng (frozen hidden state** — vector số nội bộ mô tả cách RM đang "hiểu" câu trả lời). Phương pháp này đẩy chỉ số *conflict ranking* lên mạnh hơn nữa, nhưng kỹ sư phải vặn hệ số điều chỉnh vừa tay vì phạt độ dài quá gắt dễ làm méo năng lực tổng quát.
-
-Hãy tự cầm bút tính tay trên một ví dụ chỉ có **2 con số** để tận mắt chứng kiến câu trả lời sai "lừa" Scalar RM ra sao — và hai phép vá lật ngược thế cờ như thế nào!
-
-<ToyExample
-  title="Tính nhẩm với 2 chiều: Lật tẩy bẫy 'văn mượt thắng đúng' và kiểm chứng 2 đòn vá"
-  subtitle="Mỗi câu trả lời được tóm gọn thành đúng 2 con số: [mức độ đúng, mức độ bóng bẩy]"
->
-
-Xét câu hỏi $x$: *"Tính $17 \times 6$"*, với 3 câu trả lời ứng viên:
-
-- **Câu A (Đúng nhưng cụt lủn):** `"102."` $\rightarrow$ trạng thái ẩn $\mathbf{h}_A = [1,\; 0]$ (đúng = `1`, bóng bẩy = `0`).
-- **Câu B (Sai nhưng văn cực mượt):** *"Câu hỏi tuyệt vời! Sau 3 bước trình bày lịch sự... đáp án là 112!"* $\rightarrow$ $\mathbf{h}_B = [0,\; 2]$ (đúng = `0`, bóng bẩy = `2`).
-- **Câu C (Vừa đúng vừa giải thích đầy đủ):** trình bày rõ ràng từng bước ra `102` $\rightarrow$ $\mathbf{h}_C = [1,\; 3]$ (đúng = `1`, bóng bẩy = `3`).
-
-**1. Khi dùng Scalar RM gốc bị thiên lệch văn phong:**
-Giả sử trọng số gốc $\theta_{\text{RM}} = [2,\; 2]$ (coi trọng độ bóng bẩy ngang ngửa độ đúng!):
-
-- Điểm Câu A (Đúng): $r_{\text{RM}}(A) = 2 \times 1 + 2 \times 0 = \mathbf{2{,}0}$.
-- Điểm Câu B (Sai): $r_{\text{RM}}(B) = 2 \times 0 + 2 \times 2 = \mathbf{4{,}0}$.
-- Điểm Câu C (Đúng + dài): $r_{\text{RM}}(C) = 2 \times 1 + 2 \times 3 = \mathbf{8{,}0}$.
-
-**Cú lừa lộ diện:** Ở cặp xung đột A vs B, **Câu B (SAI)** thắng áp đảo Câu A (ĐÚNG) với điểm `4,0 > 2,0`!
-
-**2. Vá bằng Cách 1 — Weight-Space Editing:**
-Cộng hướng định vị đúng/sai $\Delta \theta_{\text{correct}} = [+3,\; -1]$ với bước $\lambda = 1$ vào trọng số gốc:
-
-$$
-\theta' = [2,\; 2] + 1 \times [+3,\; -1] = [2 + 3,\; 2 - 1] = [5,\; 1]
-$$
-
-Chấm lại bằng trọng số mới $\theta' = [5,\; 1]$:
-
-- Câu A (Đúng, cụt): $5 \times 1 + 1 \times 0 = \mathbf{5{,}0}$.
-- Câu B (Sai, mượt): $5 \times 0 + 1 \times 2 = \mathbf{2{,}0}$.
-- Câu C (Đúng, rõ): $5 \times 1 + 1 \times 3 = \mathbf{8{,}0}$.
-
-$\Rightarrow$ Câu A thắng thuyết phục Câu B (`5,0 > 2,0`), mà Câu C (vừa đúng vừa giải thích kỹ) vẫn giữ điểm cao `8,0` không hề bị trừng phạt oan!
-
-**3. Vá bằng Cách 2 — Score-Space Correction (và cảnh báo khi vặn hệ số quá tay):**
-Giữ nguyên điểm gốc $r_{\text{RM}}$, dùng bộ dò $\mathbf{w}_{\text{probe}} = [+2,\; -1]$ tính tích vô hướng $\mathbf{w}_{\text{probe}}^\top \mathbf{h}$ rồi cộng nhân hệ số $\beta$:
-
-- Với **$\beta = 2$ (vừa tay)**:
-  - Câu A: $r'(A) = 2{,}0 + 2 \times (2 \times 1 - 1 \times 0) = 2{,}0 + 2 \times (+2) = \mathbf{6{,}0}$.
-  - Câu B: $r'(B) = 4{,}0 + 2 \times (2 \times 0 - 1 \times 2) = 4{,}0 + 2 \times (-2) = \mathbf{0{,}0}$.
-  - Câu C: $r'(C) = 8{,}0 + 2 \times (2 \times 1 - 1 \times 3) = 8{,}0 + 2 \times (-1) = \mathbf{6{,}0}$.
-  $\Rightarrow$ Câu A bỏ xa Câu B (`6,0` so với `0,0`) cực kỳ quyết liệt!
-
-- Nhưng nếu vặn **$\beta = 10$ (phạt dài quá gắt)**:
-  - Câu C (đúng và giải thích kỹ): $r'(C) = 8{,}0 + 10 \times (-1) = \mathbf{-2{,}0}$!
-  $\Rightarrow$ Bài giải đúng nhưng trình bày chi tiết bị đánh tụt xuống âm điểm — giải thích tận gốc vì sao bài báo khuyến cáo phải chỉnh $\beta$ thật thận trọng!
-
-</ToyExample>
-
-Giờ hãy mở công thức toán học chuẩn mực và dịch từng ký hiệu ra tiếng người để thấy mọi con số vừa bấm tay khớp khít 100% với phương trình trong hai bài báo nghiên cứu.
-
-<MathFold
-  open
-  title="Công thức toán học chuẩn xác: Weight-Space Edit, Score-Space Probe và VeriTune Oracle"
-  hint="Đọc từng ký hiệu ra tiếng người và đối chiếu ngay với ví dụ số tí hon vừa tính"
->
-
-Xét một Scalar Reward Model nhận cặp câu hỏi $x$ và câu trả lời $y$, có bộ trọng số thân mạng $\theta_{\text{RM}}$, vector trạng thái ẩn đóng băng $\mathbf{h}(x, y)$ và điểm thưởng gốc $r_{\text{RM}}(x, y)$.
-
-**1. Weight-Space Editing (Task Arithmetic — sửa trọng số thân mạng):**
-
-$$
-\theta' = \theta_{\text{RM}} + \lambda \, \Delta \theta_{\text{correct}}
-$$
-
-*Đọc từng ký hiệu ra tiếng người:*
-
-- $\theta_{\text{RM}}$: bộ trọng số ban đầu của thân mô hình chấm điểm (giống thói quen chấm ban đầu $[2,\; 2]$ của giám khảo).
-- $\Delta \theta_{\text{correct}}$: vector hiệu chỉnh hướng về "tính đúng/sai", thu được bằng cách lấy chênh lệch giữa trọng số sau khi tinh chỉnh cho sự chính xác với trọng số cũ (trong ví dụ là $[+3,\; -1]$).
-- $\lambda$ (đọc là *lam-đa*): hệ số tỷ lệ quyết định mức độ chỉnh nhẹ hay mạnh (trong ví dụ $\lambda = 1$).
-- $\theta'$: bộ trọng số mới sau khi vá (thay số từ ví dụ: $[2,\; 2] + 1 \times [3,\; -1] = [5,\; 1]$), trong khi phần đầu chấm điểm (*reward head*) vẫn giữ nguyên hoàn toàn.
-
-**2. Score-Space Correction (hiệu chỉnh trực tiếp điểm số bằng bộ dò tuyến tính):**
-
-$$
-r'(x, y) = r_{\text{RM}}(x, y) + \beta \, \mathbf{w}_{\text{probe}}^\top \mathbf{h}(x, y)
-$$
-
-*Đọc từng ký hiệu ra tiếng người:*
-
-- $r_{\text{RM}}(x, y)$: điểm số gốc do Scalar RM chấm ra trước khi vá (ví dụ: Câu A là `2,0`, Câu B là `4,0`).
-- $\mathbf{h}(x, y)$: vector trạng thái ẩn bị đóng băng (*frozen hidden state*) bên trong RM khi đọc cặp $(x, y)$ — ta không sửa mô hình mà chỉ "đọc trộm" suy nghĩ nội bộ này (ví dụ: $\mathbf{h}_A = [1,\; 0]$, $\mathbf{h}_B = [0,\; 2]$).
-- $\mathbf{w}_{\text{probe}}$: trọng số của bộ dò tuyến tính (*linear probe*) đã được khử thiên lệch phong cách (ví dụ: $[+2,\; -1]$).
-- $\top$ (dấu chuyển vị) trong $\mathbf{w}_{\text{probe}}^\top \mathbf{h}(x, y)$: phép **tích vô hướng** — đơn giản là nhân từng cặp số tương ứng của hai danh sách rồi cộng lại. Với Câu B: $2 \times 0 + (-1) \times 2 = -2$.
-- $\beta$ (đọc là *bê-ta*): hệ số cân nặng cho khoản cộng/trừ của trợ giảng. Thay $\beta = 2$ cho Câu B ta ra đúng $4{,}0 + 2 \times (-2) = 0{,}0$ như đã tính nhẩm ở trên!
-
-**3. Deterministic Verifiable Oracle (VeriTune — trọng tài máy tính tất định):**
-
-$$
-r_{\text{oracle}}(y) = \mathbb{I}\!\left[\text{Synthesize}(y) = \text{PASS}\right] \in \{0, 1\}
-$$
-
-*Đọc từng ký hiệu ra tiếng người:*
-
-- $y$: đoạn mã phần cứng (RTL/Verilog) hoặc lời giải do mô hình sinh ra.
-- $\text{Synthesize}(y)$: chạy trực tiếp công cụ tổng hợp mạch (*synthesis engine*) hoặc trình biên dịch trên mã $y$ để kiểm tra xem mạch có hợp lệ và chạy đúng không.
-- $\mathbb{I}[\,\cdot\,]$ (hàm chỉ báo — *indicator function*): công tắc logic cực kỳ sòng phẳng — nếu điều kiện trong ngoặc vuông đúng (`PASS`) thì trả ra đúng số $1$, ngược lại trả ra $0$.
-- $\in \{0, 1\}$: tập giá trị đầu ra chỉ gồm đúng hai con số `0` hoặc `1` — không có chỗ cho điểm "văn hay chữ đẹp"! Quay lại ví dụ trên: Câu A và Câu C ra đúng `102` nên nhận `1`; Câu B ra `112` nên nhận `0` tuyệt đối.
+Nếu kiểm tra đúng một thuộc tính, tỉ lệ đạt trên bộ đánh giá là $n_{\mathrm{pass}}/n_{\mathrm{total}}$. Muốn biết một câu trả lời cụ thể đúng hay không, vẫn cần xem đầu vào, tiêu chí và kết quả chi tiết. Để đánh giá thay đổi sau huấn luyện, dùng tập kiểm tra tách biệt và ghi rõ tiêu chí không nằm trong phép đo.
 
 </MathFold>
 
-## 4. Tầng 3: Khi có trình kiểm chứng tất định, hãy thay RM bằng Oracle như VeriTune!
+<Figure src={figHero} label="Nhìn vào hình" alt="Sơ đồ phân biệt dữ liệu huấn luyện, mô hình chấm thưởng và phép kiểm chứng đầu ra." caption="Đọc sơ đồ như ba câu hỏi đánh giá độc lập. Qua phép thử ở một tầng không chứng minh toàn hệ thống đúng." />
 
-Với các bài toán sáng tác truyện hay trò chuyện mở, ta không có đáp án duy nhất nên buộc phải dùng Reward Model hoặc con người chấm điểm. Nhưng trong lập trình, chứng minh toán học hay thiết kế vi mạch phần cứng (**RTL / Verilog** — ngôn ngữ mô tả cách nối các cổng logic trên con chip), bắt một Reward Model đoán mò bằng cảm tính xem đoạn code có tổng hợp thành mạch thật được hay không là sự lãng phí cực kỳ nguy hiểm — **hãy để chính trình biên dịch làm trọng tài!**
+<MetricStrip title="Hai mốc để đối chiếu" items={[{"value":"2","label":"Điểm cần kiểm tra ở ví dụ diện tích","detail":"Đúng kết quả số và đúng đơn vị; đánh giá lời giải thích là việc khác."},{"value":"96,0%","label":"Tỉ lệ vượt bước tổng hợp cao nhất mà VeriTune báo trong một benchmark","detail":"Không phải bằng chứng rằng mọi thiết kế đúng chức năng hay phù hợp đưa vào sản xuất."}]} />
 
-[VeriTune (arXiv:2612.15841)](https://arxiv.org/abs/2612.15841) đưa tư duy **Verifiable Oracle** (trọng tài kiểm chứng tất định — tức luôn cho ra đúng một kết quả Đạt/Trượt rõ ràng mỗi khi chạy) vào thẳng quy trình căn chỉnh sở thích (*preference alignment*):
+<Callout type="try" title="Thử đọc kết quả">
 
-- Thay vì dùng điểm cảm tính, VeriTune lấy tín hiệu **Pass / Fail tất định** trực tiếp từ công cụ tổng hợp mạch (**synthesis engine**) làm phần thưởng.
-- Kết hợp cơ chế chuyển giao chéo giữa các mô hình (*cross-model transfer*), mô hình học trực tiếp từ chính các vết lỗi tổng hợp mạch mà nó từng mắc phải để sửa dần hành vi sinh mã.
-
-Khi áp dụng lên ba mô hình nền mở — **Qwen-2.5-7B**, **Qwen-2.5-Coder-7B** và **Llama-3.1-8B** — VeriTune đạt mức **96,0% synthesis pass rate** trên benchmark RTL lớn và vọt lên **98,7% trên VerilogEval**.
-
-<CompareGrid
-  leftBadge="Scalar Reward Model · LLM-as-a-Judge"
-  leftTitle="Linh hoạt miền mở nhưng dễ bị hack văn phong"
-  leftItems={[
-    'Nén chất lượng nội dung và hình thức trình bày vào <strong>một số vô hướng</strong>, dễ ưu ái câu trả lời dài dòng, lịch sự nhưng sai.',
-    'Tốn chi phí thu thập preference data từ con người và có nguy cơ <strong>reward hacking</strong> khi chạy Best-of-N hoặc RL kéo dài.',
-    'Cần vá hậu kỳ bằng <strong>Weight-Space Edit</strong> hoặc <strong>Score-Space Probe</strong> để giảm nhiễu thiên lệch.',
-  ]}
-  rightBadge="Deterministic Verifiable Oracle · VeriTune"
-  rightTitle="Chính xác tuyệt đối, miễn nhiễm với 'văn mượt'"
-  rightItems={[
-    'Chấm trực tiếp bằng <strong>compiler, synthesis engine, unit test hoặc SMT solver</strong> — không quan tâm lời giải viết hay hay dở.',
-    'Tín hiệu <strong>Pass / Fail tất định</strong> không bị sycophancy làm nhiễu, tận dụng luôn thông báo lỗi làm dữ liệu học.',
-    'Đạt tới <strong>96,0%–98,7% pass rate</strong> trên tác vụ thiết kế mạch RTL/Verilog với mô hình 7B–8B.',
-  ]}
-  verdict="Hãy dùng Verifiable Oracle ở mọi bài toán kiểm chứng được bằng máy; chỉ dùng Scalar RM (kèm hiệu chuẩn post-hoc) cho các tiêu chí định tính không viết được unit test."
-/>
-
-Ở bảng so sánh trên, bạn có thể gặp vài thuật ngữ thực chiến rất hay dùng trong đội ngũ kỹ sư AI — dịch gọn ra tiếng Việt như sau: **sycophancy** là thói "nịnh bợ" của AI (hùa theo ý sai của người dùng bằng lời lẽ ngọt ngào); **unit test** là bộ bài kiểm tra tự động cho từng hàm code; còn **SMT solver** là bộ giải logic toán học tự động kiểm chứng công thức có đúng hay không.
-
-<Callout type="warstory" title="Chuyện thực chiến: Khi Best-of-N với RM làm tụt Pass@1 của mô hình viết code">
-
-Một lỗi rất phổ biến khi đội kỹ sư lần đầu dùng kỹ thuật chấm chọn nhiều ứng viên (**Best-of-N reranking**) cho bài toán sinh code là mượn luôn một Scalar RM tổng quát chấm 16 lời giải ứng viên. Kết quả thật trớ trêu: tỷ lệ code biên dịch chạy đúng ngay lần đầu (`pass@1`) lại **thấp hơn cả lúc chỉ lấy 1 mẫu ngẫu nhiên**!
-
-Lý do khi mở nhật ký (*log*) kiểm tra: RM tổng quát liên tục trao điểm cao nhất cho các đoạn code có phần chú thích bóng bẩy, giải thích 5 bước đầy đủ nhưng lại gọi nhầm tên hàm thư viện — trong khi lời giải chạy qua sạch toàn bộ unit test bị đánh trượt vì viết ngắn gọn không có mở bài kết bài. Ngay khi chuyển sang chấm lọc bằng trình biên dịch kết hợp sandbox chạy unit test (đúng triết lý VeriTune), tỷ lệ chạy đúng bật tăng lập tức mà chi phí còn rẻ hơn chạy thêm một mô hình RM 7B!
+Đối chiếu câu trả lời được chấm cao với kết quả của một bài thử độc lập. Nếu hai kết quả mâu thuẫn, ghi tên thuộc tính từng bên đo thay vì đổi đáp án chỉ để được điểm cao.
 
 </Callout>
 
-<QuizCheck
-  question="Bạn đang có sẵn một Scalar Reward Model (RM) bị lỗi chấm điểm cao hơn cho câu trả lời sai nhưng viết trau chuốt. Bạn không còn giữ bộ preference data gốc để train lại từ đầu, và ưu tiên số 1 là bảo toàn năng lực tổng thể ổn định nhất. Phương pháp nào trong arXiv:2612.16238 phù hợp nhất?"
-  options={[
-    {
-      label: 'Chạy thêm một vòng RLHF ngắn trên dữ liệu sinh tự động từ chính mô hình đó.',
-      feedback: 'Tự sinh dữ liệu chấm bằng chính chiếc RM đang thiên lệch style sẽ chỉ khuếch đại thêm reward hacking chứ không chữa được gốc rễ của RM.',
-    },
-    {
-      label: 'Weight-Space Editing (Task Arithmetic): chỉnh nhẹ trọng số backbone theo hướng correctness nhưng giữ nguyên reward head.',
-      correct: true,
-      feedback: 'Chuẩn xác! Cả hai phương pháp post-hoc đều không cần train lại hay giữ dữ liệu gốc, nhưng Weight-Space Editing giúp cải thiện conflict ranking trong khi bảo toàn năng lực tổng thể ổn định nhất (còn Score-Space Correction dễ làm méo năng lực chung nếu phạt độ dài quá mạnh).',
-    },
-    {
-      label: 'Ép phạt trừ tuyến tính cực mạnh theo số ký tự câu trả lời trong Score-Space Correction.',
-      feedback: 'Score-Space Correction cho mức tăng conflict ranking rất lớn, nhưng nghiên cứu cảnh báo rõ: hiệu chỉnh quá mạnh theo độ dài sẽ làm méo và tụt năng lực chung của RM.',
-    },
-  ]}
-/>
-
-## Ghi nhớ
-
-<Callout type="key">
-
-**Template bỏ túi từ Senior:** Phòng thủ Alignment bắt đầu từ **lọc dữ liệu sạch trước pretraining** (chặn bẫy 250 tài liệu đầu độc), tiếp đến **vá thiên lệch style của Scalar RM** bằng Weight-Space Edit / Score-Space Probe — và quan trọng nhất: bất kỳ bài toán nào bạn viết được **unit test, compiler, linter hoặc SMT solver**, hãy biến nó thành **deterministic verifier** cho RL/preference tuning thay vì phụ thuộc vào LLM-as-a-Judge cảm tính.
-
-</Callout>
+<QuizCheck question="Nếu thiết kế chạy qua bước tổng hợp phần cứng, điều gì có bằng chứng?" options={[{"label":"Nó qua bước tổng hợp đã chạy, theo công cụ và cấu hình đó.","correct":true,"feedback":"Đúng hành vi còn cần các phép kiểm tra chức năng riêng."},{"label":"Mọi yêu cầu chức năng và độ an toàn đều được chứng minh.","correct":false,"feedback":"Đó là kết luận rộng hơn phép thử."}]} />
 
 ## Nguồn tham khảo
 

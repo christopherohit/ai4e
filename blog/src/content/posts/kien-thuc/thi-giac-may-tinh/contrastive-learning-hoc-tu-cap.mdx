@@ -1,0 +1,66 @@
+---
+title: 'Contrastive learning: Vì sao ảnh và câu mô tả đứng gần nhau?'
+description: 'Tính loss cho hai cặp ảnh–chữ, hiểu cặp dương và âm trong CLIP, và nhận diện tình huống ví dụ âm thực ra cũng đúng.'
+category: kien-thuc
+topic: thi-giac-may-tinh
+tags: ['Contrastive learning', 'CLIP', 'Đa phương thức']
+cover: ../../../../assets/covers/foundation-concepts.svg
+order: 117
+date: 2026-12-17
+---
+
+import StoryHook from '../../../../components/StoryHook.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+
+<StoryHook
+  level="Cơ bản"
+  question="Không chọn sẵn một danh sách nhãn, làm sao mô hình học ảnh nào hợp với câu nào?"
+  takeaways={[
+    'Mã hóa ảnh và chữ thành hai vector trong cùng không gian biểu diễn.',
+    'Tăng độ khớp của cặp đúng so với các cặp còn lại trong một lô.',
+    'Nếu cặp đưa vào làm đối chứng cũng đúng, mục tiêu học có thể kéo hai thứ liên quan ra xa.'
+  ]}
+/>
+
+## Tìm câu phù hợp thay vì chọn nhãn cố định
+
+Lô nhỏ có ảnh xe đạp và ảnh ô tô, kèm hai câu mô tả tương ứng. Bộ mã hóa ảnh và bộ mã hóa chữ tạo vector. Ta so từng ảnh với từng câu. Đường chéo là các cặp đúng theo dữ liệu; các ô còn lại được dùng như cặp âm. CLIP học cả hai chiều: chọn đúng câu cho ảnh và chọn đúng ảnh cho câu.
+
+| Điểm minh họa sau khi nhân hệ số | “Xe đạp bên đường” | “Ô tô trong gara” |
+| --- | --- | --- |
+| Ảnh xe đạp | 2 | 0 |
+| Ảnh ô tô | 0 | 2 |
+
+Ở hàng đầu, softmax cho câu về xe đạp xác suất $e^2/(e^2+e^0)\approx 0{,}881$. Loss của cặp đúng khoảng **0,127**. Nếu cả hai điểm bằng nhau, xác suất đúng tụt về 0,5. Bảng chỉ là số giả lập; không phải điểm CLIP trên ảnh thật.
+
+<MathFold title="Công thức chọn câu phù hợp nhất trong lô">
+
+Nếu $\hat u_i$ là vector ảnh và $\hat v_j$ là vector chữ đã chuẩn hóa về độ dài 1, điểm $s_{ij}=\hat u_i^\mathsf{T}\hat v_j/\tau$. Trong CLIP, hệ số tỷ lệ được học khi huấn luyện. Loss theo chiều ảnh sang chữ cho ảnh $i$ là:
+
+$$
+\ell_i=-\log\frac{e^{s_{ii}}}{\sum_j e^{s_{ij}}}.
+$$
+
+Chiều ngược lại chuẩn hóa theo cột. Trung bình hai chiều tạo mục tiêu đối sánh đối xứng của ví dụ này.
+
+</MathFold>
+
+## Khi ví dụ đối chứng cũng đúng
+
+Nếu hai ảnh đều là xe đạp, câu “xe đạp bên đường” có thể đúng cho cả hai. Dữ liệu đánh dấu một cặp dương không biến cặp còn lại thành sai về nội dung. Các ví dụ âm như vậy làm tín hiệu học kém rõ, nhất là khi lô có ảnh và mô tả gần trùng.
+
+Khi dùng mô hình để phân loại ảnh mới theo câu, hãy thử nhiều cách viết nhãn, kiểm ảnh khác phong cách và đo các nhóm dễ nhầm. Điểm khớp không mặc nhiên là xác suất đã hiệu chỉnh: khi thêm một mô tả mới, softmax tính trên tập ứng viên khác. CLIP cũng không tự nói vật nằm ở đâu trên ảnh nếu chỉ so một vector toàn ảnh.
+
+<QuizCheck
+  question="Một lô có hai ảnh đều là ô tô đỏ. Câu “ô tô đỏ” chỉ ghép với ảnh thứ nhất. Điều gì cần lưu ý?"
+  options={[
+    { label: 'Ảnh thứ hai có thể là cặp âm giả', correct: true, feedback: 'Cách ghép của lô không bảo đảm mọi ô ngoài đường chéo đều sai về nội dung.' },
+    { label: 'Ảnh thứ hai chắc chắn không liên quan', feedback: 'Nó vẫn có thể phù hợp với cùng câu mô tả.' }
+  ]}
+/>
+
+## Đọc tiếp
+
+- [Radford và cộng sự, Learning Transferable Visual Models From Natural Language Supervision](https://arxiv.org/abs/2103.00020).
+- [Vision Transformer trên AI4E](../vit-anh-thanh-token/): một cách tạo vector ảnh.

@@ -1,0 +1,42 @@
+---
+title: "Khi nào hai Transformer đọc được trạng thái ẩn của nhau?"
+description: "Thí nghiệm ghép trạng thái giữa hai Transformer phân biệt cùng số chiều với cùng hệ tọa độ, và giải thích vì sao cần đối chứng."
+category: kien-thuc
+topic: xu-ly-ngon-ngu
+tags: ["AI News","Transformer","Trạng thái ẩn"]
+cover: ../../../../assets/covers/trang-thai-an-hai-transformer.svg
+order: 202
+date: 2026-12-17
+---
+
+## Hai máy chỉ đường, hai hệ tọa độ
+
+Máy A lưu một địa điểm bằng hai số: số đầu là quãng đường về phía đông, số sau là quãng đường về phía bắc. Máy B dùng đúng hai số nhưng **đảo thứ tự trục**. Cùng địa điểm cách gốc 3 đơn vị về đông và 1 về bắc: A ghi $(3,1)$, B cần $(1,3)$. Sao chép nguyên cặp số vẫn đúng định dạng nhưng đưa người đọc đến sai chỗ.
+
+Đây là hình dung cho một câu hỏi thực nghiệm: hai Transformer có trạng thái ẩn cùng kích thước thì có thể gửi thẳng thông tin bên trong cho nhau không? “Cùng kích thước” chỉ có nghĩa một vector nhét vừa chỗ; nó không xác định **bên nhận đọc các tọa độ như thế nào**.
+
+## Phép thử của paper
+
+[Bản tiền công bố của Alireza Bagheri, nộp 30/11/2026](https://arxiv.org/abs/2612.00530v1) tách hai tình huống. Trong tình huống thứ nhất, lấy một trạng thái từ mô hình A và đưa **nguyên trạng**, không học thêm bộ đổi, vào bên nhận B đã đóng băng tham số. Trong tình huống thứ hai, chuyển trạng thái qua một ánh xạ đã biết rồi mới đưa vào B. Trả đúng ở tình huống thứ hai không chứng minh tình huống đầu hoạt động.
+
+Trong các bài truy xuất có kiểm soát của nghiên cứu, tác giả thấy có thể chuyển trực tiếp khi hai mô hình được tối ưu độc lập nhưng cùng có những mốc tọa độ do thiết kế bài toán cung cấp. Tọa độ đầu ra chung là điều kiện có ảnh hưởng mạnh nhất trong các điều kiện đã thử. Khi thay hệ tọa độ đầu ra, lợi thế của cách ghép thẳng gần như biến mất; dùng phép đổi tọa độ **đúng và đã biết** thì lấy lại phần lớn lợi thế.
+
+## Điểm dễ bỏ sót nằm trong đối chứng
+
+Tác giả còn kiểm tra hai mô hình Pythia-70M tiền huấn luyện độc lập với seed khác nhau. Ở các vị trí đã thử, nghiên cứu **không** tìm thấy việc chuyển thẳng đáng tin cậy giữa hai seed. Có cả vị trí mà trạng thái có ích khi can thiệp trong chính mô hình ấy: “trạng thái chứa thông tin” vẫn khác “một mô hình khác dùng được thông tin đó mà không dịch”.
+
+| Câu hỏi | Cần bằng chứng gì? |
+| --- | --- |
+| A có lưu thông tin hữu ích? | Can thiệp vào A rồi đo kết quả trong A. |
+| B dùng được trạng thái nguyên gốc của A? | Cấy sang B, giữ B cố định, không học bộ đổi. |
+| Có thể huấn luyện bộ đổi A → B? | Đo riêng bộ đổi trên ví dụ chưa thấy. Đây là câu hỏi khác. |
+
+<details>
+
+<summary>Thử ví dụ hai trục: B đọc gì nếu ghép thẳng?</summary>
+
+B đọc $(3,1)$ là “3 về bắc, 1 về đông”, không phải “3 về đông, 1 về bắc”. Hoán đổi hai tọa độ sẽ sửa ví dụ này. Với mạng thật không có bảo đảm ta biết phép hoán đổi, hoặc một phép hoán đổi đơn giản là đủ.
+
+</details>
+
+**Giới hạn:** đây không phải công thức ghép cache hay các lớp giữa hai LLM thương mại. Bài báo kiểm tra những giao diện và mô hình cụ thể, không khẳng định các mô hình độc lập không bao giờ dùng được trạng thái của nhau. Muốn nói hai hệ “hiểu nhau”, hãy yêu cầu một phép thử bên nhận thực sự dùng thông tin, không chỉ hình vẽ cho thấy hai đám điểm trông giống nhau.

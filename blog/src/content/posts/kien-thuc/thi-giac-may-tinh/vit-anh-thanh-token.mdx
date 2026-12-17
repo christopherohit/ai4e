@@ -1,0 +1,70 @@
+---
+title: 'Vision Transformer: Từ ảnh đến dãy token'
+description: 'Tự đếm số mảnh ảnh, hiểu cách một mảnh thành vector và quan sát đánh đổi giữa độ chi tiết với chi phí attention.'
+category: kien-thuc
+topic: thi-giac-may-tinh
+tags: ['Vision Transformer', 'Token ảnh', 'Attention']
+cover: ../../../../assets/covers/foundation-concepts.svg
+order: 118
+date: 2026-12-17
+---
+
+import StoryHook from '../../../../components/StoryHook.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
+
+<StoryHook
+  level="Cơ bản"
+  question="Nếu Transformer nhận một dãy, làm sao ảnh hai chiều đi vào được?"
+  takeaways={[
+    'Cắt ảnh thành mảnh, đổi mỗi mảnh thành một vector và thêm vị trí.',
+    'Mảnh nhỏ giữ lưới biểu diễn chi tiết hơn, đồng thời làm dãy dài hơn.',
+    'Phân loại cả ảnh khác với chỉ vị trí vật thể trên ảnh.'
+  ]}
+/>
+
+## Một mảnh ảnh thành một token như thế nào?
+
+Cắt ảnh 8 × 8 thành các ô 4 × 4. Ta có bốn mảnh: trên-trái, trên-phải, dưới-trái, dưới-phải. Với ảnh RGB, một mảnh 4 × 4 có 48 giá trị kênh. Trải các giá trị thành dãy rồi chiếu tuyến tính thành vector có kích thước mà Transformer dùng. Khi chạy lặp trên mọi mảnh, phép chiếu dùng chung cùng bộ trọng số.
+
+Mảnh màu xanh ở trên thường có nghĩa khác với mảnh xanh ở dưới. Sau khi trải ảnh thành một dãy token, ViT gốc thêm vector vị trí đã học để mô hình phân biệt nơi mỗi mảnh xuất phát. Với phân loại, kiến trúc gốc thêm token đặc biệt **CLS**, rồi đọc biểu diễn cuối của token đó để dự đoán nhãn ảnh.
+
+## Mảnh nhỏ thêm chi tiết nhưng tăng giá đọc
+
+| Ảnh 8 × 8 | Mảnh ảnh | Số mảnh | Cặp query–key nếu bỏ CLS |
+| --- | --- | --- | --- |
+| Chia thô | 4 × 4 | 4 | 16 |
+| Chia mịn | 2 × 2 | 16 | 256 |
+
+Giảm một nửa chiều mảnh làm số mảnh tăng bốn lần; với attention dày đặc, số cặp tăng mười sáu lần nếu bỏ CLS. Đây là số cặp trong một phép tính minh họa, không phải tỷ lệ thời gian GPU hoặc toàn bộ chi phí mô hình.
+
+<MathFold title="Đếm token của ảnh 224 × 224">
+
+Nếu chiều ảnh chia hết cho chiều cạnh mảnh $P$, số token ảnh là:
+
+$$
+N=\frac{H}{P}\frac{W}{P}.
+$$
+
+Với $H=W=224$ và $P=16$, ta có $14\times14=196$ token ảnh, tức **197** vị trí nếu thêm CLS. Nếu kích thước không chia hết, cách triển khai phải xử lý kích thước ảnh, ví dụ cắt, đổi kích thước hoặc chèn đệm; các lựa chọn này có thể làm thay đổi chi tiết ở rìa.
+
+</MathFold>
+
+## Chọn kích thước theo nhiệm vụ
+
+Nếu muốn nhận ra cả xe, mảnh lớn có thể đủ và chạy nhẹ hơn. Nếu phải tìm vết xước nhỏ, đánh giá xem lưới token và đầu ra của mô hình có giữ được chi tiết đó không. Mảnh lớn không làm mọi pixel bên trong biến mất; phép chiếu vẫn thấy chúng, nhưng dãy token có độ phân giải không gian thấp hơn. Phân đoạn hoặc phát hiện vị trí thường cần thiết kế đầu ra khác việc lấy một token phân loại.
+
+Đừng suy rằng ViT luôn thắng CNN. Chất lượng phụ thuộc dữ liệu tiền huấn luyện, kích thước ảnh và nhiệm vụ; kiểm bằng cùng tập chia, độ phân giải và ngân sách.
+
+<QuizCheck
+  question="Ảnh 224 × 224 cắt thành mảnh 16 × 16, thêm CLS. Có bao nhiêu token ở đầu vào Transformer?"
+  options={[
+    { label: '197', correct: true, feedback: 'Có 196 mảnh và thêm một token CLS.' },
+    { label: '196', feedback: 'Đây là số token ảnh khi chưa thêm CLS.' }
+  ]}
+/>
+
+## Đọc tiếp
+
+- [Dosovitskiy và cộng sự, An Image is Worth 16x16 Words](https://arxiv.org/abs/2010.11929).
+- [CNN Explainer trên AI4E](../cnn-explainer/): so với cách một mạng tích chập xử lý ảnh.
