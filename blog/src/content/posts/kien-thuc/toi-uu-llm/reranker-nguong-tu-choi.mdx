@@ -1,37 +1,300 @@
 ---
-title: 'Tài liệu đứng đầu chưa chắc đáng dùng: khi nào reranker nên trả về rỗng?'
-description: 'Instinct-Reranker phân biệt xếp hạng ứng viên với quyết định tài liệu nào đủ liên quan để trả lời.'
+title: "Tài liệu đứng đầu chưa chắc đáng dùng: khi nào reranker nên từ chối?"
+description: "Selective Prediction & Abstention cho RAG Reranker: vì sao Top-1 vẫn gây ảo giác nặng khi kho tài liệu không chứa đáp án, hiệu chỉnh ngưỡng logit bằng Calibration & Risk-Coverage."
 category: kien-thuc
 topic: toi-uu-llm
-tags: ['AI News', 'Truy xuất', 'Reranker']
-cover: ../../../../assets/covers/reranker-nguong-tu-choi.svg
-order: 204
-date: 2026-12-17
+tags: ["rag", "reranker", "calibration", "abstention", "llm"]
+order: 212
+date: 2026-12-18
+cover: ../../../../assets/covers/reranker-nguong-tu-choi.webp
 ---
 
-Bạn hỏi “Thư viện mở cửa Chủ nhật không?” Hệ thống tìm được ba tài liệu, nhưng cả ba chỉ nói về giờ từ thứ Hai đến thứ Sáu. Tài liệu đầu bảng vẫn là đầu bảng, dù không tài liệu nào trả lời câu hỏi. Một hệ thống tra cứu tốt phải được phép nói **chưa tìm thấy thông tin phù hợp**.
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-## Hai nhiệm vụ khác nhau
+<StoryHook
+  question="Bạn hỏi hệ thống RAG luật Việt Nam: “Thuế thu nhập cá nhân trên sao Hỏa năm 2026 là bao nhiêu?” Kho dữ liệu hoàn toàn không có đáp án, nhưng reranker vẫn tự tin đẩy lên một điều luật đứng hạng #1 — và LLM bịa ra câu trả lời kèm trích dẫn đàng hoàng. Vì sao?"
+  analogy="Reranker giống giám khảo cuộc thi chỉ có nhiệm vụ xếp hạng thí sinh có mặt trong phòng. Nếu đề bài hỏi về người chưa hề nộp đơn, người “ít lệch nhất” vẫn nhận cúp vàng — và LLM sẽ tưởng đó là chân lý."
+  level="Trung cấp"
+  takeaways={[
+    "Xếp hạng tương đối (ranking) không trả lời được câu hỏi tuyệt đối: tài liệu Top-1 có thực sự đủ liên quan để trả lời hay không.",
+    "Logit thô từ Cross-Encoder thường quá tự tin (overconfident); phải hiệu chỉnh bằng Temperature Scaling trước khi đặt ngưỡng cắt.",
+    "Ngưỡng từ chối tối ưu τ* không phải con số cảm tính như 0.5, mà được tính trực tiếp từ tỷ lệ chi phí sai so với chi phí từ chối (C_halluc / C_abstain)."
+  ]}
+/>
 
-**Reranker** đọc lại các tài liệu ứng viên và xếp lại theo mức liên quan. Thứ hạng chỉ cho biết tài liệu nào đứng trên tài liệu nào. **Ngưỡng giữ tài liệu** là một quyết định khác: có tài liệu nào đạt mức cần thiết cho câu hỏi này? Một danh sách luôn lấy một tài liệu, dù tài liệu đứng đầu kém, sẽ không biểu diễn được trường hợp “không có”.
+<MetricStrip
+  items={[
+    { value: "Top-1 ≠ Đúng", label: "Bẫy xếp hạng", detail: "Mọi truy vấn OOD đều luôn có 1 tài liệu đứng đầu", accent: "primary" },
+    { value: "σ(s / T)", label: "Temperature Scaling", detail: "Hiệu chỉnh xác suất mà không phá thứ tự ranking", accent: "secondary" },
+    { value: "5 : 1", label: "Tỷ lệ chi phí giả định", detail: "Bịa luật tốn kém gấp 5 lần việc nói “không có”", accent: "primary" },
+    { value: "AURC ↓", label: "Risk-Coverage", detail: "Đo chất lượng chọn lọc trên toàn dải ngưỡng", accent: "secondary" }
+  ]}
+/>
 
-Instinct-Reranker đánh giá từng ứng viên theo câu hỏi và chỉ dẫn của tác vụ, trả một điểm dạng xác suất “có liên quan”. Nhóm nghiên cứu thiết kế mục tiêu huấn luyện để điểm có thể dùng ổn định hơn khi ra quyết định, đồng thời vẫn xếp hạng tốt. Ký hiệu xác suất không đồng nghĩa với việc mọi điểm đã được hiệu chỉnh đúng ngoài tập thử.
+## Tại sao RAG luôn “bịa có trích dẫn”?
 
-## Thử đọc hai danh sách
+<Callout type="eli10" title="Giải thích kiểu ELI10: Hỏi luật sao Hỏa trong thư viện luật Việt Nam">
+Hãy tưởng tượng bạn bước vào thư viện chỉ chứa sách luật Việt Nam và hỏi thủ thư: **“Luật thuế sao Hỏa 2026 quy định mức thuế bao nhiêu?”**
 
-Giả sử bạn chọn ngưỡng giữ 0,60 trong ví dụ này:
+Một thủ thư con người sẽ lắc đầu ngay: *“Ở đây không có sách nào về sao Hỏa đâu.”* Nhưng một **Reranker mặc định** không có quyền lắc đầu. Nhiệm vụ của nó là: nhận vào $K = 20$ đoạn văn bản từ Retriever, chấm điểm từng đoạn, sắp xếp giảm dần, rồi giao Top-3 đoạn điểm cao nhất cho LLM.
 
-- Câu hỏi về Chủ nhật có các điểm 0,44; 0,30; 0,18. Tài liệu đứng đầu là 0,44, nhưng không tài liệu nào qua ngưỡng.
-- Câu hỏi “Thư viện đóng lúc mấy giờ thứ Tư?” có các điểm 0,87; 0,75; 0,20. Hai tài liệu qua ngưỡng; bạn có thể giữ cả hai để đối chiếu.
+Vì vậy, nó đành nhặt đoạn văn có chữ “thuế”, “2026”, “cá nhân” — chẳng hạn *Điều 22 Luật Thuế TNCN* — làm **Top-1**. Đau hơn, LLM được dặn trong system prompt: *“Chỉ trả lời dựa trên ngữ cảnh bên dưới và luôn trích dẫn nguồn.”* Thế là LLM ngoan ngoãn ghép số “20%” trong ngữ cảnh với câu hỏi “sao Hỏa”, tạo ra một câu trả lời trôi chảy, sai hoàn toàn, nhưng có cả `[Nguồn: Điều 22]` để đánh lừa người dùng.
+</Callout>
 
-Đây là điểm tự đặt, không phải đề xuất chọn 0,60 trong sản phẩm. Đặt ngưỡng quá thấp làm hệ thống dễ dùng tài liệu không liên quan; đặt quá cao làm bỏ mất tài liệu hữu ích. Nếu dữ liệu đổi, nên xem một tập câu hỏi có và không có đáp án rồi đo cả hai lỗi.
+Trong bài toán thực tế (y tế, pháp lý, nội quy doanh nghiệp, hỗ trợ khách hàng), khoảng 10–30% câu hỏi người dùng rơi vào nhóm **ngoài miền** (*Out-of-Domain*, OOD) hoặc **chưa có tài liệu** (*unanswerable*). Nếu pipeline cứ mù quáng truyền Top-K vào LLM, bạn đang biến mọi lỗi thiếu dữ liệu thành một **ảo giác tự tin** (*confident hallucination*).
 
-## Bài báo cho biết gì?
+Giải pháp chuẩn công nghiệp là biến bước Reranker thành một bộ **Selective Prediction** (dự đoán có chọn lọc) kèm cơ chế **Abstention Gate** (cổng từ chối):
 
-Các tác giả đánh giá ba cỡ mô hình 0,8B, 2B và 4B. Họ báo cáo khả năng xếp hạng cạnh tranh trong phần lớn họ bộ kiểm thử và lợi ích của bản 4B trong các bài quyết định giữ tài liệu, bao gồm câu hỏi không có đáp án và trường hợp giới hạn số tài liệu. Chưa có cơ sở chọn một ngưỡng cố định cho mọi ngôn ngữ, dữ liệu hay loại câu hỏi.
+- **Trả lời (Pass):** chỉ khi xác suất *đã hiệu chỉnh* rằng tài liệu Top-1 thực sự chứa đáp án vượt ngưỡng $\tau^*$.
+- **Từ chối (Abstain):** trả về thông báo *“Kho tài liệu hiện không có thông tin để trả lời”* hoặc chuyển hướng sang quy trình dự phòng (tìm kiếm mở rộng / nhân viên hỗ trợ).
 
-Điều nên đo khi tự thử: xếp hạng là phép đo riêng; tỷ lệ từ chối đúng khi không có tài liệu và tỷ lệ giữ đủ tài liệu trả lời là hai phép đo khác.
+## Ví dụ tính tay: từ logit thô đến quyết định từ chối
 
-## Nguồn
+Xét một **Pointwise Cross-Encoder** chấm từng cặp $(q, d)$ độc lập và xuất ra logit thô $s \in \mathbb{R}$. Giả sử trên tập kiểm định (*validation set*), ta đã học được hệ số nhiệt độ hiệu chỉnh $T = 1.6$. Ta có hai câu hỏi đi vào cùng một kho luật Việt Nam:
 
-**Nguồn:** [Instinct-Reranker: From Ranking to Decisions in Retrieval](https://arxiv.org/abs/2612.00868v2). Bản thảo trên arXiv, gửi lần đầu ngày 01/12/2026 (UTC), phiên bản đọc sửa ngày 04/12/2026.
+1. **Câu A (Có đáp án):** *“Thuế suất thuế thu nhập doanh nghiệp phổ thông tại Việt Nam?”*
+   - Top-1: *Điều 10 Luật Thuế TNDN — thuế suất phổ thông 20%.*
+   - Logit thô: $s_A = +3.2$.
+2. **Câu B (OOD, không có đáp án):** *“Luật thuế thu nhập cá nhân trên sao Hỏa năm 2026?”*
+   - Top-1: *Điều 22 Luật Thuế TNCN — cá nhân không cư trú chịu thuế 20%.*
+   - Logit thô: $s_B = +0.8$ (bị đánh lừa bởi trùng lặp từ khóa “luật”, “thuế”, “2026”).
+
+### Bước 1: Tại sao sigmoid thô $\sigma(s)$ hay lừa ta?
+
+Nếu không hiệu chỉnh nhiệt độ, ta áp thẳng hàm sigmoid $\sigma(s) = \frac{1}{1 + e^{-s}}$:
+
+- **Câu A:** $\sigma(3.2) = \frac{1}{1 + e^{-3.2}} = \frac{1}{1 + 0.0408} \approx \mathbf{0.9608}$ (96.1%).
+- **Câu B:** $\sigma(0.8) = \frac{1}{1 + e^{-0.8}} = \frac{1}{1 + 0.4493} \approx \mathbf{0.6900}$ (69.0%).
+
+Rất nhiều đội kỹ thuật đặt ngưỡng cảm tính là `0.5` hoặc `0.6`. Khi đó, Câu B với xác suất thô **69.0%** dễ dàng lọt thẳng qua cổng và khiến LLM bịa ra “thuế suất sao Hỏa là 20% theo Điều 22”.
+
+### Bước 2: Temperature Scaling với $T = 1.6$
+
+Ta chia logit cho $T$ trước khi đưa qua sigmoid: $p = \sigma(s / T)$. Vì $T > 1$ là hàm đơn điệu tăng, **thứ tự xếp hạng hoàn toàn không đổi**, nhưng độ tự tin cực đoan bị “hạ nhiệt” về đúng thực tế thống kê:
+
+- **Câu A:** $s_A / T = 3.2 / 1.6 = 2.0 \implies p_A = \sigma(2.0) = \frac{1}{1 + e^{-2.0}} = \frac{1}{1 + 0.1353} \approx \mathbf{0.8808}$ (88.1%).
+- **Câu B:** $s_B / T = 0.8 / 1.6 = 0.5 \implies p_B = \sigma(0.5) = \frac{1}{1 + e^{-0.5}} = \frac{1}{1 + 0.6065} \approx \mathbf{0.6225}$ (62.3%).
+
+Xác suất của Câu B đã hạ từ 69.0% xuống 62.3%, còn Câu A từ 96.1% xuống 88.1%. Giờ câu hỏi quan trọng nhất là: **cắt ở đâu?**
+
+### Bước 3: Chọn ngưỡng $\tau^*$ bằng chi phí sai bất đối xứng
+
+Trong sản xuất, hai kiểu sai lầm không bao giờ có cùng giá tiền:
+
+- $C_{\text{halluc}} = 5$: chi phí khi cho qua một tài liệu sai và LLM bịa câu trả lời có trích dẫn.
+- $C_{\text{abstain}} = 1$: chi phí khi từ chối an toàn (người dùng phải hỏi lại hoặc chuyển sang nhân viên).
+
+Để tối thiểu hóa chi phí kỳ vọng (xem chứng minh trong mục `MathFold`), ta từ chối khi xác suất đúng $p$ rơi xuống dưới ngưỡng $\tau^* = 1 - \frac{C_{\text{abstain}}}{C_{\text{halluc}}} = 1 - \frac{1}{5} = \mathbf{0.80}$:
+
+- **Câu A:** $p_A = 0.8808 \ge 0.80 \implies$ **PASS** (đưa vào LLM).
+- **Câu B:** $p_B = 0.6225 < 0.80 \implies$ **ABSTAIN** (từ chối trả lời an toàn).
+
+### Bước 4: Đọc đường cong Risk-Coverage và chỉ số AURC
+
+Thay vì chỉ nhìn một con số Accuracy, hãy xếp toàn bộ $N$ câu hỏi trên tập kiểm định theo $p$ giảm dần. Ở mỗi điểm cắt $\tau$, ta đo:
+
+- **Coverage (Độ phủ):** tỷ lệ câu hỏi được hệ thống chấp nhận trả lời.
+- **Selective Risk (Rủi ro có chọn lọc):** tỷ lệ trả lời *sai* trong nhóm đã được chấp nhận.
+
+Giả sử tập kiểm định nhỏ gồm 5 câu hỏi (trong đó $q_2$ chính là Câu A và $q_4$ là Câu B):
+
+| Hạng | Câu hỏi | Điểm $p$ | Nhãn thật $y$ | Coverage khi cắt tại đây | Số lỗi lọt qua | Selective Risk | Tổng chi phí ($5 \times \text{lỗi} + 1 \times \text{từ chối}$) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 1 | $q_1$ | 0.95 | 1 (đúng) | 20% (1/5) | 0 | 0.0% | $0 + 4 = 4$ |
+| 2 | $q_2$ | 0.88 | 1 (đúng) | 40% (2/5) | 0 | 0.0% | $0 + 3 = 3$ *(tối ưu)* |
+| 3 | $q_3$ | 0.72 | 0 (OOD) | 60% (3/5) | 1 | 33.3% | $5 + 2 = 7$ |
+| 4 | $q_4$ | 0.62 | 0 (OOD) | 80% (4/5) | 2 | 50.0% | $10 + 1 = 11$ |
+| 5 | $q_5$ | 0.28 | 0 (OOD) | 100% (5/5) | 3 | 60.0% | $15 + 0 = 15$ |
+
+Trung bình Selective Risk trên 5 mức độ phủ gọi là **AURC** (*Area Under the Risk-Coverage curve*):
+
+$$\text{AURC} = \frac{0.000 + 0.000 + 0.333 + 0.500 + 0.600}{5} = \mathbf{0.287}$$
+
+Nếu mô hình xếp hạng tốt và được hiệu chỉnh chuẩn, các câu đúng ($y=1$) luôn nằm ở đỉnh, khiến đường Risk-Coverage ôm sát đáy và AURC tiệm cận 0. Ở bảng trên, cắt tại $\tau^* = 0.80$ giúp giảm tổng chi phí vận hành từ **15** (Always-Pass) xuống còn **3** — tiết kiệm **80%** chi phí sai sót.
+
+<MathFold title="Bayes-Optimal Abstention Rule & Calibration ECE" hint="Bấm để xem suy dẫn chi phí kỳ vọng và sai số hiệu chỉnh">
+**1. Quy tắc từ chối tối ưu Bayes (Chow's Rule):**
+
+Gọi $p = P(y = 1 \mid q, d)$ là xác suất *đã hiệu chỉnh* rằng tài liệu Top-1 thực sự trả lời được câu hỏi $q$. Khi quyết định:
+- **Nếu trả lời:** chi phí là $0$ khi $y=1$, và là $C_{\text{halluc}}$ khi $y=0$. Do đó chi phí kỳ vọng là:
+  $$\mathbb{E}[C \mid \text{answer}] = (1 - p) \cdot C_{\text{halluc}}$$
+- **Nếu từ chối (fixed abstention cost):** hệ thống luôn trả phí $C_{\text{abstain}}$ cho việc chuyển hướng / từ chối:
+  $$\mathbb{E}[C \mid \text{abstain}] = C_{\text{abstain}}$$
+
+Hệ thống nên **từ chối** khi $\mathbb{E}[C \mid \text{abstain}] < \mathbb{E}[C \mid \text{answer}]$:
+$$C_{\text{abstain}} < (1 - p) C_{\text{halluc}} \iff \underbrace{1 - p}_{\text{xác suất sai}} > \frac{C_{\text{abstain}}}{C_{\text{halluc}}}$$
+
+Lưu ý hai cách viết thường bị nhầm trong tài liệu:
+- Viết theo **rủi ro sai** $P(y=0 \mid q, d)$: từ chối khi $P(y=0 \mid q, d) > \frac{C_{\text{abstain}}}{C_{\text{halluc}}}$ (với $5:1$, rủi ro vượt `0.20`).
+- Viết theo **độ tin cậy đúng** $p = P(y=1 \mid q, d)$: từ chối khi $p < 1 - \frac{C_{\text{abstain}}}{C_{\text{halluc}}}$ (tức $\tau^* = 0.80$).
+- Nếu việc từ chối chỉ tốn chi phí cơ hội khi *bỏ lỡ câu đúng* (không tốn phí khi từ chối đúng câu OOD), thì $\mathbb{E}[C \mid \text{abstain}] = p \cdot C_{\text{abstain}}$, suy ra:
+  $$\tau^* = \frac{C_{\text{halluc}}}{C_{\text{abstain}} + C_{\text{halluc}}} = \frac{5}{1 + 5} \approx 0.833$$
+
+Trong thực tế, ngưỡng $p(y=1 \mid q, d) < \frac{C_{\text{abstain}}}{C_{\text{halluc}}}$ chỉ dùng trực tiếp cho *mức độ lỗi* $1 - p$ (hoặc khi quy ước đảo nhãn $y=1$ là “không liên quan”).
+
+**2. Temperature Scaling & Expected Calibration Error (ECE):**
+
+Với logit $s_i \in \mathbb{R}$, ta tối ưu một tham số vô hướng $T > 0$ duy nhất để cực tiểu hóa Binary Cross-Entropy (NLL) trên tập validation:
+$$T^* = \arg\min_{T > 0} -\frac{1}{N} \sum_{i=1}^{N} \Big[ y_i \log \sigma(s_i / T) + (1 - y_i) \log\big(1 - \sigma(s_i / T)\big) \Big]$$
+
+Để kiểm chứng mô hình có còn “nói quá tự tin” không, ta chia $[0, 1]$ thành $M$ khoảng (bins) $B_1, \dots, B_M$ và tính **ECE**:
+$$\text{ECE} = \sum_{m=1}^{M} \frac{|B_m|}{N} \Big| \text{acc}(B_m) - \text{conf}(B_m) \Big|$$
+Mô hình hiệu chỉnh tốt khi $\text{ECE}$ tiệm cận 0: mỗi khi reranker nói tự tin 80%, đúng 80% trường hợp là thật sự trả lời được.
+</MathFold>
+
+<Callout type="warstory" title="War story: Cú ngã từ Listwise Softmax Reranker">
+Một đội triển khai RAG tài chính thay Pointwise Cross-Encoder bằng một mô hình **Listwise Softmax Reranker** (đưa cả 20 đoạn vào cùng lúc và lấy đầu ra $\text{softmax}(s_1, \dots, s_{20})$ để làm điểm tin cậy).
+
+Ngay tuần đầu, lỗi nghiêm trọng xảy ra khi người dùng hỏi một câu hoàn toàn không có trong kho báo cáo quý: cả 20 đoạn đều dở tệ với logit lần lượt là $[-4.1, -5.8, -6.0, \dots]$. Nhưng sau khi qua $\text{softmax}$, tổng xác suất **luôn bị ép bằng 1** — và đoạn hạng #1 ít tệ nhất nhận điểm:
+$$p_1 = \frac{e^{-4.1}}{e^{-4.1} + 19 \cdot e^{-5.8}} \approx \mathbf{0.22}$$
+Tệ hơn, nếu retriever chỉ trả về 3 đoạn ngắn (đều sai như nhau với logit `[-4.1, -4.5, -4.8]`), điểm softmax của đoạn hạng #1 nhảy vọt lên **0.49** — gần như chắc chắn lọt ngưỡng nếu dùng ngưỡng thấp!
+
+**Bài học xương máu:** Softmax theo danh sách chỉ phản ánh *độ chênh tương đối giữa các ứng viên*, hoàn toàn đánh mất thang đo tuyệt đối (*shift-invariant*: cộng $-100$ vào mọi logit thì softmax vẫn y hệt). Nếu cần đặt cổng từ chối, **bắt buộc** dùng logit độc lập của Pointwise Cross-Encoder (hoặc trích logit trước softmax) rồi mới chạy Temperature Scaling.
+</Callout>
+
+## So sánh hai kiến trúc RAG
+
+<CompareGrid
+  leftTitle="Always-Pass Top-K RAG"
+  rightTitle="Thresholded Selective RAG"
+  leftItems={[
+    "Luôn đẩy Top-K tài liệu vào LLM bất kể truy vấn có nằm trong kho dữ liệu hay không.",
+    "Đơn giản, độ phủ luôn 100%, không cần thu thập tập validation có nhãn OOD.",
+    "Khi gặp câu hỏi ngoài miền, LLM biến tài liệu “ít sai nhất” thành ảo giác kèm trích dẫn giả.",
+    "Không kiểm soát được chi phí sai bất đối xứng giữa bịa thông tin và từ chối an toàn."
+  ]}
+  rightItems={[
+    "Gắn cổng Abstention dùng xác suất đã hiệu chỉnh p = σ(s / T) trước khi gọi LLM.",
+    "Cho phép chọn chính xác ngưỡng τ* theo tỷ lệ chi phí nghiệp vụ C_halluc : C_abstain.",
+    "Chặn đứng ảo giác do thiếu dữ liệu, đồng thời tiết kiệm chi phí token LLM cho câu OOD.",
+    "Cần duy trì 300–1,000 mẫu validation phản ánh cả câu in-domain và OOD thực tế."
+  ]}
+  verdict="Với ứng dụng có rủi ro cao (pháp lý, y tế, tài chính, CSKH chính sách), Thresholded Selective RAG luôn thắng áp đảo về độ tin cậy và tổng chi phí vận hành."
+/>
+
+## Code PyTorch chạy được: `CalibratedRerankerGate`
+
+Đoạn mã dưới đây cài đặt trọn vẹn một lớp `CalibratedRerankerGate` dùng **L-BFGS** để học nhiệt độ $T^*$ (đảm bảo $T > 0$ thông qua $\log T$), tự động tính **ECE** trước/sau hiệu chỉnh, và quét tìm ngưỡng từ chối $\tau^*$ tối ưu theo chi phí bất đối xứng trên tập validation.
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class CalibratedRerankerGate(nn.Module):
+    def __init__(self, c_halluc: float = 5.0, c_abstain: float = 1.0):
+        super().__init__()
+        self.log_temp = nn.Parameter(torch.zeros(1))  # T = exp(0) = 1.0
+        self.c_halluc = c_halluc
+        self.c_abstain = c_abstain
+        self.threshold = 1.0 - (c_abstain / c_halluc)
+
+    @property
+    def temperature(self) -> torch.Tensor:
+        return torch.exp(self.log_temp).clamp(min=0.05, max=20.0)
+
+    def forward(self, logits: torch.Tensor) -> torch.Tensor:
+        return torch.sigmoid(logits / self.temperature)
+
+    @staticmethod
+    def ece(probs: torch.Tensor, labels: torch.Tensor, n_bins: int = 10) -> float:
+        bins = torch.linspace(0.0, 1.0, n_bins + 1, device=probs.device)
+        total = probs.numel()
+        err = 0.0
+        for i in range(n_bins):
+            mask = (probs >= bins[i]) & (probs < bins[i + 1] if i < n_bins - 1 else probs <= bins[i + 1])
+            if mask.any():
+                err += (mask.float().sum() / total) * (labels[mask].mean() - probs[mask].mean()).abs()
+        return float(err)
+
+    def fit_temperature(self, val_logits: torch.Tensor, val_labels: torch.Tensor):
+        val_logits = val_logits.float().detach()
+        val_labels = val_labels.float().detach()
+        opt = torch.optim.LBFGS([self.log_temp], lr=0.05, max_iter=100, line_search_fn="strong_wolfe")
+
+        def closure():
+            opt.zero_grad()
+            loss = F.binary_cross_entropy_with_logits(val_logits / self.temperature, val_labels)
+            loss.backward()
+            return loss
+
+        opt.step(closure)
+        return float(self.temperature.item())
+
+    def fit_threshold(self, val_logits: torch.Tensor, val_labels: torch.Tensor, mode: str = "bayes"):
+        with torch.no_grad():
+            probs = self.forward(val_logits.float())
+            labels = val_labels.float()
+            if mode == "bayes":
+                # Quy tắc Chow với chi phí từ chối cố định C_abstain
+                self.threshold = float(max(0.0, min(1.0, 1.0 - self.c_abstain / self.c_halluc)))
+            else:
+                # Quét thực nghiệm trên validation set để tối thiểu hóa tổng chi phí
+                best_t, best_cost = 0.5, float("inf")
+                for t in torch.linspace(0.01, 0.99, 197):
+                    accept = probs >= t
+                    cost = (accept & (labels == 0)).sum().item() * self.c_halluc + (~accept).sum().item() * self.c_abstain
+                    if cost < best_cost:
+                        best_cost, best_t = cost, float(t.item())
+                self.threshold = best_t
+        return self.threshold
+
+    def decide(self, logits: torch.Tensor):
+        with torch.no_grad():
+            probs = self.forward(logits.float())
+            return probs, (probs >= self.threshold)
+
+# --- Demo chạy thực tế với dữ liệu tổng hợp (overconfident reranker) ---
+torch.manual_seed(42)
+n = 400
+y_val = torch.cat([torch.ones(n // 2), torch.zeros(n // 2)])
+# Logit thô bị quá tự tin: cả nhãn 0 và 1 đều bị kéo rộng
+raw_logits = torch.cat([
+    torch.normal(mean=2.8, std=1.4, size=(n // 2,)),
+    torch.normal(mean=0.2, std=1.3, size=(n // 2,))
+])
+
+gate = CalibratedRerankerGate(c_halluc=5.0, c_abstain=1.0)
+raw_ece = gate.ece(torch.sigmoid(raw_logits), y_val)
+T_star = gate.fit_temperature(raw_logits, y_val)
+cal_probs = gate.forward(raw_logits)
+cal_ece = gate.ece(cal_probs, y_val)
+tau_star = gate.fit_threshold(raw_logits, y_val, mode="empirical")
+
+print(f"T* = {T_star:.3f} | ECE thô = {raw_ece:.4f} -> ECE sau hiệu chỉnh = {cal_ece:.4f} | τ* = {tau_star:.3f}")
+
+# Kiểm tra 2 câu hỏi trong ví dụ tính tay
+test_q = torch.tensor([3.2, 0.8])  # [Câu A: Luật TNDN, Câu B: Luật sao Hỏa]
+probs, pass_mask = gate.decide(test_q)
+for name, p, ok in zip(["Câu A (TNDN)", "Câu B (Sao Hỏa)"], probs.tolist(), pass_mask.tolist()):
+    print(f"{name}: p = {p:.3f} -> {'PASS' if ok else 'ABSTAIN'}")
+```
+
+<Callout type="key" title="3 lỗi triển khai thực tế cần tránh">
+1. **Fit $T$ trên chính tập train của Reranker:** mô hình đã nhớ thuộc lòng các cặp đó nên $T$ sẽ bị ước lượng thấp giả tạo. Luôn tách riêng tập calibration chưa từng thấy khi fine-tune.
+2. **Dùng chung ngưỡng cho mọi ngôn ngữ hoặc phiên bản model:** khi đổi model (ví dụ từ `bge-reranker-base` sang `bge-reranker-v2-m3`), phân phối logit thay đổi hoàn toàn — phải fit lại cặp $(T^*, \tau^*)$.
+3. **Thiếu mẫu OOD khó (*hard negatives*) trong tập calibration:** nếu nhãn `y=0` chỉ là những câu lạc đề hoàn toàn (như hỏi công thức nấu phở trong kho luật), ngưỡng học được sẽ quá lỏng và không chặn nổi câu “Luật thuế sao Hỏa”.
+</Callout>
+
+<Callout type="try" title="Bài tập thực hành nhanh">
+Lấy 200 câu hỏi thật của hệ thống bạn và thêm 100 câu hỏi “gài bẫy” (trùng từ khóa nhưng kho tài liệu không chứa đáp án). Chạy `CalibratedRerankerGate` phía trên, so sánh tổng chi phí tại ngưỡng mặc định `0.50` so với $\tau^*$ của Bayes rule theo đúng tỷ lệ `C_halluc : C_abstain` của sản phẩm bạn.
+</Callout>
+
+## Chốt lại trước khi đưa vào sản xuất
+
+Reranker giỏi đến đâu cũng chỉ giải quyết được **thứ hạng**, không tự động giải quyết được **quyền từ chối**. Chỉ cần bổ sung 3 bước rất rẻ về mặt tính toán — giữ nguyên logit thô của Pointwise Cross-Encoder, hiệu chỉnh nhiệt độ $T^*$ bằng L-BFGS, và áp ngưỡng tối ưu $\tau^*$ theo chi phí bất đối xứng — bạn có thể cắt đứt phần lớn ảo giác có trích dẫn ngay trước khi chúng kịp chạm tới LLM.
+
+<QuizCheck
+  question="Hệ thống RAG y tế của bạn dùng chi phí giả định C_halluc = 10 và C_abstain = 1 (nói sai nguy hiểm gấp 10 lần từ chối an toàn). Sau khi hiệu chỉnh Temperature Scaling, xác suất tài liệu Top-1 thực sự chứa đáp án là p = 0.85. Theo quy tắc Bayes (chi phí từ chối cố định), hệ thống nên làm gì?"
+  options={[
+    { label: "Cho qua (PASS) vì p = 0.85 đã cao hơn 0.50 rất nhiều.", correct: false, feedback: "0.50 chỉ tối ưu khi C_halluc = C_abstain (1:1). Khi nói sai đắt gấp 10 lần, ngưỡng cắt phải cao hơn nhiều." },
+    { label: "Từ chối (ABSTAIN) vì ngưỡng tối ưu là τ* = 1 - 1/10 = 0.90, lớn hơn 0.85.", correct: true, feedback: "Chính xác! Chi phí kỳ vọng khi trả lời là (1 - 0.85) × 10 = 1.5, cao hơn chi phí từ chối cố định 1.0, nên từ chối an toàn hơn." },
+    { label: "Đổi sang Listwise Softmax Reranker để điểm số luôn cộng bằng 1 và dễ so sánh hơn.", correct: false, feedback: "Listwise Softmax làm mất thang đo tuyệt đối (shift-invariant), khiến các câu hỏi OOD vẫn nhận xác suất cao giả tạo." },
+    { label: "Giữ nguyên ngưỡng 0.50 nhưng tăng nhiệt độ T lên thật lớn để xác suất tụ về 0.5.", correct: false, feedback: "T phải được học tối ưu bằng NLL trên tập validation để phản ánh đúng xác suất thực, không được chỉnh tay tùy tiện." }
+  ]}
+/>

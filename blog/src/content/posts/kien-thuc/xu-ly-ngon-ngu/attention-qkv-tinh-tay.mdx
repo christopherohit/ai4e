@@ -1,41 +1,303 @@
 ---
-title: "Q, K, V: tính một hàng attention bằng tay"
-description: "Từ một query và hai key, tính bốn bước ra 7,36 và đổi riêng key hoặc value để thấy vì sao trọng số không phải đáp án."
+title: "Q, K, V: tính từng con số một hàng Scaled Dot-Product Attention bằng tay"
+description: "Mở hộp cơ chế cốt lõi của Transformer: bóc tách tường tận ma trận Q, K, V qua ví dụ tính tay ma trận 3×2 từng bước một, lý do chia cho căn d_k và code PyTorch tường minh."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ["Attention","Transformer","Query Key Value"]
-cover: ../../../../assets/covers/attention-qkv-tinh-tay.svg
-order: 103
-date: 2026-12-17
+tags: ["attention", "transformer", "qkv", "deep-learning", "pytorch"]
+order: 15
+date: 2026-12-18
+cover: ../../../../assets/covers/attention-qkv-tinh-tay.webp
 ---
 
-## Một vị trí muốn lấy gì từ các vị trí trước?
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-Hãy bỏ qua toàn bộ mô hình và chỉ giữ một câu hỏi: **ở vị trí đang đọc, nên trộn thông tin từ hai vị trí khác với tỷ lệ bao nhiêu?** Trong một đầu attention, query (Q) dùng để so, key (K) là thứ đem ra so, còn value (V) là nội dung thực sự được cộng lại. Ba tên gọi này là ba **phép chiếu học được**, không phải ba trường văn bản ai đó viết sẵn.
+<StoryHook
+  question="Thủ thư, tấm thẻ tra cứu và cuốn sách mở"
+  analogy="Hãy tưởng tượng bạn bước vào một thư viện khổng lồ chứa hàng triệu cuốn sách. Bạn mang theo một tờ giấy ghi chú yêu cầu tìm kiếm (Query - Q)."
+  level="Trung cấp"
+  takeaways={["Mọi cuốn sách trên kệ đều có một tấm thẻ tóm tắt nội dung dán ở gáy (Key - K).", "Bạn đối chiếu tờ giấy của mình với từng tấm thẻ để xem mức độ khớp nhau đến đâu.", "Khi đã tìm ra cuốn sách phù hợp nhất, bạn nhấc nguyên nội dung bên trong cuốn sách đó ra (Value - V) để sử dụng."]}
+/>
 
-Để nhìn rõ, lấy một query, hai key, hai value. Trong mô hình thật các giá trị thường là vector dài; ở đây dùng hai chiều cho Q, K và một chiều cho V.
+<MetricStrip
+  items={[
+    { label: "Kích thước Q, K, V", value: "B × T × d_k", detail: "Batch, SeqLen, HeadDim" },
+    { label: "Hằng số điều hòa", value: "1 / \\sqrt{d_k}", detail: "Giữ phương sai softmax ổn định" },
+    { label: "Bản chất toán học", value: "Softmax(QK^T / \\sqrt{d_k})V", detail: "Hợp lồi vector giá trị" },
+    { label: "Độ phức tạp", value: "O(T^2)", detail: "Bùng nổ bộ nhớ theo chiều dài chuỗi" },
+  ]}
+/>
 
-## Tính hết một hàng, không đoán theo tên
+## 1. Hành trình giải mã Q, K, V từ mô hình Vector không gian
 
-Cho $q=(1,0)$, $k_1=(1,0)$, $k_2=(0,1)$. Hai value là $v_1=10$ và $v_2=2$. Đây là các số minh họa.
+Trước khi Attention xuất hiện, các mô hình ngôn ngữ tuần tự (RNN, LSTM) đọc câu theo kiểu 'nuốt từng từ': từ $x_1$ đi qua trạng thái ẩn rồi đến $x_2$. Nhược điểm chí mạng của cách làm này là **khoảng cách thông tin**: khi câu dài tới 50 từ, từ cuối cùng hầu như không còn giữ được ký ức chính xác về từ đầu tiên do hiện tượng tiêu tan gradient (vanishing gradient) và nghẽn cổ chai bộ nhớ trạng thái.
 
-1. **So khớp.** Tích vô hướng của query với hai key lần lượt là 1 và 0.
-2. **Chia thang.** Chiều của key là 2, nên chia cho $\sqrt{2}$. Hai điểm còn khoảng 0,707 và 0.
-3. **Đổi sang trọng số.** Softmax lấy hàm mũ rồi chia tổng. Hai trọng số xấp xỉ 0,670 và 0,330, tổng bằng 1.
-4. **Trộn value.** Kết quả khoảng $0{,}670\times10+0{,}330\times2=7{,}36$.
+Vaswani et al. (2017) trong bài báo huyền thoại *Attention Is All You Need* đã đập bỏ hoàn toàn chuỗi tuần tự đó bằng cách thay thế bằng cơ chế **Self-Attention**. Thay vì truyền trạng thái qua lại, mọi token trong câu đều có thể 'nhìn' trực tiếp vào mọi token khác cùng một lúc qua một phép nhân ma trận đơn giản nhưng cực kỳ uy lực.
 
-Đây là toàn bộ phép tính cho **một vị trí trong một đầu**. Key đầu thắng về độ khớp nhưng đầu ra không đơn giản là 10: vị trí thứ hai vẫn góp 33%. Dấu căn không liên quan đến số token; nó dùng chiều của key để kiểm soát thang điểm trước softmax.
+Để thực hiện điều này, mỗi vector biểu diễn token ban đầu $X \in \mathbb{R}^{T \times d_{\text{model}}}$ được nhân với ba ma trận trọng số học được ($W_Q, W_K, W_V$) để phóng chiếu thành ba không gian vector hoàn toàn độc lập:
+1. **Query ($Q = XW_Q$):** Đóng vai trò là 'tôi đang tìm kiếm thông tin gì?'.
+2. **Key ($K = XW_K$):** Đóng vai trò là 'tôi chứa nội dung gì để người khác tra cứu?'.
+3. **Value ($V = XW_V$):** Đóng vai trò là 'nếu bạn chọn tôi, đây là giá trị thực sự tôi sẽ bàn giao'.
 
-## Hai thí nghiệm để phân biệt K với V
+<Callout type="note" title="Tại sao phải tách thành ba không gian Q, K, V riêng biệt thay vì dùng trực tiếp X?">
+Nếu bạn dùng trực tiếp $X$ để nhân với chính nó ($XX^T$), ma trận độ tương đồng sẽ hoàn toàn đối xứng và không có khả năng học các mối quan hệ bất đối xứng (ví dụ: từ 'chủ ngữ' tìm 'vị ngữ' khác với 'vị ngữ' tìm 'chủ ngữ'). Việc tách thành $Q$ và $K$ qua hai phép chiếu tuyến tính $W_Q, W_K$ độc lập cho phép mô hình bẻ cong không gian không gian không gian vector, tạo ra các góc quét cực kỳ linh hoạt giữa các từ.
+</Callout>
 
-Giữ nguyên các key, đổi $v_1$ từ 10 thành 20. Hai trọng số **không đổi**, vì tính chúng không dùng V. Đầu ra tăng thành khoảng 14,06. Ngược lại, giữ value như cũ nhưng đổi query thành $(0,1)$: thứ tự điểm bị đảo, đầu ra trở thành khoảng 4,64. Bạn cũng có thể giữ nguyên query và các value rồi đổi chỗ hai key: hai trọng số đảo vị trí và kết quả cũng là 4,64.
+---
 
-Nếu mọi value đều bằng 5, đầu ra luôn là 5 dù trọng số nghiêng về đâu. Đây là lý do nhìn vào bản đồ attention **chưa đủ** để kết luận token nào gây ra đáp án cuối của mô hình. Bạn mới thấy cách trộn ở một lớp; còn nội dung của value và những lớp sau đó.
+## 2. Ví dụ tính tay từng con số: Ma trận 3×2 thực tế
 
-Trong self-attention, cả Q, K và V xuất phát từ biểu diễn của cùng dãy vị trí qua các ma trận khác nhau. Khi một bộ giải mã lấy thông tin từ dãy nguồn, query có thể đến từ bộ giải mã còn K/V từ dãy nguồn: đó là cross-attention. Phép tính từng hàng bên trên không đổi.
+Để hiểu sâu sắc từng con số chuyển động bên trong cơ chế Scaled Dot-Product Attention, chúng ta hãy tính tay hoàn toàn một ma trận nhỏ gọn với:
+- Chiều dài chuỗi $T = 3$ (câu có 3 token).
+- Số chiều embedding mỗi head $d_k = 2$.
 
-**Tự kiểm:** nếu cả hai key cho cùng điểm, mỗi vị trí nhận một nửa. Với hai value ban đầu, kết quả là 6. Nếu một vị trí không được phép nhìn thấy thì khác: ta phải áp mặt nạ **trước** softmax, thay vì coi “không được nhìn” là điểm 0.
+### Bước 0: Khởi tạo đầu vào và trọng số
+Giả sử ma trận Query $Q$, Key $K$ và Value $V$ (đã qua lớp chiếu $W_Q, W_K, W_V$) có các giá trị cụ thể như sau:
 
-**Đọc nguồn:** [Vaswani và cộng sự, mục 3.2](https://arxiv.org/abs/1706.03762). Ví dụ hai chiều ở đây được dựng để tính tay, không phải trọng số học trong paper.
+$$
+Q = \begin{pmatrix} 
+1 & 0 \\ 
+0 & 2 \\ 
+1 & 1 
+\end{pmatrix}, \quad
+K = \begin{pmatrix} 
+1 & 1 \\ 
+2 & 0 \\ 
+0 & 2 
+\end{pmatrix}, \quad
+V = \begin{pmatrix} 
+3 & 1 \\ 
+0 & 4 \\ 
+2 & 2 
+\end{pmatrix}
+$$
 
-**Bước tiếp theo:** [Causal mask: vì sao không được nhìn đáp án?](../causal-mask-khong-nhin-tuong-lai/).
+Ở đây, $d_k = 2$, nên hệ số chuẩn hóa $\sqrt{d_k} = \sqrt{2} \approx 1.4142$.
+
+---
+
+### Bước 1: Tính tích vô hướng $QK^T (3 \times 3)$
+Ta nhân ma trận $Q$ kích thước $(3 \times 2)$ với chuyển vị của $K$ là $K^T$ kích thước $(2 \times 3)$:
+
+$$
+K^T = \begin{pmatrix} 
+1 & 2 & 0 \\ 
+1 & 0 & 2 
+\end{pmatrix}
+$$
+
+Thực hiện phép nhân ma trận $S_0 = Q K^T$:
+- Hàng 1 của $Q$ là $(1, 0)$ nhân lần lượt các cột của $K^T$:
+  - Cột 1: $1 \cdot 1 + 0 \cdot 1 = 1$
+  - Cột 2: $1 \cdot 2 + 0 \cdot 0 = 2$
+  - Cột 3: $1 \cdot 0 + 0 \cdot 2 = 0$
+- Hàng 2 của $Q$ là $(0, 2)$ nhân lần lượt các cột của $K^T$:
+  - Cột 1: $0 \cdot 1 + 2 \cdot 1 = 2$
+  - Cột 2: $0 \cdot 2 + 2 \cdot 0 = 0$
+  - Cột 3: $0 \cdot 0 + 2 \cdot 2 = 4$
+- Hàng 3 của $Q$ là $(1, 1)$ nhân lần lượt các cột của $K^T$:
+  - Cột 1: $1 \cdot 1 + 1 \cdot 1 = 2$
+  - Cột 2: $1 \cdot 2 + 1 \cdot 0 = 2$
+  - Cột 3: $1 \cdot 0 + 1 \cdot 2 = 2$
+
+Kết quả ma trận điểm số thô $S_0$:
+$$
+S_0 = Q K^T = \begin{pmatrix} 
+1 & 2 & 0 \\ 
+2 & 0 & 4 \\ 
+2 & 2 & 2 
+\end{pmatrix}
+$$
+
+---
+
+### Bước 2: Chia cho $\sqrt{d_k}$ để chuẩn hóa phương sai
+Tại sao phải chia cho $\sqrt{d_k}$? Giả sử các thành phần của $Q$ và $K$ là các biến ngẫu nhiên độc lập có kỳ vọng bằng 0 và phương sai bằng 1. Khi bạn lấy tích vô hướng của hai vector $d_k$ chiều:
+$$
+q \cdot k = \sum_{i=1}^{d_k} q_i k_i
+$$
+Tổng của $d_k$ tích độc lập sẽ có **kỳ vọng bằng 0** và **phương sai bằng $d_k$**. Khi $d_k$ lớn (ví dụ $d_k = 64$ hoặc $128$), các giá trị trong ma trận $QK^T$ sẽ dao động rất lớn (từ $-30$ đến $+30$). 
+
+Khi đưa các số quá lớn này vào hàm Softmax:
+$$
+\text{Softmax}(z_i) = \frac{e^{z_i}}{\sum_j e^{z_j}}
+$$
+Giá trị lớn nhất sẽ nuốt chửng các giá trị còn lại, làm cho đạo hàm của Softmax gần như bằng 0 (hiện tượng bão hòa gradient - gradient saturation). Việc chia cho $\sqrt{d_k}$ thu nhỏ phương sai trở lại đúng bằng 1, giữ cho gradient luôn mượt mà.
+
+Áp dụng với $\sqrt{2} \approx 1.4142$:
+$$
+S_1 = \frac{QK^T}{\sqrt{2}} \approx \begin{pmatrix} 
+1 / 1.4142 & 2 / 1.4142 & 0 \\ 
+2 / 1.4142 & 0 & 4 / 1.4142 \\ 
+2 / 1.4142 & 2 / 1.4142 & 2 / 1.4142 
+\end{pmatrix} = \begin{pmatrix} 
+0.707 & 1.414 & 0.000 \\ 
+1.414 & 0.000 & 2.828 \\ 
+1.414 & 1.414 & 1.414 
+\end{pmatrix}
+$$
+
+---
+
+### Bước 3: Tính hàm Softmax theo từng hàng
+Ta tính hàm Softmax theo từng hàng của $S_1$. Lấy ví dụ hàng đầu tiên: $z = (0.707, 1.414, 0.000)$.
+1. Tính lũy thừa cơ số tự nhiên $e^z$:
+   - $e^{0.707} \approx 2.028$
+   - $e^{1.414} \approx 4.112$
+   - $e^{0.000} = 1.000$
+2. Tính tổng mẫu số: $2.028 + 4.112 + 1.000 = 7.140$.
+3. Chia từng thành phần cho tổng:
+   - $W_{1,1} = 2.028 / 7.140 \approx 0.284$
+   - $W_{1,2} = 4.112 / 7.140 \approx 0.576$
+   - $W_{1,3} = 1.000 / 7.140 \approx 0.140$
+   (Kiểm tra: $0.284 + 0.576 + 0.140 = 1.000 — chuẩn xác$).
+
+Làm tương tự cho hàng 2 và hàng 3, ta thu được ma trận trọng số chú ý $W$ (Attention Weights) kích thước $3 \times 3$:
+$$
+W = \text{Softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right) = \begin{pmatrix} 
+0.284 & 0.576 & 0.140 \\ 
+0.047 & 0.004 & 0.949 \\ 
+0.333 & 0.333 & 0.333 
+\end{pmatrix}
+$$
+
+---
+
+### Bước 4: Nhân với ma trận Value $V$ để sinh ra Output
+Cuối cùng, ta lấy ma trận trọng số $W$ nhân với ma trận giá trị $V$:
+
+$$
+V = \begin{pmatrix} 
+3 & 1 \\ 
+0 & 4 \\ 
+2 & 2 
+\end{pmatrix}
+$$
+
+Thực hiện nhân ma trận $Out = W \cdot V$:
+- Hàng 1 của Output:
+  - Cột 1: $0.284 \cdot 3 + 0.576 \cdot 0 + 0.140 \cdot 2 = 0.852 + 0 + 0.280 = 1.132$
+  - Cột 2: $0.284 \cdot 1 + 0.576 \cdot 4 + 0.140 \cdot 2 = 0.284 + 2.304 + 0.280 = 2.868$
+- Hàng 2 của Output:
+  - Cột 1: $0.047 \cdot 3 + 0.004 \cdot 0 + 0.949 \cdot 2 = 0.141 + 0 + 1.898 = 2.039$
+  - Cột 2: $0.047 \cdot 1 + 0.004 \cdot 4 + 0.949 \cdot 2 = 0.047 + 0.016 + 1.898 = 1.961$
+- Hàng 3 của Output:
+  - Cột 1: $0.333 \cdot 3 + 0.333 \cdot 0 + 0.333 \cdot 2 = 0.999 + 0 + 0.666 = 1.665$
+  - Cột 2: $0.333 \cdot 1 + 0.333 \cdot 4 + 0.333 \cdot 2 = 0.333 + 1.332 + 0.666 = 2.331$
+
+Vector đầu ra cuối cùng của cơ chế Attention là:
+$$
+\text{Output} = \begin{pmatrix} 
+1.132 & 2.868 \\ 
+2.039 & 1.961 \\ 
+1.665 & 2.331 
+\end{pmatrix}
+$$
+
+<MathFold title="Xem chứng minh toán học chi tiết về việc chia $\\sqrt{d_k}$ giữ nguyên phương sai">
+Giả sử $q_i, k_i \sim \mathcal{N}(0, 1)$ và độc lập thống kê với nhau. Tích vô hướng $z = \sum_{i=1}^{d_k} q_i k_i$.
+1. Kỳ vọng của $z$: $\mathbb{E}[z] = \sum_{i=1}^{d_k} \mathbb{E}[q_i]\mathbb{E}[k_i] = 0$.
+2. Phương sai của $z$: $\text{Var}(z) = \sum_{i=1}^{d_k} \text{Var}(q_i k_i) = \sum_{i=1}^{d_k} \text{Var}(q_i)\text{Var}(k_i) = d_k \cdot (1 \cdot 1) = d_k$.
+3. Khi chia $z$ cho $\sqrt{d_k}$, biến mới $z' = \frac{z}{\sqrt{d_k}}$ có phương sai:
+   $$\text{Var}(z') = \text{Var}\left(\frac{z}{\sqrt{d_k}}\right) = \frac{1}{d_k} \text{Var}(z) = \frac{d_k}{d_k} = 1.$$
+Điều này đảm bảo phân phối xác suất đầu vào của hàm Softmax luôn ổn định bất kể chiều ẩn $d_k$ có mở rộng từ 64 lên đến 8192 ở các mô hình siêu lớn.
+</MathFold>
+
+---
+
+## 3. Cài đặt PyTorch chuẩn mực: Từ code thuần đến FlashAttention
+
+Dưới đây là hai phiên bản cài đặt PyTorch: một phiên bản viết thủ công từng bước để bạn dễ dàng debug shape, và một phiên bản tối ưu phần cứng sử dụng hàm chuẩn `F.scaled_dot_product_attention`.
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class ManualScaledDotProductAttention(nn.Module):
+    """Phiên bản thuần túy tường minh từng bước để kiểm tra shape và giá trị."""
+    def __init__(self, dropout: float = 0.0):
+        super().__init__()
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tensor = None) -> torch.Tensor:
+        # q, k, v shape: [Batch, NumHeads, SeqLen, HeadDim] (ví dụ: [2, 8, 1024, 64])
+        d_k = q.size(-1)
+        
+        # 1. Tính tích vô hướng Q K^T: [B, H, T, T]
+        scores = torch.matmul(q, k.transpose(-2, -1)) / (d_k ** 0.5)
+        
+        # 2. Áp dụng mask (nếu có, ví dụ causal mask cho LLM sinh văn bản)
+        if mask is not None:
+            scores = scores.masked_fill(mask == 0, float('-inf'))
+            
+        # 3. Softmax theo chiều key (chiều cuối cùng)
+        attn_weights = F.softmax(scores, dim=-1)
+        attn_weights = self.dropout(attn_weights)
+        
+        # 4. Nhân với Value V: [B, H, T, HeadDim]
+        output = torch.matmul(attn_weights, v)
+        return output, attn_weights
+
+# Kiểm tra chạy thử với tensor giả lập
+B, H, T, D = 2, 4, 16, 32
+q = torch.randn(B, H, T, D)
+k = torch.randn(B, H, T, D)
+v = torch.randn(B, H, T, D)
+
+attention_layer = ManualScaledDotProductAttention(dropout=0.1)
+out, weights = attention_layer(q, k, v)
+print(f"Output shape: {out.shape}")        # Expected: torch.Size([2, 4, 16, 32])
+print(f"Weights shape: {weights.shape}")    # Expected: torch.Size([2, 4, 16, 16])
+```
+
+### Sử dụng FlashAttention qua PyTorch 2.x
+Trong thực tế sản xuất hiện nay, không ai lưu ma trận điểm số chú ý $N \times N$ kích thước lớn vào bộ nhớ HBM (High Bandwidth Memory) vì gây nghẽn băng thông nghiêm trọng. PyTorch 2.x tích hợp sẵn kernel tối ưu phần cứng (FlashAttention) tự động qua hàm `F.scaled_dot_product_attention`:
+
+```python
+import torch
+import torch.nn.functional as F
+
+def production_sdpa(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, is_causal: bool = True) -> torch.Tensor:
+    """
+    Sử dụng FlashAttention kernel tối ưu trên GPU NVIDIA (Ampere, Hopper, Blackwell).
+    Tự động chuyển sang thuật toán tính toán trực tuyến (online softmax) không lưu ma trận [T x T].
+    Shape: [Batch, NumHeads, SeqLen, HeadDim]
+    """
+    # PyTorch tự động chọn Triton kernel tối ưu khi chạy trên GPU hỗ trợ
+    return F.scaled_dot_product_attention(
+        q, k, v, 
+        attn_mask=None, 
+        dropout_p=0.0, 
+        is_causal=is_causal
+    )
+```
+
+---
+
+## 4. So sánh các biến thể Attention hiện đại
+
+| Tiêu chí so sánh | Standard Self-Attention | FlashAttention (v1/v2) | Multi-Query Attention (MQA) | Grouped-Query Attention (GQA) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Độ phức tạp bộ nhớ** | $\mathcal{O}(T^2)$ — Bùng nổ khi $T$ lớn | $\mathcal{O}(T)$ — Tính toán trực tuyến | $\mathcal{O}(T^2)$ nhưng nén $K, V$ | Cân bằng giữa MQA và MHA |
+| **Số lượng đầu Key/Value** | Bằng số đầu Query ($H$) | Bằng số đầu Query ($H$) | Chỉ đúng 1 đầu $K$ và $V$ chung | Nhóm các đầu Query chung $K, V$ |
+| **Tốc độ thực thi GPU** | Chậm, nghẽn băng thông HBM | Nhanh hơn 2–4 lần, tiết kiệm VRAM | Rất nhanh, giảm băng thông KV-Cache | Tối ưu tuyệt vời cho suy luận LLM |
+| **Ứng dụng tiêu biểu** | Transformer nguyên bản | Toàn bộ LLM hiện đại | PaLM, Falcon | Llama 2/3, Qwen 2.5, Mistral |
+
+---
+
+## 5. Quiz Kiểm tra nhanh kiến thức
+
+<QuizCheck
+  question="Tại sao trong cơ chế Scaled Dot-Product Attention, chúng ta phải chia tích vô hướng $QK^T$ cho căn bậc hai của số chiều head $\\\\sqrt{d_k}$?"
+  options={[
+    { label: "Để giảm kích thước ma trận đầu ra của Attention xuống căn bậc hai.", correct: false, feedback: "Chưa chính xác. Khi số chiều d_k lớn, tích vô hướng của hai vector có phương sai tăng tuyến tính theo d_k. Nếu không chia cho \\\\sqrt{d_k}, các giá trị số học trở nên quá lớn, khiến đầu ra Softmax bị dồn vào các cực trị 0 hoặc 1, dẫn đến triệt tiêu đạo hàm (gradient saturation)." },
+    { label: "Để ngăn chặn phương sai của tích vô hướng bị phình to theo số chiều, tránh làm hàm Softmax bị bão hòa gradient.", correct: true, feedback: "Chính xác! Khi số chiều d_k lớn, tích vô hướng của hai vector có phương sai tăng tuyến tính theo d_k. Nếu không chia cho \\\\sqrt{d_k}, các giá trị số học trở nên quá lớn, khiến đầu ra Softmax bị dồn vào các cực trị 0 hoặc 1, dẫn đến triệt tiêu đạo hàm (gradient saturation)." },
+    { label: "Để ép các giá trị trong ma trận Key luôn nằm trong khoảng từ 0 đến 1.", correct: false, feedback: "Chưa chính xác. Khi số chiều d_k lớn, tích vô hướng của hai vector có phương sai tăng tuyến tính theo d_k. Nếu không chia cho \\\\sqrt{d_k}, các giá trị số học trở nên quá lớn, khiến đầu ra Softmax bị dồn vào các cực trị 0 hoặc 1, dẫn đến triệt tiêu đạo hàm (gradient saturation)." },
+    { label: "Để tăng tốc độ tính toán ma trận trên GPU thông qua việc song song hóa phần cứng.", correct: false, feedback: "Chưa chính xác. Khi số chiều d_k lớn, tích vô hướng của hai vector có phương sai tăng tuyến tính theo d_k. Nếu không chia cho \\\\sqrt{d_k}, các giá trị số học trở nên quá lớn, khiến đầu ra Softmax bị dồn vào các cực trị 0 hoặc 1, dẫn đến triệt tiêu đạo hàm (gradient saturation)." }
+  ]}
+/>

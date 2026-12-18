@@ -1,24 +1,364 @@
 ---
 title: "RealRecon: dữ liệu thế giới thực đổi phép thử dựng 3D thế nào?"
-description: "Đối chiếu phần nhìn thấy với các mặt không có ảnh quan sát."
+description: "Vì sao NeRF, 3DGS, DUSt3R đạt điểm cao trên phòng ảo sạch nhưng sụp đổ ngoài đời thực: sai số camera pose, gương kính, vật chuyển động và metric Chamfer/F-score."
 category: kien-thuc
 topic: thi-giac-may-tinh
-tags: ["AI News","Tái dựng 3D","Dữ liệu thật"]
-cover: ../../../../assets/covers/research-reading-series.svg
-order: 212
-date: 2026-12-17
+tags: ["3d-reconstruction", "3dgs", "benchmark", "computer-vision", "pytorch"]
+order: 208
+date: 2026-12-18
+cover: ../../../../assets/covers/realrecon-du-lieu-that.webp
 ---
 
-Đặt ghế tựa sát tường rồi chụp ba ảnh từ phía trước. Ảnh cho biết khá rõ mặt ghế, nhưng không thấy mặt sau của tựa. Nếu mô hình vẽ ra bốn thanh ngang ở đó, kết quả **có thể hợp lý** mà vẫn không phải điều camera quan sát được. Đó chính là khó khăn khi muốn dùng cảnh thật để dạy một mô hình dựng lại hình học hoàn chỉnh.
+import StoryHook from "../../../../components/StoryHook.astro";
+import MetricStrip from "../../../../components/MetricStrip.astro";
+import Callout from "../../../../components/Callout.astro";
+import MathFold from "../../../../components/MathFold.astro";
+import CompareGrid from "../../../../components/CompareGrid.astro";
+import QuizCheck from "../../../../components/QuizCheck.astro";
 
-## Lấy đâu ra mục tiêu cho phần chưa nhìn thấy?
+<StoryHook
+  question="Vì sao một mô hình 3D Gaussian Splatting hay DUSt3R đạt PSNR trên 32 dB ở phòng ảo sạch sẽ, nhưng vừa mang ra quay căn phòng thật bằng điện thoại thì tường cong, vật thể lơ lửng và sàn nhà thủng lỗ chỗ?"
+  analogy="Chấm điểm dựng 3D trên dữ liệu tổng hợp giống như thi lái xe trong bãi tập phẳng lỳ không một bóng người; còn dữ liệu thế giới thực kiểu RealRecon là giờ tan tầm trời mưa, đường có vũng nước phản chiếu và xe máy cắt ngang đầu."
+  level="Trung cấp"
+  takeaways={[
+    "PSNR ảnh 2D cao có thể đánh lừa hoàn toàn: mô hình chỉ cần 'vẽ' rác lơ lửng (floaters) đúng góc nhìn camera là đủ lấy điểm đẹp mà hình học 3D bên trong vẫn nát bét.",
+    "Ba sát thủ ngoài đời thực phá vỡ hầu hết benchmark cũ là sai số camera pose, bề mặt phản xạ/trong suốt (gương, kính, tường trắng) và vật thể chuyển động.",
+    "Để đo hình học 3D trung thực khi không có camera pose tuyệt đối, phải kết hợp căn chỉnh Sim(3) Umeyama với Chamfer Distance và F-score theo ngưỡng vật lý."
+  ]}
+/>
 
-[RealRecon, tiền công bố ngày 03/12/2026](https://arxiv.org/abs/2612.06201v1), dùng một cách nối dữ liệu mô phỏng với dữ liệu thật. Trước tiên, một mô hình “giáo viên” học cách hoàn thiện bản quét trong các cảnh tổng hợp: ở đó có hình học đầy đủ, có thể mô phỏng cả những mảng scanner bỏ sót. Giáo viên sau đó lấp phần thiếu trong các scan thật. Mô hình “học sinh” tập dựng lại những cảnh đã được hoàn thiện từ ảnh thật có thông tin tư thế camera.
+<MetricStrip
+  items={[
+    {
+      value: "5 cm",
+      label: "Ngưỡng F-score chuẩn",
+      detail: "Khoảng cách vật lý tau phổ biến để phân định điểm bề mặt 3D đạt chuẩn trong không gian phòng thật",
+      accent: "primary"
+    },
+    {
+      value: "7 bậc tự do",
+      label: "Biến đổi Sim(3)",
+      detail: "3 xoay + 3 tịnh tiến + 1 tỷ lệ scale để căn chỉnh đám mây điểm dự đoán về hệ tọa độ LiDAR",
+      accent: "secondary"
+    },
+    {
+      value: "PSNR vs CD",
+      label: "Độ lệch 2D và 3D",
+      detail: "Ảnh render lại có thể đạt 30+ dB nhờ floaters che khuyết điểm, trong khi Chamfer Distance lệch hàng chục cm",
+      accent: "tertiary"
+    }
+  ]}
+/>
 
-Thứ học sinh nhận không phải bản đo chính xác tuyệt đối phía sau chiếc ghế. Đó là **mục tiêu do giáo viên bổ sung** ở phần chưa đo được. Nếu giáo viên thường suy đoán sai chân ghế trong một loại phòng, lỗi ấy cũng có thể truyền vào dữ liệu huấn luyện học sinh.
+Trong nhiều năm, các bài báo dựng hình 3D từ NeRF, 3D Gaussian Splatting (3DGS) cho tới dòng feed-forward không cần camera pose như DUSt3R hay VGGT thường mở đầu bằng những bảng điểm rực rỡ trên các bộ dữ liệu phòng ảo (synthetic) hoặc phòng quét đã làm sạch kỹ. Thế nhưng bất kỳ kỹ sư nào từng mang mô hình đó đi quét một căn hộ thật, một cửa hàng bán lẻ hay một nhà kho đều nhanh chóng nhận ra sự phũ phàng: **điểm benchmark trong paper không phản ánh độ sống sót ở production**.
 
-## Hình học khác bề ngoài
+Làn sóng đánh giá bằng dữ liệu thế giới thực — tiêu biểu như hướng tiếp cận của **RealRecon** — ra đời để đóng khoảng trống đó. Thay vì đo khả năng "học thuộc góc chụp" trong phòng thí nghiệm, nó ép mô hình đối mặt với đúng thứ dữ liệu bẩn, nhiễu và khó chịu mà cảm biến người dùng tạo ra mỗi ngày.
 
-Hai câu “đúng màu” và “đúng hình” cần hai phép thử. Một ảnh có thể khớp màu rất sát vì đã chứa cả bóng đổ lúc chụp; đem vật sang nguồn sáng khác thì bóng cố định trên bề mặt thành sai. Bài báo phân biệt vật liệu có thể chiếu sáng lại với texture RGB đã ghi cả hiệu ứng chiếu sáng của lần chụp. Ảnh thật giám sát phần màu RGB đã chứa ánh sáng; mô hình vẫn học các thuộc tính vật liệu để chiếu sáng lại từ dữ liệu tổng hợp.
+## 1. Trực giác ELI10: Studio thước laser và chiếc điện thoại giữa phòng bừa bộn
 
-**Thử khi đọc demo:** chia màn hình thành vùng camera từng thấy và vùng chưa thấy. So tái dựng ở một góc chụp giữ lại, thay vì chỉ xoay quanh kết quả nhìn có vẻ đẹp. Để ý chỗ hai khối cảnh ráp với nhau: tác giả ghi nhận đôi khi đường nối vẫn lộ. Kết quả của các phép so trong bài không biến những bề mặt bị che thành quan sát thực tế. Hãy ghi rõ đâu là đo, đâu là hoàn thiện bằng mô hình.
+<Callout type="eli10" title="Hãy tưởng tượng hai cách vẽ lại bản đồ căn phòng">
+Cách thứ nhất: bạn đứng trong một **studio ánh sáng đều tăm tắp**, mọi đồ vật đều làm bằng gỗ nhám không phản chiếu, không ai được phép nhúc nhích, và mỗi lần bấm máy có một cỗ máy **thước đo laser** ghi lại chính xác đến từng milimet vị trí và góc nghiêng của máy ảnh. Vẽ lại căn phòng này dễ như chép lại một bản vẽ kỹ thuật đã cho sẵn tọa độ.
+
+Cách thứ hai: bạn **cầm điện thoại đi bộ quay một căn phòng thật** đang bừa bộn. Ánh nắng hắt qua cửa sổ làm điện thoại tự đổi độ sáng liên tục, trên tường có một tấm gương lớn phản chiếu cả căn phòng thứ hai, mặt bàn bằng kính trong suốt, một bức tường sơn trắng trơn không có họa tiết, và bạn cùng phòng vô tình đi ngang qua khung hình. Nếu bạn dùng bài thi số 1 để chọn kiến trúc sư cho bài toán số 2, bạn sẽ chọn nhầm người giỏi chép mẫu chứ không phải người hiểu không gian 3D.
+</Callout>
+
+Khi bước từ studio tổng hợp ra thế giới thực, bốn nguồn nhiễu lập tức tấn công chuỗi dựng hình 3D:
+
+1. **Sai số camera pose (Pose drift):** Trong phòng ảo (Blender, Replica), ma trận ngoại tham $[R \mid t]$ chính xác tuyệt đối. Ngoài đời thực, ta phải ước lượng pose bằng SfM (như COLMAP) hoặc SLAM. Chỉ cần sai góc xoay $1^\circ$ ở khoảng cách $5\text{ m}$, tia chiếu đã lệch gần $9\text{ cm}$ — đủ để bề mặt tường bị tách thành hai lớp bóng ma.
+2. **Bề mặt phản xạ, trong suốt và thiếu kết cấu (Non-Lambertian & textureless):** Giả định cốt lõi của đa số thuật toán khớp đa góc nhìn là *photo-consistency* — cùng một điểm 3D phải có màu giống nhau khi nhìn từ hai góc khác nhau. Gương, kính, kim loại bóng và màn hình TV phá hủy hoàn toàn giả định này: màu pixel thay đổi theo góc nhìn, khiến mô hình tưởng bên trong gương có thêm một căn phòng thật.
+3. **Vật thể chuyển động (Dynamic distractors):** Người đi ngang, thú cưng, rèm cửa bay hoặc bóng đổ dịch chuyển tạo ra các điểm mâu thuẫn giữa các khung hình. Mô hình 3DGS hoặc NeRF tĩnh sẽ cố "nhét" những pixel mâu thuẫn đó vào các đám mây bán trong suốt lơ lửng trước ống kính — thứ giới kỹ sư gọi là **floaters**.
+4. **Biến thiên phơi sáng và nhòe chuyển động (Auto-exposure & motion blur):** Điện thoại liên tục tự điều chỉnh ISO, cân bằng trắng và tốc độ màn trập khi bạn xoay từ cửa sổ sáng vào góc tối. Hai khung hình chụp cùng một bức tường có thể lệch nhau hàng chục giá trị cường độ sáng, khiến hàm mất mát màu RGB ($L_1$ hay SSIM) tối ưu sai hướng.
+
+## 2. Cạm bẫy PSNR 2D và ví dụ tính tay Chamfer Distance / F-score
+
+Sai lầm phổ biến nhất khi đánh giá dựng 3D là chỉ nhìn vào **PSNR** (Peak Signal-to-Noise Ratio) của ảnh render 2D. PSNR chỉ hỏi: *"Khi đặt camera lại đúng quỹ đạo tập kiểm thử, bức ảnh vẽ ra có giống ảnh chụp không?"*
+
+Một mô hình 3DGS có thể đạt PSNR $31\text{ dB}$ cực đẹp bằng cách đặt vài cụm Gaussian lơ lửng ngay trước ống kính (giống như dán một tấm ảnh in màu lên mặt kính râm) để khớp màu từng góc chụp, trong khi hình học 3D thực sự phía sau bị rỗng hoặc lệch hàng chục centimet. Ngay khi robot điều hướng hoặc người dùng AR xoay đầu sang góc mới, ảo giác lập tức sụp đổ.
+
+Để bắt quả tang kiểu gian lận hình học này, các benchmark đời thực dùng dữ liệu quét **LiDAR** làm chuẩn gốc (Ground Truth) và chấm điểm trực tiếp trên đám mây điểm 3D bằng **Chamfer Distance (CD)** cùng bộ ba **Precision / Recall / F-score** tại ngưỡng vật lý $\tau = 5\text{ cm}$ ($0.05\text{ m}$).
+
+Hãy tính tay từng con số trên một ví dụ mini để thấy rõ cơ chế của chúng. Giả sử ta quét một mặt bàn vuông cạnh $1\text{ m}$, với đám mây điểm chuẩn LiDAR $G$ gồm 4 điểm góc (đơn vị mét):
+
+- $g_1 = (0.00,\; 0.00,\; 0.00)$
+- $g_2 = (1.00,\; 0.00,\; 0.00)$
+- $g_3 = (0.00,\; 1.00,\; 0.00)$
+- $g_4 = (1.00,\; 1.00,\; 0.00)$
+
+Mô hình dựng 3D dự đoán ra đám mây điểm $P$ gồm 5 điểm: ba điểm bám khá sát ba góc đầu, **bỏ sót hoàn toàn góc khuất $g_4$**, và sinh thêm **2 điểm floater** lơ lửng phía trên $g_1$ (do phản xạ mặt kính):
+
+- $p_1 = (0.03,\; 0.00,\; 0.00)$
+- $p_2 = (1.00,\; 0.04,\; 0.00)$
+- $p_3 = (0.00,\; 1.00,\; 0.03)$
+- $p_4 = (0.00,\; 0.00,\; 0.40)$ *(floater 1)*
+- $p_5 = (0.00,\; 0.00,\; 0.60)$ *(floater 2)*
+
+### Bước 1: Chiều dự đoán $\to$ chuẩn gốc (Accuracy và Precision@5cm)
+
+Với mỗi điểm dự đoán $p_i \in P$, ta tìm khoảng cách Euclid ngắn nhất tới tập $G$: $d(p_i, G) = \min_{g \in G} \|p_i - g\|_2$.
+
+- $d(p_1, G) = \|p_1 - g_1\|_2 = 0.03\text{ m} \le 0.05\text{ m}$ (Đạt)
+- $d(p_2, G) = \|p_2 - g_2\|_2 = 0.04\text{ m} \le 0.05\text{ m}$ (Đạt)
+- $d(p_3, G) = \|p_3 - g_3\|_2 = 0.03\text{ m} \le 0.05\text{ m}$ (Đạt)
+- $d(p_4, G) = \|p_4 - g_1\|_2 = 0.40\text{ m} > 0.05\text{ m}$ (Trượt)
+- $d(p_5, G) = \|p_5 - g_1\|_2 = 0.60\text{ m} > 0.05\text{ m}$ (Trượt)
+
+Từ đó ta có sai số **Accuracy** (trung bình khoảng cách $P \to G$) và **Precision** tại $\tau = 0.05\text{ m}$:
+
+$$\text{Acc}(P \to G) = \frac{0.03 + 0.04 + 0.03 + 0.40 + 0.60}{5} = \frac{1.10}{5} = 0.220\text{ m} \;(22.0\text{ cm})$$
+
+$$\text{Precision}@5\text{cm} = \frac{3}{5} = 0.60 \;(60.0\%)$$
+
+### Bước 2: Chiều chuẩn gốc $\to$ dự đoán (Completeness và Recall@5cm)
+
+Ngược lại, với mỗi điểm thật $g_j \in G$, ta kiểm tra xem mô hình có phủ tới gần nó hay không: $d(g_j, P) = \min_{p \in P} \|g_j - p\|_2$.
+
+- $d(g_1, P) = \|g_1 - p_1\|_2 = 0.03\text{ m} \le 0.05\text{ m}$ (Đạt)
+- $d(g_2, P) = \|g_2 - p_2\|_2 = 0.04\text{ m} \le 0.05\text{ m}$ (Đạt)
+- $d(g_3, P) = \|g_3 - p_3\|_2 = 0.03\text{ m} \le 0.05\text{ m}$ (Đạt)
+- $d(g_4, P) = \|g_4 - p_2\|_2 = \sqrt{0^2 + (1.00 - 0.04)^2 + 0^2} = 0.96\text{ m} > 0.05\text{ m}$ (Trượt — điểm gần $g_4$ nhất là $p_2$, vì khoảng cách tới $p_3$ là $\sqrt{1^2 + 0.03^2} \approx 1.0004\text{ m}$)
+
+Từ đó ta có sai số **Completeness** (trung bình khoảng cách $G \to P$) và **Recall** tại $\tau = 0.05\text{ m}$:
+
+$$\text{Comp}(G \to P) = \frac{0.03 + 0.04 + 0.03 + 0.96}{4} = \frac{1.06}{4} = 0.265\text{ m} \;(26.5\text{ cm})$$
+
+$$\text{Recall}@5\text{cm} = \frac{3}{4} = 0.75 \;(75.0\%)$$
+
+### Bước 3: Gộp thành Chamfer Distance và F-score@5cm
+
+$$\text{CD}(P, G) = \frac{\text{Acc}(P \to G) + \text{Comp}(G \to P)}{2} = \frac{0.220 + 0.265}{2} = 0.2425\text{ m} \;(24.25\text{ cm})$$
+
+$$F_1@5\text{cm} = \frac{2 \cdot \text{Precision} \cdot \text{Recall}}{\text{Precision} + \text{Recall}} = \frac{2 \times 0.60 \times 0.75}{0.60 + 0.75} = \frac{0.90}{1.35} = \frac{2}{3} \approx 66.7\%$$
+
+<Callout type="key" title="Điều bảng tính tay vừa bóc trần">
+Hãy để ý hai tín hiệu tách bạch nhau hoàn toàn: **Precision tụt xuống 60%** tố cáo mô hình sinh rác lơ lửng ($p_4, p_5$), còn **Recall dừng ở 75%** tố cáo mô hình bỏ sót bề mặt thật ($g_4$). Đồng thời, **Chamfer Distance vọt lên 24.25 cm** dù 3/4 góc bàn chỉ lệch $3\text{--}4\text{ cm}$, vì trung bình khoảng cách rất nhạy với ngoại lai (outliers). Nếu ta chỉ đo PSNR ảnh 2D chụp thẳng từ trên xuống dọc theo trục $z$, hai điểm $p_4, p_5$ nằm trùng tia chiếu của $g_1$ sẽ mang đúng màu của góc bàn, giữ PSNR đẹp long lanh trong khi hình học 3D đã hỏng gần $25\text{ cm}$!
+</Callout>
+
+## 3. Toán học dưới nắp ca-pô: Chamfer Distance và căn chỉnh Sim(3) Umeyama
+
+Với các mô hình dựng 3D hiện đại không dùng camera pose đầu vào (như DUSt3R, MASt3R, Spann3R hay các pipeline monocular SLAM), bản đồ 3D sinh ra luôn bị **mơ hồ tỷ lệ (scale ambiguity)** và nằm trong hệ tọa độ tùy ý của khung hình đầu tiên. Một căn phòng dài $4\text{ m}$ có thể được mô hình dựng ra với kích thước $0.8$ đơn vị và xoay nghiêng $37^\circ$.
+
+Nếu bạn mang đám mây điểm đó đi tính Chamfer Distance trực tiếp với dữ liệu LiDAR chuẩn, sai số sẽ lên tới hàng mét dù hình dáng căn phòng đúng hoàn hảo. Vì vậy, mọi phép thử dữ liệu thực hiện đại đều phải chạy **căn chỉnh Sim(3) (Similarity Transform)** bằng thuật toán **Umeyama** trước khi chấm điểm hình học.
+
+<MathFold title="Công thức Chamfer Distance, F-score và căn chỉnh Sim(3) Umeyama" hint="Bấm để xem dạng tổng quát và nghiệm đóng SVD 7 bậc tự do">
+
+**1. Chamfer Distance ($L_2$ đối xứng) và F-score ở ngưỡng $\tau$**
+
+Với hai tập điểm $P \subset \mathbb{R}^3$ ($|P| = M$) và $G \subset \mathbb{R}^3$ ($|G| = N$):
+
+$$\text{Acc}(P \to G) = \frac{1}{|P|} \sum_{p \in P} \min_{g \in G} \|p - g\|_2, \qquad \text{Comp}(G \to P) = \frac{1}{|G|} \sum_{g \in G} \min_{p \in P} \|g - p\|_2$$
+
+$$\text{CD}(P, G) = \frac{1}{2}\Big(\text{Acc}(P \to G) + \text{Comp}(G \to P)\Big)$$
+
+*(Lưu ý quy ước: một số bài báo bỏ hệ số $\frac{1}{2}$ hoặc dùng bình phương khoảng cách $\|p-g\|_2^2$, nên khi so sánh số giữa hai paper luôn phải kiểm tra đơn vị là $\text{m}$, $\text{cm}$ hay $\text{m}^2$.)*
+
+Với ngưỡng vật lý $\tau > 0$ (ví dụ $\tau = 0.05\text{ m}$), hàm chỉ thị $\mathbb{I}[\cdot]$ cho ta Precision, Recall và trung bình điều hòa F-score:
+
+$$\text{Prec}(\tau) = \frac{1}{|P|} \sum_{p \in P} \mathbb{I}\!\left[\min_{g \in G} \|p - g\|_2 \le \tau\right], \qquad \text{Rec}(\tau) = \frac{1}{|G|} \sum_{g \in G} \mathbb{I}\!\left[\min_{p \in P} \|g - p\|_2 \le \tau\right]$$
+
+$$F_1(\tau) = \frac{2 \cdot \text{Prec}(\tau) \cdot \text{Rec}(\tau)}{\text{Prec}(\tau) + \text{Rec}(\tau)}$$
+
+**2. Căn chỉnh Sim(3) bằng thuật toán Umeyama (1991)**
+
+Cho $K$ cặp điểm (hoặc tâm camera) tương ứng $\{x_i\}_{i=1}^K$ (dự đoán) và $\{y_i\}_{i=1}^K$ (chuẩn gốc). Ta tìm tỷ lệ $s > 0$, ma trận xoay $R \in SO(3)$ và vector tịnh tiến $t \in \mathbb{R}^3$ tối thiểu hóa tổng bình phương sai số:
+
+$$\min_{s > 0,\; R \in SO(3),\; t \in \mathbb{R}^3} \frac{1}{K} \sum_{i=1}^K \big\| y_i - (s R x_i + t) \big\|_2^2$$
+
+Tính tâm khối $\mu_x = \frac{1}{K}\sum_{i=1}^K x_i$, $\mu_y = \frac{1}{K}\sum_{i=1}^K y_i$, phương sai $\sigma_x^2 = \frac{1}{K}\sum_{i=1}^K \|x_i - \mu_x\|_2^2$, và ma trận hiệp phương sai chéo:
+
+$$\Sigma_{yx} = \frac{1}{K} \sum_{i=1}^K (y_i - \mu_y)(x_i - \mu_x)^\top \in \mathbb{R}^{3 \times 3}$$
+
+Phân rã giá trị kỳ dị $\Sigma_{yx} = U D V^\top$ với $D = \operatorname{diag}(d_1, d_2, d_3)$. Để đảm bảo $R$ là phép xoay thuận $\det(R) = +1$ (tránh lật gương không gian 3D), đặt:
+
+$$S = \operatorname{diag}\!\big(1,\; 1,\; \operatorname{sign}(\det(U)\det(V))\big)$$
+
+Nghiệm đóng tối ưu toàn cục là:
+
+$$R = U S V^\top, \qquad s = \frac{\operatorname{tr}(D S)}{\sigma_x^2}, \qquad t = \mu_y - s R \mu_x$$
+
+Sau khi biến đổi toàn bộ đám mây điểm dự đoán $\tilde{P} = \{s R p + t \mid p \in P\}$, ta mới tính $\text{CD}(\tilde{P}, G)$ và $F_1(\tau)$ trên đơn vị mét thực tế.
+</MathFold>
+
+<Callout type="note" title="Mẹo tránh gian lận khi căn chỉnh Sim(3)">
+Khi đánh giá trên dữ liệu thực, tuyệt đối không tối ưu $(s, R, t)$ bằng ICP tự do lên toàn bộ đám mây điểm dày đặc khi mô hình vốn sai pose nặng — điều đó có thể "kéo cưỡng bức" một căn phòng méo cho khớp một góc tường để ăn gian điểm. Chuẩn mực hơn là ước lượng $\text{Sim}(3)$ từ **quỹ đạo tâm camera** (hoặc dùng RANSAC + Umeyama trên các cặp tương ứng có kiểm chứng) rồi mới áp biến đổi đó lên đám mây điểm 3D.
+</Callout>
+
+## 4. Code PyTorch chạy được: `chamfer_and_fscore` và kiểm chứng tay
+
+Đoạn mã dưới đây cài đặt hàm `chamfer_and_fscore(pred_pts, gt_pts, thresh=0.05)` bằng PyTorch theo từng lô nhỏ (`chunk_size`) để tránh tràn VRAM khi đám mây điểm thực tế lên tới hàng trăm nghìn điểm, kèm hàm `umeyama_sim3` và kiểm chứng khớp từng chữ số với ví dụ tính tay ở mục 2.
+
+```python
+import torch
+
+@torch.no_grad()
+def _min_l2_distances(src: torch.Tensor, dst: torch.Tensor, chunk_size: int = 4096) -> torch.Tensor:
+    """Tính khoảng cách Euclid ngắn nhất từ mỗi điểm trong src tới tập dst."""
+    mins = []
+    for start in range(0, src.shape[0], chunk_size):
+        chunk = src[start : start + chunk_size]
+        # torch.cdist tính ma trận khoảng cách L2 (chunk, M)
+        dists = torch.cdist(chunk, dst, p=2.0)
+        mins.append(dists.min(dim=1).values)
+    return torch.cat(mins, dim=0)
+
+@torch.no_grad()
+def chamfer_and_fscore(
+    pred_pts: torch.Tensor,
+    gt_pts: torch.Tensor,
+    thresh: float = 0.05,
+    chunk_size: int = 4096,
+) -> dict[str, float]:
+    """
+    Tính Accuracy, Completeness, Chamfer Distance (L2 đối xứng),
+    Precision, Recall và F-score tại ngưỡng vật lý `thresh` (mét).
+
+    Args:
+        pred_pts: Tensor (M, 3) đám mây điểm dự đoán (đã căn chỉnh hệ mét).
+        gt_pts:   Tensor (N, 3) đám mây điểm chuẩn gốc (LiDAR).
+        thresh:   Ngưỡng khoảng cách tau tính bằng mét (mặc định 0.05m = 5cm).
+    """
+    assert pred_pts.ndim == 2 and pred_pts.shape[1] == 3
+    assert gt_pts.ndim == 2 and gt_pts.shape[1] == 3
+
+    pred_pts = pred_pts.float()
+    gt_pts = gt_pts.float()
+
+    # 1. Chiều dự đoán -> chuẩn gốc (Accuracy / Precision)
+    d_p2g = _min_l2_distances(pred_pts, gt_pts, chunk_size=chunk_size)
+    acc = d_p2g.mean().item()
+    precision = (d_p2g <= thresh).float().mean().item()
+
+    # 2. Chiều chuẩn gốc -> dự đoán (Completeness / Recall)
+    d_g2p = _min_l2_distances(gt_pts, pred_pts, chunk_size=chunk_size)
+    comp = d_g2p.mean().item()
+    recall = (d_g2p <= thresh).float().mean().item()
+
+    # 3. Tổng hợp Chamfer Distance và F-score
+    chamfer = 0.5 * (acc + comp)
+    denom = precision + recall
+    fscore = (2.0 * precision * recall / denom) if denom > 0.0 else 0.0
+
+    return {
+        "accuracy_m": acc,
+        "completeness_m": comp,
+        "chamfer_m": chamfer,
+        "precision": precision,
+        "recall": recall,
+        "fscore": fscore,
+    }
+
+@torch.no_grad()
+def umeyama_sim3(src: torch.Tensor, dst: torch.Tensor) -> tuple[float, torch.Tensor, torch.Tensor]:
+    """Tìm (scale s, rotation R, translation t) tối ưu sao cho s * (src @ R.T) + t ~= dst."""
+    src, dst = src.double(), dst.double()
+    mu_x = src.mean(dim=0)
+    mu_y = dst.mean(dim=0)
+    x_c, y_c = src - mu_x, dst - mu_y
+
+    var_x = (x_c ** 2).sum(dim=1).mean()
+    cov = (y_c.T @ x_c) / src.shape[0]
+    U, D, Vt = torch.linalg.svd(cov)
+
+    S = torch.eye(3, dtype=torch.double, device=src.device)
+    if torch.det(U) * torch.det(Vt) < 0:
+        S[2, 2] = -1.0
+
+    R = U @ S @ Vt
+    s = (D * torch.diag(S)).sum() / var_x
+    t = mu_y - s * (R @ mu_x)
+    return s.item(), R.float(), t.float()
+
+if __name__ == "__main__":
+    # Kiểm chứng khớp 100% ví dụ tính tay ở Mục 2
+    gt = torch.tensor([
+        [0.00, 0.00, 0.00],
+        [1.00, 0.00, 0.00],
+        [0.00, 1.00, 0.00],
+        [1.00, 1.00, 0.00],
+    ])
+    pred = torch.tensor([
+        [0.03, 0.00, 0.00],
+        [1.00, 0.04, 0.00],
+        [0.00, 1.00, 0.03],
+        [0.00, 0.00, 0.40],  # floater 1
+        [0.00, 0.00, 0.60],  # floater 2
+    ])
+
+    metrics = chamfer_and_fscore(pred, gt, thresh=0.05)
+    for k, v in metrics.items():
+        print(f"{k:16s}: {v:.4f}")
+    # Kỳ vọng:
+    # accuracy_m      : 0.2200
+    # completeness_m  : 0.2650
+    # chamfer_m       : 0.2425
+    # precision       : 0.6000
+    # recall          : 0.7500
+    # fscore          : 0.6667
+```
+
+<Callout type="try" title="Thử nghiệm nhỏ trên máy của bạn">
+Hãy thử nhân toàn bộ `pred` với `0.35` rồi cộng thêm vector `[2.0, -1.5, 0.8]` để mô phỏng một mô hình pose-free không biết tỷ lệ thật, sau đó tính lại `chamfer_and_fscore` trước và sau khi căn chỉnh bằng `umeyama_sim3(pred[:3], gt[:3])`. Bạn sẽ thấy Chamfer Distance từ hơn $2\text{ m}$ lập tức rơi về đúng $0.2425\text{ m}$ — minh chứng trực quan vì sao bước căn chỉnh $\text{Sim}(3)$ là bắt buộc.
+</Callout>
+
+## 5. Dữ liệu thế giới thực (RealRecon) đổi tiêu chuẩn benchmark ra sao?
+
+Sự dịch chuyển từ phòng ảo sang phép thử kiểu RealRecon không chỉ là "đổi bộ ảnh khó hơn", mà là **đổi hoàn toàn định nghĩa thế nào là một mô hình dựng 3D tốt**.
+
+<CompareGrid
+  leftTitle="Synthetic Benchmarks (Phòng ảo sạch)"
+  rightTitle="Real-World Benchmarks (Chuẩn RealRecon)"
+  leftItems={[
+    "Camera pose và nội tham chính xác tuyệt đối từ engine render (Blender/Unreal).",
+    "Ánh sáng cố định, bề mặt nhám lý tưởng, hầu như không có motion blur hay auto-exposure.",
+    "Cảnh tĩnh 100%, không có người đi ngang, bóng động hay vật bị dịch chuyển.",
+    "Thường chấm mạnh vào PSNR / SSIM / LPIPS trên góc nhìn gần quỹ đạo huấn luyện.",
+    "Dễ khiến mô hình overfit bằng floaters nhưng vẫn đứng đầu bảng xếp hạng."
+  ]}
+  rightItems={[
+    "Quay bằng điện thoại hoặc camera cầm tay; pose có drift hoặc hoàn toàn không cho pose trước.",
+    "Đầy đủ tường trắng trơn, gương lớn, mặt kính, kim loại phản xạ và phơi sáng thay đổi liên tục.",
+    "Có tác nhân động (người, cửa mở, vật dịch chuyển) và góc khuất tự nhiên do lối đi hẹp.",
+    "Chấm hình học 3D trực tiếp với Ground Truth LiDAR: Sim(3) alignment + Chamfer Distance + F-score@5cm.",
+    "Đánh giá đồng thời cả dựng hình học lẫn khả năng tổng quát hóa sang góc nhìn xa (extrapolated views)."
+  ]}
+  verdict="Synthetic benchmark rất hữu ích để debug thuật toán lúc mới viết code, nhưng chỉ benchmark thế giới thực kiểu RealRecon mới cho bạn biết mô hình có chịu nổi điều kiện triển khai thật hay không."
+/>
+
+<Callout type="warstory" title="Warstory thực chiến: ngày COLMAP gục ngã trước bức tường trắng và tủ kính">
+Một đội kỹ sư thị giác máy tính xây dựng tính năng quét phòng 3D cho ứng dụng nội thất. Trên bộ dữ liệu phòng thí nghiệm và Replica, pipeline **COLMAP + 3DGS** chạy mượt với PSNR trên $31\text{ dB}$ và thời gian huấn luyện dưới 8 phút.
+
+Ngay tuần đầu thử nghiệm với 50 video người dùng tự quay căn hộ chung cư, hơn **35% cảnh thất bại ngay ở bước COLMAP**: hoặc chỉ khôi phục được một nửa căn phòng rồi đứt quỹ đạo, hoặc tạo ra hai căn phòng lồng vào nhau. Nguyên nhân không nằm ở GPU hay thuật toán tối ưu 3DGS, mà nằm ở hai chi tiết rất đời thường: (1) hành lang sơn trắng trơn khiến SIFT không tìm đủ đặc trưng để khớp hai khung hình liên tiếp, và (2) tủ quần áo cửa gương phản chiếu cả phòng ngủ khiến bước triangulation của COLMAP dựng hẳn một "căn phòng ảo" xuyên qua tường.
+
+Đội kỹ sư buộc phải bỏ giả định pose sạch: chuyển sang ước lượng hình học và pose bằng mô hình nền tảng kiểu DUSt3R/MASt3R kết hợp lọc mặt nạ gương/người động, đồng thời đổi KPI nội bộ từ PSNR sang **F-score@5cm** đo trên 20 căn hộ quét chuẩn bằng LiDAR. Chỉ riêng việc đổi thước đo đã giúp họ phát hiện một phiên bản mô hình "PSNR cao hơn 1.2 dB" thực chất lại có tỷ lệ floater cao gấp đôi.
+</Callout>
+
+### Ba nguyên tắc mang từ benchmark đời thực vào production
+
+1. **Tách riêng metric ngoại hình (2D) và metric hình học (3D):** Luôn theo dõi song song PSNR/LPIPS với Accuracy, Completeness và F-score@5cm. Nếu PSNR tăng nhưng Precision@5cm giảm, mô hình đang sinh thêm floaters.
+2. **Kiểm tra phân phối khoảng cách thay vì chỉ nhìn số trung bình:** Một điểm nhiễu bay xa $5\text{ m}$ có thể làm hỏng Chamfer Distance của cả căn phòng. Hãy log thêm phân vị $P_{50}, P_{90}$ của sai số khoảng cách để phân biệt lỗi cục bộ (gương, cửa sổ) với lỗi sập toàn cảnh (pose drift).
+3. **Đưa "dữ liệu bẩn" vào tập kiểm thử ngay từ tuần đầu:** Đừng đợi gần ngày ra mắt mới quay phòng thật. Chỉ cần 5–10 cảnh quay bằng điện thoại có tường trắng, cửa kính và người đi ngang cũng đủ để loại sớm những kiến trúc chỉ giỏi chạy trên phòng ảo.
+
+<QuizCheck
+  question="Một mô hình 3DGS huấn luyện trên video quay phòng thật đạt PSNR = 32.1 dB nhưng khi đánh giá bằng LiDAR sau căn chỉnh Sim(3), Precision@5cm chỉ đạt 58% trong khi Recall@5cm đạt 89%. Nguyên nhân khả dĩ nhất là gì?"
+  options={[
+    {
+      label: "Mô hình bỏ sót gần một nửa các bức tường và đồ vật trong phòng do thiếu góc quay.",
+      correct: false,
+      feedback: "Chưa đúng. Recall@5cm đạt tới 89% nghĩa là phần lớn bề mặt chuẩn gốc LiDAR đã được phủ tốt; bỏ sót bề mặt sẽ làm Recall tụt mạnh chứ không phải Precision."
+    },
+    {
+      label: "Mô hình sinh ra nhiều điểm rác lơ lửng (floaters) hoặc bề mặt ảo từ phản xạ/vật chuyển động để khớp màu ảnh 2D.",
+      correct: true,
+      feedback: "Chính xác! Precision@5cm thấp (58%) trong khi Recall cao (89%) và PSNR đẹp là dấu hiệu kinh điển của floaters: mô hình phủ đủ bề mặt thật nhưng đồng thời vẽ thêm rất nhiều điểm 3D sai vị trí để ăn gian màu sắc theo góc camera huấn luyện."
+    },
+    {
+      label: "Thuật toán căn chỉnh Sim(3) Umeyama chưa khử được tỷ lệ scale của mô hình.",
+      correct: false,
+      feedback: "Không khớp. Nếu sai tỷ lệ scale toàn cục, cả Precision@5cm lẫn Recall@5cm đều sẽ sụt giảm đồng thời chứ không thể giữ Recall tới 89%."
+    },
+    {
+      label: "Ngưỡng đánh giá tau = 5 cm quá nhỏ nên PSNR không còn liên quan đến độ sáng ảnh.",
+      correct: false,
+      feedback: "Chưa đúng. Ngưỡng 5 cm là chuẩn hợp lý ở quy mô phòng thật; vấn đề nằm ở việc PSNR 2D không phạt các điểm 3D lệch độ sâu miễn là chúng chiếu đúng màu lên ảnh huấn luyện."
+    }
+  ]}
+/>

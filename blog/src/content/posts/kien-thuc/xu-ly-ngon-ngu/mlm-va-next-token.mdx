@@ -1,67 +1,418 @@
 ---
-title: 'MLM và next-token: Điền chỗ trống khác gì viết tiếp?'
-description: 'Cùng một câu, so hai mục tiêu tiền huấn luyện: BERT dự đoán token đã che, còn mô hình nhân quả viết tiếp từ phần đi trước.'
+title: "MLM và next-token: Điền chỗ trống khác gì viết tiếp?"
+description: "So sánh trực diện hai hàm mục tiêu định hình kỷ nguyên NLP: Masked Language Modeling (BERT) chỉ học trên 15% token vs Next-Token Prediction (GPT/Llama) học trên 100% token."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ['BERT', 'Tiền huấn luyện', 'Masked language modeling']
-cover: ../../../../assets/covers/foundation-concepts.svg
-order: 119
-date: 2026-12-17
+tags: ["mlm", "next-token", "bert", "gpt", "pretraining"]
+order: 21
+date: 2026-12-18
+cover: ../../../../assets/covers/mlm-va-next-token.webp
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+import StoryHook from "../../../../components/StoryHook.astro";
+import MetricStrip from "../../../../components/MetricStrip.astro";
+import Callout from "../../../../components/Callout.astro";
+import MathFold from "../../../../components/MathFold.astro";
+import CompareGrid from "../../../../components/CompareGrid.astro";
+import QuizCheck from "../../../../components/QuizCheck.astro";
 
 <StoryHook
+  question="Cùng đọc một kho văn bản hàng nghìn tỷ từ và dùng chung khối Transformer Self-Attention, vì sao cách che dữ liệu lúc pretrain lại chia thế giới NLP thành hai nhánh: họ BERT chuyên hiểu ngữ nghĩa và họ GPT/Llama chuyên sinh văn bản?"
+  analogy="Hãy tưởng tượng hai đề thi tiếng Việt trên cùng một đoạn văn: một đề đục lỗ vài từ ở giữa câu bắt bạn nhìn cả trước lẫn sau để điền vào chỗ trống, còn đề kia che kín toàn bộ phần sau bằng tờ giấy trắng và yêu cầu bạn tự viết tiếp từng chữ một."
   level="Cơ bản"
-  question="Dự đoán “mũ” trong “Cô ấy đội [MASK] bảo hiểm” khác gì viết tiếp từ “Cô ấy đội”?"
   takeaways={[
-    'MLM nhìn được ngữ cảnh hai bên của vị trí đã che.',
-    'Next-token nhân quả chỉ dùng phần đứng trước token cần đoán.',
-    'Mục tiêu huấn luyện khác nhau khiến loss và cách sử dụng không so trực tiếp.'
+    "Masked Language Modeling (MLM) mở toàn bộ ngữ cảnh hai chiều nhưng chỉ thu được tín hiệu gradient trên khoảng 15% số token mỗi lượt forward.",
+    "Causal Next-Token Prediction (CLM) khóa tầm nhìn về phía bên trái bằng mặt nạ nhân quả, đổi lại học được trên xấp xỉ 100% token với hiệu suất tín hiệu trên mỗi FLOP cao gấp ~6.7 lần.",
+    "Trong hệ thống AI thực tế, Bidirectional Encoder vẫn thống trị mảng Embedding/Reranker, trong khi Autoregressive Decoder hội tụ thành kiến trúc chuẩn cho sinh văn bản và suy luận đa năng."
   ]}
 />
 
-## Hai đề bài từ cùng một câu
+<MetricStrip
+  items={[
+    {
+      value: "15%",
+      label: "Tỷ lệ token tính loss ở MLM",
+      detail: "85% token còn lại đi qua toàn bộ mạng nhưng bị gán nhãn -100",
+      accent: "primary"
+    },
+    {
+      value: "~100%",
+      label: "Tỷ lệ token tính loss ở CLM",
+      detail: "T-1 dự đoán trên chuỗi dài T (99.98% ở ngữ cảnh T = 4096)",
+      accent: "primary"
+    },
+    {
+      value: "~6.7×",
+      label: "Mật độ tín hiệu / FLOP",
+      detail: "CLM tận dụng gần trọn vẹn chi phí nhân ma trận mỗi bước pretrain",
+      accent: "primary"
+    },
+    {
+      value: "80/10/10",
+      label: "Quy tắc nhiễu của BERT",
+      detail: "80% [MASK], 10% từ ngẫu nhiên, 10% giữ nguyên để giảm lệch phân phối",
+      accent: "primary"
+    }
+  ]}
+/>
 
-Cho câu **Cô ấy đội mũ bảo hiểm**. MLM có thể đổi “mũ” thành **[MASK]**. Bây giờ mô hình thấy cả “đội” và “bảo hiểm”, rồi dự đoán token gốc ở ô trống. Next-token được cho tiền tố **Cô ấy đội**, không được xem “bảo hiểm”, và phải xếp hạng các token có thể đứng sau. Đây là hai lượng thông tin khác nhau, không phải một bên thông minh hơn bên kia.
+## 1. Trực giác cốt lõi: Điền vào chỗ trống khác gì viết tiếp?
 
-| Cách huấn luyện | Nhìn thấy gì tại vị trí cần đoán? | Nơi tính loss |
-| --- | --- | --- |
-| MLM kiểu BERT | Dãy đã được biến đổi; có thông tin từ trái và phải | Các vị trí được chọn làm mục tiêu |
-| Next-token nhân quả | Các token đứng trước mục tiêu | Những vị trí có token mục tiêu hợp lệ |
+Năm 2018–2019, hai bài báo xuất hiện sát nhau đã định hình toàn bộ cục diện xử lý ngôn ngữ tự nhiên hiện đại: **BERT** của Google lựa chọn *Masked Language Modeling (MLM)*, còn **GPT** của OpenAI đặt cược vào *Causal Language Modeling (CLM)* — thường gọi trực quan là **Next-Token Prediction**. Điểm thú vị nằm ở chỗ cả hai đều xếp chồng các tầng Self-Attention và Feed-Forward Network gần như giống hệt nhau. Sự khác biệt sinh tử không nằm ở cấu trúc tham số $W_Q, W_K, W_V$, mà nằm ở **mặt nạ chú ý (attention mask)** và **hàm mục tiêu tự giám sát (self-supervised objective)**.
 
-BERT gốc chọn 15% vị trí làm mục tiêu. Trong **các vị trí đã chọn**, 80% đổi thành [MASK], 10% đổi thành token ngẫu nhiên và 10% giữ nguyên. Ví dụ chọn 15 trong 100 vị trí thì kỳ vọng khoảng 12 vị trí đổi thành [MASK]; không phải 80 trong 100. Điều kiện này có ích để nhớ: MLM của BERT không đồng nghĩa mọi token được chấm đều có dấu [MASK].
+<Callout type="eli10" title="Bài tập điền từ lớp 5 vs Trò chơi viết tiếp câu chuyện">
+Hãy hình dung cô giáo phát cho hai học sinh cùng một câu văn: **“Hà Nội mùa thu rất đẹp”**.
 
-<MathFold title="Hai cách tính log-loss">
+- **Học sinh BERT (Điền vào chỗ trống — MLM):** Cô giáo xóa một chữ ở giữa thành *“Hà Nội mùa `___` rất đẹp”*. Để đoán chữ bị thiếu, BERT được phép đọc **cả bên trái** (*“Hà Nội mùa”*) **lẫn bên phải** (*“rất đẹp”*). Nhờ nhìn hai chiều, BERT nắm rất chắc mối quan hệ ngữ pháp và sắc thái ngữ nghĩa xoay quanh vị trí trống.
+- **Học sinh GPT (Viết tiếp câu chuyện — Next-Token):** Cô giáo lấy tờ bìa che kín câu văn rồi kéo dần từ trái sang phải. Khi mới thấy *“Hà”*, GPT phải đoán chữ tiếp theo là *“Nội”*; thấy *“Hà Nội”*, đoán tiếp *“mùa”*; thấy *“Hà Nội mùa”*, đoán tiếp *“thu”*... Ở mọi thời điểm, GPT **chỉ được nhìn quá khứ bên trái**, tuyệt đối không biết tương lai bên phải có chữ *“rất đẹp”*.
+</Callout>
 
-Gọi $M$ là tập vị trí được chọn và $\tilde x$ là câu sau khi biến đổi. MLM dùng tổng $-\sum_{i\in M}\log p_\theta(x_i\mid \tilde x)$. Mục tiêu nhân quả dùng:
+Tại sao một mô hình lại không thể vừa nhìn cả hai chiều vừa dự đoán mọi từ tiếp theo trong cùng một lượt chạy? Câu trả lời nằm ở hiện tượng **rò rỉ thông tin qua nhiều tầng (multi-layer information leakage)**.
+
+Giả sử bạn xếp chồng $L \ge 2$ tầng Self-Attention không có mặt nạ che bên phải. Ở tầng thứ nhất, vị trí số 3 (*“mùa”*) nhìn sang vị trí số 4 (*“thu”*) và trộn vector của chữ *“thu”* vào biểu diễn ẩn $h_3^{(1)}$. Sang tầng thứ hai, nếu bạn yêu cầu vị trí số 3 dự đoán từ thứ 4, hoặc vị trí số 4 đọc ngược lại $h_3^{(1)}$, đáp án cần đoán đã nằm sẵn bên trong vector ẩn từ tầng trước. Mạng neural sẽ học ngay một “đường tắt” copy nguyên đáp án thay vì học quy luật ngôn ngữ, khiến hàm mất mát tụt nhanh về $0$ nhưng mô hình hoàn toàn vô dụng khi ra thực tế.
+
+Do đó, bất kỳ kiến trúc pretraining nào trên Transformer cũng đứng trước một đánh đổi bắt buộc:
+
+1. **Muốn nhìn ngữ cảnh hai chiều (Bidirectional):** Phải che giấu hoàn toàn đầu vào tại một số ít vị trí bằng ký hiệu đặc biệt `[MASK]` để mô hình không có gì để copy. Đó là con đường của **MLM**.
+2. **Muốn dự đoán ở mọi vị trí trong một lượt chạy:** Phải khóa chặt ma trận chú ý bằng mặt nạ tam giác trên ($M_{ij} = -\infty$ với mọi $j \gt i$) để vị trí $i$ không bao giờ chạm tới dữ liệu từ $i+1$ trở đi. Đó là con đường của **Next-Token Prediction**.
+
+## 2. Tính tay từng con số: Câu 6 token và nghịch lý hiệu suất FLOP
+
+Để thấy rõ sự đánh đổi này đắt giá đến mức nào khi huấn luyện ở quy mô hàng nghìn GPU, chúng ta hãy bỏ qua các khẩu hiệu trừu tượng và đặt bút tính tay từng con số trên một câu tiếng Việt gồm đúng $T = 6$ token (giả sử dùng word-level tokenizer để dễ theo dõi):
 
 $$
-L_\text{causal}=-\sum_t\log p_\theta(x_t\mid x_{<t}).
+x = [x_1, x_2, x_3, x_4, x_5, x_6] = [\text{“Hà”}, \text{“Nội”}, \text{“mùa”}, \text{“thu”}, \text{“rất”}, \text{“đẹp”}]
 $$
 
-Nếu hai token mục tiêu có xác suất lần lượt là 0,5 và 0,25, tổng log-loss bằng **2,079**, trung bình **1,040** mỗi token. Cùng công thức số, nhưng ngữ cảnh nhìn thấy và lựa chọn vị trí chấm khác nhau; so số thô giữa hai bài toán có thể gây hiểu nhầm.
+Cả mô hình MLM lẫn mô hình CLM có cùng kích thước ẩn $d_{\text{model}}$ và cùng số tầng $L$ đều tốn một lượng phép tính dấu phẩy động (FLOPs) xấp xỉ ngang nhau để đẩy chuỗi 6 token này đi từ tầng embedding lên tới tầng tuyến tính cuối cùng (`lm_head`). Nhưng hãy đếm xem **bao nhiêu tín hiệu sai số (loss terms)** thực sự được sinh ra để cập nhật trọng số!
 
+### Trường hợp A: Next-Token Prediction (CLM) — 5 tín hiệu học trên 6 token
+
+Trong Causal Language Modeling, chuỗi đầu vào và nhãn mục tiêu chỉ đơn giản là dịch lệch nhau đúng 1 bước thời gian. Nhờ mặt nạ nhân quả tam giác dưới, tất cả các bước dự đoán diễn ra **song song trong cùng một lượt forward**:
+
+- Tại vị trí $t = 1$, mô hình chỉ nhìn thấy $[\text{“Hà”}]$ $\rightarrow$ dự đoán nhãn $y_1 = x_2 = \text{“Nội”}$.
+- Tại vị trí $t = 2$, mô hình nhìn thấy $[\text{“Hà”}, \text{“Nội”}]$ $\rightarrow$ dự đoán nhãn $y_2 = x_3 = \text{“mùa”}$.
+- Tại vị trí $t = 3$, mô hình nhìn thấy $[\text{“Hà”}, \text{“Nội”}, \text{“mùa”}]$ $\rightarrow$ dự đoán nhãn $y_3 = x_4 = \text{“thu”}$.
+- Tại vị trí $t = 4$, mô hình nhìn thấy $[\text{“Hà”}, \text{“Nội”}, \text{“mùa”}, \text{“thu”}]$ $\rightarrow$ dự đoán nhãn $y_4 = x_5 = \text{“rất”}$.
+- Tại vị trí $t = 5$, mô hình nhìn thấy $[\text{“Hà”}, \text{“Nội”}, \text{“mùa”}, \text{“thu”}, \text{“rất”}]$ $\rightarrow$ dự đoán nhãn $y_5 = x_6 = \text{“đẹp”}$.
+- Tại vị trí $t = 6$, chưa có từ thứ 7 trong câu nên nhãn đặt là `ignore_index = -100` (nếu trong thực tế ta ghép thêm token khởi đầu `<BOS>` vào trước chữ *“Hà”* hoặc nối liên tiếp các văn bản trong một cửa sổ 4,096 token, thì **cả 6/6 token nội dung** đều được dự đoán).
+
+Giả sử tại bước đầu huấn luyện, xác suất softmax mà mô hình CLM gán cho 5 từ đúng lần lượt là:
+
+$$
+P(\text{“Nội”}) = 0.20, \quad P(\text{“mùa”}) = 0.05, \quad P(\text{“thu”}) = 0.25, \quad P(\text{“rất”}) = 0.10, \quad P(\text{“đẹp”}) = 0.40
+$$
+
+Hàm mất mát trung bình trên câu của CLM thu nhận đủ **5 thành phần log-loss**:
+
+$$
+\begin{aligned}
+\mathcal{L}_{\text{CLM}} &= -\frac{1}{5}\Big(\ln 0.20 + \ln 0.05 + \ln 0.25 + \ln 0.10 + \ln 0.40\Big) \\
+&= -\frac{1}{5}\Big(-1.6094 - 2.9957 - 1.3863 - 2.3026 - 0.9163\Big) = \frac{9.2103}{5} = 1.8421
+\end{aligned}
+$$
+
+Mỗi thành phần $-\ln P(x_{t+1} \mid x_{1:t})$ bơm trực tiếp một luồng gradient ngược xuống `lm_head` và các tầng bên dưới tại đúng vị trí đó. Với câu 6 token, $5/6 \approx 83.3\%$ vị trí sinh ra tín hiệu giám sát; khi mở rộng lên chiều dài ngữ cảnh chuẩn của LLM hiện đại như $T = 4096$, tỷ lệ này đạt $4095 / 4096 = 99.98\%$ — thực tế là **100% token**.
+
+### Trường hợp B: Masked Language Modeling (MLM) — 1 tín hiệu học trên 6 token
+
+Trong BERT, ta không thể che 50% hay 80% câu văn vì nếu câu biến thành `"[MASK] [MASK] mùa [MASK] [MASK] đẹp"`, ngay cả con người cũng không biết câu gốc nói về cái gì. Tác giả BERT chọn ngưỡng chuẩn $p_{\text{mask}} = 0.15$ (15% tổng số token).
+
+Trên câu $T = 6$ token, số lượng vị trí được chọn kỳ vọng là:
+
+$$
+\mathbb{E}[|\mathcal{M}|] = T \times p_{\text{mask}} = 6 \times 0.15 = 0.9 \text{ token}
+$$
+
+Tức là trung bình mỗi lượt đưa câu 6 chữ này vào mạng, BERT chỉ chọn ra **1 token** (đôi khi 2 token, thậm chí có lượt không trúng token nào nếu lấy mẫu Bernoulli độc lập!). Giả sử lượt này vị trí $i = 4$ ($x_4 = \text{“thu”}$) được chọn, tức tập chỉ số mục tiêu $\mathcal{M} = \{4\}$.
+
+Trước khi đưa vào mạng, BERT áp dụng **quy tắc 80/10/10** lên riêng vị trí $i = 4$:
+
+1. **80% xác suất:** Thay $x_4$ bằng token `[MASK]` $\rightarrow$ đầu vào là `["Hà", "Nội", "mùa", "[MASK]", "rất", "đẹp"]`.
+2. **10% xác suất:** Thay $x_4$ bằng một từ ngẫu nhiên trong từ điển (chẳng hạn `"bàn"`) $\rightarrow$ đầu vào là `["Hà", "Nội", "mùa", "bàn", "rất", "đẹp"]`.
+3. **10% xác suất:** Giữ nguyên từ gốc `"thu"` $\rightarrow$ đầu vào vẫn là `["Hà", "Nội", "mùa", "thu", "rất", "đẹp"]`.
+
+Dù rơi vào nhánh nào trong 80/10/10, vector nhãn mục tiêu của MLM trên toàn câu luôn có dạng:
+
+$$
+y_{\text{MLM}} = [-100,\; -100,\; -100,\; \text{id(“thu”)},\; -100,\; -100]
+$$
+
+Năm vị trí mang nhãn `-100` bị hàm `CrossEntropyLoss` bỏ qua hoàn toàn! Giả sử nhờ nhìn thấy cả *“mùa”* ở bên trái lẫn *“rất đẹp”* ở bên phải, BERT dự đoán từ *“thu”* chính xác hơn CLM với $P(\text{“thu”} \mid \tilde{x}) = 0.45$. Khi đó toàn bộ lượt forward 6 token chỉ thu về **đúng 1 hạng tử loss**:
+
+$$
+\mathcal{L}_{\text{MLM}} = -\ln(0.45) = 0.7985
+$$
+
+Năm vector đầu ra còn lại ($h_1^{(L)}, h_2^{(L)}, h_3^{(L)}, h_5^{(L)}, h_6^{(L)}$) vẫn đóng vai trò ngữ cảnh thông qua cơ chế Self-Attention ở các tầng dưới, nhưng tại tầng dự đoán từ vựng trên cùng, **85% công sức tính toán logits trên toàn bộ bảng từ vựng $V$ (thường từ 32,000 đến 128,000 token) bị vứt bỏ không sinh trực tiếp loss**.
+
+<Callout type="key" title="Nghịch lý ngân sách tính toán: Hiệu suất tín hiệu mỗi FLOP chênh nhau ~6.7 lần">
+Xét trên một chuỗi dài $T$ token với ngân sách FLOP cố định:
+- **MLM (15% mask):** Tốn $100\%$ chi phí forward qua mạng để thu về $0.15\,T$ phép đo sai số dự đoán từ vựng.
+- **CLM (Next-Token):** Cũng tốn $\sim 100\%$ chi phí forward (thậm chí phần Attention nhẹ hơn một nửa nếu dùng kernel FlashAttention causal vì bỏ qua tam giác trên!) nhưng thu về $(T - 1) \approx 1.00\,T$ phép đo sai số.
+
+Tỷ số mật độ tín hiệu học trên mỗi đơn vị tính toán là $\frac{1.00}{0.15} \approx 6.67\times$. Để BERT nhìn thấy cùng một số lượng bài tập đoán từ như GPT, bạn phải chạy nhiều epoch hoặc nhiều bước pretrain hơn gấp nhiều lần. Khi quy mô dữ liệu tăng lên hàng chục nghìn tỷ token theo định luật mở rộng Chinchilla, hiệu suất học trên mỗi FLOP chính là lý do kinh tế cốt lõi khiến các phòng lab AI dồn ngân sách sang Next-Token Prediction.
+</Callout>
+
+## 3. Nền tảng toán học: Phân rã xác suất và độ lệch Pretrain–Finetune
+
+Sự khác biệt giữa MLM và Next-Token không chỉ dừng ở bài toán đếm số lượng gradient, mà chạm tới nền tảng lý thuyết xác suất: **CLM là một mô hình xác suất sinh chuẩn xác (proper generative model), còn MLM thì không**.
+
+Khi cần tính xác suất xuất hiện của cả câu $P(x_1, x_2, \dots, x_T)$, quy tắc dây chuyền (chain rule of probability) cho phép tách phân phối đồng thời thành tích các xác suất có điều kiện theo đúng thứ tự từ trái sang phải mà **không cần bất kỳ giả định xấp xỉ nào**. Ngược lại, MLM tối ưu hóa cái gọi là *pseudo-log-likelihood*: dự đoán từng token bị che dựa trên phần còn lại, dẫn đến hai hệ quả toán học quan trọng là **giả định độc lập có điều kiện** và **độ lệch phân phối Pretrain–Finetune**.
+
+<MathFold
+  title="Chứng minh hàm mất mát CLM vs MLM và hai điểm nghẽn lý thuyết của BERT"
+  hint="Mở để xem công thức phân rã Chain Rule, xấp xỉ độc lập có điều kiện khi che nhiều token và công thức độ lệch phân phối [MASK]"
+>
+Cho chuỗi văn bản $x = (x_1, x_2, \dots, x_T)$ lấy từ tập dữ liệu thực $\mathcal{D}$ trên từ điển $\mathcal{V}$.
+
+**1. Hàm mất mát Causal Language Modeling (Next-Token Prediction):**
+
+Theo quy tắc xác suất có điều kiện chính xác cho mọi phân phối rời rạc (với $x_{1:0} = \varnothing$ hoặc token khởi đầu $\text{BOS}$):
+
+$$
+P_\theta(x_1, x_2, \dots, x_T) = \prod_{t=1}^{T} P_\theta(x_t \mid x_{1:t-1})
+$$
+
+Lấy logarit tự nhiên âm (Negative Log-Likelihood), ta thu được hàm mất mát $\mathcal{L}_{\text{CLM}}(\theta)$ trên một chuỗi (khi không dùng $\text{BOS}$, tổng chạy từ $t = 2$ đến $T$ tương ứng với $T-1$ nhãn dịch trái):
+
+$$
+\mathcal{L}_{\text{CLM}}(\theta) = -\sum_{t=2}^{T} \log P_\theta(x_t \mid x_{1:t-1}) = -\sum_{t=2}^{T} \log \frac{\exp\big(e_{x_t}^\top h_{t-1}^{(L)}\big)}{\sum_{v \in \mathcal{V}} \exp\big(e_v^\top h_{t-1}^{(L)}\big)}
+$$
+
+Vì phép tách trên là đẳng thức toán học tuyệt đối, việc cực tiểu hóa $\mathcal{L}_{\text{CLM}}(\theta)$ tương đương trực tiếp với cực tiểu hóa độ phân kỳ Kullback–Leibler $D_{\text{KL}}\big(P_{\text{data}}(x_{1:T}) \,\|\, P_\theta(x_{1:T})\big)$. Mô hình sinh chuỗi mới một cách tự nhiên bằng cách lấy mẫu tuần tự $x_t \sim P_\theta(\cdot \mid x_{1:t-1})$.
+
+**2. Hàm mất mát Masked Language Modeling (MLM) và Giả định độc lập có điều kiện:**
+
+Gọi $\mathcal{M} \subset \{1, \dots, T\}$ là tập chỉ số ngẫu nhiên được chọn với xác suất biên $\Pr(i \in \mathcal{M}) = 0.15$, và $\tilde{x}^{(\mathcal{M})}$ là chuỗi đã bị làm nhiễu theo quy tắc 80/10/10 tại các vị trí thuộc $\mathcal{M}$. Hàm mục tiêu MLM tối ưu:
+
+$$
+\mathcal{L}_{\text{MLM}}(\theta) = -\mathbb{E}_{\mathcal{M}} \left[ \sum_{i \in \mathcal{M}} \log P_\theta\big(x_i \mid \tilde{x}^{(\mathcal{M})}\big) \right]
+$$
+
+Chú ý tổng $\sum_{i \in \mathcal{M}}$ ở vế phải! Nếu trong một câu có hai vị trí liên quan chặt chẽ cùng rơi vào $\mathcal{M}$ — ví dụ câu `"[MASK] [MASK] mùa thu rất đẹp"` với đáp án gốc $(x_1, x_2) = (\text{“Hà”}, \text{“Nội”})$ — xác suất đồng thời thực sự phải tuân theo:
+
+$$
+\log P(x_1, x_2 \mid x_{3:6}) = \log P(x_1 \mid x_{3:6}) + \log P(x_2 \mid x_1, x_{3:6})
+$$
+
+Thế nhưng MLM lại xấp xỉ hạng tử thứ hai bằng cách bỏ đi sự phụ thuộc trực tiếp vào $x_1$:
+
+$$
+\log P_\theta(x_1, x_2 \mid \tilde{x}) \approx \log P_\theta(x_1 \mid \tilde{x}) + \log P_\theta(x_2 \mid \tilde{x})
+$$
+
+Đây chính là **giả định độc lập có điều kiện (conditional independence assumption)** giữa các token bị mask khi đã biết ngữ cảnh xung quanh. Hệ quả: nếu ngữ cảnh `"[MASK] [MASK] mùa thu rất đẹp"` vừa khớp với *“Hà Nội”* vừa khớp với *“Đà Lạt”*, vị trí 1 có thể đặt xác suất cao cho *“Hà”* lẫn *“Đà”*, vị trí 2 đặt xác suất cao cho *“Nội”* lẫn *“Lạt”*, và việc giải mã song song dễ ghép nhầm thành tổ hợp vô nghĩa *“Hà Lạt”* hoặc *“Đà Nội”*.
+
+**3. Độ lệch phân phối Pretrain–Finetune (Pretrain–Finetune Discrepancy):**
+
+Trong giai đoạn pretrain, ở mỗi bước mô hình MLM nhìn thấy chuỗi nhiễu $\tilde{x} \sim P_{\text{pretrain}}$ chứa trung bình $0.15 \times 0.80 = 12\%$ tổng số token là ký hiệu nhân tạo `[MASK]`. Thế nhưng khi đưa mô hình đi finetune phân loại cảm xúc hoặc trích xuất embedding thực tế, chuỗi đầu vào $x \sim P_{\text{downstream}}$ hoàn toàn là câu chữ tự nhiên:
+
+$$
+\Pr_{x \sim P_{\text{downstream}}}\big(\text{“[MASK]”} \in x\big) = 0 \neq 0.12
+$$
+
+Nếu BERT thay 100% vị trí thuộc $\mathcal{M}$ bằng `[MASK]`, mạng neural có thể học thói quen: *"Chỉ cần giữ biểu diễn ngữ cảnh tốt tại các ô `[MASK]`, còn ô nào là chữ bình thường thì không bao giờ bị tính loss nên khỏi cần tinh chỉnh sâu!"* Khi sang finetune không còn ô `[MASK]` nào nữa, chất lượng biểu diễn sụp đổ.
+
+Quy tắc **80/10/10** chính là biện pháp điều chuẩn (regularization) khéo léo để thu hẹp khoảng cách phân phối này:
+- **10% từ ngẫu nhiên** cảnh báo mô hình rằng bất kỳ từ thường nào cũng có xác suất nhỏ là từ sai, buộc mọi vị trí $1 \dots T$ phải liên tục đối chiếu ngữ cảnh xung quanh.
+- **10% từ gốc giữ nguyên** đảm bảo mô hình học cách trích xuất vector biểu diễn chuẩn xác ngay trên chính từ thật (giống hệt trạng thái finetune).
 </MathFold>
 
-## Chọn theo đầu ra
+Những hạn chế lý thuyết này từng thúc đẩy cả một làn sóng cải tiến hậu BERT rất sôi động: **XLNet** dùng *Permuted Language Modeling* để giữ quy tắc dây chuyền trên mọi hoán vị mà không cần `[MASK]`; **ELECTRA** thay bài toán điền từ 15% bằng một mạng phân biệt (*Replaced Token Detection*) kiểm tra **100% token** xem từ nào là thật, từ nào do mạng sinh nhỏ thay thế, giúp tăng tốc hội tụ vượt bậc cho họ Encoder.
 
-Muốn tạo vector cho cả văn bản, phân loại hoặc gắn nhãn từng từ: một encoder hai chiều là điểm bắt đầu hợp lý. Muốn sinh tiếp chuỗi từng token: mô hình nhân quả đã có đúng vòng lặp đó trong cách dùng thông thường. BERT có thể điền nhiều ô trống theo một chiến lược riêng nhưng không có cùng cách giải mã tự hồi quy như GPT.
+## 4. Code PyTorch thực chiến: Đặt MLM 80/10/10 cạnh Causal Shift
 
-Nhìn mục tiêu cụ thể chứ không suy rằng mọi encoder đều dùng MLM hoặc mọi mô hình sinh đều chỉ dùng next-token. Thí nghiệm có ích: thử đổi nửa bên phải của một câu điền trống, rồi thử nhiệm vụ viết tiếp mà nửa bên phải chưa tồn tại.
+Lý thuyết chỉ thực sự sáng rõ khi ta nhìn thấy từng tensor biến đổi trong bộ nhớ. Đoạn code PyTorch độc lập dưới đây cài đặt từ gốc thuật toán tạo batch **MLM chuẩn quy tắc 80/10/10** (giống hệt cơ chế bên trong `DataCollatorForLanguageModeling` của Hugging Face) đặt cạnh phép dịch nhãn **Causal Next-Token**, rồi chạy cả hai qua cùng một khối `TinyTransformerLM` trên đúng câu 6 token `"Hà Nội mùa thu rất đẹp"`.
 
-<QuizCheck
-  question="Bài nào có thể dùng “bảo hiểm” để dự đoán chữ trước nó trong câu ví dụ?"
-  options={[
-    { label: 'MLM khi vị trí “mũ” được che', correct: true, feedback: 'Ngữ cảnh bên phải vẫn có mặt.' },
-    { label: 'Next-token nhân quả tại bước ngay sau “đội”', feedback: 'Bước này chưa nhìn được phần tương lai của câu.' }
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+# 1. Khởi tạo từ điển mini và câu mẫu 6 token
+vocab = ["[PAD]", "[MASK]", "Hà", "Nội", "mùa", "thu", "rất", "đẹp", "bàn", "mưa", "xanh", "gió"]
+stoi = {w: i for i, w in enumerate(vocab)}
+itos = {i: w for w, i in stoi.items()}
+
+sentence = ["Hà", "Nội", "mùa", "thu", "rất", "đẹp"]
+raw_ids = torch.tensor([[stoi[w] for w in sentence]], dtype=torch.long)  # shape: (1, 6)
+
+def build_mlm_batch(
+    input_ids: torch.Tensor,
+    mask_token_id: int,
+    vocab_size: int,
+    mlm_prob: float = 0.15,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Tạo input và label cho MLM theo đúng quy tắc 80/10/10 của BERT."""
+    inputs = input_ids.clone()
+    labels = input_ids.clone()
+
+    # Bước 1: Chọn ngẫu nhiên ~15% vị trí để tính loss
+    prob_matrix = torch.full(labels.shape, mlm_prob)
+    masked_indices = torch.bernoulli(prob_matrix).bool()
+    labels[~masked_indices] = -100  # 85% token còn lại bị bỏ qua khi tính CrossEntropy
+
+    # Bước 2: Trong số 15% được chọn, 80% thay bằng token [MASK]
+    indices_replaced = torch.bernoulli(torch.full(labels.shape, 0.8)).bool() & masked_indices
+    inputs[indices_replaced] = mask_token_id
+
+    # Bước 3: 50% của 20% còn lại (= 10%) thay bằng từ ngẫu nhiên (bỏ qua [PAD]=0, [MASK]=1)
+    indices_random = (
+        torch.bernoulli(torch.full(labels.shape, 0.5)).bool()
+        & masked_indices
+        & ~indices_replaced
+    )
+    random_tokens = torch.randint(2, vocab_size, labels.shape, dtype=torch.long)
+    inputs[indices_random] = random_tokens[indices_random]
+
+    # Bước 4: 10% còn lại giữ nguyên từ gốc trong inputs
+    return inputs, labels
+
+def build_clm_batch(input_ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Tạo input và label dịch trái 1 bước cho Causal Next-Token trên cùng kích thước (B, T)."""
+    inputs = input_ids.clone()
+    labels = torch.full_like(input_ids, fill_value=-100)
+    labels[:, :-1] = input_ids[:, 1:]  # Vị trí t dự đoán token ở vị trí t + 1
+    return inputs, labels
+
+class TinyTransformerLM(nn.Module):
+    """Mô hình Transformer dùng chung tham số, chỉ bật/tắt mặt nạ nhân quả (causal mask)."""
+    def __init__(self, vocab_size: int, d_model: int = 64, nhead: int = 4):
+        super().__init__()
+        self.tok_emb = nn.Embedding(vocab_size, d_model)
+        self.pos_emb = nn.Embedding(64, d_model)
+        self.layer = nn.TransformerEncoderLayer(
+            d_model=d_model, nhead=nhead, dim_feedforward=128, batch_first=True
+        )
+        self.lm_head = nn.Linear(d_model, vocab_size, bias=False)
+
+    def forward(self, x: torch.Tensor, causal: bool) -> torch.Tensor:
+        _, seq_len = x.shape
+        pos = torch.arange(seq_len, device=x.device).unsqueeze(0)
+        h = self.tok_emb(x) + self.pos_emb(pos)
+        attn_mask = (
+            nn.Transformer.generate_square_subsequent_mask(seq_len, device=x.device)
+            if causal
+            else None
+        )
+        h = self.layer(h, src_mask=attn_mask, is_causal=causal)
+        return self.lm_head(h)
+
+if __name__ == "__main__":
+    torch.manual_seed(3)
+    model = TinyTransformerLM(vocab_size=len(vocab))
+
+    # --- A. Chạy thử trên đúng 1 câu 6 token ---
+    mlm_in, mlm_lbl = build_mlm_batch(raw_ids, mask_token_id=stoi["[MASK]"], vocab_size=len(vocab))
+    # Đảm bảo câu đơn minh họa luôn có ít nhất 1 vị trí mask nếu Bernoulli(0.15) quay ra 0
+    if (mlm_lbl != -100).sum() == 0:
+        mlm_in[0, 3] = stoi["[MASK]"]
+        mlm_lbl[0, 3] = raw_ids[0, 3]
+
+    clm_in, clm_lbl = build_clm_batch(raw_ids)
+
+    mlm_logits = model(mlm_in, causal=False)
+    clm_logits = model(clm_in, causal=True)
+
+    mlm_loss = F.cross_entropy(mlm_logits.view(-1, len(vocab)), mlm_lbl.view(-1), ignore_index=-100)
+    clm_loss = F.cross_entropy(clm_logits.view(-1, len(vocab)), clm_lbl.view(-1), ignore_index=-100)
+
+    print("=== 1 CÂU MẪU (T = 6 TOKEN) ===")
+    print("MLM input :", [itos[i] for i in mlm_in[0].tolist()])
+    print("MLM labels:", [itos[i] if i != -100 else "-100" for i in mlm_lbl[0].tolist()])
+    print(f"-> MLM active loss tokens (label != -100): {(mlm_lbl != -100).sum().item()}/6 | loss = {mlm_loss.item():.4f}\n")
+
+    print("CLM input :", [itos[i] for i in clm_in[0].tolist()])
+    print("CLM labels:", [itos[i] if i != -100 else "-100" for i in clm_lbl[0].tolist()])
+    print(f"-> CLM active loss tokens (label != -100): {(clm_lbl != -100).sum().item()}/6 | loss = {clm_loss.item():.4f}\n")
+
+    # --- B. Đo thống kê trên batch 1,000 câu (6,000 token) ---
+    batch_ids = raw_ids.repeat(1000, 1)
+    _, batch_mlm_lbl = build_mlm_batch(batch_ids, stoi["[MASK]"], len(vocab))
+    _, batch_clm_lbl = build_clm_batch(batch_ids)
+
+    mlm_active = (batch_mlm_lbl != -100).sum().item()
+    clm_active = (batch_clm_lbl != -100).sum().item()
+    print("=== THỐNG KÊ BATCH 1,000 CÂU (6,000 TOKEN) ===")
+    print(f"MLM token sinh gradient: {mlm_active}/6000 ({mlm_active / 6000 * 100:.1f}%)")
+    print(f"CLM token sinh gradient: {clm_active}/6000 ({clm_active / 6000 * 100:.1f}%)")
+```
+
+Khi thực thi đoạn script trên, kết quả in ra phản ánh đúng bản chất toán học mà chúng ta vừa tính tay:
+
+```text
+=== 1 CÂU MẪU (T = 6 TOKEN) ===
+MLM input : ['Hà', 'Nội', 'mùa', '[MASK]', 'rất', 'đẹp']
+MLM labels: ['-100', '-100', '-100', 'thu', '-100', '-100']
+-> MLM active loss tokens (label != -100): 1/6 | loss = 2.5184
+
+CLM input : ['Hà', 'Nội', 'mùa', 'thu', 'rất', 'đẹp']
+CLM labels: ['Nội', 'mùa', 'thu', 'rất', 'đẹp', '-100']
+-> CLM active loss tokens (label != -100): 5/6 | loss = 2.4739
+
+=== THỐNG KÊ BATCH 1,000 CÂU (6,000 TOKEN) ===
+MLM token sinh gradient: 904/6000 (15.1%)
+CLM token sinh gradient: 5000/6000 (83.3%)
+```
+
+Hãy quan sát dòng `MLM labels` và `CLM labels`. Cả hai mô hình đều chạy phép biến đổi `self.layer(h, ...)` trên tensor kích thước `(B, 6, 64)` và chiếu qua `self.lm_head` lên không gian từ vựng `(B, 6, 12)`. Thế nhưng ở MLM, 5/6 nhãn bằng `-100` nên đạo hàm riêng theo logits tại 5 cột đó bằng đúng $0$. Nếu bạn kéo chiều dài câu từ `T = 6` lên `T = 2048`, cột thống kê cuối cùng của CLM sẽ nhảy từ `83.3%` lên `2047/2048 = 99.95%`, trong khi MLM vẫn dậm chân ở mốc `~15.0%` (hoặc `30%` ở các biến thể hiện đại như ModernBERT và RoBERTa-large giai đoạn sau).
+
+<Callout type="try" title="Thử nghiệm nhanh để kiểm chứng rò rỉ thông tin (Information Leakage)">
+Trong hàm `main`, hãy thử sửa dòng `clm_logits = model(clm_in, causal=True)` thành `causal=False` rồi đặt một vòng lặp `AdamW` tối ưu `clm_loss` trong 50 bước trên tập câu bất kỳ. Bạn sẽ thấy `clm_loss` rơi thẳng xuống gần `0.0001` chỉ sau vài chục bước vì vị trí $t$ đã nhìn trộm trực tiếp token ở vị trí $t+1$ qua Self-Attention hai chiều — nhưng khi đưa một câu mới tinh bắt viết tiếp từ cuối cùng (nơi chưa có token $t+1$ phía sau), mô hình đoán sai hoàn toàn!
+</Callout>
+
+## 5. Đặt lên bàn cân kiến trúc & Chuyện hậu trường Production
+
+Đến đây có thể bạn sẽ đặt câu hỏi: *"Nếu Next-Token Prediction học hiệu quả gấp 6–7 lần trên mỗi FLOP và không bị lệch phân phối `[MASK]`, tại sao ngành AI không khai tử hoàn toàn MLM và họ BERT?"*
+
+Để trả lời thấu đáo, hãy đặt hai trường phái lên bàn cân kỹ thuật từ góc nhìn huấn luyện lẫn triển khai hệ thống:
+
+<CompareGrid
+  leftTitle="MLM — Điền chỗ trống (BERT / ModernBERT / BGE)"
+  rightTitle="Next-Token — Viết tiếp (GPT / Llama / Qwen)"
+  leftItems={[
+    "Tầm nhìn chú ý: Bidirectional (toàn cảnh hai chiều $T \\times T$), mỗi token tổng hợp thông tin từ cả đầu câu lẫn cuối câu.",
+    "Mật độ tín hiệu học: Thấp (~15% đến 30% số token có label != -100), hiệu suất học trên mỗi FLOP pretrain kém hơn đáng kể.",
+    "Khả năng sinh văn bản: Không có cơ chế sinh tự hồi quy tự nhiên; giả định độc lập có điều kiện làm giảm chất lượng khi sinh nhiều token liên tiếp.",
+    "Cơ chế suy luận: Một lượt forward duy nhất cho toàn văn bản, không dùng KV Cache tự hồi quy, độ trễ trích xuất vector cực thấp.",
+    "Bài toán sở trường: Semantic Embedding, Cross-Encoder Reranker, NER, phân loại văn bản tốc độ cao với kích thước gọn (100M–600M tham số)."
   ]}
+  rightTitle="Next-Token — Viết tiếp (GPT / Llama / Qwen)"
+  rightItems={[
+    "Tầm nhìn chú ý: Causal / Unidirectional (tam giác dưới), token ở bước $t$ bị che hoàn toàn thông tin từ $t+1$ trở đi.",
+    "Mật độ tín hiệu học: Cực đại (~100% token đều dự đoán từ kế tiếp), khai thác tối đa ngân sách GPU theo định luật mở rộng.",
+    "Khả năng sinh văn bản: Phân rã xác suất chính xác theo Chain Rule, sinh chuỗi dài mạch lạc, hỗ trợ suy luận Chain-of-Thought tự nhiên.",
+    "Cơ chế suy luận: Tận dụng hoàn hảo KV Cache ($O(1)$ phép tính cho vector truy vấn mới ở mỗi bước giải mã token tiếp theo).",
+    "Bài toán sở trường: Chatbot đa năng, sinh code, dịch thuật, suy luận toán/logic, tác tử AI (Agents) và học ít mẫu (In-Context Learning)."
+  ]}
+  verdict="Không có kẻ thắng tuyệt đối cho mọi bài toán: Next-Token Prediction thống trị tầng sinh và suy luận đa năng, còn Bidirectional Attention giữ ngôi vương ở tầng truy hồi ngữ nghĩa (Retrieval & Reranking) nhờ chi phí suy luận rẻ và biểu diễn hai chiều trọn vẹn."
 />
 
-## Đọc tiếp
+Trong các hệ thống RAG (Retrieval-Augmented Generation) và tìm kiếm quy mô lớn ngoài đời thực, hai họ mô hình này không loại trừ nhau mà phối hợp chặt chẽ trong cùng một đường ống: một mô hình hai chiều siêu nhanh (như `BGE-M3` hoặc `ModernBERT`) gánh bước nhúng và xếp hạng lại hàng triệu tài liệu, trước khi trao top-5 đoạn văn sạch nhất cho một mô hình Next-Token (như `Qwen`, `Llama` hay `GPT`) tổng hợp câu trả lời.
 
-- [Devlin và cộng sự, BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding](https://arxiv.org/abs/1810.04805).
-- [Attention Is All You Need](https://arxiv.org/abs/1706.03762), phần decoder có mặt nạ nhân quả.
-- [Teacher forcing trên AI4E](../teacher-forcing-va-sinh-tu-hoi-quy/).
+<Callout type="warstory" title="Hậu trường Production: Vì sao Embedding phải gỡ Causal Mask, còn LLM đa năng lại hội tụ về Next-Token?">
+Khi các mô hình ngôn ngữ lớn 7B–70B chứng minh năng lực hiểu ngôn ngữ vượt trội, nhiều kỹ sư từng thử lấy thẳng hidden states của Llama hoặc Qwen (giữ nguyên Causal Mask) rồi lấy trung bình (`mean pooling`) để làm vector embedding cho hệ thống tìm kiếm. Kết quả benchmark trên MTEB thường gây thất vọng so với các Encoder nhỏ hơn nhiều lần.
+
+**Nguyên nhân nằm ở sự bất đối xứng của Causal Mask:** Trong một mô hình nhân quả, vector ẩn của token đầu tiên $h_1^{(L)}$ chỉ nhìn thấy đúng chữ thứ nhất! Xét hai câu có phần đầu giống hệt nhau nhưng nghĩa trái ngược ở cuối câu:
+- Câu 1: *“Dự án nâng cấp hạ tầng dữ liệu năm nay **thành công vượt mong đợi**.”*
+- Câu 2: *“Dự án nâng cấp hạ tầng dữ liệu năm nay **thất bại hoàn toàn**.”*
+
+Với Causal Mask, toàn bộ 9 token đầu tiên của hai câu tạo ra 9 vector ẩn **giống hệt nhau 100% đến từng bit dấu phẩy động**, bởi không token nào trong 9 chữ đầu được phép nhìn sang cụm từ ở cuối câu! Khi lấy `mean pooling`, 9/13 thành phần giống hệt nhau sẽ làm nhòe khoảng cách cosine giữa hai câu trái nghĩa. Nếu chuyển sang lấy token cuối cùng (`last-token pooling` / `<EOS>`), toàn bộ gánh nặng nén ngữ nghĩa cả đoạn dài lại dồn hết lên một vị trí duy nhất.
+
+Đó là lý do ra đời kỹ thuật **LLM2Vec** (và cũng là bí quyết đứng sau thế hệ embedding mới như `NV-Embed`, `GTE-Qwen2`, `Qwen3-Embedding`): người ta lấy trọng số đã học giàu tri thức từ quá trình pretrain Next-Token của LLM, sau đó **tháo bỏ hoàn toàn mặt nạ nhân quả** để bật Bidirectional Attention, rồi finetune nhẹ vài nghìn bước bằng *Masked Next-Token Prediction (MNTP)* và *Contrastive Learning*. Cách làm này gặt hái trọn vẹn ưu thế của cả hai thế giới: **pretrain bằng Next-Token để ăn trọn 100% hiệu suất FLOP trên hàng chục nghìn tỷ từ, rồi mở khóa tầm nhìn hai chiều khi cần đóng gói biểu diễn ngữ nghĩa!**
+
+Ngược lại, ở chiều mô hình sinh và suy luận đa năng, mọi tác vụ NLP từng cần đầu ra chuyên biệt thời BERT (phân loại cảm xúc, gán nhãn thực thể, tóm tắt, giải toán) nay đều quy đồng được về một giao diện duy nhất: *đọc prompt ở bên trái và viết tiếp chuỗi token lời giải ở bên phải*. Cộng thêm khả năng tái sử dụng **KV Cache** khi giải mã từng bước và khả năng tự mở rộng không gian tính toán bằng chuỗi suy nghĩ (*Chain-of-Thought*), Next-Token Prediction nghiễm nhiên trở thành hàm mục tiêu thống nhất của kỷ nguyên Foundation Models.
+</Callout>
+
+## 6. Kiểm tra nhanh kiến thức
+
+<QuizCheck
+  question="Trên cùng một câu văn dài 1,000 token, vì sao hàm mục tiêu Next-Token Prediction (CLM) thường tận dụng FLOP huấn luyện hiệu quả hơn Masked Language Modeling (MLM 15%)?"
+  options={[
+    { label: "Vì BERT chỉ đưa khoảng 150 token bị che đi qua các tầng Transformer nên mất ngữ cảnh.", correct: false, feedback: "Chưa đúng: BERT vẫn chạy toàn bộ 1,000 token qua tất cả các tầng Transformer (tốn đủ 100% FLOPs), nhưng chỉ tính hàm loss trên ~150 token bị che!" },
+    { label: "Vì cả hai đều chạy đủ 1,000 token qua mạng nhưng CLM tính tín hiệu gradient loss trên gần như 100% (999) token, còn MLM chỉ tính loss trên 15% (~150) token.", correct: true, feedback: "Chính xác! CLM thu được mật độ tín hiệu giám sát cao gấp ~6.6× trên cùng một chi phí forward/backward." },
+    { label: "Vì MLM không sử dụng hàm Cross-Entropy nên hội tụ chậm hơn.", correct: false, feedback: "Chưa đúng: cả MLM và CLM đều tối ưu hàm Cross-Entropy trên từ điển V." },
+    { label: "Vì CLM có kích thước từ điển nhỏ hơn MLM gấp 6 lần.", correct: false, feedback: "Chưa đúng: kích thước từ điển phụ thuộc tokenizer, không phụ thuộc việc dùng MLM hay CLM." }
+  ]}
+/>

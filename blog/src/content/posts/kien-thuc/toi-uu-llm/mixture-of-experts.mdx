@@ -21,41 +21,380 @@ import Figure from '../../../../components/Figure.astro';
 import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/moe-sparse-router.svg';
 
-<StoryHook level="Trung cấp" label="Câu hỏi của bài" question="Mô hình có hàng trăm tỉ tham số có phải dùng hết cho từng token không?" takeaways={["Ở một lớp Mixture of Experts, bộ định tuyến chọn một số khối xử lý cho từng token. Tổng tham số cho biết phải lưu những gì; phần được kích hoạt cho biết chỉ một phần công việc ở lượt đó."]} />
+<StoryHook
+  level="Trung cấp"
+  question="Làm sao DeepSeek-V3 chứa bộ não 671 tỷ tham số nhưng mỗi chữ trả lời chỉ tốn chi phí tính toán của một mô hình 37 tỷ?"
+  takeaways={[
+    '<strong>Mixture of Experts (MoE)</strong> thay khối FFN đơn lẻ bằng hàng chục đến hàng trăm expert và một <strong>Router</strong> chỉ đánh thức đúng <code>top-k</code> expert cho từng token.',
+    'MoE <strong>tách rời dung lượng khỏi phép tính</strong>: tổng tham số quyết định tri thức và lượng <strong>VRAM</strong> phải nạp, còn tham số kích hoạt quyết định <strong>FLOPs</strong> cho mỗi token.',
+    'Để MoE chạy khỏe ngoài đời thực, kỹ sư phải trị hai căn bệnh kinh điển: <strong>expert chết</strong> khi huấn luyện và nghẽn <strong>VRAM / all-to-all</strong> khi phục vụ batch lớn.',
+  ]}
+  analogy="Hãy tưởng tượng một bệnh viện có 256 bác sĩ chuyên khoa trực sẵn trong phòng: mỗi bệnh nhân bước vào chỉ qua quầy điều phối <strong>Router</strong> trong 1 mili-giây rồi khám đúng 8 bác sĩ phù hợp nhất — chi phí hội chẩn siêu rẻ, nhưng bệnh viện vẫn phải thuê mặt bằng chứa đủ cả 256 phòng khám."
+/>
 
-## Theo hai token qua cùng một lớp
+## 1. Bệnh viện 256 bác sĩ: cú tách rời giữa "Kiến thức" và "Phép tính"
 
-Expert ở đây thường là một mạng con biến đổi biểu diễn số, không phải một trợ lý hiểu độc quyền về luật hay toán. Hai token trong cùng một câu có thể đến các bộ khác nhau. Bộ định tuyến chấm điểm từ biểu diễn hiện tại, chọn expert rồi kết hợp đầu ra. Một số thiết kế còn có phần dùng chung luôn chạy. Attention và phần dùng chung vẫn tốn chi phí.
+Ở một mô hình ngôn ngữ **dày đặc (*Dense*)** truyền thống, kho tri thức và hóa đơn tiền điện bị trói chặt vào nhau. Nếu muốn mô hình giỏi cả đại số tuyến tính, luật dân sự lẫn lập trình hệ thống, bạn phải phóng to toàn bộ mạng lên hàng trăm tỷ trọng số (**tham số**) — rồi bắt máy tính thực hiện 100% số phép tính (**FLOPs** — số phép cộng/nhân số thực) trên toàn bộ mạng đó ngay cả khi người dùng chỉ gõ đúng hai chữ `"Xin chào"`.
 
-<ToyExample title="Bốn expert, mỗi token chọn hai">
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
 
-Token A đến expert 1 và 3, token B đến expert 2 và 3. Mỗi token chỉ cần hai expert nhưng cả batch đã đụng đến ba bộ trọng số. Nếu nhiều token đều chọn expert 3, nó có thể trở thành điểm nghẽn dù các expert khác rảnh.
+Hãy so sánh hai kiểu bệnh viện khi một em nhỏ bị đau răng bước vào khám:
 
-</ToyExample>
+- **Bệnh viện kiểu cũ (mô hình Dày đặc):** Chỉ có một phòng hội chẩn khổng lồ tập trung cả **256 bác sĩ** thuộc đủ mọi chuyên khoa từ mổ tim, chữa mắt đến làm răng. Hễ có một bệnh nhân bước vào — dù chỉ bị sâu một chiếc răng — cả 256 bác sĩ đều phải đứng dậy cùng khám và cùng ghi đơn! Bệnh nhân tốn tiền công siêu đắt và chờ rất lâu.
+- **Bệnh viện Hỗn hợp Chuyên gia (MoE):** Vẫn tuyển đủ **256 bác sĩ giỏi** ngồi sẵn ở 256 phòng khám riêng, nhưng đặt thêm một **cô lễ tân cực nhanh trí** ở cửa ra vào. Bệnh nhân đau răng vừa bước tới, cô lễ tân liếc nhìn trong tích tắc rồi dẫn thẳng vào đúng **vài phòng nha khoa phù hợp nhất**; hơn 240 bác sĩ còn lại cứ ngồi nghỉ không tốn đồng tiền công nào!
 
-<CompareGrid leftTitle="Tổng tham số" leftItems={["Ảnh hưởng việc mô hình có nằm vừa bộ nhớ hay không. Có thể phải chia trọng số cho nhiều thiết bị dù một token chỉ kích hoạt một phần."]} rightTitle="Tham số hoạt động" rightItems={["Giúp hình dung phép tính cho một token. Chi phí gửi token giữa thiết bị, cân bằng tải và việc gom batch cũng quyết định tốc độ thật."]} />
-
-<MathFold title="Trọng số định tuyến làm gì?" hint="Mở phần chi tiết nếu muốn kiểm tra cơ chế hoặc phép tính.">
-
-Có thể viết $y=\sum_{i\in S(x)}p_i(x)E_i(x)$: $S(x)$ là tập expert được chọn cho token $x$, $E_i$ là phép tính của expert, $p_i$ là trọng số trộn. Cân bằng tải tránh dồn token vào một nơi; nó không gán nhãn chuyên môn có thể diễn đạt bằng lời cho từng expert.
-
-</MathFold>
-
-<Figure src={figHero} label="Nhìn vào hình" alt="Bộ định tuyến chọn một số mạng con rồi gộp đầu ra vào luồng biểu diễn chính." caption="Một đầu vào chỉ dùng vài nhánh nhưng cả nhóm đầu vào có thể đụng đến gần như toàn bộ expert." />
-
-<MetricStrip title="Hai mốc để đối chiếu" items={[{"value":"4","label":"Expert trong ví dụ","detail":"Toàn mô hình giữ cả bốn."},{"value":"2","label":"Expert mỗi token","detail":"Hai token khác nhau có thể dùng hơn hai expert khác nhau trong cả batch."}]} />
-
-<Callout type="try" title="Thử đọc kết quả">
-
-Theo một token qua các nhánh rồi xem nhiều token cùng lúc. Đếm số nhánh của từng token, sau đó đếm bao nhiêu expert khác nhau xuất hiện trong batch.
+Nhưng có một điểm cực kỳ quan trọng em phải nhớ: dù mỗi bệnh nhân chỉ gặp vài bác sĩ, **giám đốc bệnh viện vẫn phải thuê đủ mặt bằng xây trọn cả 256 phòng khám** — bởi vì chẳng ai biết bệnh nhân tiếp theo bước vào cửa sẽ đau răng, đau mắt hay đau bụng!
 
 </Callout>
 
-<QuizCheck question="Chỉ có hai trong tám expert hoạt động cho một token. Có thể bỏ hẳn sáu expert còn lại mà không đổi mô hình không?" options={[{"label":"Không. Token tiếp theo có thể cần expert khác.","correct":true,"feedback":"Chia hoặc chuyển trọng số là lựa chọn triển khai có chi phí riêng."},{"label":"Có. Sáu expert này sẽ không bao giờ được gọi.","correct":false,"feedback":"Định tuyến là quyết định theo token, không phải một lần cho cả phiên."}]} />
+**Mixture of Experts (MoE — Hỗn hợp Chuyên gia)** mang đúng nguyên lý quản trị thông minh đó vào mô hình ngôn ngữ: nhờ cơ chế **kích hoạt thưa (*sparse activation*)** chỉ đánh thức đúng `top-k` chuyên gia giỏi nhất cho mỗi mảnh chữ (**token**), **DeepSeek-V3** sở hữu tổng cộng **671 tỷ tham số** lưu giữ tri thức tập thể, nhưng mỗi token sinh ra chỉ đánh thức đúng **37 tỷ tham số (5,5%)**. Đổi lại, bạn vẫn phải nạp đủ toàn bộ tham số vào bộ nhớ card đồ họa (**VRAM**) — đánh đổi cốt lõi mà ta sẽ mổ xẻ rất kỹ ở mục 5.
+
+<MetricStrip
+  title="Những con số biết nói của kỷ nguyên Sparse MoE"
+  items={[
+    {
+      value: '671 tỷ',
+      label: 'Tổng tham số DeepSeek-V3',
+      detail: 'Gồm 256 expert định tuyến + 1 shared expert luôn trực chiến.',
+      accent: 'primary',
+    },
+    {
+      value: '37 tỷ (5,5%)',
+      label: 'Kích hoạt mỗi token',
+      detail: 'Chỉ gọi 8 / 256 expert, tách rời triệt để FLOPs khỏi dung lượng kiến thức.',
+      accent: 'sage',
+    },
+    {
+      value: '93 GB',
+      label: 'VRAM fp16 của Mixtral 8×7B',
+      detail: 'Tính nhẹ như mô hình 12,9B nhưng vẫn phải nạp đủ toàn bộ 46,7B vào bộ nhớ.',
+      accent: 'slate',
+    },
+    {
+      value: '~99%',
+      label: 'Expert bị chạm ở batch 16',
+      detail: 'Trên Mixtral (2/8), chỉ 16 token ngẫu nhiên đã đủ đụng gần hết mọi expert.',
+      accent: 'primary',
+    },
+  ]}
+  source="Mixtral (arXiv:2401.04088), DeepSeek-V3 (arXiv:2412.19437), Qwen3 & Llama 4"
+/>
+
+| Mô hình | Tổng tham số | Kích hoạt mỗi token | Expert | Chọn mỗi token |
+| --- | --- | --- | --- | --- |
+| Mixtral 8×7B | 46,7 tỷ | 12,9 tỷ | 8 | 2 |
+| Qwen3-30B-A3B | 30,5 tỷ | 3,3 tỷ | 128 | 8 |
+| gpt-oss-120b | 117 tỷ | 5,1 tỷ | 128 | 4 |
+| Qwen3-235B-A22B | 235 tỷ | 22 tỷ | 128 | 8 |
+| Llama 4 Maverick | 400 tỷ | 17 tỷ | 128 (+ expert chung) | 1 |
+| DeepSeek-V3 | 671 tỷ | 37 tỷ | 256 (+ 1 expert chung) | 8 |
+
+<Callout type="try">
+
+Mở chương **Dense vs thưa** ở lab phía trên để so sánh tổng tham số và tham số kích hoạt (trên thang log) của 6 mô hình tiêu biểu trên — tỷ lệ kích hoạt trải rộng từ khoảng **4%** đến **28%**.
+
+</Callout>
+
+---
+
+## 2. Bên trong một lớp MoE: Router chia việc ra sao?
+
+Trong mỗi khối Transformer, phần chú ý (*Attention*) hoàn toàn giữ nguyên như cũ. Phép phẫu thuật chỉ diễn ra ở khối **mạng truyền thẳng FFN (MLP)** — nơi chứa tới hơn hai phần ba tổng số tham số: thay vì một mạng FFN khổng lồ duy nhất, ta đặt $E$ **chuyên gia (*expert*)** độc lập (mỗi expert là một mạng FFN nhỏ gọn hơn) kèm một <KeyTerm vi="bộ định tuyến" en="router / gating network" /> — "cô lễ tân" mỏng nhẹ đến mức thường chỉ là một ma trận nhân tuyến tính nhỏ $W_r$.
+
+<Figure
+  src={figHero}
+  alt="Sơ đồ định tuyến Sparse Mixture of Experts Top-2: token đầu vào matrix đi qua Router chọn 2 trong 8 expert là E2 với trọng số 0.62 và E5 với trọng số 0.38 trong khi 6 expert còn lại nghỉ (IDLE), sau đó cộng có trọng số thành đầu ra với khoảng 25% FLOPs nhưng cần 100% VRAM."
+  label="HÌNH 01 · ĐỊNH TUYẾN THƯA TOP-2 TRONG MỘT LỚP MOE"
+  caption="Token đầu vào 'matrix' đi qua bộ điều phối Router (Top-k = 2). Sáu đường xám đứt nét giữ 6 expert ở trạng thái nghỉ (IDLE), chỉ đánh thức E2 (trọng số 0.62) và E5 (trọng số 0.38) rồi trộn thành tổng có trọng số — cắt FLOPs xuống khoảng 25% nhưng vẫn đòi đủ 100% VRAM chứa cả 8 expert. (Nhãn lĩnh vực trên từng ô mang tính minh họa trực giác; thực tế LLM phân công theo cú pháp tinh vi hơn ở mục 3.)"
+/>
+
+Chỉ đúng $k$ expert có điểm cao nhất mới thực sự chạy phép nhân ma trận; toàn bộ các expert còn lại nằm yên không tốn một FLOP nào. Kết quả từ $k$ expert được trộn lại theo trọng số đã chuẩn hóa về tổng bằng 1 (cách của Mixtral).
+
+Hãy tự cầm giấy bút chạy thử đúng một lượt điều phối của **Router Top-2** trên 4 expert tí hon để thấy rõ từng phép chia và cộng trọng số!
+
+<ToyExample
+  title="Cầm giấy bút bấm thử: Router chọn Top-2 và trộn kết quả từ 4 Expert tí hon"
+  subtitle="Cho token 'matrix' đi qua 4 expert (chọn k = 2): tự tính lại trọng số chuẩn hóa và vector đầu ra y"
+>
+
+Giả sử lớp MoE có **$E = 4$ expert** và chọn **$k = 2$** chuyên gia giỏi nhất cho mỗi token.
+
+**Bước 1 — Router chấm điểm xác suất (qua hàm `softmax`) cho token đầu vào:**
+
+$$
+\mathbf{g} = [\, 0{,}10,\;\; \mathbf{0{,}50},\;\; 0{,}10,\;\; \mathbf{0{,}30} \,] \qquad (\text{tổng} = 1{,}00)
+$$
+
+**Bước 2 — Lọc đúng Top-2 và cho các expert còn lại đi ngủ (0 FLOPs!):**
+- Hai điểm cao nhất là **Expert 2** ($g_2 = 0{,}50$) và **Expert 4** ($g_4 = 0{,}30$) $\implies$ tập được chọn $\mathcal{T} = \{2, 4\}$.
+- **Expert 1** và **Expert 3** nghỉ hoàn toàn (`IDLE`), cắt giảm ngay **50%** khối lượng phép tính!
+
+**Bước 3 — Chuẩn hóa lại trọng số của riêng 2 expert được chọn sao cho cộng lại bằng 1:**
+- Tổng điểm của nhóm được chọn: $0{,}50 + 0{,}30 = \mathbf{0{,}80}$.
+- Trọng số mới của Expert 2: $w_2 = 0{,}50 / 0{,}80 = \mathbf{0{,}625}$ (62,5%).
+- Trọng số mới của Expert 4: $w_4 = 0{,}30 / 0{,}80 = \mathbf{0{,}375}$ (37,5%).
+*(Kiểm tra: $0{,}625 + 0{,}375 = 1{,}000$!)*
+
+**Bước 4 — Trộn đầu ra của 2 expert được đánh thức:**
+Giả sử sau khi chạy, Expert 2 trả về vector $[10,\; 2]$ còn Expert 4 trả về vector $[2,\; 10]$:
+
+$$
+\mathbf{y} = 0{,}625 \times [10,\; 2] + 0{,}375 \times [2,\; 10] = [6{,}25,\; 1{,}25] + [0{,}75,\; 3{,}75] = \mathbf{[7{,}0,\; 5{,}0]}
+$$
+
+Đầu ra cuối cùng $\mathbf{y} = [7{,}0,\; 5{,}0]$ thiên về ý kiến của Expert 2 (chiếm 62,5%) đồng thời hòa trộn thêm góc nhìn từ Expert 4 (chiếm 37,5%), hoàn toàn không hề đụng tới Expert 1 và 3!
+
+</ToyExample>
+
+Các họ mô hình hiện đại tinh chỉnh công thức này theo những biến thể rất thông minh. **Switch Transformer** đẩy độ thưa lên cực hạn với $k = 1$ (mỗi token chỉ gọi đúng 1 chuyên gia), còn **DeepSeek-V3** dùng hàm nén từng điểm độc lập **`sigmoid`** thay cho **`softmax`** khi chấm điểm router và gắn thêm một **chuyên gia dùng chung (*shared expert*)** luôn chạy cho mọi token — gánh phần kiến thức nền tảng (ngữ pháp chung, dấu câu cơ bản) để 256 chuyên gia định tuyến rảnh tay chuyên sâu hóa.
+
+<MathFold
+  title="Công thức chuẩn: Định tuyến Top-k & Tổng hợp đầu ra MoE + Từ điển ký hiệu"
+  hint="Xem cách Router tính điểm g, lọc tập top-k và chuẩn hóa lại trọng số trộn khớp với ví dụ tí hon"
+  open
+>
+
+Với vector trạng thái ẩn (*hidden state*) $\mathbf{x} \in \mathbb{R}^d$ của một token bước vào lớp MoE, router tuyến tính $W_r$ chấm điểm toàn bộ $E$ expert và lọc ra tập chỉ số $\mathcal{T}$ gồm $k$ ứng viên cao nhất:
+
+$$
+\mathbf{g} = \text{softmax}(W_r\,\mathbf{x}), \qquad \mathcal{T} = \text{top-}k(\mathbf{g})
+$$
+
+Đầu ra $\mathbf{y}$ của lớp MoE là tổng có trọng số (đã chuẩn hóa lại trên tập $\mathcal{T}$) từ các expert được kích hoạt:
+
+$$
+\mathbf{y} = \sum_{i \in \mathcal{T}} \frac{g_i}{\sum_{j \in \mathcal{T}} g_j}\, \text{Expert}_i(\mathbf{x})
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $\mathbf{x} \in \mathbb{R}^d$: Vector dài $d$ con số đại diện cho ý nghĩa hiện tại của token bước vào quầy lễ tân.
+- $W_r$: Ma trận trọng số nhỏ của "cô lễ tân" Router, nhân với $\mathbf{x}$ để chấm ra $E$ điểm phù hợp cho $E$ chuyên gia.
+- $\text{softmax}(\cdot)$: Đổi $E$ điểm thô thành $E$ tỷ lệ phần trăm $g_1, g_2, \dots, g_E$ cộng lại bằng 1 (chính là $[0{,}10, 0{,}50, 0{,}10, 0{,}30]$ ở ví dụ tí hon).
+- $\mathcal{T} = \text{top-}k(\mathbf{g})$: Danh sách $k$ bác sĩ đạt điểm cao nhất được mời làm việc (ở ví dụ trên là $\mathcal{T} = \{2, 4\}$).
+- $\frac{g_i}{\sum_{j \in \mathcal{T}} g_j}$: Phép chuẩn hóa lại trọng số riêng trong nhóm được chọn để chúng cộng lại đúng bằng 1 (như $0{,}50 / (0{,}50 + 0{,}30) = 0{,}625$ và $0{,}375$).
+- $\text{Expert}_i(\mathbf{x})$: Kết quả tính toán riêng từ mạng FFN của chuyên gia thứ $i$. Dấu $\sum_{i \in \mathcal{T}}$ cộng trộn các kết quả đó ra vector cuối $\mathbf{y} = [7{,}0,\; 5{,}0]$.
+
+</MathFold>
+
+<Callout type="try">
+
+Chuyển sang chương **Router** trong lab để xem một lớp MoE huấn luyện thật (8 expert, chọn 2) chạy trên ảnh chữ số viết tay 8×8. Ở LLM, mỗi "ảnh" tương ứng với hidden state của một token. Hãy đổi chữ số đầu vào và quan sát Router bật đúng 2 expert nào rồi pha trộn đầu ra ra sao.
+
+</Callout>
+
+---
+
+## 3. Expert tự chuyên môn hóa thế nào — cú bất ngờ từ Mixtral
+
+Điều hấp dẫn nhất ở MoE là **không có kỹ sư nào lập trình luật phân công cả**. Router và tất cả expert được huấn luyện đồng thời bằng thuật toán **lan truyền ngược (*backpropagation* — tự động sửa trọng số dựa trên sai số đầu ra)**, và sự phân công tự hình thành từ dữ liệu. Trên mô hình chữ số ở lab, chữ số `0` tự đổ về expert `3` và `7`, còn chữ số `4` tự tìm đến expert `6` và `8`.
+
+Thế nhưng khi soi sâu vào LLM thật, nhóm tác giả **Mixtral** (Jiang và cộng sự, 2024) phát hiện một sự thật đánh vỡ hình dung phổ thông. Router **không hề** chia nhóm rõ ràng theo chủ đề sách giáo khoa như Toán, Sinh học hay Triết học!
+
+Thay vào đó, các expert lại chuyên môn hóa cực mạnh theo **cú pháp và hình thái token**: dấu câu, từ khóa lập trình như `self`, khoảng trắng thụt lề, hay các token đứng sát cạnh nhau thường rủ nhau đi chung một cửa.
+
+<Callout type="analogy" title="Hình dung đời thường: 'Thợ theo chất liệu' thay vì 'Giáo sư theo môn học'">
+
+Cái tên *Expert* dễ làm ta tưởng mỗi khối là một giáo sư Vật lý hay Sử học. Thực tế trong LLM, chúng giống những người thợ thủ công chuyên trị từng kết cấu ngôn ngữ quen tay hơn: một thợ chuyên xử lý dấu ngoặc và thụt lề code, một thợ chuyên nối hậu tố, một thợ chuyên ghép liên từ — bất kể đoạn văn đang nói về y khoa hay tài chính.
+
+</Callout>
+
+<Callout type="try">
+
+Mở chương **Chuyên môn hóa** để soi bảng nhiệt chữ số × expert đo trên 540 ảnh kiểm tra: mỗi ô cho biết chính xác tỷ lệ phần trăm lượt chọn mà từng expert đảm nhận.
+
+</Callout>
+
+---
+
+## 4. Cơn ác mộng "Expert chết" và bài toán cân bằng tải
+
+Huấn luyện một Router tự do đi kèm một vòng xoáy rất nguy hiểm kiểu *"kẻ giàu càng giàu"*. Expert nào tình cờ được chọn nhiều hơn ở vài bước đầu sẽ nhận nhiều tín hiệu sửa lỗi (**gradient** — hướng điều chỉnh để học khôn hơn) hơn, tiến bộ nhanh hơn, và thế là Router lại càng tin tưởng đổ thêm token vào nó!
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Căn bệnh 'bạn chăm ôm hết việc'">
+
+Hãy tưởng tượng một tổ trực nhật có **4 bạn học sinh** thay nhau lau bảng.
+
+Hôm đầu tiên, bạn số 1 tình cờ cầm giẻ lau nhanh hơn các bạn khác một chút. Cô giáo thấy thế liền khen và hôm sau lại gọi bạn số 1 lên lau tiếp. Cứ thế suốt cả tháng: bạn số 1 được luyện tập mỗi ngày nên lau siêu nhanh tới mức kiệt sức, còn **3 bạn kia ngồi im ở dưới ghế chẳng bao giờ được chạm vào giẻ lau** — cuối học kỳ coi như mất trắng sức lao động của 3 bạn!
+
+Để chữa căn bệnh này, cô giáo đặt thêm một **nội quy phạt cân bằng tải**: cứ cuối tuần mà một bạn phải làm quá nhiều lượt còn các bạn khác ngồi chơi, cả tổ sẽ bị trừ điểm thi đua! Sợ bị trừ điểm, tổ trưởng buộc phải chia đều lượt lau bảng cho cả 4 bạn — nhờ vậy cả 4 bạn đều được rèn luyện và giỏi đều nhau.
+
+</Callout>
+
+Chẳng mấy chốc nếu không có nội quy phạt, 1–2 expert còng lưng gánh hết lưu lượng còn những expert khác rơi vào trạng thái **chết lâm sàng (*routing collapse* — sụp đổ định tuyến)**: chiếm nguyên VRAM nhưng đóng góp bằng 0. Thí nghiệm tắt cân bằng tải trong lab tái hiện chính xác thảm họa đó: **expert 3 nhận 0% lượt chọn**, trong khi **expert 4 gánh tới 30%**.
+
+Giải pháp kinh điển đến từ **Switch Transformer** (Fedus và cộng sự, 2022): cộng thêm một **hàm phạt cân bằng tải phụ** ($\mathcal{L}_{\text{aux}}$ — *auxiliary load-balancing loss*) vào hàm sai số tổng để ép Router chia việc đều tay. Khi đặt hệ số phạt $\alpha = 0{,}02$ trong mô hình chữ số ở lab, cả 8 expert sống dậy khỏe mạnh với mức tải đều đặn từ **10% đến 17%**.
+
+Hãy tự tay tính con số tiền phạt của Switch Transformer cho hai kịch bản — **chia đều** vs. **1 bạn ôm trọn 100%** — để thấy hàm phạt này hoạt động sắc bén thế nào!
+
+<ToyExample
+  title="Tính tiền phạt cân bằng tải (Auxiliary Loss): Chia đều vs. Expert chết đói"
+  subtitle="Kiểm chứng với E = 4 expert và hệ số α = 0,02: thấy ngay mức phạt nhảy vọt gấp 3,4 lần khi sụp đổ định tuyến"
+>
+
+Cho $E = 4$ expert và hệ số phạt $\alpha = 0{,}02$. Trong một lô (*batch*) gồm 4 token, ta đo hai đại lượng cho từng expert $i$:
+- $f_i$: **Tỷ lệ việc thật** (phần trăm token thực sự rơi vào expert $i$).
+- $P_i$: **Mức ưu ái trung bình** mà Router chấm cho expert $i$ trên cả lô.
+
+**Kịch bản A — Chia việc hoàn hảo (mỗi expert nhận đúng 1/4 số token và 25% ưu ái):**
+- $f = [0{,}25,\; 0{,}25,\; 0{,}25,\; 0{,}25]$ và $P = [0{,}25,\; 0{,}25,\; 0{,}25,\; 0{,}25]$.
+- Tổng tích $f_i P_i$: $4 \times (0{,}25 \times 0{,}25) = 4 \times 0{,}0625 = \mathbf{0{,}25}$.
+- Nhân với $E = 4$: $4 \times 0{,}25 = \mathbf{1{,}00}$ *(đây là mốc sàn nhỏ nhất lý tưởng!)*.
+- Tiền phạt: $\mathcal{L}_{\text{aux}} = 0{,}02 \times 1{,}00 = \mathbf{0{,}020}$.
+
+**Kịch bản B — Sụp đổ định tuyến (Expert 1 ôm 100% token, 3 expert kia chết lâm sàng):**
+- $f = [1{,}00,\; 0,\; 0,\; 0]$ và $P = [0{,}85,\; 0{,}05,\; 0{,}05,\; 0{,}05]$.
+- Tổng tích $f_i P_i$: $1{,}00 \times 0{,}85 + 0 + 0 + 0 = \mathbf{0{,}85}$.
+- Nhân với $E = 4$: $4 \times 0{,}85 = \mathbf{3{,}40}$ *(cao gấp 3,4 lần mốc sàn!)*.
+- Tiền phạt: $\mathcal{L}_{\text{aux}} = 0{,}02 \times 3{,}40 = \mathbf{0{,}068}$.
+
+Chỉ cần 1 expert ôm hết việc, tiền phạt lập tức vọt từ `0,020` lên `0,068` (gấp **3,4×**), đẩy tín hiệu gradient kéo Router phải hạ ưu ái ở Expert 1 và chia việc sang các bạn còn lại!
+
+</ToyExample>
+
+<MathFold
+  title="Công thức chuẩn: Auxiliary Load-Balancing Loss (Switch Transformer) + Từ điển ký hiệu"
+  hint="Xem vì sao tích f_i · P_i kéo mọi expert về mức phân bổ đều 1/E"
+  open
+>
+
+Với $E$ expert, gọi $f_i$ là tỷ lệ token thực tế được gửi đến expert $i$ trong batch, và $P_i$ là xác suất trung bình mà router phân bổ cho expert $i$. Hàm phạt phụ có dạng:
+
+$$
+\mathcal{L}_{\text{aux}} = \alpha \cdot E \cdot \sum_{i=1}^{E} f_i \, P_i
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $E$: Tổng số chuyên gia trong lớp (ở ví dụ tí hon là $4$; ở DeepSeek-V3 là $256$).
+- $f_i$: Tỷ lệ phần trăm token trong batch thực tế bị điều tới expert $i$ (cộng tất cả $f_i$ lại bằng $1$). Vì bước chọn `top-k` có dạng nhảy bậc không lấy đạo hàm trơn được, nên $f_i$ đóng vai trò hệ số cân nặng thực tế.
+- $P_i$: Xác suất trung bình Router chấm cho expert $i$ (cộng tất cả $P_i$ lại bằng $1$) — phần này **lấy đạo hàm được**, giúp lan truyền ngược trực tiếp đẩy Router hạ xác suất của expert quá tải!
+- $\alpha$: Nút vặn độ nghiêm khắc của nội quy (thường nhỏ như $\alpha = 0{,}01$ hay $0{,}02$) để cân bằng giữa mục tiêu học ngôn ngữ chính và áp lực chia đều tải.
+
+Vì $f_i$ và $P_i$ đều bắt nguồn từ cùng một router nên luôn tăng giảm cùng chiều; tích $E \sum f_i P_i$ tiến về mốc sàn đồng đều bằng **$1$** khi mọi expert nhận đúng $1/E$ lưu lượng và xác suất (khớp chính xác `1,00` ở Kịch bản A và nhảy lên `3,40` ở Kịch bản B trong ví dụ tí hon!).
+
+</MathFold>
+
+Để thuần hóa MoE ở quy mô hàng trăm tỷ tham số, cộng đồng còn bổ sung ba kỹ thuật quan trọng khác:
+
+- **Hệ số sức chứa (*Capacity factor*):** Giới hạn mỗi expert chỉ nhận tối đa $C \cdot \text{token}/E$ token trong một batch; phần dư tràn quá sẽ bị bỏ qua (**token dropping**) hoặc đẩy sang expert khác.
+- **Router z-loss (ST-MoE):** Phạt các giá trị điểm thô (*logit*) của router phình quá lớn để tránh tràn số học và ổn định quá trình huấn luyện.
+- **Cân bằng không cần hàm phạt phụ (DeepSeek-V3):** Cộng một **độ lệch (*bias*)** điều chỉnh động vào điểm của từng expert ở bước chọn top-k — nếu expert nào bị quá tải thì hạ nhẹ điểm cộng của nó xuống, nếu expert nào bị đói việc thì nâng nhẹ lên mà **không làm nhiễu tín hiệu học (*gradient*)** của mục tiêu ngôn ngữ chính!
+
+<Callout type="try">
+
+Mở chương **Cân bằng tải** để đặt hai biểu đồ cạnh nhau: tắt loss phụ (một expert tụt thẳng về 0%) đối chiếu với bật loss phụ (mọi expert ổn định ở 10–17%) kèm đường cong tiến triển theo từng epoch.
+
+</Callout>
+
+---
+
+## 5. Đánh đổi thực chiến khi suy luận: VRAM, Batch Size và quy mô
+
+Đây là phần tách biệt người mới nghe tin đồn với kỹ sư từng triển khai MoE ra hệ thống thật. MoE giảm mạnh **phép tính (FLOPs)** nhưng **không hề giảm bộ nhớ (VRAM)** — vì không ai biết trước token tiếp theo sẽ gọi trúng bác sĩ số 240 hay số 12.
+
+<CompareGrid
+  leftBadge="Mô hình Dense · Toàn mạng luôn chạy"
+  leftTitle="Tốn FLOPs nhưng nhẹ RAM ở cùng mức tính toán"
+  leftItems={[
+    'Mỗi token đi qua <strong>100% trọng số</strong>, nên muốn tăng tri thức phải trả giá trực tiếp bằng tốc độ tính toán.',
+    'Không tốn chi phí đồng bộ <code>all-to-all</code> giữa các GPU và không phải canh bài toán cân bằng tải.',
+    'Ở quy mô nhỏ và dữ liệu đơn giản (lab chữ số 8×8), mạng Dense cùng kích thước kích hoạt đạt <strong>98,3%</strong> — cao hơn MoE (<strong>96,9%</strong>).',
+  ]}
+  rightBadge="Sparse MoE · Dung lượng lớn, kích hoạt thưa"
+  rightTitle="FLOPs siêu rẻ nhưng đòi VRAM đầy đủ"
+  rightItems={[
+    'Chỉ kích hoạt <strong>4%–28%</strong> tham số mỗi token — tốc độ decode ở batch nhỏ nhanh tương đương một mô hình cỡ nhỏ.',
+    'Vẫn phải nạp <strong>100% tổng tham số vào VRAM</strong> (Mixtral 8×7B tính như 12,9B nhưng ngốn ~93 GB ở fp16).',
+    'Tỏa sáng áp đảo khi quy mô đủ lớn để dung lượng lưu trữ tri thức trở thành nút thắt chính.',
+  ]}
+  verdict="MoE không phải phép màu cho mọi bài toán nhỏ. Giá trị thật của nó bùng nổ ở quy mô hàng chục đến hàng trăm tỷ tham số — đúng như kết quả của Switch Transformer, Mixtral và DeepSeek."
+/>
+
+Có một nghịch lý nữa khiến nhiều kỹ sư bất ngờ khi mở API phục vụ nhiều khách hàng cùng lúc (*batch* lớn): dù mỗi token chỉ gọi 2/8 expert, nhưng **khi gom 16 khách lại, gần như cả 8/8 expert đều bị đánh thức**! Hãy kiểm chứng điều này bằng đúng một phép tính xác suất gọn gàng.
+
+<ToyExample
+  title="Kiểm chứng hai sự thật thực chiến trên Mixtral 8×7B: Hóa đơn VRAM & Đường cong Batch"
+  subtitle="Tính chính xác 93 GB VRAM và lý do chỉ cần batch 16 token đã đụng tới 99% số expert!"
+>
+
+**Phần A — Tại sao Mixtral 8×7B tính nhẹ như 12,9B nhưng vẫn nuốt 93 GB VRAM?**
+
+- Ở định dạng `fp16`, mỗi tham số chiếm **2 byte**.
+- Nếu tính nhầm theo tham số kích hoạt: $12{,}9\text{ tỷ} \times 2\text{ byte} = 25{,}8\text{ GB}$ (SAI — vì bạn không thể biết trước chữ kế tiếp gọi chuyên gia nào!).
+- Phải nạp trọn **46,7 tỷ tổng tham số** của cả 8 expert: $46{,}7\text{ tỷ} \times 2\text{ byte} = \mathbf{93{,}4\text{ GB}} \approx \mathbf{93\text{ GB VRAM}}$.
+
+**Phần B — Ở kích thước batch $B$, bao nhiêu phần trăm expert bị gọi dậy đọc từ VRAM?**
+
+Trên Mixtral ($E = 8$ expert, mỗi token chọn ngẫu nhiên $k = 2$):
+- Xác suất một expert cụ thể **bị bỏ qua** bởi 1 token là $1 - \frac{2}{8} = \mathbf{0{,}75}$.
+- Xác suất nó bị bỏ qua bởi cả $B$ token độc lập là $(0{,}75)^B$.
+- Suy ra xác suất expert đó **bị đụng tới ít nhất 1 lần** trong cả batch là:
+
+$$
+P(\text{bị chạm}) = 1 - \left(1 - \frac{k}{E}\right)^B = 1 - (0{,}75)^B
+$$
+
+| Kích thước Batch ($B$) | Phép tính $1 - (0{,}75)^B$ | Tỷ lệ expert bị đọc khỏi VRAM | Ý nghĩa thực tế |
+| --- | --- | --- | --- |
+| **$B = 1$** (1 người dùng) | $1 - 0{,}75 = \mathbf{25{,}0\%}$ | 2 / 8 expert | Siêu nhanh vì bỏ qua 75% trọng số! |
+| **$B = 4$** (4 người dùng) | $1 - 0{,}3164 = \mathbf{68{,}4\%}$ | ~5,5 / 8 expert | Đã phải lôi hơn hai phần ba bộ não ra! |
+| **$B = 16$** (16 người dùng) | $1 - 0{,}0100 = \mathbf{99{,}0\%}$ | **~8 / 8 expert** | **Đọc gần sạch 100% trọng số như Dense!** |
+
+</ToyExample>
+
+<Callout type="warstory" title="Chuyện thực chiến: Ba mặt trận khi đưa MoE ra phục vụ người dùng">
+
+**1. Batch nhỏ (1 user trên máy nhiều RAM):** Mỗi bước sinh token (**decode**) chỉ đọc trọng số của đúng vài expert được chọn từ bộ nhớ. Nhờ vậy, các model như `Qwen3-30B-A3B` chạy nhanh đến bất ngờ trên máy cá nhân miễn là đủ RAM chứa toàn bộ trọng số.
+
+**2. Batch lớn (API nhiều người dùng đồng thời):** Mỗi token gọi một tổ hợp expert khác nhau nên số expert bị chạm tăng rất nhanh theo công thức $1 - (1 - k/E)^B$ ta vừa tính tay. Với Mixtral (chọn 2/8), chỉ cần batch **16 token** là khoảng **99% expert đã bị đụng tới** — lợi thế tiết kiệm băng thông bộ nhớ gần như biến mất, chỉ còn lại lợi thế về FLOPs.
+
+**3. Song song hóa Chuyên gia (*Expert Parallelism*) trên cụm GPU:** Khi mô hình quá lớn không vừa 1 card và phải đặt các expert rải rác trên nhiều GPU, hệ thống phải truyền token qua lại giữa tất cả các card bằng phép giao tiếp mạng **`all-to-all`** (mọi card cùng gửi-nhận chéo với nhau). Lúc này cân bằng tải quyết định trực tiếp độ trễ, vì chỉ cần một expert bị dồn việc là cả cụm GPU phải đứng chờ!
+
+</Callout>
+
+<Callout type="try">
+
+Mở chương **Suy luận** để xem đường cong tỷ lệ expert phải đọc tăng theo kích thước batch cho Mixtral, Qwen3 và DeepSeek-V3.
+
+</Callout>
+
+Một kết quả trung thực rất đáng ghi nhận từ chính mô hình minh họa ở lab: bản MoE chữ số đạt **96,9%** độ chính xác với **5.340 tham số kích hoạt** (**19.800 tổng**), trong khi mạng Dense có cùng cỡ kích hoạt lại đạt tới **98,3%**. Ở quy mô nhỏ và bài toán đơn giản, MoE không hề có lợi thế — sức mạnh của nó chỉ thực sự lộ diện khi dung lượng tham số trở thành giới hạn chặn trên.
+
+<QuizCheck
+  question="Bạn triển khai Mixtral 8×7B (tổng 46,7 tỷ tham số, kích hoạt 12,9 tỷ mỗi token) ở độ chính xác fp16 để phục vụ người dùng. Mức VRAM tối thiểu chỉ để nạp trọng số mô hình là khoảng bao nhiêu?"
+  options={[
+    {
+      label: 'Khoảng 26 GB, vì mỗi token chỉ dùng 12,9 tỷ tham số kích hoạt (2 byte/tham số).',
+      feedback: 'Cái bẫy kinh điển! 12,9 tỷ tham số quyết định lượng phép tính (FLOPs) cho từng token, nhưng bạn không thể biết trước token sau sẽ cần expert nào nên không thể chỉ nạp 2 expert.',
+    },
+    {
+      label: 'Khoảng 93 GB, vì toàn bộ 8 expert (46,7 tỷ tham số) phải nằm sẵn trong VRAM để phục vụ mọi token tiếp theo.',
+      correct: true,
+      feedback: 'Chuẩn kỹ sư! MoE giảm mạnh FLOPs mỗi token nhưng không giảm dung lượng bộ nhớ giữ trọng số — ở fp16 (2 byte/tham số), 46,7 tỷ tham số cần xấp xỉ 93 GB VRAM.',
+    },
+    {
+      label: 'Phụ thuộc vào batch size: batch càng lớn thì Router càng tự nén gọn VRAM xuống.',
+      feedback: 'Ngược lại, VRAM chứa trọng số luôn cố định ở mức đủ cả 8 expert; còn khi batch lớn lên, gần như mọi expert đều bị chạm (99% ở batch 16 với Mixtral), làm giảm dần lợi thế băng thông đọc trọng số.',
+    },
+  ]}
+/>
+
+## Ghi nhớ
+
+<Callout type="key">
+
+- MoE thay khối FFN bằng $E$ expert và một router chọn top-$k$ cho từng token; đầu ra là tổng có trọng số sau khi chuẩn hóa trên nhóm được chọn.
+- Tổng tham số quyết định dung lượng tri thức và bộ nhớ VRAM; tham số kích hoạt quyết định chi phí FLOPs mỗi token.
+- Router tự học phân công mà không cần gán nhãn; ở LLM thật, expert thường chuyên theo cú pháp và loại token hơn là theo chủ đề.
+- Cần cơ chế cân bằng tải (auxiliary loss, capacity factor, router z-loss hoặc độ lệch động không cần loss phụ) để tránh expert chết và nghẽn cổ chai.
+- Khi suy luận: nhanh ở batch nhỏ nếu đủ RAM, batch lớn đụng gần hết expert, và triển khai cụm lớn dựa vào expert parallelism (`all-to-all`).
+
+</Callout>
 
 ## Nguồn tham khảo
 
-- Shazeer, N. và cộng sự (2017). *[Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer](https://arxiv.org/abs/1701.06538)*. ICLR.
+- Shazeer, N. và cộng sự (2017). *Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer*. ICLR.
 - Fedus, W., Zoph, B. & Shazeer, N. (2022). *Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity*. JMLR.
 - Zoph, B. và cộng sự (2022). *ST-MoE: Designing Stable and Transferable Sparse Expert Models*. arXiv:2202.08906.
 - Jiang, A. Q. và cộng sự (2024). *Mixtral of Experts*. arXiv:2401.04088.

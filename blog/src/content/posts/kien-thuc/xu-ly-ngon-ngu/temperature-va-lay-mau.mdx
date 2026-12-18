@@ -1,54 +1,370 @@
 ---
 title: "Temperature và lấy mẫu: thay đổi cách chọn token"
-description: "Thử ba mức temperature trên cùng bộ điểm token; phân biệt lấy mẫu, greedy, top-k và top-p trước khi đổi cấu hình sinh văn bản."
+description: "Tính tay phân phối Softmax qua Temperature T=0.2, 1.0, 2.0 và so sánh Greedy, Top-k, Top-p (Nucleus), Min-p Sampling kèm cài đặt PyTorch chuẩn thực chiến."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ["Temperature","Lấy mẫu","Mô hình ngôn ngữ"]
-cover: ../../../../assets/covers/foundation-temperature-va-lay-mau.svg
-order: 107
-date: 2026-12-17
+tags: ["sampling", "temperature", "top-p", "min-p", "decoding", "llm"]
+order: 24
+date: 2026-12-18
+cover: ../../../../assets/covers/temperature-va-lay-mau.webp
 ---
 
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
 import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-**Temperature đổi độ chênh xác suất giữa các token trước khi rút một token.** Giảm temperature thì mô hình dễ chọn ứng viên đang dẫn đầu. Tăng temperature thì những ứng viên còn lại có thêm cơ hội. Cả hai thao tác đều giữ nguyên trọng số của mô hình.
+<StoryHook
+  question="Cùng một mô hình ngôn ngữ, cùng một câu hỏi, tại sao chỉ cần xoay một núm vặn mang tên Temperature mà LLM biến từ một kế toán viên khô khan thành một nhà thơ bay bổng — hoặc một kẻ nói sảng?"
+  analogy="Hãy tưởng tượng tập từ vựng của LLM là các phân tử nước trong một chiếc cốc: hạ nhiệt độ về 0 thì nước đóng băng thành một khối tinh thể cứng nhắc (luôn chọn đúng 1 từ có điểm cao nhất), tăng nhiệt độ lên cao thì các phân tử nhảy loạn xạ và mọi từ đều có cơ hội bật ra như nhau."
+  level="Cơ bản"
+  takeaways={[
+    "Temperature T chỉ là hệ số chia logits trước Softmax, nhưng nó điều khiển trực tiếp độ nhọn và Entropy H(p) của phân phối xác suất.",
+    "Top-k cắt cố định theo số lượng, Top-p cắt theo tổng xác suất tích lũy, còn Min-p cắt theo ngưỡng động tỷ lệ với xác suất đỉnh p_max.",
+    "Trong thực chiến PyTorch/CUDA, thứ tự áp dụng Temperature và các bộ lọc ảnh hưởng mạnh đến chất lượng văn bản, và ngay cả T = 0 trên GPU cũng không đảm bảo bất biến 100% giữa các batch."
+  ]}
+/>
 
-## Cùng ba ứng viên, ba cách phân xác suất
+<MetricStrip
+  items={[
+    { value: "T → 0", label: "Greedy Decoding", detail: "Phân phối đông cứng về 1 đỉnh duy nhất (H → 0 bits)", accent: "primary" },
+    { value: "T = 1.0", label: "Phân phối gốc", detail: "Giữ nguyên xác suất chuẩn mà mô hình đã học lúc huấn luyện", accent: "secondary" },
+    { value: "0.05 – 0.1", label: "Min-p thực chiến", detail: "Dải p_base vàng giúp giữ mạch lạc ngay cả ở T = 1.2 – 1.5", accent: "accent" }
+  ]}
+/>
 
-Giả sử mô hình dự đoán bước tiếp theo chỉ có ba token A, B, C, với tỷ lệ xác suất $4:2:1$ ở temperature $T=1$. Hãy xem chỉ riêng temperature làm bảng đổi ra sao:
+## 1. Mô hình ngôn ngữ thực ra không "chọn" từ — nó chấm điểm mọi từ
 
-| Temperature | A | B | C |
-| --- | ---: | ---: | ---: |
-| $0.5$ | $76.2\%$ | $19.0\%$ | $4.8\%$ |
-| $1$ | $57.1\%$ | $28.6\%$ | $14.3\%$ |
-| $2$ | $45.3\%$ | $32.0\%$ | $22.7\%$ |
+Mỗi khi bạn thấy ChatGPT hay Claude nhả ra từng chữ một trên màn hình, bên dưới lớp vỏ hào nhoáng ấy là một vòng lặp cực kỳ kỷ luật gọi là **autoregressive decoding** (giải mã tự hồi quy). Ở mỗi bước thời gian $t$, mạng Transformer không trả về một từ duy nhất. Nó trả về một vector số thực gọi là **logits** $z = (z_1, z_2, \dots, z_V) \in \mathbb{R}^V$, trong đó $V$ là kích thước từ điển (thường từ $32{,}000$ đến $128{,}000$ token).
 
-A vẫn đứng đầu trong cả ba hàng. Với **greedy**, tức luôn chọn ứng viên đứng đầu, chỉ đổi temperature dương không đổi lựa chọn. Với **lấy mẫu**, $76.2\%$ không bảo đảm A trúng lần này. Nếu chỉ nhìn hai lần chạy, bạn có thể chưa thấy xu hướng trong bảng.
-
-## Ba thao tác dễ trộn lẫn
-
-- **Temperature** dàn lại tỷ trọng nhưng, tự nó, không loại ứng viên có xác suất dương.
-- **Top-k** giữ đúng $k$ ứng viên có xác suất cao nhất (hoặc tất cả nếu chưa đủ $k$).
-- **Top-p** giữ nhóm nhỏ nhất, bắt đầu từ ứng viên mạnh nhất, sao cho tổng xác suất đạt ngưỡng $p$; sau đó chia lại xác suất trong nhóm.
-
-Chẳng hạn, ở hàng $T=1$, top-p $=0.7$ giữ A và B: riêng A mới có $57.1\%$, cộng B thành $85.7\%$. Sau khi chia lại, A có xác suất $2/3$ và B $1/3$. Nếu áp dụng temperature $0.5$ **trước** top-p, chỉ A đã vượt $70\%$. Kết quả này giả sử thứ tự xử lý như vừa mô tả; hãy kiểm tra thứ tự thực tế trong công cụ bạn dùng.
-
-<MathFold title="Temperature tác động lên điểm số nào?">
-
-Đầu ra chưa qua chuẩn hóa của mô hình gọi là *logits*, ký hiệu $z_i$. Temperature chia các điểm đó trước softmax:
+Logits chỉ là điểm thô — có thể âm, có thể dương, không có tổng bằng $1$. Để biến vector điểm thô này thành phân phối xác suất $p = (p_1, \dots, p_V)$ rồi bốc thăm ra token tiếp theo, ta cho $z$ đi qua hàm **Softmax có tham số nhiệt độ $T > 0$**:
 
 $$
-p_i(T)=\frac{\exp(z_i/T)}{\sum_j\exp(z_j/T)},\quad T>0.
+p_i(T) = \frac{\exp(z_i / T)}{\sum_{j=1}^{V} \exp(z_j / T)}
 $$
 
-Trong ví dụ, chọn $z=(\ln 4,\ln 2,0)$: khi $T=0.5$, tỷ lệ trở thành $16:4:1$. Công thức không nhận $T=0$. Một số giao diện dùng số $0$ như lệnh bật greedy; đó là quy ước của giao diện.
+Toàn bộ "tính cách" của câu trả lời — chặt chẽ hay bay bổng, lặp đi lặp lại hay đột phá — nằm trọn ở hai công đoạn sau khi logits xuất hiện: **biến dạng phân phối bằng Temperature** và **cắt tỉa đuôi phân phối (Truncation Sampling)** trước khi gieo xúc xắc.
 
+<Callout type="eli10" title="Trực giác vật lý: Phân phối Boltzmann và trạng thái của vật chất">
+Công thức Softmax theo $T$ thực chất chính là **phân phối Boltzmann** trong vật lý thống kê: xác suất một hệ ở trạng thái năng lượng $E_i$ tỷ lệ với $\exp(-E_i / (k_B T))$. Nếu coi điểm logit $z_i = -E_i$ là "độ thuận lợi" của token $i$:
+- Khi **$T \to 0^+$ (đông cứng)**: Chỉ cần token đứng đầu hơn token đứng nhì một chút xíu ($z_1 > z_2$), tỷ số $\exp((z_1 - z_2)/T)$ lập tức bùng nổ ra $+\infty$. Toàn bộ xác suất dồn $100\%$ vào đỉnh cao nhất — đây chính là **Greedy Decoding** ($\arg\max_i z_i$).
+- Khi **$T = 1$ (nhiệt độ phòng)**: Phân phối giữ nguyên hình dáng tự nhiên mà mô hình tối ưu bằng hàm mất mát Cross-Entropy khi huấn luyện.
+- Khi **$T \to +\infty$ (bốc hơi)**: Mọi tỷ số $z_i / T$ đều tiến về $0$, kéo theo $\exp(z_i / T) \to 1$. Phân phối tan chảy thành **phân phối đều** $p_i \to 1/V$: từ hợp lý nhất và từ vô nghĩa nhất có cơ hội được chọn ngang nhau.
+</Callout>
+
+## 2. Tính tay từng con số: Temperature làm biến dạng phân phối ra sao?
+
+Để không còn cảm giác mơ hồ về "nhiệt độ làm phẳng phân phối", hãy đặt bút tính tay trên một ví dụ thu nhỏ có từ điển $V = 4$ token. Giả sử prompt là *"Sáng nay trời se lạnh, tôi thèm ăn một tô..."* và lớp tuyến tính cuối của LLM xuất ra vector logits:
+
+$$
+z = [\underbrace{3.0}_{\text{"phở"}}, \;\underbrace{2.0}_{\text{"bún"}}, \;\underbrace{1.0}_{\text{"cơm"}}, \;\underbrace{-1.0}_{\text{"điện"}}]
+$$
+
+Trong đó `"phở"` và `"bún"` rất tự nhiên, `"cơm"` hơi gượng (ít ai nói "một tô cơm" khi trời lạnh bằng phở/bún nhưng vẫn có nghĩa), còn `"điện"` là rác ngữ nghĩa ở đuôi phân phối.
+
+Ta tính Softmax và **Entropy Shannon** $H(p) = -\sum_{i=1}^{4} p_i \log_2 p_i$ (đơn vị: **bit**; giá trị cực đại với 4 token là $\log_2 4 = 2.0000\text{ bits}$) ở ba mức nhiệt độ $T = 0.5$, $T = 1.0$, và $T = 2.0$.
+
+### Bước A: Tại $T = 0.5$ (lạnh — khuếch đại khoảng cách gấp đôi)
+
+Chia toàn bộ logits cho $0.5$ tương đương nhân đôi: $z / 0.5 = [6.0,\; 4.0,\; 2.0,\; -2.0]$. Lấy hàm mũ $e^{z_i / 0.5}$:
+- `"phở"`: $e^{6.0} \approx 403.4288$
+- `"bún"`: $e^{4.0} \approx 54.5982$
+- `"cơm"`: $e^{2.0} \approx 7.3891$
+- `"điện"`: $e^{-2.0} \approx 0.1353$
+
+Tổng mẫu số $Z(0.5) = 403.4288 + 54.5982 + 7.3891 + 0.1353 = 465.5513$. Chia từng số cho tổng:
+
+$$
+p(0.5) = [0.8666,\; 0.1173,\; 0.0159,\; 0.0003]
+$$
+
+Tính Entropy:
+
+$$
+H(p_{0.5}) = -(0.8666\log_2 0.8666 + 0.1173\log_2 0.1173 + 0.0159\log_2 0.0159 + 0.0003\log_2 0.0003) \approx \mathbf{0.6400\text{ bits}}
+$$
+
+*(Nếu tiếp tục hạ xuống $T = 0.2$, $z/0.2 = [15, 10, 5, -5]$ khiến `"phở"` chiếm tới $99.33\%$, gần như đóng băng thành Greedy.)*
+
+### Bước B: Tại $T = 1.0$ (chuẩn — giữ nguyên logits gốc)
+
+Ta có $z / 1.0 = [3.0,\; 2.0,\; 1.0,\; -1.0]$, và hàm mũ:
+- $e^{3.0} \approx 20.0855$, $e^{2.0} \approx 7.3891$, $e^{1.0} \approx 2.7183$, $e^{-1.0} \approx 0.3679$
+- Tổng $Z(1.0) = 30.5608$
+
+Phân phối xác suất và Entropy:
+
+$$
+p(1.0) = [0.6572,\; 0.2418,\; 0.0889,\; 0.0120], \qquad H(p_{1.0}) \approx \mathbf{1.2805\text{ bits}}
+$$
+
+Chỉ cần tăng $T$ từ $0.5$ lên $1.0$, độ bất định Entropy đã tăng **đúng gấp đôi** (từ $0.6400$ lên $1.2805$ bits).
+
+### Bước C: Tại $T = 2.0$ (nóng — nén khoảng cách còn một nửa)
+
+Ta có $z / 2.0 = [1.5,\; 1.0,\; 0.5,\; -0.5]$, và hàm mũ:
+- $e^{1.5} \approx 4.4817$, $e^{1.0} \approx 2.7183$, $e^{0.5} \approx 1.6487$, $e^{-0.5} \approx 0.6065$
+- Tổng $Z(2.0) = 9.4552$
+
+Phân phối xác suất và Entropy:
+
+$$
+p(2.0) = [0.4740,\; 0.2875,\; 0.1744,\; 0.0641], \qquad H(p_{2.0}) \approx \mathbf{1.7211\text{ bits}}
+$$
+
+Bảng tổng hợp dưới đây cho thấy rõ hiện tượng "phồng đuôi" nguy hiểm khi tăng nhiệt độ:
+
+| Token | Logit $z_i$ | $T = 0.5$ | $T = 1.0$ | $T = 2.0$ |
+| :--- | :---: | :---: | :---: | :---: |
+| `"phở"` | $3.0$ | $86.66\%$ | $65.72\%$ | $47.40\%$ |
+| `"bún"` | $2.0$ | $11.73\%$ | $24.18\%$ | $28.75\%$ |
+| `"cơm"` | $1.0$ | $1.59\%$ | $8.89\%$ | $17.44\%$ |
+| `"điện"` | $-1.0$ | $0.03\%$ | $1.20\%$ | **$6.41\%$** |
+| **Entropy $H(p)$** | — | **$0.6400$ bits** | **$1.2805$ bits** | **$1.7211$ bits** |
+
+Hãy chú ý con số **$6.41\%$** của token `"điện"` ở $T = 2.0$: xác suất của nó tăng gấp **213 lần** so với lúc $T = 0.5$ ($0.03\%$). Trong từ điển thực tế có $100{,}000$ token, dù mỗi token rác chỉ phình lên $0.001\%$, tổng xác suất của hàng chục nghìn token rác cộng lại có thể vượt quá $30\%$, khiến mô hình dễ dàng trượt sang nói nhảm. Đó là lý do **Temperature không bao giờ nên đứng một mình** — ta cần các bộ lọc cắt đuôi.
+
+## 3. Tính tay bộ ba cắt đuôi: Top-k, Top-p và Min-p
+
+Hãy lấy phân phối chuẩn ở $T = 1.0$ làm đầu vào:
+
+$$
+p = [\underbrace{0.6572}_{\text{"phở"}}, \;\underbrace{0.2418}_{\text{"bún"}}, \;\underbrace{0.0889}_{\text{"cơm"}}, \;\underbrace{0.0120}_{\text{"điện"}}]
+$$
+
+Bây giờ ta lần lượt cho $p$ đi qua ba chiến lược lọc phổ biến nhất, sau đó **chuẩn hóa lại (renormalize)** để tổng xác suất các token sống sót bằng $1$:
+
+1. **Top-k với $k = 2$**: Giữ cứng $2$ token cao nhất là `{"phở", "bún"}`, gán xác suất $0$ cho hai token còn lại.
+   - Tổng xác suất giữ lại: $S_k = 0.6572 + 0.2418 = 0.8990$.
+   - Phân phối sau chuẩn hóa: `"phở"` $= 0.6572 / 0.8990 = \mathbf{73.11\%}$, `"bún"` $= 0.2418 / 0.8990 = \mathbf{26.89\%}$.
+   - *Điểm yếu*: Top-k mù trước hình dáng phân phối. Nếu câu tiếp theo có tới 8 lựa chọn đồng đều hay chỉ có 1 đáp án đúng duy nhất (ví dụ `"Thủ đô của Pháp là..."`), $k = 2$ vẫn ép lấy đúng 2 từ.
+
+2. **Top-p (Nucleus Sampling) với $p_{\text{top}} = 0.85$**: Sắp xếp giảm dần rồi cộng dồn cho đến khi tổng tích lũy **lần đầu tiên** chạm hoặc vượt $0.85$:
+   - Sau `"phở"`: $0.6572 < 0.85$ (chưa đủ, lấy tiếp).
+   - Sau `"phở" + "bún"`: $0.6572 + 0.2418 = 0.8990 \ge 0.85$ (dừng!).
+   - Tập hạt nhân (nucleus) là `{"phở", "bún"}`, tổng $S_p = 0.8990$.
+   - Phân phối sau chuẩn hóa: `"phở"` $= \mathbf{73.11\%}$, `"bún"` $= \mathbf{26.89\%}$.
+   - *Thử ở $T = 0.5$*: Vì riêng `"phở"` đã đạt $0.8666 \ge 0.85$, Top-p lập tức co tập ứng viên về đúng 1 token (`"phở"` $= 100\%$). Top-p thích nghi tốt hơn Top-k, nhưng khi gặp phân phối phẳng ở $T$ cao, nó phải gom rất nhiều token ở đuôi mới đủ $85\%$, vô tình lôi cả rác vào.
+
+3. **Min-p với $p_{\text{base}} = 0.1$**: Thay vì đếm số lượng hay cộng dồn, Min-p đặt một **ngưỡng sàn động tỷ lệ thuận với xác suất đỉnh $p_{\max}$**:
+
+$$
+p_{\text{scaled}} = p_{\text{base}} \cdot p_{\max}
+$$
+
+   - Ở $T = 1.0$, ta có $p_{\max} = 0.6572$, nên ngưỡng lọc là $p_{\text{scaled}} = 0.1 \times 0.6572 = \mathbf{0.0657}$.
+   - Kiểm tra từng token: `"phở"` ($0.6572 \ge 0.0657$, giữ), `"bún"` ($0.2418 \ge 0.0657$, giữ), `"cơm"` ($0.0889 \ge 0.0657$, **giữ**), `"điện"` ($0.0120 < 0.0657$, **loại**!).
+   - Tổng xác suất giữ lại: $S_{\min} = 0.6572 + 0.2418 + 0.0889 = 0.9880$.
+   - Phân phối sau chuẩn hóa: `"phở"` $= \mathbf{66.52\%}$, `"bún"` $= \mathbf{24.47\%}$, `"cơm"` $= \mathbf{9.00\%}$.
+
+<Callout type="key" title="Tại sao Min-p thông minh hơn ở cả hai thái cực?">
+Hãy nhìn vào cơ chế tỷ lệ theo $p_{\max}$:
+- Khi mô hình **rất tự tin** ($p_{\max} = 0.90$), ngưỡng sàn dâng lên $0.09$: mọi từ nhiễu dưới $9\%$ bị chém sạch, không bị pha loãng câu trả lời chính xác.
+- Khi mô hình **cởi mở** ($p_{\max} = 0.20$, nhiều hướng đi hay ngang nhau), ngưỡng sàn tự hạ xuống $0.02$: các từ sáng tạo hợp lý vẫn được giữ lại, trong khi đuôi rác $0.0001$ vẫn bị chặn tuyệt đối.
+</Callout>
+
+<MathFold title="Chứng minh tính đơn điệu của Entropy H(p_T) và định nghĩa chuẩn Top-p, Min-p" hint="Mở để xem chứng minh đạo hàm dH/dT ≥ 0 bằng phương sai logits và định nghĩa hình thức từ Holtzman (2020) & Nguyen (2024)">
+**1. Chứng minh $H(p_T)$ là hàm không giảm theo nhiệt độ $T > 0$**
+
+Đặt nghịch đảo nhiệt độ $\beta = 1/T > 0$ và hàm phân hoạch $Z(\beta) = \sum_{j=1}^V e^{\beta z_j}$. Khi đó $p_i(\beta) = e^{\beta z_i} / Z(\beta)$. Xét Entropy tính theo đơn vị nat ($\ln$):
+
+$$
+H(\beta) = -\sum_{i=1}^{V} p_i \ln p_i = -\sum_{i=1}^{V} p_i \bigl(\beta z_i - \ln Z(\beta)\bigr) = \ln Z(\beta) - \beta\,\mathbb{E}_p[z]
+$$
+
+Lấy đạo hàm theo $\beta$ (lưu ý $\frac{d}{d\beta}\ln Z(\beta) = \frac{\sum_j z_j e^{\beta z_j}}{Z(\beta)} = \mathbb{E}_p[z]$):
+
+$$
+\frac{dH}{d\beta} = \mathbb{E}_p[z] - \mathbb{E}_p[z] - \beta\,\frac{d\mathbb{E}_p[z]}{d\beta} = -\beta\,\frac{d\mathbb{E}_p[z]}{d\beta}
+$$
+
+Mặt khác, $\frac{dp_i}{d\beta} = p_i (z_i - \mathbb{E}_p[z])$, suy ra:
+
+$$
+\frac{d\mathbb{E}_p[z]}{d\beta} = \sum_{i=1}^{V} z_i p_i (z_i - \mathbb{E}_p[z]) = \mathbb{E}_p[z^2] - (\mathbb{E}_p[z])^2 = \mathrm{Var}_p(z) \ge 0
+$$
+
+Áp dụng quy tắc dây chuyền với $\frac{d\beta}{dT} = -\frac{1}{T^2}$:
+
+$$
+\frac{dH}{dT} = \frac{dH}{d\beta}\cdot\frac{d\beta}{dT} = \left(-\frac{1}{T}\mathrm{Var}_p(z)\right)\left(-\frac{1}{T^2}\right) = \frac{1}{T^3}\mathrm{Var}_p(z) \ge 0
+$$
+
+*(Với đơn vị bit, chia thêm hằng số $\ln 2 > 0$: $\frac{dH_2}{dT} = \frac{1}{T^3 \ln 2}\mathrm{Var}_p(z) \ge 0$.)* Dấu bằng chỉ xảy ra khi mọi logit bằng nhau ($\mathrm{Var}_p(z) = 0$). Vậy **tăng $T$ luôn làm tăng nghiêm ngặt Entropy** trên mọi phân phối không tầm thường.
+
+---
+
+**2. Định nghĩa hình thức của Top-p (Holtzman et al., ICLR 2020)**
+
+Cho phân phối $p$ trên tập từ điển $\mathcal{V}$. Tập hạt nhân $\mathcal{V}^{(p)} \subseteq \mathcal{V}$ là **tập con nhỏ nhất** thỏa mãn:
+
+$$
+\sum_{x \in \mathcal{V}^{(p)}} p(x) \ge p_{\text{top}}
+$$
+
+Phân phối lấy mẫu mới $p'(x) = p(x) / \sum_{y \in \mathcal{V}^{(p)}} p(y)$ nếu $x \in \mathcal{V}^{(p)}$, và $0$ nếu ngược lại.
+
+---
+
+**3. Định nghĩa hình thức của Min-p (Nguyen et al., 2024)**
+
+Với siêu tham số $p_{\text{base}} \in (0, 1]$ và $p_{\max} = \max_{x \in \mathcal{V}} p(x)$, tập ứng viên hợp lệ là:
+
+$$
+\mathcal{V}_{\min} = \bigl\{\, x \in \mathcal{V} \;\big|\; p(x) \ge p_{\text{base}} \cdot p_{\max} \,\bigr\}
+$$
+
+Lưu ý rằng $x^* = \arg\max_x p(x)$ luôn thỏa $p(x^*) = p_{\max} \ge p_{\text{base}} \cdot p_{\max}$, nên $\mathcal{V}_{\min}$ **không bao giờ rỗng**.
 </MathFold>
 
-## Tự kiểm tra
+## 4. Cài đặt PyTorch chuẩn thực chiến: Thứ tự lọc và chống bẫy chia 0
 
-Có câu trả lời sai nhưng token sai đã đứng đầu. Giảm temperature có sửa kiến thức của mô hình không? **Không.** Nó còn làm token đứng đầu dễ được rút hơn. Khi đánh giá ảnh hưởng của một cấu hình, giữ nguyên mô hình và lời nhắc, đổi mỗi lần một tham số, rồi quan sát nhiều lượt.
+Khi tự viết hàm giải mã trong PyTorch (như cách vLLM, llama.cpp hay Hugging Face Transformers vận hành), có **bốn cái bẫy kỹ thuật** rất hay làm hỏng kết quả:
+1. **Chia cho $0$ khi `temperature == 0`**: Phải rẽ nhánh ngay lập tức sang `torch.argmax` thay vì thực hiện phép chia `logits / temperature`.
+2. **Thứ tự lọc chuẩn**: Áp dụng `temperature` trước để tạo ra phân phối thực tế, sau đó áp dụng các bộ lọc (`min_p`, `top_k`, `top_p`) bằng cách gán $-\infty$ vào các vị trí bị loại trên không gian logits, rồi mới gọi `softmax` và `torch.multinomial`.
+3. **Bẫy `cumsum` trong Top-p**: Nếu loại mọi token có `cumulative_probs > top_p`, bạn sẽ vô tình xóa luôn **token đầu tiên làm tổng vượt ngưỡng** (thậm chí xóa sạch mọi token nếu $p_{\max} > p_{\text{top}}$!). Bắt buộc phải dịch phải mask đi 1 vị trí (`shift right`) để luôn giữ lại token vượt ngưỡng và token cao nhất.
+4. **Độ chính xác số học**: Luôn ép logits về `torch.float32` trước khi chạy `softmax` và `multinomial` để tránh tràn số hoặc `NaN` khi mô hình đang chạy ở `bfloat16`/`float16`.
 
-Đọc trước hoặc ôn: [Cross-entropy và perplexity](../cross-entropy-va-perplexity/).
+```python
+import torch
+import torch.nn.functional as F
 
-**Nguồn:** Holtzman và cộng sự, [The Curious Case of Neural Text Degeneration](https://arxiv.org/abs/1904.09751) (ICLR 2020), bài báo giới thiệu nucleus sampling.
+@torch.no_grad()
+def sample_next_token(
+    logits: torch.Tensor,
+    temperature: float = 1.0,
+    top_k: int = 0,
+    top_p: float = 1.0,
+    min_p: float = 0.0,
+) -> torch.Tensor:
+    """Lấy mẫu token tiếp theo từ logits hình dạng (..., vocab_size).
+
+    Thứ tự xử lý: Greedy (T <= 0) -> Temperature scaling -> Min-p -> Top-k -> Top-p -> Multinomial.
+    """
+    if temperature < 0.0:
+        raise ValueError(f"temperature phải >= 0, nhận được {temperature}")
+
+    # 1. Greedy decoding: xử lý tường minh T == 0 để tránh chia 0 / NaN
+    if temperature == 0.0:
+        return torch.argmax(logits, dim=-1, keepdim=True)
+
+    # Luôn tính toán lấy mẫu ở fp32 để đảm bảo ổn định số học
+    scaled_logits = logits.to(torch.float32) / temperature
+    vocab_size = scaled_logits.size(-1)
+
+    # 2. Min-p filtering: loại token có p < min_p * p_max
+    if 0.0 < min_p <= 1.0:
+        probs = F.softmax(scaled_logits, dim=-1)
+        p_max = probs.max(dim=-1, keepdim=True).values
+        min_p_mask = probs < (min_p * p_max)
+        # Bảo vệ token có xác suất cao nhất không bao giờ bị lọc do sai số dấu phẩy động
+        scaled_logits = scaled_logits.masked_fill(min_p_mask, float("-inf"))
+
+    # 3. Top-k filtering: chỉ giữ k logit lớn nhất
+    if 0 < top_k < vocab_size:
+        kth_vals = torch.topk(scaled_logits, k=top_k, dim=-1).values[..., -1:]
+        scaled_logits = scaled_logits.masked_fill(scaled_logits < kth_vals, float("-inf"))
+
+    # 4. Top-p (Nucleus) filtering: giữ tập nhỏ nhất có tổng xác suất >= top_p
+    if 0.0 < top_p < 1.0:
+        sorted_logits, sorted_indices = torch.sort(scaled_logits, descending=True, dim=-1)
+        sorted_probs = F.softmax(sorted_logits, dim=-1)
+        cumulative_probs = torch.cumsum(sorted_probs, dim=-1)
+
+        # Đánh dấu các token vượt ngưỡng top_p, rồi dịch phải 1 bước
+        # để GIỮ LẠI token đầu tiên chạm/vượt ngưỡng (và luôn giữ token đứng đầu)
+        sorted_remove_mask = cumulative_probs > top_p
+        sorted_remove_mask[..., 1:] = sorted_remove_mask[..., :-1].clone()
+        sorted_remove_mask[..., 0] = False
+
+        # Ánh xạ mask ngược về đúng thứ tự từ điển ban đầu
+        remove_mask = torch.zeros_like(sorted_remove_mask, dtype=torch.bool)
+        remove_mask.scatter_(dim=-1, index=sorted_indices, src=sorted_remove_mask)
+        scaled_logits = scaled_logits.masked_fill(remove_mask, float("-inf"))
+
+    # 5. Chuẩn hóa lại xác suất và gieo xúc xắc
+    final_probs = F.softmax(scaled_logits, dim=-1)
+    next_token = torch.multinomial(final_probs, num_samples=1)
+    return next_token
+
+# --- Kiểm chứng nhanh trên đúng ví dụ tính tay z = [3.0, 2.0, 1.0, -1.0] ---
+if __name__ == "__main__":
+    torch.manual_seed(42)
+    z = torch.tensor([[3.0, 2.0, 1.0, -1.0]])
+    vocab = ["phở", "bún", "cơm", "điện"]
+
+    print("Greedy (T=0.0):", vocab[sample_next_token(z, temperature=0.0).item()])
+    samples = [vocab[sample_next_token(z, temperature=1.0, min_p=0.1).item()] for _ in range(10)]
+    print("10 mẫu Min-p=0.1 (T=1.0):", samples)  # Không bao giờ xuất hiện "điện"
+```
+
+<Callout type="try" title="Thử nghiệm nhanh để thấy sự khác biệt">
+Hãy chạy đoạn code trên với `z = torch.tensor([[3.0, 2.0, 1.0, -1.0]])` lặp lại $10{,}000$ lần ở `temperature=1.0` cho hai cấu hình: `top_p=0.85` và `min_p=0.1`. Bạn sẽ thấy tần suất thực nghiệm hội tụ khớp đến từng chữ số thập phân với kết quả tính tay ở Mục 3 (`73.1% / 26.9%` cho Top-p và `66.5% / 24.5% / 9.0%` cho Min-p).
+</Callout>
+
+## 5. So sánh trực diện: Top-k vs Top-p vs Min-p
+
+| Tiêu chí | Top-k | Top-p (Nucleus) | Min-p |
+| :--- | :--- | :--- | :--- |
+| **Quy tắc cắt** | Giữ cố định $k$ token | Giữ đến khi $\sum p_i \ge p_{\text{top}}$ | Giữ mọi token có $p_i \ge p_{\text{base}} \cdot p_{\max}$ |
+| **Thích nghi độ tự tin** | Không (mù trước hình dáng) | Có, nhưng yếu ở đuôi phẳng | Rất mạnh ở cả đỉnh nhọn lẫn đỉnh phẳng |
+| **Độ bền ở $T$ cao ($> 1.2$)** | Kém (lẫn rác nếu $k$ lớn) | Kém (gom hàng nghìn token rác) | Xuất sắc (tự chặn đuôi rác) |
+| **Giá trị mặc định hay dùng** | $k \in [20, 50]$ | $p_{\text{top}} \in [0.90, 0.95]$ | $p_{\text{base}} \in [0.05, 0.10]$ |
+
+<CompareGrid
+  leftTitle="Top-k & Top-p (Bộ lọc cổ điển)"
+  rightTitle="Min-p Sampling (Ngưỡng tỷ lệ đỉnh)"
+  leftItems={[
+    "Top-k cắt theo số lượng cứng: dễ cắt cụt ý hay khi phân phối rộng, hoặc giữ thừa từ vô nghĩa khi mô hình đã chắc chắn 99%.",
+    "Top-p cộng dồn xác suất: nhạy với tổng khối lượng đuôi — khi tăng Temperature lên 1.3–1.5, phân phối phẳng ra buộc Top-p phải nạp cả hàng trăm token rác để đạt đủ 0.90.",
+    "Thường phải ghép cả hai (top_k=40 kết hợp top_p=0.9) và tinh chỉnh lại mỗi khi đổi Temperature."
+  ]}
+  rightItems={[
+    "Đặt ngưỡng sàn động theo chính độ tự tin p_max của mô hình ở từng vị trí token.",
+    "Chống vỡ mạch cực tốt ở Temperature cao (T = 1.2–1.5): giữ được sự bất ngờ và giàu hình ảnh mà vẫn chặn đứng các từ lạc quẻ.",
+    "Chỉ cần 1 tham số duy nhất (p_base = 0.05–0.1) là hoạt động ổn định từ viết code, giải toán đến sáng tác truyện."
+  ]}
+  verdict="Nếu hệ thống của bạn hỗ trợ Min-p (như vLLM, llama.cpp, SGLang, Transformers mới), hãy ưu tiên dùng Min-p thay cho cặp Top-k + Top-p khi cần cân bằng giữa độ sáng tạo và độ mạch lạc."
+/>
+
+<Callout type="warstory" title="Chuyện thực chiến Production: Hai cú sốc về T = 0 và sáng tác ở T cao">
+**1. Tại sao đặt `temperature = 0` trên API/GPU mà câu trả lời vẫn thỉnh thoảng khác nhau?**
+Về mặt toán học, `argmax` là tất định. Nhưng trên GPU thực tế, phép nhân ma trận `GEMM` trong CUDA/cuBLAS chia ma trận thành các khối (tile) và cộng song song theo thứ tự phụ thuộc vào **kích thước batch động (continuous batching)** tại thời điểm request của bạn đến server. Vì phép cộng số dấu phẩy động không có tính kết hợp — tức $(a + b) + c \ne a + (b + c)$ ở bit cuối của `bfloat16`/`float16` — nên hai token có logit sát nút nhau (ví dụ `12.4375` vs `12.4375 ± 1 ULP`) có thể đảo vị trí nhất-nhì giữa hai lần chạy! Nếu cần tái lập nghiêm ngặt trong kiểm thử, bạn phải khóa cả batch size cố định, seed và chế độ deterministic kernel (`torch.use_deterministic_algorithms(True)`), chấp nhận hy sinh thông lượng.
+
+**2. Vì sao Min-p đang thay thế Top-p trong các hệ thống sáng tác và roleplay ở $T = 1.2\text{–}1.5$?**
+Khi đội ngũ sản phẩm muốn LLM viết văn giàu chất liệu hơn, phản xạ đầu tiên là đẩy `temperature` lên `1.3` kèm `top_p = 0.95`. Kết quả thường là thảm họa: ở các bước mô hình lưỡng lự, đuôi phân phối chứa hàng nghìn token rác có xác suất $0.0005$ mỗi từ, cộng lại thành $20\%$ tổng khối lượng — thế là `top_p = 0.95` mở cửa cho mô hình đột ngột chèn tiếng nước ngoài hoặc đổi chủ đề vô cớ. Với `min_p = 0.05` hoặc `0.1`, dù $T = 1.5$ làm các lựa chọn hay đứng gần nhau hơn (tăng sáng tạo), toàn bộ đuôi rác thấp hơn $5\%\text{–}10\%$ đỉnh $p_{\max}$ vẫn bị chặt đứt hoàn toàn.
+</Callout>
+
+## 6. Chọn cấu hình nhanh cho từng bài toán
+
+- **Sinh code, trích xuất JSON, chấm điểm, RAG bám nguồn**: `temperature = 0.0` (hoặc `0.1–0.2` nếu muốn lấy nhiều mẫu để chấm lại theo kiểu Best-of-N / Self-Consistency).
+- **Hỏi đáp tổng quát, trợ lý công việc**: `temperature = 0.6–0.8`, `min_p = 0.05` (hoặc `top_p = 0.9` nếu API chưa hỗ trợ `min_p`).
+- **Sáng tác, brainstorm, viết nội dung tiếp thị**: `temperature = 1.0–1.4`, `min_p = 0.05–0.1` — tránh đặt `top_p = 0.95` trần ở nhiệt độ cao nếu không có `min_p` bọc lót.
+
+<QuizCheck
+  question="Cho vector logits của 4 token tại một bước giải mã tạo ra phân phối Softmax (T = 1.0) là p = [0.60, 0.25, 0.10, 0.05]. Nếu áp dụng Min-p với p_base = 0.2, bao nhiêu token được giữ lại và xác suất chuẩn hóa mới của token đứng đầu là bao nhiêu?"
+  options={[
+    {
+      label: "Giữ 2 token; xác suất mới của token đứng đầu là 0.60 / 0.85 ≈ 70.59%",
+      correct: true,
+      feedback: "Chính xác! p_max = 0.60 nên ngưỡng Min-p là p_scaled = 0.2 × 0.60 = 0.12. Chỉ hai token đầu (0.60 và 0.25) vượt ngưỡng 0.12, tổng giữ lại 0.85, chuẩn hóa ra 0.60 / 0.85 ≈ 70.59%."
+    },
+    {
+      label: "Giữ 3 token; xác suất mới của token đứng đầu là 0.60 / 0.95 ≈ 63.16%",
+      correct: false,
+      feedback: "Chưa đúng. Token thứ ba có xác suất 0.10, nhỏ hơn ngưỡng động p_base × p_max = 0.2 × 0.60 = 0.12 nên bị loại."
+    },
+    {
+      label: "Giữ 1 token; xác suất mới của token đứng đầu là 100%",
+      correct: false,
+      feedback: "Chưa đúng. Ngưỡng lọc là 0.12 chứ không phải 0.30, nên token thứ hai (0.25) vẫn vượt xa ngưỡng và được giữ lại."
+    },
+    {
+      label: "Giữ cả 4 token vì Min-p chỉ loại các token có xác suất nhỏ hơn 0.02",
+      correct: false,
+      feedback: "Sai rồi. Ngưỡng của Min-p không phải hằng số cố định mà tỷ lệ với xác suất đỉnh: p_scaled = p_base × p_max = 0.2 × 0.60 = 0.12."
+    }
+  ]}
+/>

@@ -1,44 +1,255 @@
 ---
-title: "Causal mask: vì sao không được nhìn đáp án?"
-description: "Dùng một câu ba từ để thấy vì sao phải chặn vị trí tương lai trước softmax và cách kiểm tra mô hình có lén nhìn đáp án."
+title: "Causal mask: ma trận tam giác --\\infty chặn mô hình nhìn trộm tương lai"
+description: "Khám phá bản chất toán học và kỹ thuật của Causal Mask trong các mô hình ngôn ngữ tự regressive: vì sao việc đặt giá trị âm vô cực vào ma trận tam giác trên lại là chìa khóa giúp LLM sinh văn."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ["Causal mask","Transformer","Decoder"]
-cover: ../../../../assets/covers/causal-mask-khong-nhin-tuong-lai.svg
-order: 104
-date: 2026-12-17
+tags: ["causal-mask", "autoregressive", "transformer", "llm", "pytorch", "deep-learning"]
+order: 16
+date: 2026-12-18
+cover: ../../../../assets/covers/causal-mask-khong-nhin-tuong-lai.webp
 ---
 
-## Bài kiểm tra mà đáp án nằm ngay trên bàn
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-Cho câu “Tôi uống trà”. Khi huấn luyện mô hình dự đoán token tiếp theo, ta có thể đưa cả câu vào máy cùng một lượt. Nhưng tại vị trí “uống”, nhiệm vụ là đoán “trà”. Nếu biểu diễn của “uống” được phép đọc thẳng “trà”, bài kiểm tra vô nghĩa: lúc sinh thật, từ đó vẫn chưa xuất hiện.
+<StoryHook
+  question="Đề thi mở và tấm màn che vô hình"
+  analogy="Hãy tưởng tượng bạn đang tham gia một kỳ thi viết văn. Đề thi yêu cầu bạn viết tiếp câu chuyện từ đoạn mở đầu."
+  level="Trung cấp"
+  takeaways={["Sẽ thế nào nếu ban tổ chức vô tình để lộ đáp án của phần kết ngay trên bàn từ phút đầu tiên?", "Bạn sẽ không còn phải tư duy sáng tạo nữa mà chỉ việc chép lại.", "Các mô hình ngôn ngữ tự regressive (như GPT, Llama) cũng vậy: khi học dự đoán từ tiếp theo, nếu chúng được phép 'nhìn trộm' các từ ở tương lai trong câu huấn luyện, mô hình sẽ 'gian lận' bằng cách copy thay vì học quy luật ngữ pháp và ngữ nghĩa."]}
+/>
 
-**Causal mask** (mặt nạ nhân quả) là quy tắc ngăn nhìn sang phải. Nó không thay từ tương lai bằng một chữ bí mật. Nó chặn những kết nối nhất định trong phép attention.
+<MetricStrip
+  items={[
+    { label: "Cấu trúc ma trận", value: "Tam giác dưới", detail: "Toàn bộ phần trên đường chéo chính bằng -\\infty" },
+    { label: "Tác dụng Softmax", value: "Triệt tiêu xác suất", detail: "e^{-\\infty} = 0, loại bỏ hoàn toàn tương lai" },
+    { label: "Chế độ sinh", value: "Autoregressive", detail: "Sinh từng token một theo thời gian" },
+    { label: "Tối ưu phần cứng", value: "Flash-Causal", detail: "Tích hợp sẵn trong kernel GPU hiện đại" },
+  ]}
+/>
 
-## Viết quy tắc thành ba dòng
+## 1. Vấn đề cốt lõi: Tại sao Encoder-Only Transformer không thể sinh văn bản trôi chảy?
 
-Giả sử mỗi từ là một token; tokenizer thực có thể tách khác.
+Kiến trúc Transformer gốc (Vaswani et al., 2017) sinh ra vốn dành cho bài toán Dịch máy (Machine Translation) và Phân loại văn bản (Text Classification). Nó sử dụng cơ chế **Bidirectional Attention** (Attention hai chiều): khi tính toán biểu diễn cho từ ở vị trí $t$, nó được phép nhìn toàn bộ các từ đứng trước $t$ ($t-1, t-2, \dots$) lẫn các từ đứng sau $t$ ($t+1, t+2, \dots$).
 
-| Vị trí làm query | Được nhìn các key | Đích dự đoán |
-| --- | --- | --- |
-| Tôi | Tôi | uống |
-| uống | Tôi, uống | trà |
-| trà | Tôi, uống, trà | token kết thúc, nếu có |
+Cách nhìn hai chiều này là thiên đường cho các bài toán hiểu ngữ nghĩa (như BERT), nhưng lại là ác mộng đối với bài toán sinh văn bản tự regressive (Generative LLM). 
 
-Trong ví dụ này vị trí được nhìn chính nó. Điều đó không làm lộ đích vì **đích dịch sang phải một token**. Khi xử lý nhiều câu trong một batch, mặt nạ cho phần đệm là chuyện khác: nó đánh dấu token độn cho đủ chiều dài, không có nghĩa tất cả những token ấy nằm trong tương lai.
+Hãy thử tưởng tượng bạn huấn luyện một mô hình dự đoán từ tiếp theo (Next-token Prediction) trên câu:  
+*“Con mèo trèo lên cây cau”*
 
-## Tại sao không chỉ đặt điểm bằng 0?
+Nếu mô hình được nhìn thấy toàn bộ câu ngay từ đầu trong quá trình huấn luyện song song (Parallel Training), khi đứng ở từ *“trèo”*, nó đã thấy sẵn từ *“lên”*, *“cây”*, *“cau”* ở phía trước mặt. Mô hình không cần học cách suy luận từ vựng mà chỉ cần 'nhìn đáp án' và copy lại. Khi đem ra chạy thực tế (inference) để sinh ra từ mới, không có từ tương lai nào tồn tại sẵn cho nó nhìn, mô hình lập tức sập nguồn và sinh ra những câu vô nghĩa.
 
-Đặt ba điểm attention ở dòng “uống” bằng $(0,0,4)$. Nếu quên mask, softmax dồn khoảng 96,5% trọng số vào “trà”. Ta cần đưa mục thứ ba ra khỏi phép chuẩn hóa. Gán nó bằng âm vô cùng trước softmax: hai mục hợp lệ chia đều thành $(0{,}5;0{,}5;0)$.
+Đó là lý do dòng họ mô hình GPT (Generative Pre-trained Transformer) ra đời dựa trên kiến trúc **Decoder-Only**, trong đó vũ khí tối thượng để ép mô hình chỉ được nhìn về quá khứ chính là **Causal Mask** (Mặt nạ nhân quả).
 
-Nếu chỉ gán điểm vi phạm **bằng số 0** trước softmax, cả ba điểm đều bằng 0. Kết quả là ba phần bằng nhau; tương lai vẫn lọt vào. Nếu tính softmax trước rồi xóa trọng số cuối mà không chuẩn hóa lại, tổng trọng số còn khoảng 0,035, cũng không phải kết quả mong muốn. Nhiều thư viện thực hiện mask hiệu quả theo cách khác trên GPU; điều phải giữ là kết quả tương đương cho các vị trí hợp lệ.
+---
 
-**Kiểm tra nhanh:** với bốn vị trí và quy tắc trên, số cặp query–key được phép là $1+2+3+4=10$, không phải 16. Tuy vậy, mỗi hàng có thể tính đồng thời khi huấn luyện vì mọi token đầu vào đã biết. Lúc sinh, bước tiếp theo phải chờ token vừa sinh: mask không xóa phụ thuộc đó.
+## 2. Giải phẫu toán học của Causal Mask
 
-## Một thử nghiệm phát hiện lỗi
+Causal Mask hoạt động bằng cách can thiệp trực tiếp vào ma trận điểm số chú ý thô trước khi đưa qua hàm Softmax. 
 
-Tạo hai dãy “Tôi uống trà” và “Tôi uống sữa”. Tắt dropout và giữ nguyên mọi điều kiện. Với mô hình decoder nhân quả dùng cách đánh vị trí giống nhau, đầu ra **tại token “uống”** phải giống nhau đến sai số số học: phần trước và tại vị trí này không đổi. Đầu ra ở token thứ ba có thể khác. Đây là kiểm tra cho **một ràng buộc**; nó không đảm bảo việc dịch nhãn, mask phần đệm hay toàn bộ chương trình huấn luyện đã đúng.
+Giả sử câu văn có độ dài $T = 4$ token. Ma trận điểm số thô ban đầu sau khi tính $S_0 = \frac{QK^T}{\sqrt{d_k}}$ sẽ có kích thước $4 \times 4$, trong đó ô hàng $i$, cột $j$ biểu thị mức độ chú ý từ token thứ $i$ đến token thứ $j$:
 
-**Đọc nguồn:** [Vaswani và cộng sự, mục 3.1–3.2](https://arxiv.org/abs/1706.03762) mô tả mask trong decoder; [tài liệu PyTorch](https://docs.pytorch.org/docs/stable/generated/torch.nn.functional.scaled_dot_product_attention.html) cho thấy quy ước mask khi triển khai. Ví dụ ba token dùng số dựng để minh họa.
+$$
+S_0 = \begin{pmatrix} 
+s_{11} & s_{12} & s_{13} & s_{14} \\ 
+s_{21} & s_{22} & s_{23} & s_{24} \\ 
+s_{31} & s_{32} & s_{33} & s_{34} \\ 
+s_{41} & s_{42} & s_{43} & s_{44} 
+\end{pmatrix}
+$$
 
-**Xem đường đi của một token trong mô hình đầy đủ:** [Transformer Explainer](../transformer-explainer/).
+Để chặn token $i$ không được nhìn thấy bất kỳ token tương lai $j > i$, ta cộng thêm một **Causal Mask Matrix** $M$ có cấu trúc tam giác trên chứa giá trị $-\infty$ (hoặc một số âm cực lớn như $-10^4$ trong số thực thi phần cứng để tránh lỗi tràn số `NaN`):
+
+$$
+M = \begin{pmatrix} 
+0 & -\infty & -\infty & -\infty \\ 
+0 & 0 & -\infty & -\infty \\ 
+0 & 0 & 0 & -\infty \\ 
+0 & 0 & 0 & 0 
+\end{pmatrix}
+$$
+
+Khi cộng $S_0$ với $M$, ta thu được ma trận điểm số mới $S_{\text{masked}} = S_0 + M$:
+
+$$
+S_{\text{masked}} = \begin{pmatrix} 
+s_{11} & -\infty & -\infty & -\infty \\ 
+s_{21} & s_{22} & -\infty & -\infty \\ 
+s_{31} & s_{32} & s_{33} & -\infty \\ 
+s_{41} & s_{42} & s_{43} & s_{44} 
+\end{pmatrix}
+$$
+
+Bây giờ, khi đưa $S_{\text{masked}}$ qua hàm Softmax theo từng hàng:
+- Đối với hàng 1 (token 1): $e^{-\infty} = 0$, xác suất chú ý đến các token 2, 3, 4 hoàn toàn bằng 0. Token 1 chỉ chú ý đến chính nó.
+- Đối với hàng 2 (token 2): Token 2 chỉ có thể chú ý đến token 1 và token 2, hoàn toàn mù tịt trước token 3 và 4.
+- Đối với hàng 4 (token 4): Token 4 được phép chú ý đến toàn bộ các token từ 1 đến 4 vì tất cả các từ trước nó đều thuộc về quá khứ.
+
+<Callout type="key" title="Bản chất kỳ diệu của phép tính $e^{-\infty} = 0$">
+Tại sao lại dùng $-\infty$ thay vì nhân ma trận bằng 0? Vì nếu bạn đặt trọng số bằng 0 trước Softmax, tổng xác suất trên hàng sẽ bị sai lệch và hàm Softmax sẽ chia đều trọng số cho các phần tử còn lại một cách phi lý. Bằng cách dùng $-\infty$, sau khi qua hàm mũ $e^{-\infty}$, giá trị xác suất rơi đúng về 0 tuyệt đối mà không làm rối loạn tổng xác suất của các phần tử hợp lệ còn lại!
+</Callout>
+
+---
+
+## 3. Ví dụ tính tay ma trận Causal Mask 3×3
+
+Hãy theo dõi một ví dụ số học cụ thể để thấy rõ cách Causal Mask bẻ cong kết quả Softmax. Giả sử ta có ma trận điểm số thô $S_0$ cho câu 3 token ($T = 3$):
+
+$$
+S_0 = \begin{pmatrix} 
+2.0 & 1.5 & 3.0 \\ 
+1.0 & 4.0 & 2.0 \\ 
+0.5 & 2.5 & 3.5 
+\end{pmatrix}
+$$
+
+### Bước 1: Áp dụng ma trận Causal Mask
+Ta định nghĩa ma trận mask tam giác trên:
+$$
+M = \begin{pmatrix} 
+0 & -\infty & -\infty \\ 
+0 & 0 & -\infty \\ 
+0 & 0 & 0 
+\end{pmatrix}
+$$
+
+Cộng $S_0$ và $M$:
+$$
+S_{\text{masked}} = S_0 + M = \begin{pmatrix} 
+2.0 + 0 & 1.5 + (-\infty) & 3.0 + (-\infty) \\ 
+1.0 + 0 & 4.0 + 0 & 2.0 + (-\infty) \\ 
+0.5 + 0 & 2.5 + 0 & 3.5 + 0 
+\end{pmatrix} = \begin{pmatrix} 
+2.0 & -\infty & -\infty \\ 
+1.0 & 4.0 & -\infty \\ 
+0.5 & 2.5 & 3.5 
+\end{pmatrix}
+$$
+
+---
+
+### Bước 2: Tính Softmax trên từng hàng của ma trận đã Mask
+
+- **Hàng 1:** Vector đầu vào là $(2.0, -\infty, -\infty)$.
+  - Lũy thừa: $e^{2.0} \approx 7.389$, $e^{-\infty} = 0$, $e^{-\infty} = 0$.
+  - Tổng mẫu số: $7.389 + 0 + 0 = 7.389$.
+  - Trọng số Softmax hàng 1: $(1.0, 0.0, 0.0)$. (Token 1 chỉ nhìn thấy chính nó).
+
+- **Hàng 2:** Vector đầu vào là $(1.0, 4.0, -\infty)$.
+  - Lũy thừa: $e^{1.0} \approx 2.718$, $e^{4.0} \approx 54.598$, $e^{-\infty} = 0$.
+  - Tổng mẫu số: $2.718 + 54.598 + 0 = 57.316$.
+  - Trọng số Softmax hàng 2:
+    - Cột 1: $2.718 / 57.316 \approx 0.047$
+    - Cột 2: $54.598 / 57.316 \approx 0.953$
+    - Cột 3: $0 / 57.316 = 0.000$
+    (Vector trọng số: $(0.047, 0.953, 0.000)$ — token 2 chú ý mạnh vào token 2 và một phần token 1, hoàn toàn không nhìn thấy token 3).
+
+- **Hàng 3:** Vector đầu vào là $(0.5, 2.5, 3.5)$ (không bị che phần tử nào).
+  - Lũy thừa: $e^{0.5} \approx 1.648$, $e^{2.5} \approx 12.182$, $e^{3.5} \approx 33.115$.
+  - Tổng mẫu số: $1.648 + 12.182 + 33.115 = 46.945$.
+  - Trọng số Softmax hàng 3:
+    - Cột 1: $1.648 / 46.945 \approx 0.035$
+    - Cột 2: $12.182 / 46.945 \approx 0.259$
+    - Cột 3: $33.115 / 46.945 \approx 0.706$
+    (Vector trọng số: $(0.035, 0.259, 0.706)$ — token 3 được quyền nhìn toàn bộ ngữ cảnh quá khứ từ 1 đến 3).
+
+<MathFold title="Chứng minh tính đúng đắn của Causal Mask dưới góc độ không gian xác suất nhân quả">
+Xét quá trình sinh chuỗi tự regressive theo phân phối xác suất chuỗi:
+$$P(X_1, X_2, \dots, X_T) = \prod_{t=1}^T P(X_t \mid X_1, X_2, \dots, X_{t-1})$$
+Để mô hình hóa chính xác hàm điều kiện $P(X_t \mid X_1, \dots, X_{t-1})$, biểu diễn đại diện ẩn tại bước thời gian $t$ (tức là hàng thứ $t$ của ma trận Attention) tuyệt đối không được phụ thuộc vào các nhãn hoặc đặc trưng của bước thời gian $t+1, t+2, \dots, T$. 
+Việc đặt các phần tử phía trên đường chéo chính của ma trận attention scores thành $-\infty$ chính là hiện thực hóa toán học của điều kiện nhân quả này trên không gian tensor song song, cho phép huấn luyện đồng thời toàn bộ câu trên GPU mà không làm rò rỉ thông tin tương lai.
+</MathFold>
+
+---
+
+## 4. Cài đặt Causal Mask trong PyTorch
+
+Dưới đây là cách tạo và áp dụng Causal Mask tiêu chuẩn trong PyTorch bằng hàm `torch.triu` (upper triangle):
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+def create_causal_mask(seq_len: int, device: torch.device) -> torch.Tensor:
+    """
+    Tạo ma trận causal mask dạng tam giác trên với giá trị -inf ở phần trên đường chéo,
+    và 0 ở đường chéo chính và phần dưới.
+    Shape: [1, 1, seq_len, seq_len] để broadcast hoàn hảo qua Batch và NumHeads.
+    """
+    # torch.triu trả về ma trận tam giác trên với đường chéo k=1
+    mask = torch.full((seq_len, seq_len), float('-inf'), device=device)
+    mask = torch.triu(mask, diagonal=1)
+    return mask.unsqueeze(0).unsqueeze(0)  # [1, 1, T, T]
+
+class CausalSelfAttention(nn.Module):
+    """Khối Self-Attention tích hợp sẵn Causal Mask cho mô hình Decoder-Only LLM."""
+    def __init__(self, d_model: int = 512, n_heads: int = 8):
+        super().__init__()
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.head_dim = d_model // n_heads
+        
+        self.qkv_proj = nn.Linear(d_model, 3 * d_model, bias=False)
+        self.out_proj = nn.Linear(d_model, d_model, bias=False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # x shape: [Batch, SeqLen, D_model] (ví dụ: [2, 128, 512])
+        B, T, C = x.shape
+        
+        # 1. Chiếu tuyến tính ra Q, K, V và tách thành các multi-heads
+        qkv = self.qkv_proj(x).reshape(B, T, 3, self.n_heads, self.head_dim)
+        qkv = qkv.permute(2, 0, 3, 1, 4)  # [3, B, H, T, HeadDim]
+        q, k, v = qkv[0], qkv[1], qkv[2]
+        
+        # 2. Tính điểm số chú ý thô: [B, H, T, T]
+        scores = torch.matmul(q, k.transpose(-2, -1)) / (self.head_dim ** 0.5)
+        
+        # 3. Tạo và áp dụng Causal Mask
+        mask = create_causal_mask(T, x.device)
+        scores = scores + mask  # Cộng mask: các vị trí tương lai bị biến thành -inf
+        
+        # 4. Softmax và nhân với V
+        attn_weights = F.softmax(scores, dim=-1)
+        out = torch.matmul(attn_weights, v)  # [B, H, T, HeadDim]
+        
+        # 5. Ghép các head lại và chiếu ngược về d_model
+        out = out.permute(0, 2, 1, 3).reshape(B, T, C)
+        return self.out_proj(out)
+
+# Kiểm tra chạy thử code
+batch_size, seq_len, d_model = 2, 64, 512
+x = torch.randn(batch_size, seq_len, d_model)
+causal_attn = CausalSelfAttention(d_model=d_model, n_heads=8)
+output = causal_attn(x)
+print(f"Causal Attention Output Shape: {output.shape}")  # Expected: torch.Size([2, 64, 512])
+```
+
+---
+
+## 5. So sánh kiến trúc: Encoder-Only vs Decoder-Only
+
+| Tiêu chí so sánh | Encoder-Only (ví dụ: BERT) | Decoder-Only (ví dụ: GPT, Llama, Qwen) |
+| :--- | :--- | :--- |
+| **Loại Attention Mask** | Không có mask (Bidirectional - nhìn toàn câu) | Causal Mask (Unidirectional - chỉ nhìn quá khứ) |
+| **Tác vụ tối ưu** | Hiểu ngữ nghĩa, trích xuất thực thể, phân loại | Sinh văn bản tự regressive, hội thoại, lập trình |
+| **Khả năng huấn luyện song song** | Toàn bộ câu (cả hai chiều cùng lúc) | Toàn bộ câu nhờ Causal Mask (song song hóa hoàn hảo) |
+| **Cơ chế sinh khi Inference** | Không dùng để sinh văn bản tự do | Sinh tuần tự từng token qua KV-Cache |
+
+---
+
+## 6. Quiz Kiểm tra nhanh kiến thức
+
+<QuizCheck
+  question="Tại sao trong quá trình huấn luyện mô hình ngôn ngữ lớn (LLM) dạng Decoder, chúng ta lại cộng giá trị $-\\\\infty$ vào các vị trí phía trên đường chéo chính của ma trận điểm số attention trước hàm Softmax?"
+  options={[
+    { label: "Để tăng tốc độ tính toán ma trận trên GPU thông qua việc loại bỏ các số âm.", correct: false, feedback: "Chưa chính xác. Causal Mask cộng giá trị $-\\\\infty$ vào các vị trí tương lai. Khi qua hàm Softmax ($e^{-\\\\infty} = 0$), xác suất chú ý đến các từ phía trước tương lai bị triệt tiêu hoàn toàn về 0, buộc mô hình chỉ được học cách dự đoán từ tiếp theo dựa vào quá khứ." },
+    { label: "Để triệt tiêu hoàn toàn trọng số chú ý đến các token ở tương lai (j > i), ngăn mô hình nhìn trộm đáp án khi huấn luyện song song.", correct: true, feedback: "Chính xác! Causal Mask cộng giá trị $-\\\\infty$ vào các vị trí tương lai. Khi qua hàm Softmax ($e^{-\\\\infty} = 0$), xác suất chú ý đến các từ phía trước tương lai bị triệt tiêu hoàn toàn về 0, buộc mô hình chỉ được học cách dự đoán từ tiếp theo dựa vào quá khứ." },
+    { label: "Để ép tổng xác suất của hàm Softmax luôn luôn bằng 0 ở mọi hàng.", correct: false, feedback: "Chưa chính xác. Causal Mask cộng giá trị $-\\\\infty$ vào các vị trí tương lai. Khi qua hàm Softmax ($e^{-\\\\infty} = 0$), xác suất chú ý đến các từ phía trước tương lai bị triệt tiêu hoàn toàn về 0, buộc mô hình chỉ được học cách dự đoán từ tiếp theo dựa vào quá khứ." },
+    { label: "Để giảm dung lượng bộ nhớ KV-Cache xuống một nửa trong quá trình suy luận.", correct: false, feedback: "Chưa chính xác. Causal Mask cộng giá trị $-\\\\infty$ vào các vị trí tương lai. Khi qua hàm Softmax ($e^{-\\\\infty} = 0$), xác suất chú ý đến các từ phía trước tương lai bị triệt tiêu hoàn toàn về 0, buộc mô hình chỉ được học cách dự đoán từ tiếp theo dựa vào quá khứ." }
+  ]}
+/>

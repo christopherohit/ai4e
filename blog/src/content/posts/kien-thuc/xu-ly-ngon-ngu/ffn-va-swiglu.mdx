@@ -1,54 +1,421 @@
 ---
 title: "FFN và SwiGLU: Transformer xử lý từng token sau attention"
-description: "Tính tay cách FFN bẻ cong đặc trưng và cách SwiGLU nhân hai nhánh ở từng chiều. Phân biệt việc này với attention và với chọn chuyên gia."
+description: "Giải mã 2/3 tham số của LLM nằm ở FFN & SwiGLU: ví dụ tính tay cổng SiLU nhân phần tử, lý do Llama/Qwen thu hẹp hidden dim xuống 8/3 d_model và code PyTorch."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ["FFN","SwiGLU","Transformer"]
-cover: ../../../../assets/covers/foundation-ffn-va-swiglu.svg
-order: 111
-date: 2026-12-17
+tags: ["ffn", "swiglu", "transformer", "llm-architecture", "pytorch"]
+order: 17
+date: 2026-12-18
+cover: ../../../../assets/covers/ffn-va-swiglu.webp
 ---
 
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
 import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-**FFN trong Transformer biến đổi đặc trưng của từng token.** Attention vừa gom thông tin từ những token phù hợp; FFN lấy kết quả đã gom ở một vị trí và xử lý nó mà không tự nhìn sang các vị trí khác. Cùng một FFN được dùng cho mọi vị trí trong lớp.
+<StoryHook
+  question="Attention được nhắc đến trong mọi bài báo về Transformer, nhưng nếu mở file trọng số của Llama 3 hay Qwen2.5 ra đếm từng byte, hơn 2/3 tổng số tham số lại nằm ở một khối ít người chú ý hơn: mạng Feed-Forward (FFN) dùng cổng SwiGLU. Vì sao mô hình ngôn ngữ cần khối tính toán độc lập trên từng token này, và phép nhân cổng phần tử đã thay đổi kiến trúc LLM hiện đại như thế nào?"
+  analogy="Hãy tưởng tượng mỗi tầng Transformer là một vòng làm việc của nhóm chuyên gia: Self-Attention là phòng họp chung nơi mọi người trao đổi ngữ cảnh với nhau, còn FFN là bàn làm việc cá nhân nơi từng người quay về chỗ ngồi, mở tủ hồ sơ riêng để tra cứu tri thức và tổng hợp kết luận trước khi bước vào cuộc họp tiếp theo."
+  level="Trung cấp"
+  takeaways={[
+    "Hiểu bản chất FFN xử lý độc lập từng vị trí (position-wise) và đóng vai trò bộ nhớ khóa-giá trị (Key-Value Memories) lưu trữ tri thức sự kiện.",
+    "Tự tay tính trọn vẹn một lượt truyền thẳng SwiGLU với hàm kích hoạt SiLU và phép nhân cổng Hadamard trên vector cụ thể.",
+    "Giải thích chính xác con số 8/3 d_model ( cùng quy tắc căn bội số 128/256/1024 cho Tensor Cores) và viết code PyTorch gộp ma trận (fused GEMM) chuẩn production."
+  ]}
+/>
 
-## Từ một nhánh lên hai nhánh
+<MetricStrip
+  items={[
+    {
+      value: "67%–80%",
+      label: "Tỉ trọng tham số mỗi block",
+      detail: "Tỉ lệ tham số thuộc về khối SwiGLU FFN trong mỗi Transformer block của Llama 2/3 và Qwen2.5",
+      accent: "primary"
+    },
+    {
+      value: "8/3 d",
+      label: "Chiều ẩn cân bằng tham số",
+      detail: "Giảm từ 4d xuống ~2.67d để bù cho ma trận thứ 3 mà vẫn giữ tổng tham số ở mức 8d²",
+      accent: "primary"
+    },
+    {
+      value: "3 → 2 GEMM",
+      label: "Tối ưu gộp cổng trên GPU",
+      detail: "Gộp W_gate và W_up thành một phép nhân ma trận duy nhất giúp giảm overhead gọi kernel CUDA",
+      accent: "primary"
+    }
+  ]}
+/>
 
-Trong FFN đơn giản, một phép chiếu mở rộng số chiều, hàm kích hoạt như ReLU làm biến đổi các giá trị, rồi một phép chiếu khác thu về chiều cũ. Nếu bỏ kích hoạt, hai phép chiếu tuyến tính liên tiếp có thể gộp thành một phép chiếu. Mạng khi đó mất khả năng biến đổi phi tuyến ngay trong FFN.
+## 1. Sau phòng họp Attention, từng token làm gì ở bàn riêng?
 
-SwiGLU dùng **hai phép chiếu song song** trước khi thu chiều. Chọn một ví dụ mà các phép chiếu đã cho hai vectơ sau:
-
-- Nhánh cổng $a=[2,-1]$ đi qua SiLU, cho khoảng $[1.762,-0.269]$.
-- Nhánh nội dung $b=[3,4]$ giữ nguyên ở bước này.
-- Nhân theo từng chiều: $1.762\times3$ và $-0.269\times4$, được khoảng $[5.285,-1.076]$. Sau đó phép chiếu cuối đưa kết quả về chiều mô hình.
-
-Tên “cổng” không nói rằng kết quả bị kẹp giữa $0$ và $1$. Với SiLU, hệ số nhân ở chiều đầu trong ví dụ lớn hơn $1$, còn ở chiều thứ hai mang dấu âm.
-
-## Hai câu hỏi khi đọc kiến trúc
-
-**FFN có gom thêm dữ liệu của token bên cạnh không?** Không ở khối FFN theo vị trí này. Hai token có vectơ đầu vào giống nhau sẽ đi qua cùng phép tính và cho cùng đầu ra ở chế độ không có ngẫu nhiên. Thông tin về các token khác có thể đã nằm sẵn trong các vectơ từ attention.
-
-**SwiGLU có chọn một chuyên gia rồi bỏ qua những chuyên gia khác không?** Không. Đây là phép nhân theo từng chiều giữa hai nhánh của cùng FFN. Bạn có thể gặp SwiGLU bên trong một chuyên gia, nhưng bước chọn chuyên gia là cơ chế khác. Khi so số tham số, để ý SwiGLU thêm một phép chiếu; cùng chiều ẩn không có nghĩa cùng chi phí.
-
-<MathFold title="Công thức và số tham số gần đúng">
-
-Gọi $x$ là vectơ cột của một token và $\odot$ là nhân theo từng chiều:
+Khi đọc bài báo gốc *Attention Is All You Need* (Vaswani et al., 2017), rất dễ lầm tưởng cơ chế Self-Attention gánh vác toàn bộ trí thông minh của Transformer. Thực tế, một Transformer block tiêu chuẩn luôn gồm hai nửa luân phiên nhau qua kết nối tắt (residual stream) và chuẩn hóa RMSNorm:
 
 $$
-\operatorname{FFN}(x)=W_2\,\phi(W_1x),\qquad
-\operatorname{SwiGLU}(x)=W_o\bigl(\operatorname{SiLU}(W_gx)\odot W_vx\bigr),
-\qquad \operatorname{SiLU}(t)=t\,\sigma(t).
+h = x + \text{Attention}(\text{RMSNorm}(x)), \qquad y = h + \text{FFN}(\text{RMSNorm}(h))
 $$
 
-Với chiều mô hình $d$ và chiều ẩn $h$, bỏ qua bias, FFN hai ma trận có khoảng $2dh$ tham số; SwiGLU ba ma trận có khoảng $3dh$. Để giữ tổng tham số gần nhau, chiều ẩn SwiGLU có thể chọn khoảng hai phần ba so với FFN thường, trước khi làm tròn theo yêu cầu phần cứng.
+Điểm khác biệt cốt lõi nằm ở **trục tương tác dữ liệu**. Với đầu vào có kích thước $(B, T, d_{\text{model}})$ — gồm $B$ chuỗi trong batch, mỗi chuỗi dài $T$ token, mỗi token là một vector $d_{\text{model}}$ chiều:
+
+- **Self-Attention trộn thông tin dọc theo trục thời gian $T$ (spatial/token mixing):** Token thứ $t$ nhìn sang các token $1, 2, \dots, t$ để gom ngữ cảnh. Tuy nhiên, phép tổng có trọng số $\sum_j \alpha_{tj} V_j$ về bản chất vẫn là tổ hợp tuyến tính của các vector giá trị (khi cố định ma trận trọng số attention $\alpha$).
+- **FFN biến đổi phi tuyến dọc theo trục đặc trưng $d_{\text{model}}$ (channel/feature mixing):** Không còn bất kỳ sự giao tiếp nào giữa token thứ $t$ và token thứ $t-1$. Cùng một bộ trọng số FFN được áp dụng **độc lập và giống hệt nhau** lên từng vector token $h_t \in \mathbb{R}^{d_{\text{model}}}$. Vì vậy tài liệu gốc gọi đây là *Position-wise Feed-Forward Network*.
+
+<Callout type="eli10" title="Phòng họp nhóm và bàn làm việc cá nhân">
+Giả sử câu đầu vào là: `"Thủ đô của Pháp là"`. Tại token cuối `"là"`, **phòng họp Attention** giúp nó quay lại nhìn các từ đứng trước và gom hai mảnh thông tin quan trọng vào vector trạng thái của mình: `[đang hỏi về: thủ đô]` và `[quốc gia: Pháp]`.
+
+Nhưng bản thân việc gom hai mảnh tin đó chưa tạo ra từ `"Paris"`. Token `"là"` phải mang tờ ghi chú ngữ cảnh ấy về **bàn làm việc cá nhân (FFN)**. Tại đây, các phép chiếu lên không gian chiều cao $d_{\text{ff}}$ và cổng phi tuyến sẽ đối chiếu tổ hợp đặc trưng `[thủ đô + Pháp]` với hàng chục nghìn mẫu lưu sẵn trong trọng số để kích hoạt mạnh đặc trưng `[Paris]`, rồi ghi kết quả trả lại dòng residual. Nếu chỉ có phòng họp mà không có bàn làm việc cá nhân, cả nhóm chỉ chuyền tay nhau dữ liệu thô mà không ai thực sự suy luận hay tra cứu kiến thức chuyên môn.
+</Callout>
+
+### Góc nhìn bộ nhớ khóa-giá trị (Key-Value Memories)
+
+Năm 2021, Mor Geva và cộng sự công bố công trình *Transformer Feed-Forward Layers Are Key-Value Memories*, chỉ ra sự tương đồng toán học trực tiếp giữa FFN truyền thống và cơ chế tra cứu bộ nhớ. Xét FFN cổ điển hai lớp không có bias:
+
+$$
+\text{FFN}(x) = f(x K^\top) V
+$$
+
+Trong đó $K \in \mathbb{R}^{d_{\text{ff}} \times d_{\text{model}}}$ là ma trận lớp thứ nhất (tương ứng $W_1^\top$) chứa $d_{\text{ff}}$ vector khóa $k_i \in \mathbb{R}^{d_{\text{model}}}$, còn $V \in \mathbb{R}^{d_{\text{ff}} \times d_{\text{model}}}$ là ma trận lớp thứ hai ($W_2$) chứa $d_{\text{ff}}$ vector giá trị $v_i \in \mathbb{R}^{d_{\text{model}}}$. Khi viết tách theo từng chiều ẩn $i \in \{1, \dots, d_{\text{ff}}\}$:
+
+$$
+\text{FFN}(x) = \sum_{i=1}^{d_{\text{ff}}} \underbrace{f(x \cdot k_i)}_{\text{hệ số kích hoạt } m_i} v_i
+$$
+
+Mỗi nơ-ron ẩn thứ $i$ chính là một **ô nhớ**: vector khóa $k_i$ đóng vai trò bộ dò mẫu (pattern detector) kiểm tra xem vector trạng thái $x$ của token hiện tại có khớp với một mẫu ngữ nghĩa hay cú pháp nào đó không. Nếu tích vô hướng $x \cdot k_i$ lớn và vượt qua ngưỡng của hàm phi tuyến $f$, hệ số $m_i > 0$ sẽ "mở khóa" để cộng vector giá trị $v_i$ (thường mang phân phối xác suất thúc đẩy các từ vựng đầu ra cụ thể) vào dòng trạng thái của mô hình.
+
+Câu hỏi đặt ra cho các kiến trúc sư LLM là: hàm kích hoạt $f(\cdot)$ truyền thống như ReLU hay GELU mở khóa các ô nhớ này còn thô cứng ở điểm nào, và vì sao hầu hết các họ mô hình mở hàng đầu hiện nay — từ PaLM, Llama 1/2/3, Mistral đến Qwen2.5 và DeepSeek — đều đồng loạt chuyển sang **SwiGLU**?
+
+## 2. Từ ReLU, GELU đến cuộc cách mạng cổng nhân SwiGLU
+
+Trong Transformer nguyên bản năm 2017, FFN mở rộng chiều vector từ $d_{\text{model}}$ lên $d_{\text{ff}} = 4 d_{\text{model}}$, đi qua hàm $\text{ReLU}(z) = \max(0, z)$ rồi nén ngược về $d_{\text{model}}$:
+
+$$
+\text{FFN}_{\text{ReLU}}(x) = \max(0, x W_1) W_2
+$$
+
+Đến thế hệ BERT và GPT-2/GPT-3, ReLU được thay bằng **GELU** (*Gaussian Error Linear Unit*), làm mượt điểm gãy tại $0$ để tránh hiện tượng "chết nơ-ron" (dead neurons — khi gradient bằng $0$ tuyệt đối ở toàn bộ miền âm khiến trọng số ngừng cập nhật vĩnh viễn). Tuy nhiên, cả ReLU lẫn GELU đều có chung một hạn chế cấu trúc: cùng một tích vô hướng $z_i = x \cdot w_{1,i}$ vừa phải quyết định **có mở cổng hay không**, vừa phải quyết định **độ lớn tín hiệu mang đi là bao nhiêu**.
+
+### Cơ chế Gated Linear Unit (GLU) và hàm SiLU
+
+Ý tưởng tách bạch "tín hiệu nội dung" và "tín hiệu điều khiển cổng" xuất phát từ kiến trúc GLU (Dauphin et al., 2017) và được Noam Shazeer hệ thống hóa cho Transformer trong bài báo kinh điển *GLU Variants Improve Transformer* (2020). Thay vì chỉ dùng một phép chiếu tuyến tính lên không gian ẩn, SwiGLU sử dụng **hai phép chiếu song song** từ cùng đầu vào $x \in \mathbb{R}^{d_{\text{model}}}$:
+
+1. **Nhánh cổng (Gate projection):** $g = x W_{\text{gate}} \in \mathbb{R}^{d_{\text{ff}}}$, đi qua hàm kích hoạt phi tuyến **SiLU** (*Sigmoid Linear Unit*, còn gọi là hàm Swish với $\beta = 1$).
+2. **Nhánh nội dung (Up projection):** $u = x W_{\text{up}} \in \mathbb{R}^{d_{\text{ff}}}$, giữ nguyên tính tuyến tính không qua hàm kích hoạt.
+
+Hai nhánh này gặp nhau tại phép nhân từng phần tử **Hadamard** ($\odot$), trước khi được chiếu ngược về không gian $d_{\text{model}}$ qua ma trận **Down projection** $W_{\text{down}} \in \mathbb{R}^{d_{\text{ff}} \times d_{\text{model}}}$:
+
+$$
+\text{SwiGLU}(x) = \Big( \text{SiLU}(x W_{\text{gate}}) \odot (x W_{\text{up}}) \Big) W_{\text{down}}
+$$
+
+Trong đó hàm $\text{SiLU}$ được định nghĩa đơn giản là tích của biến số với hàm sigmoid $\sigma(z)$ của chính nó:
+
+$$
+\text{SiLU}(z) = z \cdot \sigma(z) = \frac{z}{1 + e^{-z}}
+$$
+
+Vì sao tổ hợp $\text{SiLU}(\cdot) \odot (\cdot)$ lại đánh bại ReLU và GELU một cách nhất quán trên thang đo perplexity khi giữ nguyên ngân sách tham số và FLOPs? Có ba lý do toán học trực tiếp:
+
+- **Khả năng lọc tương tác bậc hai (Multiplicative Interaction):** Phép nhân $(x W_{\text{gate}}) \odot (x W_{\text{up}})$ tạo ra các số hạng bậc hai $x_a x_b$ giữa các chiều đặc trưng của token ngay trong một tầng duy nhất. Dưới góc nhìn Key-Value Memories, một ô nhớ giờ chỉ phát tín hiệu mạnh khi token thỏa mãn **đồng thời** hai điều kiện độc lập: bộ dò cổng $w_{\text{gate}, i}$ cho phép mở *và* bộ trích xuất nội dung $w_{\text{up}, i}$ có biên độ đáng kể. Điều này giúp mô hình biểu diễn quan hệ logic `AND` mềm giữa các khái niệm chính xác hơn nhiều so với một ngưỡng cắt đơn lẻ.
+- **Đường truyền đạo hàm song phương (Bilinear Gradient Highway):** Khi lan truyền ngược qua phép nhân $h = \text{SiLU}(g) \odot u$, đạo hàm theo nhánh nội dung là $\frac{\partial h}{\partial u} = \text{SiLU}(g)$ hoàn toàn tuyến tính theo $u$, không bị bão hòa bậc cao. Ngược lại, đạo hàm theo nhánh cổng là $\frac{\partial h}{\partial g} = u \cdot \text{SiLU}'(g)$, trong đó:
+
+$$
+\text{SiLU}'(z) = \sigma(z) + z \cdot \sigma(z)(1 - \sigma(z)) = \sigma(z)\big(1 + z(1 - \sigma(z))\big)
+$$
+
+- **Vùng âm không chết và tính không đơn điệu nhẹ (Smooth Non-monotonic Undershoot):** Không giống ReLU cắt cụt mọi $z < 0$ về $0$, với giá trị âm vừa phải (chẳng hạn $z \in [-2.5, 0)$), $\text{SiLU}(z)$ nhận giá trị âm nhỏ (đạt cực tiểu xấp xỉ $-0.2785$ tại $z \approx -1.2785$) trước khi tiệm cận về $0$ khi $z \to -\infty$. "Độ võng âm" mượt mà này vừa cho phép mô hình triệt tiêu chủ động các đặc trưng nhiễu (inhibitory gating), vừa duy trì gradient khác $0$ để thoát khỏi bẫy nơ-ron chết trong giai đoạn đầu huấn luyện.
+
+<CompareGrid
+  leftTitle="FFN truyền thống (ReLU / GELU)"
+  rightTitle="SwiGLU FFN (Llama 3 / Qwen2.5)"
+  leftItems={[
+    "Dùng 2 ma trận trọng số (W_1, W_2), thường kèm vector bias ở các kiến trúc đời đầu (GPT-2, BERT).",
+    "Chiều không gian ẩn tiêu chuẩn mở rộng gấp 4 lần: d_ff = 4 * d_model.",
+    "Một phép chiếu duy nhất vừa làm bộ dò ngưỡng mở khóa, vừa mang biên độ tín hiệu đầu ra.",
+    "ReLU dễ gặp hiện tượng chết nơ-ron ở miền âm; không có tương tác nhân trực tiếp giữa hai phép chiếu độc lập."
+  ]}
+  rightItems={[
+    "Dùng 3 ma trận trọng số (W_gate, W_up, W_down) và loại bỏ hoàn toàn bias để tối ưu tốc độ trên Tensor Cores.",
+    "Thu hẹp chiều ẩn cơ sở về d_ff ≈ (8/3) * d_model (hoặc 3.5d khi kết hợp GQA) để cân bằng ngân sách tham số.",
+    "Tách biệt nhánh điều khiển cổng phi tuyến SiLU(x W_gate) và nhánh nội dung tuyến tính (x W_up) qua phép nhân ⊙.",
+    "Đạt loss/perplexity thấp hơn rõ rệt ở cùng tổng số FLOPs huấn luyện nhờ tương tác nhân bậc hai và gradient mượt."
+  ]}
+  verdict="Khi cố định tổng số tham số và chi phí tính toán (FLOPs), SwiGLU luôn hội tụ tới perplexity tốt hơn FFN ReLU/GELU truyền thống nên đã trở thành chuẩn mặc định của hầu hết LLM hiện đại."
+/>
+
+## 3. Ví dụ tính tay từng con số qua một khối SwiGLU
+
+Để không còn bất kỳ "hộp đen" nào, chúng ta hãy tự tay tính trọn vẹn một lượt truyền thẳng của token có vector trạng thái $x \in \mathbb{R}^{1 \times 2}$ ($d_{\text{model}} = 2$) đi qua tầng SwiGLU với chiều ẩn $d_{\text{ff}} = 3$ (không dùng bias):
+
+$$
+x = \begin{bmatrix} 1.0 & -0.5 \end{bmatrix}
+$$
+
+Giả sử ba ma trận trọng số đã học của tầng có giá trị cụ thể như sau:
+
+$$
+W_{\text{gate}} = \begin{bmatrix} 1.0 & 0.5 & -1.0 \\ 0.0 & 1.0 & 2.0 \end{bmatrix}, \quad
+W_{\text{up}} = \begin{bmatrix} 2.0 & 1.0 & 0.0 \\ 1.0 & -2.0 & -2.0 \end{bmatrix}, \quad
+W_{\text{down}} = \begin{bmatrix} 1.0 & -0.5 \\ 0.5 & 1.0 \\ -1.0 & 2.0 \end{bmatrix}
+$$
+
+### Bước 1: Tính nhánh cổng $g = x W_{\text{gate}}$
+
+Nhân vector hàng $x$ kích thước $(1 \times 2)$ với ma trận $W_{\text{gate}}$ kích thước $(2 \times 3)$:
+
+- $g_1 = (1.0)(1.0) + (-0.5)(0.0) = 1.0$
+- $g_2 = (1.0)(0.5) + (-0.5)(1.0) = 0.5 - 0.5 = 0.0$
+- $g_3 = (1.0)(-1.0) + (-0.5)(2.0) = -1.0 - 1.0 = -2.0$
+
+Ta thu được vector tiền kích hoạt cổng $g = \begin{bmatrix} 1.0 & 0.0 & -2.0 \end{bmatrix}$, đại diện cho cả ba miền giá trị đặc trưng: dương, bằng không và âm.
+
+### Bước 2: Đưa nhánh cổng qua hàm $\text{SiLU}(g_i) = \frac{g_i}{1 + e^{-g_i}}$
+
+Tính từng phần tử đến 4 chữ số thập phân:
+
+- **Tại chiều ẩn 1 ($g_1 = 1.0$):** Ta có $e^{-1.0} \approx 0.3679 \implies \sigma(1.0) = \frac{1}{1 + 0.3679} \approx 0.7311$. Suy ra:
+  $$\text{SiLU}(1.0) = 1.0 \times 0.7311 = 0.7311$$
+- **Tại chiều ẩn 2 ($g_2 = 0.0$):** Ta có $\sigma(0.0) = 0.5000$. Suy ra:
+  $$\text{SiLU}(0.0) = 0.0 \times 0.5000 = 0.0000$$
+- **Tại chiều ẩn 3 ($g_3 = -2.0$):** Ta có $e^{2.0} \approx 7.3891 \implies \sigma(-2.0) = \frac{1}{1 + 7.3891} \approx 0.1192$. Suy ra:
+  $$\text{SiLU}(-2.0) = -2.0 \times 0.1192 = -0.2384$$
+
+Vector mở cổng lúc này là $\text{SiLU}(g) \approx \begin{bmatrix} 0.7311 & 0.0000 & -0.2384 \end{bmatrix}$. Hãy chú ý chiều thứ 3: nếu dùng ReLU, giá trị $-2.0$ đã bị cắt phẳng về $0$, nhưng SiLU vẫn giữ lại hệ số ức chế nhẹ $-0.2384$.
+
+### Bước 3: Tính nhánh nội dung $u = x W_{\text{up}}$
+
+Nhân vector $x = \begin{bmatrix} 1.0 & -0.5 \end{bmatrix}$ với $W_{\text{up}}$ kích thước $(2 \times 3)$:
+
+- $u_1 = (1.0)(2.0) + (-0.5)(1.0) = 2.0 - 0.5 = 1.5$
+- $u_2 = (1.0)(1.0) + (-0.5)(-2.0) = 1.0 + 1.0 = 2.0$
+- $u_3 = (1.0)(0.0) + (-0.5)(-2.0) = 0.0 + 1.0 = 1.0$
+
+Ta có vector nội dung $u = \begin{bmatrix} 1.5 & 2.0 & 1.0 \end{bmatrix}$.
+
+### Bước 4: Nhân cổng phần tử Hadamard $h = \text{SiLU}(g) \odot u$
+
+Nhân tương ứng từng tọa độ giữa hai vector $(1 \times 3)$:
+
+- $h_1 = 0.7311 \times 1.5 \approx 1.0966$
+- $h_2 = 0.0000 \times 2.0 = 0.0000$
+- $h_3 = -0.2384 \times 1.0 = -0.2384$
+
+Kết quả ẩn sau cổng là $h \approx \begin{bmatrix} 1.0966 & 0.0000 & -0.2384 \end{bmatrix}$.
+
+<Callout type="key" title="Quan sát quyền lực của cổng nhân tại chiều thứ 2">
+Ở nhánh nội dung, $u_2 = 2.0$ là thành phần có biên độ **lớn nhất** trong ba chiều ẩn. Thế nhưng vì bộ dò điều kiện ở nhánh cổng tính ra $g_2 = 0.0$, cổng $\text{SiLU}(g_2) = 0$ đã khóa hoàn toàn kênh này lại ($h_2 = 0$). Nhờ cơ chế tách hai nhánh, mô hình có thể chuẩn bị sẵn một giá trị tri thức rất mạnh ở $W_{\text{up}}$, nhưng chỉ cho phép phóng thích nó vào dòng residual khi ngữ cảnh đầu vào khớp chính xác với khóa điều kiện ở $W_{\text{gate}}$.
+</Callout>
+
+### Bước 5: Chiếu ngược về chiều mô hình $y = h W_{\text{down}}$
+
+Cuối cùng, nhân $h$ kích thước $(1 \times 3)$ với $W_{\text{down}}$ kích thước $(3 \times 2)$ (giữ độ chính xác trung gian trước khi làm tròn 4 chữ số):
+
+- $y_1 = (1.09659)(1.0) + (0.0)(0.5) + (-0.23841)(-1.0) = 1.09659 + 0 + 0.23841 = 1.3350$
+- $y_2 = (1.09659)(-0.5) + (0.0)(1.0) + (-0.23841)(2.0) = -0.54829 + 0 - 0.47681 = -1.0251$
+
+Đầu ra của khối SwiGLU là:
+
+$$
+y = \text{SwiGLU}(x) \approx \begin{bmatrix} 1.3350 & -1.0251 \end{bmatrix}
+$$
+
+Trong Transformer block hoàn chỉnh (giả sử $x$ ở trên đã là đầu ra sau RMSNorm của trạng thái gốc $x_{\text{raw}}$), vector $y$ này sẽ được cộng trực tiếp vào dòng trạng thái chính $x_{\text{out}} = x_{\text{raw}} + y$ để đi tiếp lên tầng Transformer kế tiếp.
+
+## 4. Kế toán tham số: Vì sao chiều ẩn thu hẹp xuống $\frac{8}{3} d_{\text{model}}$?
+
+Một thắc mắc kinh điển khi đọc file `config.json` của các mô hình mã nguồn mở: tại sao GPT-2/GPT-3 với $d_{\text{model}} = 4096$ sẽ đặt `intermediate_size = 16384` (đúng gấp $4$ lần), nhưng Llama 2 7B cũng có $d_{\text{model}} = 4096$ lại đặt `intermediate_size = 11008`, còn Llama 3 8B lại đặt `14336`? Toàn bộ bí mật nằm ở bài toán cân bằng ngân sách tham số và căn lề phần cứng GPU.
+
+<MathFold title="Chứng minh công thức 8/3 d_model, căn bội số Tensor Core và tái phân bổ GQA" hint="So sánh tổng số phần tử trọng số giữa 2 ma trận của FFN chuẩn và 3 ma trận của SwiGLU">
+
+Đặt $d = d_{\text{model}}$ và bỏ qua tham số bias (vì Llama, Mistral, Qwen2.5 tắt `bias=False` ở các lớp tuyến tính FFN).
+
+**1. Ngân sách tham số và FLOPs của FFN chuẩn (ReLU/GELU):**
+FFN chuẩn dùng chiều ẩn $d_{\text{ff, std}} = 4d$ và gồm 2 ma trận $W_1 \in \mathbb{R}^{d \times 4d}$, $W_2 \in \mathbb{R}^{4d \times d}$. Tổng số tham số là:
+
+$$
+P_{\text{std}} = d \cdot (4d) + (4d) \cdot d = 8d^2
+$$
+
+Với một token trong lượt truyền thẳng, mỗi phần tử trọng số thực hiện 1 phép nhân và 1 phép cộng (2 FLOPs), nên chi phí tính toán là $\text{FLOPs}_{\text{std}} \approx 16d^2$.
+
+**2. Cân bằng tham số cho SwiGLU:**
+SwiGLU có **3 ma trận** cùng kích thước cơ sở: $W_{\text{gate}} \in \mathbb{R}^{d \times d_{\text{ff}}}$, $W_{\text{up}} \in \mathbb{R}^{d \times d_{\text{ff}}}$ và $W_{\text{down}} \in \mathbb{R}^{d_{\text{ff}} \times d}$. Tổng số tham số là:
+
+$$
+P_{\text{SwiGLU}} = 3 \cdot d \cdot d_{\text{ff}}
+$$
+
+Để phép so sánh kiến trúc công bằng — giữ nguyên tổng tham số $P_{\text{SwiGLU}} = P_{\text{std}}$ và giữ nguyên chi phí nhân ma trận ở mức $16d^2$ FLOPs/token — Shazeer (2020) giải phương trình:
+
+$$
+3 \cdot d \cdot d_{\text{ff}} = 8d^2 \implies d_{\text{ff}} = \frac{8}{3} d \approx 2.6667 d
+$$
+
+**3. Quy tắc làm tròn theo bội số phần cứng (`multiple_of`):**
+Với $d = 4096$, công thức lý thuyết cho $\frac{8}{3} \times 4096 = 10922.67$ — không phải số nguyên, và ngay cả phần nguyên $10922$ cũng chỉ chia hết cho $2$. Trên GPU NVIDIA, các nhân Tensor Cores (cuBLAS / Cutlass GEMM cho FP16/BF16/FP8) đạt hiệu suất băng thông và lấp đầy tile tối đa khi kích thước ma trận chia hết cho $128$, $256$ hoặc $1024$.
+
+Code gốc của Meta trong Llama 1 & Llama 2 tính phần nguyên $\lfloor \frac{8}{3} d \rfloor = 10922$, sau đó làm tròn lên bội số gần nhất của $M = 256$:
+
+$$
+d_{\text{ff}} = M \cdot \left\lceil \frac{\lfloor \frac{8}{3} d \rfloor}{M} \right\rceil = 256 \times \left\lceil \frac{10922}{256} \right\rceil = 256 \times 43 = 11008
+$$
+
+**4. Vì sao Llama 3 8B và Qwen2.5 tăng lên cao hơn $\frac{8}{3}d$?**
+Sang thế hệ Llama 3 8B ($d = 4096$), cơ chế Multi-Head Attention (32 KV heads) được thay bằng **Grouped-Query Attention (GQA)** chỉ còn 8 KV heads. Nhờ đó, hai ma trận $W_K, W_V$ giảm $75\%$ kích thước, tiết kiệm khoảng $25.17\text{M}$ tham số mỗi tầng. Thay vì để mô hình nhỏ đi, nhóm tác giả nhân thêm hệ số `ffn_dim_multiplier = 1.3` và căn lề theo `multiple_of = 1024`:
+
+$$
+d_{\text{ff, Llama-3-8B}} = 1024 \times \left\lceil \frac{\lfloor 1.3 \times 10922 \rfloor}{1024} \right\rceil = 1024 \times \left\lceil \frac{14198}{1024} \right\rceil = 1024 \times 14 = 14336 \quad (3.5d)
+$$
+
+Ở cấu hình này, riêng mỗi tầng Transformer của Llama 3 8B có $41.94\text{M}$ tham số ở Attention nhưng tới $3 \times 4096 \times 14336 = 176.16\text{M}$ tham số ở SwiGLU FFN — tức **80.8% tham số của mỗi block** (và hơn **70% tổng tham số toàn mô hình** tính cả bảng embedding) nằm trọn trong các ma trận SwiGLU! Tương tự, Qwen2.5-7B ($d = 3584$) đẩy $d_{\text{ff}} = 18944 = 74 \times 256 \approx 5.29d$ để dồn tối đa dung lượng ghi nhớ tri thức vào FFN.
 
 </MathFold>
 
-## Tự kiểm tra
+## 5. Code PyTorch chuẩn Production và kỹ thuật Fused `gate_up_proj`
 
-Một chiều của nhánh nội dung bằng $0$, còn nhánh cổng cho $1.2$. Chiều đó đóng góp bao nhiêu vào đầu vào của phép chiếu cuối? **Bằng $0$.** Những chiều còn lại vẫn có thể tạo nên đầu ra khác $0$.
+Khi triển khai SwiGLU trong các framework huấn luyện và suy luận tốc độ cao như `vLLM`, `SGLang` hay `Megatron-LM`, có một thủ thuật tối ưu hệ thống cực kỳ quan trọng: **gộp hai ma trận $W_{\text{gate}}$ và $W_{\text{up}}$ thành một ma trận duy nhất** $W_{\text{gate\_up}} \in \mathbb{R}^{d_{\text{model}} \times 2d_{\text{ff}}}$.
 
-Đọc trước hoặc ôn: [Multi-head attention](../multihead-khong-phai-nhieu-phieu-bau/).
+Tại sao cách viết gộp lại nhanh hơn dù tổng số phép nhân cộng số thực (FLOPs) không đổi?
+- **Tiết kiệm băng thông đọc bộ nhớ (HBM Memory Bandwidth):** Ở pha giải mã từng token (autoregressive decoding với batch nhỏ), bài toán bị giới hạn bởi băng thông bộ nhớ (memory-bound). Nếu gọi hai lớp `gate_proj(x)` và `up_proj(x)` rời nhau, GPU phải phát động 2 kernel CUDA riêng biệt và đọc vector đầu vào $x$ hai lần.
+- **Tăng kích thước tile GEMM:** Gộp thành một phép nhân ma trận lớn kích thước $(B \cdot T, d_{\text{model}}) \times (d_{\text{model}}, 2d_{\text{ff}})$ giúp GPU lấp đầy các Streaming Multiprocessors (SM) hiệu quả hơn, đặc biệt trên các GPU nhiều nhân như H100 hay A100.
 
-**Nguồn:** Shazeer, [GLU Variants Improve Transformer](https://arxiv.org/abs/2002.05202) (2020); Vaswani và cộng sự, [Attention Is All You Need](https://arxiv.org/abs/1706.03762) (2017), mục 3.3.
+Dưới đây là đoạn mã PyTorch hoàn chỉnh, tự kiểm chứng lại chính xác kết quả tính tay ở Mục 3, đồng thời cài đặt cả hai phiên bản `SwiGLUFFN` (tách rời giống HuggingFace `Transformers` để dễ đọc checkpoint) và `FusedSwiGLUFFN` (gộp GEMM dùng trong production inference):
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+def compute_swiglu_hidden_dim(
+    d_model: int,
+    multiple_of: int = 256,
+    ffn_dim_multiplier: float | None = None,
+) -> int:
+    """Tính chiều ẩn d_ff chuẩn họ Llama (8/3 d_model + căn bội số Tensor Core)."""
+    hidden_dim = int(2 * (4 * d_model) / 3)
+    if ffn_dim_multiplier is not None:
+        hidden_dim = int(ffn_dim_multiplier * hidden_dim)
+    return multiple_of * ((hidden_dim + multiple_of - 1) // multiple_of)
+
+class SwiGLUFFN(nn.Module):
+    """Cài đặt SwiGLU tách 3 lớp chuẩn HuggingFace (LlamaMLP / Qwen2MLP)."""
+
+    def __init__(self, d_model: int, d_ff: int) -> None:
+        super().__init__()
+        self.gate_proj = nn.Linear(d_model, d_ff, bias=False)
+        self.up_proj = nn.Linear(d_model, d_ff, bias=False)
+        self.down_proj = nn.Linear(d_ff, d_model, bias=False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # F.silu(z) tính chính xác z * torch.sigmoid(z) bằng fused pointwise kernel
+        return self.down_proj(F.silu(self.gate_proj(x)) * self.up_proj(x))
+
+class FusedSwiGLUFFN(nn.Module):
+    """Cài đặt SwiGLU tối ưu GPU: gộp gate_proj và up_proj thành 1 phép GEMM."""
+
+    def __init__(self, d_model: int, d_ff: int) -> None:
+        super().__init__()
+        self.gate_up_proj = nn.Linear(d_model, 2 * d_ff, bias=False)
+        self.down_proj = nn.Linear(d_ff, d_model, bias=False)
+
+    @classmethod
+    def from_unfused(cls, unfused: SwiGLUFFN) -> "FusedSwiGLUFFN":
+        d_ff, d_model = unfused.gate_proj.weight.shape
+        fused = cls(d_model=d_model, d_ff=d_ff).to(
+            device=unfused.gate_proj.weight.device,
+            dtype=unfused.gate_proj.weight.dtype,
+        )
+        with torch.no_grad():
+            # Nối dọc theo chiều out_features: (d_ff, d_model) + (d_ff, d_model) -> (2*d_ff, d_model)
+            fused.gate_up_proj.weight.copy_(
+                torch.cat([unfused.gate_proj.weight, unfused.up_proj.weight], dim=0)
+            )
+            fused.down_proj.weight.copy_(unfused.down_proj.weight)
+        return fused
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        gate, up = self.gate_up_proj(x).chunk(2, dim=-1)
+        return self.down_proj(F.silu(gate) * up)
+
+if __name__ == "__main__":
+    # 1. Kiểm chứng công thức chiều ẩn thực tế của Llama 2 7B và Llama 3 8B
+    print("Llama 2 7B d_ff:", compute_swiglu_hidden_dim(4096, multiple_of=256))  # 11008
+    print(
+        "Llama 3 8B d_ff:",
+        compute_swiglu_hidden_dim(4096, multiple_of=1024, ffn_dim_multiplier=1.3),
+    )  # 14336
+
+    # 2. Kiểm chứng lại ví dụ tính tay ở Mục 3 (chú ý nn.Linear lưu weight ở dạng chuyển vị)
+    hand_ffn = SwiGLUFFN(d_model=2, d_ff=3)
+    with torch.no_grad():
+        hand_ffn.gate_proj.weight.copy_(
+            torch.tensor([[1.0, 0.5, -1.0], [0.0, 1.0, 2.0]]).T
+        )
+        hand_ffn.up_proj.weight.copy_(
+            torch.tensor([[2.0, 1.0, 0.0], [1.0, -2.0, -2.0]]).T
+        )
+        hand_ffn.down_proj.weight.copy_(
+            torch.tensor([[1.0, -0.5], [0.5, 1.0], [-1.0, 2.0]]).T
+        )
+
+    x_sample = torch.tensor([[1.0, -0.5]])
+    y_sample = hand_ffn(x_sample)
+    print("Kết quả ví dụ tính tay:", y_sample.tolist())  # [[1.3350, -1.0251]]
+
+    # 3. Kiểm chứng độ tương đương số học giữa Unfused và Fused GEMM ở BF16/FP32
+    torch.manual_seed(42)
+    ref_ffn = SwiGLUFFN(d_model=256, d_ff=688)
+    fast_ffn = FusedSwiGLUFFN.from_unfused(ref_ffn)
+
+    batch_tokens = torch.randn(4, 32, 256)
+    max_diff = (ref_ffn(batch_tokens) - fast_ffn(batch_tokens)).abs().max().item()
+    print(f"Sai số cực đại giữa Unfused và Fused: {max_diff:.2e}")
+```
+
+<Callout type="note" title="Cạm bẫy bộ nhớ kích hoạt (Activation VRAM) khi huấn luyện SwiGLU">
+Mặc dù SwiGLU giữ nguyên số lượng tham số nhờ giảm $d_{\text{ff}}$ về $\frac{8}{3}d_{\text{model}}$, nhưng trong quá trình **huấn luyện (training)**, PyTorch Autograd phải lưu cả 3 tensor trung gian kích thước $(B, T, d_{\text{ff}})$ — gồm $g = x W_{\text{gate}}$, $u = x W_{\text{up}}$ và kết quả sau cổng $h$ — để tính đạo hàm ngược. Với chuỗi ngữ cảnh dài ($T = 32768$ hoặc $131072$), bộ nhớ kích hoạt của FFN phình rất lớn. Vì thế, các thư viện như `Liger-Kernel` hay `TransformerEngine` luôn viết một **Triton kernel `SwiGLU` tùy chỉnh**: trong lượt forward chỉ lưu lại $g$ và $u$, còn ở lượt backward sẽ tính lại $\text{SiLU}(g) \odot u$ trực tiếp trên SRAM (on-chip recomputation), giúp cắt giảm hàng chục GB VRAM trên mỗi card GPU mà hầu như không tốn thêm thời gian thực thi.
+</Callout>
+
+## 6. Tri thức sự kiện nằm ở đâu và bước tiến lên Mixture-of-Experts
+
+Hiểu rõ bản chất của SwiGLU FFN không chỉ giúp bạn đọc thông thạo kiến trúc mô hình, mà còn mở khóa hai hướng nghiên cứu lớn nhất của hệ thống LLM hiện nay: **định vị/chỉnh sửa tri thức (Model Editing)** và **mở rộng quy mô thưa (Sparse Mixture-of-Experts — MoE)**.
+
+<Callout type="warstory" title="Từ câu hỏi 'Thủ đô Pháp là Paris' đến kiến trúc Mixture-of-Experts">
+Khi nhóm của Kevin Meng và David Bau (2022) phát triển thuật toán **ROME** (*Rank-One Model Editing*) dùng can thiệp nhân quả (causal tracing) để dò xem GPT lưu sự kiện `"Tháp Eiffel nằm ở thành phố Paris"` tại đâu, họ phát hiện một quy luật rõ ràng: các đầu Attention ở tầng cuối chịu trách nhiệm copy chủ thể `"Tháp Eiffel"` về vị trí dự đoán cuối câu, nhưng **chính các ma trận $W_{\text{down}}$ của khối FFN ở các tầng giữa** mới là nơi quyết định phát ra đặc trưng `"Paris"`. Chỉ cần cập nhật hạng một (rank-1 update) lên đúng ma trận $W_{\text{down}}$ tại một tầng FFN giữa, họ có thể sửa tri thức của mô hình thành `"Tháp Eiffel nằm ở Rome"` mà không làm hỏng khả năng ngôn ngữ khác!
+
+Phát hiện này giải thích trực tiếp triết lý của kiến trúc **Mixture-of-Experts (MoE)** trên Mixtral 8x7B, Qwen2.5-MoE hay DeepSeek-V3: nếu FFN chính là "tủ hồ sơ chứa tri thức chuyên môn", ta không cần buộc mọi token đi qua cùng một tủ hồ sơ khổng lồ duy nhất. Các mô hình MoE giữ nguyên phòng họp Attention dùng chung, nhưng **nhân bản khối SwiGLU FFN thành $N$ chuyên gia độc lập** (ví dụ 8 hoặc 256 khối `SwiGLUFFN` nhỏ hơn) đặt sau một bộ định tuyến tuyến tính $G(x)$:
+
+$$\text{MoE}(x) = \sum_{e \in \text{TopK}(G(x))} G(x)_e \cdot \text{SwiGLU}_e(x)$$
+
+Khi gặp token code Python, router bật 2–8 chuyên gia SwiGLU chuyên về lập trình; khi gặp thuật ngữ y sinh, router bật nhóm chuyên gia SwiGLU chứa tri thức y khoa. Nhờ vậy, DeepSeek-V3 có thể tích lũy kho tri thức của **671 tỷ tham số**, nhưng ở mỗi token chỉ kích hoạt thực sự các khối SwiGLU tương đương **37 tỷ tham số**, giữ chi phí suy luận nhanh như một mô hình cỡ trung!
+</Callout>
+
+Tóm lại, nếu Self-Attention giúp Transformer đọc hiểu mối quan hệ giữa các từ trong ngữ cảnh hiện tại, thì SwiGLU FFN chính là nơi tích lũy phần lớn tri thức dài hạn đã chắt lọc từ hàng chục nghìn tỷ token huấn luyện. Nắm vững phép nhân cổng $\text{SiLU}(x W_{\text{gate}}) \odot (x W_{\text{up}})$, quy tắc ngân sách $\frac{8}{3} d_{\text{model}}$ và kỹ thuật gộp GEMM nghĩa là bạn đã nắm trọn phần lõi nặng ký nhất của mọi kiến trúc LLM đương đại.
+
+<QuizCheck
+  question="Giả sử bạn thiết kế một Transformer dùng SwiGLU (không dùng bias, dùng Multi-Head Attention chuẩn) với d_model = 3072. Để giữ tổng số tham số của khối FFN tương đương với FFN truyền thống (dùng 2 ma trận với d_ff = 4 * d_model) đồng thời chia hết cho bội số phần cứng multiple_of = 256, giá trị d_ff chuẩn cần chọn là bao nhiêu?"
+  options={[
+    {
+      label: "d_ff = 12288 (giữ nguyên hệ số mở rộng 4 * d_model như Transformer gốc)",
+      correct: false,
+      feedback: "Chưa chính xác. Vì SwiGLU có tới 3 ma trận trọng số (W_gate, W_up, W_down), nếu giữ d_ff = 4 * d_model = 12288 thì số tham số của FFN sẽ tăng vọt từ 8d² lên 12d² (tăng thêm 50% tham số và FLOPs)."
+    },
+    {
+      label: "d_ff = 8192 (áp dụng đúng tỉ lệ 8/3 * d_model và kiểm tra chia hết cho 256)",
+      correct: true,
+      feedback: "Chính xác! Ta có (8 / 3) * 3072 = 8192. Đặc biệt, 8192 = 32 * 256 vốn đã chia hết hoàn toàn cho 256 nên không bị dư phần lẻ, giúp tổng số tham số 3 * 3072 * 8192 = 75,497,472 khớp tuyệt đối với 2 * 3072 * 12288 của FFN truyền thống."
+    },
+    {
+      label: "d_ff = 6144 (chia đôi từ 4 * d_model xuống 2 * d_model vì nhánh cổng tách làm hai)",
+      correct: false,
+      feedback: "Chưa chính xác. Nếu chọn d_ff = 2 * d_model = 6144, tổng tham số của 3 ma trận SwiGLU chỉ còn 3 * d * (2d) = 6d², làm hụt mất 25% dung lượng biểu diễn so với ngân sách 8d² của FFN chuẩn."
+    },
+    {
+      label: "d_ff = 9216 (chọn 3 * d_model vì SwiGLU có 3 ma trận chiếu tuyến tính)",
+      correct: false,
+      feedback: "Chưa chính xác. Nếu đặt d_ff = 3 * d_model = 9216, tổng số tham số sẽ là 3 * d * (3d) = 9d², vượt quá 12.5% so với ngân sách cân bằng 8d²."
+    }
+  ]}
+/>

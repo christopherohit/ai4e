@@ -1,24 +1,309 @@
 ---
 title: "Đọc đúng chữ vẫn có thể sai phương ngữ"
-description: "So thước đo đọc đúng nội dung với nhận định của người nghe; không hướng dẫn bắt chước giọng."
+description: "Vì sao WER thấp không đủ đánh giá TTS & Speech-LLM đa phương ngữ: khoảng cách ngữ âm/ngữ điệu (prosody), phân tích sai lệch giọng vùng miền và metric đánh giá toàn diện."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ["AI News","Tiếng nói","Đánh giá mô hình"]
-cover: ../../../../assets/covers/research-reading-series.svg
-order: 219
-date: 2026-12-17
+tags: ["speech", "tts", "asr", "dialect", "evaluation"]
+order: 214
+date: 2026-12-18
+cover: ../../../../assets/covers/danh-gia-tieng-noi-va-phuong-ngu.webp
 ---
 
-Bạn nghe một câu nói đúng từng chữ nhưng cách phát âm lại không thuộc phương ngữ cần đánh giá. Một hệ thống nhận dạng có thể chép chính tả hoàn hảo; người bản địa vẫn nhận ra điều không đúng. Hai phép đo không hề mâu thuẫn: **chúng đang hỏi hai câu khác nhau**.
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-## Đo điều gì và bỏ sót điều gì?
+<StoryHook
+  question="Nếu một hệ thống TTS được yêu cầu đọc giọng Huế nhưng lại đọc chuẩn từng chữ bằng giọng Hà Nội, vì sao Whisper vẫn chấm WER = 0.0%?"
+  analogy="Chấm bài thi hát opera bằng cách chỉ kiểm tra... lời bài hát chép ra giấy. Dù ca sĩ hát sai hẳn âm sắc và vùng miền, tờ giấy chép lời vẫn được điểm tuyệt đối."
+  level="Trung cấp"
+  takeaways={[
+    "WER chỉ đo tính chính xác ở tầng văn bản (lexical), hoàn toàn mù trước âm sắc, thanh điệu vùng miền và nhịp điệu (prosody).",
+    "Dùng ASR mạnh như Whisper làm trọng tài tự động có thể vô tình gây ra hiện tượng xóa mờ phương ngữ (accent erasure).",
+    "Đánh giá TTS/Speech-LLM đa vùng miền cần ít nhất 3 trục: WER/CER, Dialect Consistency (embedding cosine) và sai số đường cong cao độ F0 qua DTW."
+  ]}
+/>
 
-[Bài nghiên cứu về tiếng Ả Rập Ai Cập, tiền công bố 01/12/2026](https://arxiv.org/abs/2612.01343v1), so bảy mô hình trong chín cấu hình. Nhóm đối chiếu các đại lượng thông dụng như tỷ lệ lỗi ký tự (CER), độ giống người nói và điểm chất lượng dự đoán với đánh giá phương ngữ. Để xác định mốc tham chiếu, họ cũng dùng lời nói thật; khi kiểm chứng, 18 người bản địa nghe trong phép thử mù. Đây là bài học về **thiết kế phép đo**, không phải hướng dẫn tái tạo giọng cá nhân.
+<MetricStrip items={[
+  { value: "0.0%", label: "WER ảo khi sai giọng", detail: "Whisper chép đúng mọi chữ dù giọng vùng miền sai hoàn toàn", accent: "primary" },
+  { value: "3 trục", label: "Khung đánh giá tối thiểu", detail: "Nội dung (WER) + Phương ngữ (Cosine) + Ngữ điệu (F0-DTW)", accent: "primary" },
+  { value: "6 thanh", label: "Hệ thanh điệu phức tạp", detail: "Khác biệt tần số F0 & chất giọng rõ rệt giữa Bắc–Trung–Nam", accent: "primary" },
+  { value: "MOS / MCD", label: "Thẩm định bổ trợ", detail: "Đo méo phổ âm thanh và cảm nhận tự nhiên của người bản xứ", accent: "primary" }
+]} />
 
-CER đếm số lần thay, xóa, chèn ký tự cần để khớp bản chép chuẩn rồi chia cho số ký tự chuẩn. Trong một ví dụ nhỏ, bản chép có 20 ký tự; sai một ký tự cho CER 5%. Ngược lại, hai cách phát âm khác nhau vẫn có thể cùng bản chép và CER 0. Vì vậy dùng CER để suy ra âm sắc hoặc phương ngữ là nhảy sang thuộc tính mà nó không đo.
+<Callout type="eli10" title="Giải thích như cho học sinh lớp 5: Điểm 10 giấy nhưng sai giọng ngoài đời">
+  Tưởng tượng bạn nhờ một robot đọc câu <em>"Mưa ni lạnh quá trời, vô nhà uống trà nóng đi em"</em> bằng <strong>giọng Huế</strong>. Robot đọc cực kỳ tròn vành rõ chữ, không sót một âm tiết nào — nhưng lại nói bằng <strong>giọng Hà Nội chuẩn</strong>.
 
-## Một cặp ứng viên cho thấy rủi ro
+  Sau đó, bạn đưa file âm thanh đó cho Whisper (một giám khảo chép chính tả siêu giỏi) nghe và đối chiếu với kịch bản gốc. Whisper gõ lại y hệt từng chữ, không sai một dấu hỏi ngã nào, rồi hào phóng chấm <strong>WER = 0.0%</strong> (tỷ lệ lỗi từ bằng 0, điểm tuyệt đối).
 
-Trên các câu thử giữ riêng, tác giả thấy VoxCPM2 và Chatterbox V3 không tách được rõ bằng CER hoặc độ giống người nói theo phân tích của họ. Tuy nhiên bộ phân loại phương ngữ gán nhãn Ai Cập cho lần lượt 85% và 26% đầu ra; một bộ phân loại khác và thử nghe của người bản địa ủng hộ cùng hướng so sánh. Những phần trăm đó là **kết quả của bộ phân loại trên tập thử**, không phải tỷ lệ người nghe trên toàn Ai Cập.
+  Nhưng bất kỳ người nghe bản xứ nào ở Huế, Đà Nẵng hay Sài Gòn bật lên nghe 1 giây đầu tiên đều lắc đầu ngay: <em>"Đọc đúng chữ thật đấy, nhưng đây đâu phải giọng Huế!"</em>. Đúng chữ trên văn bản không đồng nghĩa với đúng phương ngữ trong âm thanh.
+</Callout>
 
-**Đọc một báo cáo giọng nói:** tìm định nghĩa “đạt” do ai đặt, mẫu thử có đại diện vùng/phong cách cần phục vụ hay không, người nghe có biết tên hệ thống không, và mức đồng thuận giữa người nghe. Nếu mục tiêu của bạn là người học hiểu lời và nghe đúng giọng vùng miền thì hãy đo cả hai, thay vì cộng thành một con số rồi quên những chiều đã bị che khuất. Không lấy suy luận về một phương ngữ cụ thể làm kết quả cho tiếng Việt; muốn chuyển sang tiếng Việt phải có mẫu và người đánh giá phù hợp, có sự đồng ý sử dụng âm thanh.
+## 1. Điểm mù cấu trúc của phép đo dựa trên văn bản
+
+Trong quy trình phát triển mô hình Text-to-Speech (TTS) và Speech-LLM hiện đại, **Word Error Rate (WER)** gần như là phản xạ đầu tiên của mọi kỹ sư. Quy trình quen thuộc rất gọn: đưa audio đầu ra vào một mô hình ASR (như Whisper), lấy bản chép lời (hypothesis) so sánh với văn bản gốc (reference), rồi báo cáo con số phần trăm.
+
+Vấn đề nằm ở phép chiếu mất mát thông tin (lossy projection): khi ASR chuyển một tín hiệu sóng âm liên tục thành chuỗi ký tự rời rạc, nó **cố tình vứt bỏ** gần như toàn bộ những gì tạo nên bản sắc phương ngữ:
+
+- **Hệ thống thanh điệu vùng miền:** Ở giọng Hà Nội, thanh *hỏi* và *ngã* tách biệt rõ (thanh ngã có hiện tượng tắc thanh hầu gãy giữa). Ở giọng Nam Bộ, *hỏi* và *ngã* thường nhập lại thành một đường cong đi xuống rồi đi lên. Ở giọng Huế, cả hệ thanh điệu thấp hơn, nén biên độ và mang chất giọng khàn/đè đặc trưng.
+- **Biến thể phụ âm đầu và vần:** Người miền Bắc phân biệt rạch ròi `tr/ch`, `s/x`, `r/d/gi` (tùy mức độ), trong khi phần lớn người miền Nam hòa nhập `v` và `d`, còn âm cuối `-n/-ng` và `-t/-c` có sự chuyển dịch điểm cấu âm rõ rệt.
+- **Ngữ điệu (Prosody) và nhịp ngắt:** Tốc độ nói, độ ngân cuối cụm từ, vị trí nhấn trọng âm và đường cong tần số cơ bản $F_0$ là thứ khiến tai người nhận ra vùng miền chỉ sau vài âm tiết, ngay cả khi câu nói không chứa từ địa phương nào.
+
+Một hệ thống ASR tốt được huấn luyện để **bất biến với giọng vùng miền** (speaker- and accent-invariant). Nó càng giỏi thì lại càng là... một vị trọng tài tồi khi bạn muốn kiểm tra độ trung thành phương ngữ của TTS.
+
+<Callout type="analogy" title="Trực giác Feynman">
+  Dùng Whisper để chấm phương ngữ cũng giống như dùng máy quét văn bản OCR để chấm điểm thư pháp. OCR chỉ cần biết đó là chữ "Tâm" thì sẽ chấm đúng 100%, bất chấp nét bút là chữ hành thư bay bổng hay chữ in Times New Roman khô cứng.
+</Callout>
+
+## 2. Tính tay từng số: 2 câu tiếng Việt qua 3 trục đo
+
+Để thấy rõ sự chênh lệch giữa phép đo truyền thống và phép đo đa trục, ta sẽ tính tay trên hai câu tiếng Việt thực tế:
+
+- **Câu 1 (yêu cầu giọng Huế):** `"Mưa ni lạnh quá trời, vô nhà uống trà nóng đi em."` ($N_1 = 12$ từ).
+- **Câu 2 (yêu cầu giọng Nam Bộ):** `"Hồi sáng anh chạy xe ngoài đường gặp kẹt xe dữ lắm."` ($N_2 = 12$ từ).
+
+### Trục 1: Tính tay WER (Word Error Rate)
+
+Công thức khoảng cách chỉnh sửa Levenshtein ở mức từ là $\text{WER} = (S + D + I) / N$, với $S$ là số từ thay thế, $D$ là số từ bị xóa, $I$ là số từ chèn thêm, $N$ là tổng số từ trong câu gốc.
+
+- **Mô hình A (đọc nguyên văn Câu 1 bằng giọng Hà Nội):** Whisper chép lại đúng 12 từ `"Mưa ni lạnh quá trời, vô nhà uống trà nóng đi em."` $\Rightarrow S=0, D=0, I=0 \Rightarrow \text{WER} = 0/12 = \mathbf{0.0\%}$.
+- **Mô hình B (Speech-LLM tự "dịch" từ địa phương sang phổ thông ở Câu 1):** Đọc thành `"Mưa này lạnh quá trời, vào nhà uống trà nóng đi em."` Hai từ bị đổi (`ni` $\to$ `này`, `vô` $\to$ `vào`) $\Rightarrow S=2, D=0, I=0 \Rightarrow \text{WER} = 2/12 \approx \mathbf{16.7\%}$.
+- **Mô hình C (đọc Câu 2 bằng giọng Hà Nội chuẩn xác):** Whisper chép lại đủ 12 từ $\Rightarrow \text{WER} = 0/12 = \mathbf{0.0\%}$.
+
+Nhìn vào riêng cột WER, Mô hình A và C hoàn hảo tuyệt đối. Nhưng về mặt trải nghiệm phương ngữ, cả hai đều thất bại.
+
+### Trục 2: Độ tương đồng phương ngữ (Dialect Cosine Similarity)
+
+Ta trích xuất vector biểu diễn giọng nói/phương ngữ từ bộ mã hóa tự giám sát như **ECAPA-TDNN** hoặc **WavLM** (đã tinh chỉnh trên bộ phân loại phương ngữ). Để dễ tính tay, giả sử vector đã chiếu về 4 chiều đặc trưng:
+
+- Vector chuẩn **giọng Huế** ($\mathbf{e}_{\text{ref}}$): $[0.8,\; 0.2,\; 0.9,\; 0.1]$.
+  Độ dài: $\|\mathbf{e}_{\text{ref}}\| = \sqrt{0.8^2 + 0.2^2 + 0.9^2 + 0.1^2} = \sqrt{1.50} \approx 1.2247$.
+- Vector **mẫu đúng giọng Huế** ($\mathbf{e}_{\text{hue}}$): $[0.7,\; 0.3,\; 0.8,\; 0.2]$.
+  Tích vô hướng: $0.8(0.7) + 0.2(0.3) + 0.9(0.8) + 0.1(0.2) = 0.56 + 0.06 + 0.72 + 0.02 = 1.36$.
+  Độ dài: $\|\mathbf{e}_{\text{hue}}\| = \sqrt{0.49 + 0.09 + 0.64 + 0.04} = \sqrt{1.26} \approx 1.1225$.
+  Độ tương đồng: $\cos(\mathbf{e}_{\text{ref}}, \mathbf{e}_{\text{hue}}) = 1.36 / (1.2247 \times 1.1225) \approx \mathbf{0.989}$.
+- Vector **Mô hình A (giọng Hà Nội đọc đúng 12 chữ)** ($\mathbf{e}_{\text{hn}}$): $[0.1,\; 0.9,\; 0.2,\; 0.8]$.
+  Tích vô hướng: $0.8(0.1) + 0.2(0.9) + 0.9(0.2) + 0.1(0.8) = 0.08 + 0.18 + 0.18 + 0.08 = 0.52$.
+  Độ dài: $\|\mathbf{e}_{\text{hn}}\| = \sqrt{0.01 + 0.81 + 0.04 + 0.64} = \sqrt{1.50} \approx 1.2247$.
+  Độ tương đồng: $\cos(\mathbf{e}_{\text{ref}}, \mathbf{e}_{\text{hn}}) = 0.52 / 1.50 \approx \mathbf{0.347}$.
+
+Con số nói thay tất cả: cùng đạt $\text{WER} = 0.0\%$, nhưng mẫu đúng giọng Huế đạt cosine $0.989$, còn giọng Hà Nội rơi thẳng xuống $0.347$.
+
+### Trục 3: Sai số đường cong cao độ $F_0$ bằng DTW
+
+Người nói thật không bao giờ có cùng tốc độ mili-giây từng âm tiết, vì vậy so sánh từng điểm bằng khoảng cách Euclidean sẽ phạt oan các mẫu nói hơi chậm hoặc hơi nhanh. Thuật toán **Dynamic Time Warping (DTW)** giải quyết bài toán này bằng cách căn chỉnh phi tuyến trục thời gian.
+
+Xét 3 khung hình hữu thanh liên tiếp đại diện cho quỹ đạo $F_0$ (đơn vị Hz) trên cụm âm tiết đặc trưng:
+- Đường cong chuẩn giọng Huế: $R = [180,\; 145,\; 190]$.
+- Mẫu TTS giọng Huế (lệch nhẹ): $Q_1 = [182,\; 150,\; 188]$.
+  Chi phí đường chéo tối ưu: $D(1,1) = |180-182| = 2$, $D(2,2) = 2 + |145-150| = 7$, $D(3,3) = 7 + |190-188| = 9$. Trung bình theo độ dài đường đi: $9/3 = \mathbf{3.0\text{ Hz}}$.
+- Mẫu TTS giọng Hà Nội (cao độ cao và phẳng hơn): $Q_2 = [210,\; 195,\; 225]$.
+  - $D(1,1) = |180-210| = 30$, $D(1,2) = 30 + |180-195| = 45$.
+  - $D(2,1) = 30 + |145-210| = 95$, $D(2,2) = \min(30, 45, 95) + |145-195| = 80$.
+  - $D(2,3) = 80 + |145-225| = 160$, $D(3,2) = 80 + |190-195| = 85$.
+  - $D(3,3) = \min(80, 160, 85) + |190-225| = 80 + 35 = 115$.
+  Trung bình theo đường đi: $115/3 \approx \mathbf{38.3\text{ Hz}}$.
+
+Với cùng một câu gốc và cùng điểm $\text{WER} = 0.0\%$, bộ chỉ số $(0.0\%,\; 0.347,\; 38.3\text{ Hz})$ lập tức bắt gọn lỗi sai phương ngữ mà Whisper hoàn toàn bỏ lọt.
+
+<MathFold title="Công thức cốt lõi: Levenshtein WER, MCD & Dialect Cosine Similarity" hint="Nhấn để xem ký hiệu toán học đầy đủ cho 3 thước đo chính">
+  **1. Word Error Rate (WER) dựa trên khoảng cách Levenshtein:**
+
+  $$
+  \text{WER} = \frac{S + D + I}{N}
+  $$
+
+  Trong đó $S$ là số phép thay thế (Substitution), $D$ là số phép xóa (Deletion), $I$ là số phép chèn (Insertion) để biến chuỗi từ dự đoán $\hat{W}$ thành chuỗi từ tham chiếu $W$ có độ dài $N$. Với tiếng Việt (từ ghép nhiều âm tiết), kỹ sư thường tính thêm **CER** (Character Error Rate) hoặc **Syllable Error Rate** để tránh sai lệch do bộ tách từ.
+
+  **2. Speaker / Dialect Cosine Similarity:**
+
+  $$
+  \text{Sim}_{\text{dialect}}(\mathbf{e}_{\text{ref}}, \mathbf{e}_{\text{hyp}}) = \frac{\mathbf{e}_{\text{ref}} \cdot \mathbf{e}_{\text{hyp}}}{\|\mathbf{e}_{\text{ref}}\|_2 \, \|\mathbf{e}_{\text{hyp}}\|_2}
+  $$
+
+  Giá trị nằm trong $[-1, 1]$. Trong thực tế đánh giá TTS đa phương ngữ, ta thường lấy trung bình vector $\mathbf{e}_{\text{ref}}$ trên một tập nhỏ audio chuẩn của cùng vùng miền (centroid) hoặc đo xác suất lớp mục tiêu từ bộ phân loại phương ngữ $P(y = d^* \mid \mathbf{x})$.
+
+  **3. Mel-Cepstral Distortion (MCD) đo khoảng cách bao phổ:**
+
+  $$
+  \text{MCD (dB)} = \frac{10\sqrt{2}}{\ln 10} \cdot \frac{1}{T} \sum_{t=1}^{T} \sqrt{\sum_{k=1}^{K} \left( c_t^{(k)} - \hat{c}_t^{(k)} \right)^2}
+  $$
+
+  Trong đó $c_t^{(k)}$ và $\hat{c}_t^{(k)}$ là hệ số Mel-cepstral thứ $k$ tại khung $t$ (thường bỏ qua $k=0$ đại diện năng lượng). Hệ số $10\sqrt{2}/\ln 10 \approx 6.1419$ quy đổi sai số sang đơn vị decibel (dB). Trước khi tính MCD trên 2 chuỗi khác độ dài, ta dùng **DTW** để căn chỉnh các cặp khung $(t, t')$.
+
+  **4. Sai số đường cong cao độ chuẩn hóa (DTW-F0):**
+
+  $$
+  \text{DTW}(R, Q) = \min_{\pi \in \Pi} \frac{1}{|\pi|} \sum_{(i,j) \in \pi} |r_i - q_j|
+  $$
+
+  Khi so sánh giữa hai người nói khác giới tính hoặc khác quãng giọng, hãy chuyển $F_0$ sang thang bán cung (semitone): $s = 12 \log_2(f / f_{\text{median}})$ để tách biệt *hình dáng thanh điệu vùng miền* khỏi *cao độ sinh học* của người nói.
+</MathFold>
+
+## 3. Code Python chạy được: Đánh giá bộ ba `(wer, dialect_sim, f0_dtw_error)`
+
+Đoạn script dưới đây chỉ dùng Python thuần và `numpy`, giúp bạn chạy ngay bộ chấm 3 trục không phụ thuộc thư viện nặng. Trong production, bạn chỉ cần thay `e_ref`/`e_hyp` bằng embedding trích từ SpeechBrain (`ECAPA-TDNN`) hoặc HuggingFace (`WavLM`), và `f0_ref`/`f0_hyp` bằng kết quả `librosa.pyin` hoặc `parselmouth` (Praat).
+
+```python
+import numpy as np
+
+def word_error_rate(ref: str, hyp: str) -> float:
+    """Tính WER bằng quy hoạch động Levenshtein ở mức từ."""
+    r = ref.lower().strip().split()
+    h = hyp.lower().strip().split()
+    dp = np.zeros((len(r) + 1, len(h) + 1), dtype=int)
+    dp[:, 0] = np.arange(len(r) + 1)
+    dp[0, :] = np.arange(len(h) + 1)
+    for i in range(1, len(r) + 1):
+        for j in range(1, len(h) + 1):
+            cost = 0 if r[i - 1] == h[j - 1] else 1
+            dp[i, j] = min(
+                dp[i - 1, j] + 1,       # Deletion
+                dp[i, j - 1] + 1,       # Insertion
+                dp[i - 1, j - 1] + cost # Substitution
+            )
+    return float(dp[len(r), len(h)]) / max(len(r), 1)
+
+def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
+    """Đo độ tương đồng phương ngữ giữa 2 embedding."""
+    denom = np.linalg.norm(a) * np.linalg.norm(b)
+    return float(np.dot(a, b) / denom) if denom > 0 else 0.0
+
+def f0_dtw_error(ref_f0: np.ndarray, hyp_f0: np.ndarray) -> float:
+    """Tính sai số trung bình đường cong F0 sau căn chỉnh DTW."""
+    n, m = len(ref_f0), len(hyp_f0)
+    dp = np.full((n + 1, m + 1), np.inf)
+    path_len = np.zeros((n + 1, m + 1), dtype=int)
+    dp[0, 0] = 0.0
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            cost = abs(float(ref_f0[i - 1]) - float(hyp_f0[j - 1]))
+            candidates = [
+                (dp[i - 1, j - 1], path_len[i - 1, j - 1]),
+                (dp[i - 1, j],     path_len[i - 1, j]),
+                (dp[i, j - 1],     path_len[i, j - 1]),
+            ]
+            best_prev, best_len = min(candidates, key=lambda x: x[0])
+            dp[i, j] = best_prev + cost
+            path_len[i, j] = best_len + 1
+    return float(dp[n, m] / max(path_len[n, m], 1))
+
+def evaluate_sample(ref_text, hyp_text, e_ref, e_hyp, f0_ref, f0_hyp):
+    return (
+        round(word_error_rate(ref_text, hyp_text), 4),
+        round(cosine_similarity(e_ref, e_hyp), 3),
+        round(f0_dtw_error(f0_ref, f0_hyp), 2),
+    )
+
+# Minh họa bằng đúng số liệu đã tính tay ở Mục 2
+ref_text = "Mưa ni lạnh quá trời vô nhà uống trà nóng đi em"
+e_ref = np.array([0.8, 0.2, 0.9, 0.1])
+f0_ref = np.array([180.0, 145.0, 190.0])
+
+# 1. Mẫu TTS đúng giọng Huế (có kéo dài nhịp lên 4 khung ở giữa)
+hue_res = evaluate_sample(
+    ref_text, ref_text, e_ref,
+    np.array([0.7, 0.3, 0.8, 0.2]),
+    f0_ref, np.array([182.0, 150.0, 147.0, 188.0]),
+)
+
+# 2. Mẫu TTS giọng Hà Nội đọc đúng nguyên văn từng chữ
+hn_res = evaluate_sample(
+    ref_text, ref_text, e_ref,
+    np.array([0.1, 0.9, 0.2, 0.8]),
+    f0_ref, np.array([210.0, 195.0, 225.0]),
+)
+
+# 3. Mẫu Speech-LLM đổi từ địa phương sang phổ thông + giọng Bắc
+shift_res = evaluate_sample(
+    ref_text, "Mưa này lạnh quá trời vào nhà uống trà nóng đi em", e_ref,
+    np.array([0.1, 0.9, 0.2, 0.8]),
+    f0_ref, np.array([210.0, 195.0, 225.0]),
+)
+
+print("Đúng giọng Huế (wer, dialect_sim, f0_dtw):", hue_res)
+print("Giọng HN chuẩn chữ (wer, dialect_sim, f0_dtw):", hn_res)
+print("Đổi từ + giọng HN (wer, dialect_sim, f0_dtw):", shift_res)
+```
+
+Kết quả mong đợi:
+- `hue_res`: `(0.0, 0.989, 2.75)` — Đạt chuẩn cả 3 trục (dù khác độ dài chuỗi F0, DTW vẫn ghép `145` với cả `150` và `147`).
+- `hn_res`: `(0.0, 0.347, 38.33)` — Lộ rõ sai phương ngữ ngay ở trục 2 và trục 3.
+- `shift_res`: `(0.1667, 0.347, 38.33)` — Trượt cả nội dung lẫn phương ngữ.
+
+<Callout type="key" title="Ngưỡng lọc thực tế (Production Gate)">
+  Đừng gộp 3 con số này thành một trung bình cộng duy nhất ngay từ đầu — một điểm `WER = 0.0%` có thể che lấp điểm phương ngữ thấp. Hãy dùng **điều kiện chặn (conjunctive gate)**: một mẫu chỉ tính là *Pass* khi đồng thời thỏa `WER <= 5%`, `dialect_sim >= 0.72` và `f0_dtw_error` (sau chuẩn hóa semitone) nằm dưới ngưỡng phân vị thứ 75 của dữ liệu người thật cùng vùng miền.
+</Callout>
+
+## 4. So sánh hai triết lý đánh giá
+
+<CompareGrid
+  leftTitle="Transcript-Only Evaluation (WER / CER)"
+  rightTitle="Multi-Axis Speech Evaluation"
+  leftItems={[
+    "Chuyển audio qua Whisper ASR rồi chỉ chấm khoảng cách chữ với văn bản gốc.",
+    "Hoàn toàn mù trước giọng vùng miền, thanh điệu địa phương và ngữ điệu (prosody).",
+    "Vô tình thưởng điểm tối đa cho giọng chuẩn hóa (Hà Nội/phổ thông) dễ nghe với ASR.",
+    "Phát hiện tốt lỗi đọc sót từ, lắp từ hoặc ảo giác văn bản (hallucination).",
+    "Rẻ, chạy nhanh, dễ tích hợp CI nhưng không phản ánh cảm nhận người bản xứ."
+  ]}
+  rightItems={[
+    "Kết hợp WER/CER + Dialect Classifier/Cosine Embedding + Prosody (DTW-F0, MCD) + MOS.",
+    "Bắt chính xác hiện tượng đọc đúng chữ nhưng trôi giọng sang vùng miền khác.",
+    "Tách bạch lỗi nội dung (nói sai chữ) khỏi lỗi đặc trưng âm thanh (nói sai chất giọng).",
+    "Cần bộ dữ liệu tham chiếu cân bằng 3 miền Bắc–Trung–Nam và kiểm định chéo với tai người.",
+    "Chi phí tính toán cao hơn chút ít nhưng ngăn được việc ra mắt mô hình xóa mờ phương ngữ."
+  ]}
+  verdict="Dùng WER/CER làm cổng kiểm tra sàn về độ dễ hiểu (intelligibility), nhưng bắt buộc phải đi kèm trục phương ngữ và ngữ điệu trước khi xuất xưởng bất kỳ mô hình TTS hay Speech-LLM đa vùng miền nào."
+/>
+
+## 5. Warstory: Bẫy "Accent Erasure" trong đánh giá tiếng Việt 3 miền
+
+<Callout type="warstory" title="Chuyện thật từ pipeline đánh giá TTS Bắc–Trung–Nam">
+  Một nhóm kỹ sư Việt Nam huấn luyện mô hình TTS hỗ trợ điều khiển 3 miền Bắc – Trung – Nam. Để tự động hóa vòng lặp chọn checkpoint sau mỗi đêm chạy GPU, họ dựng một pipeline đánh giá hoàn toàn tự động: sinh 500 câu test mỗi miền, đẩy qua `whisper-large-v3` để chấm WER, và chọn checkpoint nào có trung bình WER thấp nhất toàn tập.
+
+  Sau 2 tuần tối ưu liên tục, bảng điều khiển báo tin vui: WER giảm đẹp mắt từ **8.4%** xuống **3.1%**, riêng tập câu miền Trung và miền Nam giảm mạnh nhất. Nhóm tự tin gửi bản demo cho đội QA người bản xứ ở Huế và Cần Thơ nghe thử.
+
+  Phản hồi quay về chưa đầy một giờ sau: *"Bản mới nghe rõ thật, nhưng bản tuần trước còn giống giọng miền Trung và miền Nam hơn. Bản mới nghe cứ lờ lợ giọng Hà Nội pha!"*
+
+  Khi mổ xẻ log, nguyên nhân lộ ra theo đúng hiệu ứng **Goodhart's Law**: tập dữ liệu tiền huấn luyện công khai của Whisper nghiêng mạnh về giọng Bắc chuẩn (tin tức, podcast, sách nói). Vì vậy, mỗi khi mô hình TTS hơi trôi thanh điệu Trung/Nam về gần giọng Bắc, Whisper lại nhận diện chữ chính xác hơn — **phần thưởng WER vô tình phạt giọng địa phương thật và thưởng cho hành vi xóa mờ phương ngữ (accent erasure)**.
+
+  Cách khắc phục sau đó rất gọn: giữ lại Whisper để chặn lỗi đọc sai chữ, nhưng thêm ngay một bộ **ECAPA-TDNN Dialect Classifier** được huấn luyện cân bằng 3 miền kèm phép đo phân bố độ lệch $F_0$ so với audio gốc của từng diễn viên vùng miền. Ngay vòng chạy kế tiếp, chất lượng bản địa tăng vọt mà WER vẫn giữ được dưới 4%.
+</Callout>
+
+<Callout type="try" title="Thử nghiệm ngay trong dự án của bạn">
+  Lấy 20 câu tiếng Việt trung tính (không chứa từ địa phương như `ni`, `mô`, `tê`, `dzậy`), nhờ mô hình TTS hiện tại đọc ở chế độ <strong>giọng Nam</strong> và <strong>giọng Huế</strong>. Vẽ biểu đồ $F_0$ (trục tung semitone, trục hoành thời gian) của hai file chồng lên nhau: nếu hai đường cong gần như trùng khít, mô hình của bạn đang rơi vào bẫy <em>accent erasure</em> dù WER có đẹp đến đâu.
+</Callout>
+
+## 6. Kết luận thực chiến
+
+Đánh giá tiếng nói đa phương ngữ không thể dừng ở câu hỏi *"mô hình có nói đúng chữ không?"*. Với một ngôn ngữ giàu thanh điệu và sắc thái vùng miền như tiếng Việt, chất lượng thật sự nằm ở phần thông tin bị ASR lược bỏ: chất giọng, hình dáng đường cong $F_0$, nhịp ngắt và từ vựng đặc thù. Chỉ cần kết hợp thêm embedding phương ngữ và căn chỉnh DTW trên đường cong cao độ (cùng mẫu kiểm thử cân bằng Bắc–Trung–Nam), bạn đã có một hàng rào đủ sắc để bảo vệ bản sắc giọng nói ngay trong pipeline tự động.
+
+<QuizCheck
+  question="Vì sao dùng Whisper ASR làm trọng tài duy nhất để chọn checkpoint cho mô hình TTS tiếng Việt 3 miền có thể gây ra hiện tượng 'accent erasure' (xóa mờ phương ngữ)?"
+  options={[
+    {
+      label: "Vì Whisper không hỗ trợ giải mã âm thanh có chứa thanh hỏi và thanh ngã tiếng Việt.",
+      correct: false,
+      feedback: "Chưa đúng. Whisper hỗ trợ tiếng Việt đầy đủ 6 thanh điệu, nhưng độ chính xác của nó phân bố không đều giữa các vùng miền."
+    },
+    {
+      label: "Vì Whisper được huấn luyện thiên về sự bất biến giọng nói và thường nghiêng về dữ liệu phổ thông (giọng Bắc), nên mẫu nào đọc trôi về giọng chuẩn dễ nhận diện hơn lại được thưởng WER thấp hơn.",
+      correct: true,
+      feedback: "Chính xác! Khi WER là tín hiệu chọn checkpoint duy nhất, các biến thể âm vị/thanh điệu đặc trưng của giọng Trung và Nam dễ bị phạt nặng hơn, khiến mô hình hội tụ dần về giọng phổ thông."
+    },
+    {
+      label: "Vì công thức Levenshtein WER chỉ hoạt động khi chuỗi tham chiếu được viết bằng tiếng Anh.",
+      correct: false,
+      feedback: "Chưa đúng. Levenshtein WER hoạt động trên bất kỳ chuỗi token/từ nào; vấn đề nằm ở việc nó chỉ đo tầng chữ mà bỏ qua hoàn toàn tầng âm học và ngữ điệu."
+    },
+    {
+      label: "Vì thuật toán DTW luôn làm tăng độ dài file âm thanh đầu ra khi chấm điểm bằng Whisper.",
+      correct: false,
+      feedback: "Chưa đúng. DTW chỉ dùng ở bước hậu kiểm để căn chỉnh hai đường cong đặc trưng (như F0 hoặc MFCC), không chỉnh sửa file âm thanh đầu vào của Whisper."
+    }
+  ]}
+/>

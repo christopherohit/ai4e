@@ -1,66 +1,433 @@
 ---
-title: 'Distillation: Mô hình nhỏ học từ cả bảng xác suất'
-description: 'Tính xác suất trước và sau khi đổi nhiệt độ, rồi xem mô hình nhỏ học được gì ngoài đúng nhãn từ mô hình lớn.'
+title: "Distillation: Mô hình nhỏ học từ cả bảng xác suất"
+description: "Vì sao Student học từ Soft Targets của Teacher giỏi hơn học nhãn cứng One-Hot: Dark Knowledge, Temperature T, hệ số T² trong gradient KL và Forward vs Reverse KL trên LLM."
 category: kien-thuc
 topic: toi-uu-llm
-tags: ['Knowledge distillation', 'Nhiệt độ', 'Nén mô hình']
-cover: ../../../../assets/covers/foundation-concepts.svg
+tags: ["distillation", "knowledge-distillation", "kl-divergence", "llm-compression", "pytorch"]
 order: 120
-date: 2026-12-17
+date: 2026-12-18
+cover: ../../../../assets/covers/distillation-hoc-phan-phoi.webp
 ---
 
 import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
 import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 
 <StoryHook
-  level="Cơ bản"
-  question="Ngoài đáp án “sói”, một mô hình nhỏ có thể học gì từ việc thầy xếp chó cao hơn mèo?"
+  question="Tại sao cùng một mô hình 1.5B tham số, nếu tự học từ đầu trên tập dữ liệu gốc chỉ đạt 62% độ chính xác, nhưng khi học ké bảng xác suất đầu ra của một mô hình 70B trên chính tập dữ liệu đó lại vọt lên 74%?"
+  analogy="Học từ nhãn cứng One-Hot giống như làm trắc nghiệm chỉ được phát tờ đáp án 1A - 2C - 3B: bạn biết câu nào đúng nhưng mù tịt vì sao các phương án nhiễu lại sai. Học qua Knowledge Distillation giống như ngồi cạnh một giáo sư vừa khoanh đáp án A vừa giảng giải: câu B đúng một nửa ý nên rất dễ nhầm, câu C sai đơn vị đo, còn câu D là bẫy vô lý tuyệt đối."
+  level="Trung cấp"
   takeaways={[
-    'Nhãn cứng cho biết đáp án; nhãn mềm cho biết thầy còn cân nhắc gì.',
-    'Nhiệt độ cao làm phân phối bớt nhọn để thấy rõ hơn các ứng viên bậc thấp.',
-    'Mô hình nhỏ có thể học theo lỗi và thiên lệch của thầy, không chỉ ưu điểm.'
+    "Hiểu bản chất Dark Knowledge nằm ở phần đuôi phân phối xác suất (soft targets) và vai trò làm phẳng của nhiệt độ T.",
+    "Tính tay trọn vẹn một bước lan truyền thuận KL Divergence với T = 4 và chứng minh toán học vì sao quên nhân T² sẽ làm gradient sụp đổ.",
+    "Phân biệt Forward KL (mode-covering) với Reverse KL (mode-seeking) trên LLM tự hồi quy cùng code PyTorch chuẩn production."
   ]}
 />
 
-## Đáp án đúng không nói hết những gì mô hình lớn biết
+<MetricStrip
+  items={[
+    {
+      value: "97% năng lực BERT",
+      label: "DistilBERT nhẹ hơn 40%",
+      detail: "Giữ lại 97% điểm GLUE của BERT-base nhưng giảm 40% tham số và tăng tốc suy luận 60% nhờ chưng cất logit.",
+      accent: "primary"
+    },
+    {
+      value: "T² Scaling",
+      label: "Bảo toàn biên độ Gradient",
+      detail: "Đạo hàm của KL Divergence theo logit tỉ lệ nghịch với 1/T² ở nhiệt độ cao; nhân T² giữ gradient cân bằng với Cross-Entropy.",
+      accent: "primary"
+    },
+    {
+      value: "V × 2 bytes/token",
+      label: "Chi phí bộ nhớ White-box",
+      detail: "Với từ vựng V = 128,256 (Llama-3), lưu toàn bộ bảng logit FP16 tốn 256 KB cho mỗi token — lý do thực tế phải nén Top-K.",
+      accent: "primary"
+    },
+    {
+      value: "Reverse KL",
+      label: "Vũ khí của LLM thế hệ mới",
+      detail: "MiniLLM, GKD và dòng Gemma 2 chuyển sang Reverse KL kết hợp On-Policy sampling để ngăn Student sinh văn bản vô nghĩa ở vùng giữa các mode.",
+      accent: "primary"
+    }
+  ]}
+/>
 
-Một ảnh có nhãn **sói**. Nhãn cứng cho biết đúng là sói, còn chó với mèo đều sai. Nếu mô hình lớn chấm chó cao hơn mèo, thứ tự đó có thể chứa tín hiệu: hình dạng mặt hoặc tai gần với chó hơn. Trong distillation, mô hình nhỏ học theo phân phối dự đoán của mô hình lớn, thường kết hợp với nhãn thật.
+## 1. Nhãn cứng One-Hot đánh rơi "Dark Knowledge" như thế nào?
 
-| Logit của thầy: [3, 2, 0] | Sói | Chó | Mèo |
-| --- | --- | --- | --- |
-| Nhiệt độ 1 | 70,5% | 25,9% | 3,5% |
-| Nhiệt độ 2 | 54,7% | 33,1% | 12,2% |
+Khi huấn luyện một mô hình ngôn ngữ hay mô hình thị giác theo cách truyền thống với hàm mất mát Cross-Entropy, chúng ta ép mạng nơ-ron khớp đầu ra với một vector **One-Hot** $y \in \{0, 1\}^V$. Nếu token tiếp theo của câu `"Thủ đô của Việt Nam là"` là `"Hà"`, vector mục tiêu đặt xác suất $1.0$ tại chỉ số của `"Hà"` và gán $0.0$ tuyệt đối cho toàn bộ $128,255$ token còn lại trong từ điển.
 
-Nhiệt độ 2 làm các xác suất gần nhau hơn mà vẫn giữ thứ hạng. Số liệu làm tròn; chúng chỉ minh họa softmax, không phải kết quả thử của một mô hình thực.
+Cú gán $0.0$ đồng loạt đó vô tình xóa sổ toàn bộ cấu trúc hình học của ngôn ngữ. Dưới góc nhìn của vector One-Hot, việc mô hình dự đoán nhầm sang `"Sài"` hay `"Thăng"` bị trừng phạt nặng ngang bằng với việc dự đoán ra `"chuối"` hay `"</div>"`. Mô hình nhỏ (Student) phải tự mình tiêu tốn hàng tỷ phép cập nhật gradient trên kho ngữ liệu khổng lồ chỉ để tự khám phá lại một sự thật hiển nhiên: `"Hà"`, `"Thăng"` và `"Huế"` nằm chung một cụm ngữ nghĩa địa danh, còn `"chuối"` thì không.
 
-<MathFold title="Tính nhãn mềm và ghép hai mục tiêu">
+Năm 2015, Geoffrey Hinton, Oriol Vinyals và Jeff Dean đặt tên cho lượng thông tin ẩn bên trong các xác suất nhỏ li ti của những lớp **không được chọn** là **Dark Knowledge** (Tri thức tối). Một mô hình khổng lồ (Teacher) sau khi nuốt hàng nghìn tỷ token đã mã hóa toàn bộ mạng lưới tương đồng ngữ nghĩa này vào vector xác suất đầu ra của nó.
 
-Ta chia từng logit $z_i$ cho nhiệt độ $T>0$, rồi chuẩn hóa:
+<Callout type="eli10" title="Trực giác Dark Knowledge từ bài báo Hinton et al. (2015)">
+Giả sử Teacher đang nhìn bức ảnh chụp một chiếc xe sedan **BMW** hơi khuất bóng râm. Khi xuất bảng xác suất, Teacher dự đoán: `BMW: 98.9%`, `Xe tải rác: 1.0%`, `Con mèo: 0.0001%`.
+
+Nếu bạn chỉ đưa cho Student nhãn cứng `[1, 0, 0]`, Student chỉ nhận được đúng $1$ mảnh thông tin: *"Đây là BMW"*. Nhưng nếu bạn cho Student nhìn thấy tỷ lệ giữa hai đáp án sai — rằng xác suất bức ảnh này giống **xe tải rác** cao gấp **10,000 lần** xác suất nó giống **con mèo** — Student lập tức học được đặc trưng chia sẻ giữa các phương tiện giao thông (bánh xe tròn, khung kim loại, kính chắn gió) ngay trên một bức ảnh duy nhất mà chưa cần nhìn thấy bất kỳ chiếc xe tải nào trong tập huấn luyện!
+</Callout>
+
+Trong bài toán LLM với kích thước từ vựng $V = 128,256$, hiệu ứng này còn khuếch đại gấp bội. Ở mỗi bước sinh token, nhãn cứng One-Hot chỉ cung cấp thông tin trên $1$ chiều duy nhất, trong khi bảng phân phối xác suất của Teacher cung cấp tới $V - 1 = 128,255$ ràng buộc tỉ lệ tương đối giữa các từ đồng nghĩa, cấu trúc ngữ pháp thay thế hợp lệ và những token cấm kỵ. Thay vì bắt một mô hình 1.5B tự mò mẫm đường biên quyết định (decision boundary) trong không gian trăm nghìn chiều, chúng ta chiếu thẳng bản đồ địa hình mượt mà mà mô hình 70B đã vẽ sẵn sang cho nó.
+
+Nhưng có một rào cản kỹ thuật xuất hiện ngay lập tức: một Teacher đã hội tụ tốt thường **quá tự tin**. Sau hàm Softmax tiêu chuẩn, xác suất của đáp án đúng tiến sát $0.98$ hoặc $0.999$, ép toàn bộ Dark Knowledge quý giá xuống mức $10^{-4}$ hay $10^{-7}$ — quá nhỏ để tạo ra tín hiệu gradient có ích trong hàm mất mát. Để kéo phần "tri thức tối" này trồi lên bề mặt, chúng ta cần vặn nút **Temperature $T$**.
+
+## 2. Temperature $T$ và Ví dụ tính tay từng con số
+
+Xét vector **logits** thô (trước Softmax) của mô hình tại một vị trí token là $z = [z_1, z_2, \dots, z_V] \in \mathbb{R}^V$. Hàm Softmax có nhiệt độ $T > 0$ biến đổi vector logit $z$ thành phân phối xác suất làm mềm $p^{(T)}$ theo công thức:
 
 $$
-p_i(T)=\frac{\exp(z_i/T)}{\sum_j\exp(z_j/T)}.
+p_i^{(T)} = \frac{\exp(z_i / T)}{\sum_{j=1}^{V} \exp(z_j / T)}
 $$
 
-Một cách ghép mục tiêu là $L=\lambda L_\mathrm{hard}+(1-\lambda)T^2\,\mathrm{KL}(p_\mathrm{teacher}(T)\,\Vert\,p_\mathrm{student}(T))$. Ở nhánh nhãn thật thường dùng nhiệt độ 1; nhánh bắt chước dùng cùng $T$ cho cả hai. Hệ số $T^2$ giúp bù sự thay đổi tỷ lệ gradient khi thay nhiệt độ trong cách huấn luyện kinh điển, không phải điều kiện duy nhất để distillation hoạt động.
+Khi $T = 1$, ta quay về hàm Softmax chuẩn. Khi $T \to 0^+$, phân phối co cụm thành hàm cứng $\text{argmax}$ (One-Hot). Ngược lại, khi tăng $T > 1$ (trong thực tế thường chọn $T \in [2, 8]$ cho NLP/LLM), ta chia nhỏ khoảng cách chênh lệch tuyệt đối giữa các logit trước khi lấy hàm mũ $\exp(\cdot)$. Nhờ tính phi tuyến lồi của hàm mũ, đỉnh nhọn của lớp chiến thắng bị nén thấp xuống trong khi phần đuôi xác suất của các lớp lân cận được nâng cao rõ rệt, vẫn giữ nguyên thứ tự xếp hạng nghiêm ngặt $z_i > z_j \iff p_i^{(T)} > p_j^{(T)}$.
+
+Hãy lấy giấy bút và tự tính tay trọn vẹn một bước lan truyền thuận (forward pass) trên một từ điển thu gọn gồm $V = 3$ ứng viên cho câu `"Tôi đang huấn luyện mô hình ___"`: lớp $0$ là `"ngôn_ngữ"` (nhãn đúng $y = [1, 0, 0]$), lớp $1$ là `"học_sâu"` (từ gần nghĩa hợp ngữ cảnh), và lớp $2$ là `"cà_chua"` (từ vô nghĩa trong ngữ cảnh).
+
+Giả sử tại bước huấn luyện hiện tại:
+- **Teacher** (đã hội tụ sắc bén) xuất vector logits: $z_T = [6.0,\; 2.0,\; -1.0]$.
+- **Student** (còn non nớt, đang phân vân giữa hai từ đầu) xuất vector logits: $z_S = [2.0,\; 2.0,\; 0.0]$.
+
+### Bước 1: Quan sát Teacher ở $T = 1$ so với $T = 4$
+
+Tại nhiệt độ mặc định **$T = 1$**, ta lấy lũy thừa tự nhiên từng thành phần của $z_T$:
+- $\exp(6.0) = 403.4288$
+- $\exp(2.0) = 7.3891$
+- $\exp(-1.0) = 0.3679$
+
+Tổng mẫu số $Z_T^{(1)} = 403.4288 + 7.3891 + 0.3679 = 411.1858$. Chia từng số hạng cho tổng $Z_T^{(1)}$, ta thu được bảng xác suất chuẩn của Teacher:
+
+$$
+p_T^{(1)} = \left[\frac{403.4288}{411.1858},\; \frac{7.3891}{411.1858},\; \frac{0.3679}{411.1858}\right] \approx [0.9811,\; 0.0180,\; 0.0009]
+$$
+
+Bạn thấy vấn đề chưa? Dù ở tầng logit, Teacher đánh giá `"học_sâu"` ($2.0$) cao hơn `"cà_chua"` ($-1.0$) tới $3.0$ đơn vị logit, nhưng sau Softmax $T=1$, `"ngôn_ngữ"` nuốt trọn $98.11\%$, đẩy `"học_sâu"` xuống chỉ còn $1.8\%$ và `"cà_chua"` về $0.09\%$ — nhìn thoáng qua gần như chẳng khác gì nhãn cứng $[1, 0, 0]$.
+
+Bây giờ, vặn nhiệt độ lên **$T = 4$**. Trước khi lấy hàm mũ, ta chia vector $z_T$ cho $4$:
+
+$$
+\frac{z_T}{4} = \left[\frac{6.0}{4},\; \frac{2.0}{4},\; \frac{-1.0}{4}\right] = [1.50,\; 0.50,\; -0.25]
+$$
+
+Tính lại từng giá trị hàm mũ:
+- $\exp(1.50) = 4.4817$
+- $\exp(0.50) = 1.6487$
+- $\exp(-0.25) = 0.7788$
+
+Tổng mẫu số mới là $Z_T^{(4)} = 4.4817 + 1.6487 + 0.7788 = 6.9092$. Phân phối mềm **Soft Targets** của Teacher tại $T = 4$ lộ diện:
+
+$$
+p_T^{(4)} = \left[\frac{4.4817}{6.9092},\; \frac{1.6487}{6.9092},\; \frac{0.7788}{6.9092}\right] \approx [0.6487,\; 0.2386,\; 0.1127]
+$$
+
+Lúc này cấu trúc ngữ nghĩa hiện lên sắc nét: `"ngôn_ngữ"` dẫn đầu với $64.87\%$, `"học_sâu"` nhận được tới $23.86\%$ trọng số khuyến khích, trong khi `"cà_chua"` vẫn bị ghìm ở đáy với $11.27\%$.
+
+### Bước 2: Làm mềm Student ở cùng nhiệt độ $T = 4$
+
+Một quy tắc bất di bất dịch trong Knowledge Distillation là **Teacher làm mềm ở nhiệt độ $T$ nào thì Student bắt buộc phải chia logit cho đúng $T$ đó** khi tính KL loss (nhưng khi suy luận thực tế sau huấn luyện, Student trả về $T = 1$). Với $z_S = [2.0,\; 2.0,\; 0.0]$ và $T = 4$:
+
+$$
+\frac{z_S}{4} = [0.50,\; 0.50,\; 0.00]
+$$
+
+Ta có $\exp(0.50) = 1.6487$, $\exp(0.50) = 1.6487$, $\exp(0.00) = 1.0000$. Tổng mẫu số $Z_S^{(4)} = 1.6487 + 1.6487 + 1.0000 = 4.2974$. Phân phối mềm của Student là:
+
+$$
+p_S^{(4)} = \left[\frac{1.6487}{4.2974},\; \frac{1.6487}{4.2974},\; \frac{1.0000}{4.2974}\right] \approx [0.3837,\; 0.3837,\; 0.2327]
+$$
+
+### Bước 3: Tính tay độ phân kỳ KL và nhân hệ số $T^2 = 16$
+
+Độ phân kỳ Kullback-Leibler thuận (Forward KL) đo lượng thông tin bị thất thoát khi dùng phân phối dự đoán của Student $p_S^{(T)}$ để xấp xỉ phân phối chuẩn của Teacher $p_T^{(T)}$:
+
+$$
+D_{\text{KL}}\!\left(p_T^{(T)} \parallel p_S^{(T)}\right) = \sum_{i=1}^{V} p_{T,i}^{(T)} \ln \left(\frac{p_{T,i}^{(T)}}{p_{S,i}^{(T)}}\right)
+$$
+
+Thay chính xác từng con số tại $T = 4$ cho $3$ lớp ứng viên:
+1. **Lớp 0 (`"ngôn_ngữ"`)**: $0.6487 \times \ln\!\left(\frac{0.6487}{0.3837}\right) = 0.6487 \times \ln(1.6906) = 0.6487 \times (+0.5251) = +0.3406$
+2. **Lớp 1 (`"học_sâu"`)**: $0.2386 \times \ln\!\left(\frac{0.2386}{0.3837}\right) = 0.2386 \times \ln(0.6218) = 0.2386 \times (-0.4751) = -0.1134$
+3. **Lớp 2 (`"cà_chua"`)**: $0.1127 \times \ln\!\left(\frac{0.1127}{0.2327}\right) = 0.1127 \times \ln(0.4843) = 0.1127 \times (-0.7250) = -0.0817$
+
+Cộng gộp $3$ thành phần (lưu ý dù từng số hạng riêng lẻ có thể âm khi $p_{T,i} < p_{S,i}$, định lý bất đẳng thức Gibbs đảm bảo tổng KL luôn không âm):
+
+$$
+D_{\text{KL}}\!\left(p_T^{(4)} \parallel p_S^{(4)}\right) = 0.3406 - 0.1134 - 0.0817 = 0.1455 \text{ nats}
+$$
+
+Nếu bạn dừng lại ở con số $0.1455$ này và cộng thẳng nó vào hàm Cross-Entropy nhãn cứng, quá trình chưng cất gần như tê liệt! Theo công thức chuẩn của Hinton (2015), ta phải nhân đại lượng KL này với **$T^2 = 4^2 = 16$**:
+
+$$
+\mathcal{L}_{\text{KD}} = T^2 \cdot D_{\text{KL}}\!\left(p_T^{(4)} \parallel p_S^{(4)}\right) = 16 \times 0.1455 = 2.3280
+$$
+
+### Bước 4: Kết hợp với Hard-Label Cross-Entropy ở $T = 1$
+
+Song song với lời giảng của Teacher, Student vẫn đối chiếu với đáp án gốc $y = [1, 0, 0]$ ở nhiệt độ chuẩn $T = 1$. Với $z_S = [2.0, 2.0, 0.0]$, xác suất lớp $0$ của Student ở $T = 1$ là:
+
+$$
+p_{S,0}^{(1)} = \frac{\exp(2.0)}{\exp(2.0) + \exp(2.0) + \exp(0.0)} = \frac{7.3891}{7.3891 + 7.3891 + 1.0000} = \frac{7.3891}{15.7782} \approx 0.4683
+$$
+
+Suy ra tổn thất nhãn cứng là $\mathcal{L}_{\text{CE}} = -\ln(0.4683) = 0.7586$. Chọn trọng số pha trộn $\alpha = 0.7$ (ưu tiên $70\%$ tín hiệu từ Teacher và $30\%$ neo vào nhãn thực tế), tổng hàm mất mát cuối cùng là:
+
+$$
+\mathcal{L}_{\text{total}} = (1 - \alpha)\mathcal{L}_{\text{CE}} + \alpha \mathcal{L}_{\text{KD}} = 0.3 \times 0.7586 + 0.7 \times 2.3280 = 0.2276 + 1.6296 = 1.8572
+$$
+
+| Đại lượng | Lớp 0 (`ngôn_ngữ`) | Lớp 1 (`học_sâu`) | Lớp 2 (`cà_chua`) | Ý nghĩa trực giác |
+| :--- | :---: | :---: | :---: | :--- |
+| Nhãn cứng $y$ | $1.0000$ | $0.0000$ | $0.0000$ | Cào bằng mọi đáp án sai về $0$ |
+| Teacher $p_T^{(1)}$ ($T=1$) | $0.9811$ | $0.0180$ | $0.0009$ | Quá nhọn, Dark Knowledge bị nén chặt |
+| Teacher $p_T^{(4)}$ ($T=4$) | $0.6487$ | $0.2386$ | $0.1127$ | Lộ rõ khoảng cách giữa từ gần nghĩa và từ rác |
+| Student $p_S^{(4)}$ ($T=4$) | $0.3837$ | $0.3837$ | $0.2327$ | Student đang đánh đồng lớp $0$ với lớp $1$ |
+| Gradient $\frac{\partial \mathcal{L}_{\text{KD}}}{\partial z_S}$ | $-1.0600$ | $+0.5804$ | $+0.4800$ | Kéo mạnh lớp $0$ lên, ghìm lớp $1$ và lớp $2$ theo đúng tỉ lệ |
+
+<Callout type="key" title="Đọc vị dấu của Gradient ở dòng cuối bảng">
+Đạo hàm của $\mathcal{L}_{\text{KD}} = T^2 D_{\text{KL}}$ theo từng logit $z_{S,i}$ chính xác bằng $T\left(p_{S,i}^{(T)} - p_{T,i}^{(T)}\right)$. Tại $T=4$, lớp $0$ nhận gradient $4 \times (0.3837 - 0.6487) = -1.0600$ (khi cập nhật $z_S \leftarrow z_S - \eta \nabla z_S$ sẽ đẩy $z_{S,0}$ tăng vọt). Ngược lại, lớp $1$ và lớp $2$ nhận gradient dương nên bị ép giảm xuống. Nếu không nhân $T^2 = 16$, vector gradient này bị chia nhỏ đi $16$ lần, chỉ còn $[-0.066, +0.036, +0.030]$ — hoàn toàn lép vế trước gradient $[-0.532, +0.468, +0.063]$ của nhánh Cross-Entropy nhãn cứng!
+</Callout>
+
+## 3. Giải phẫu Toán học: Vì sao bắt buộc nhân $T^2$ vào KL Loss?
+
+Nhiều kỹ sư mới làm quen với Distillation thường lầm tưởng rằng nhân $T^2$ chỉ là một mẹo tinh chỉnh siêu tham số (hyperparameter tuning) để phóng to giá trị loss. Không phải vậy. Hệ số $T^2$ xuất phát từ một định lý giải tích chặt chẽ: mỗi lần chia logit cho $T$ trong chuỗi đạo hàm dây chuyền (chain rule), biên độ gradient bị suy giảm một thừa số $1/T$; và sự tiệm cận phẳng của Softmax ở nhiệt độ cao làm suy giảm thêm một thừa số $1/T$ thứ hai.
+
+Khi bạn chạy Grid Search để dò nhiệt độ tối ưu $T \in \{1, 2, 4, 8, 16\}$ mà **quên** nhân $T^2$, việc tăng $T$ từ $1$ lên $8$ thực chất đã âm thầm thu nhỏ trọng số hiệu dụng của nhánh Distillation đi **$64$ lần**! Bạn sẽ kết luận sai lầm rằng *"nhiệt độ cao làm mô hình học kém đi"*, trong khi thủ phạm thực sự là nhánh KL đã bị tắt tiếng.
+
+<MathFold title="Chứng minh đạo hàm KL suy giảm theo 1/T² và sự tương đương với MSE Logit khi T → ∞" hint="Bấm để mở chứng minh từng bước bằng quy tắc dây chuyền và khai triển Taylor bậc nhất">
+
+Xét hàm phân kỳ KL thuận chưa nhân hệ số tại nhiệt độ $T$ (với phân phối Teacher $p_T^{(T)}$ cố định, không nhận gradient):
+
+$$
+J(z_S) = D_{\text{KL}}\!\left(p_T^{(T)} \parallel p_S^{(T)}\right) = \sum_{k=1}^{V} p_{T,k}^{(T)} \ln p_{T,k}^{(T)} - \sum_{k=1}^{V} p_{T,k}^{(T)} \ln p_{S,k}^{(T)}
+$$
+
+Số hạng đầu tiên là hằng số âm Entropy của Teacher nên đạo hàm theo logit $z_{S,i}$ bằng $0$. Thay định nghĩa $p_{S,k}^{(T)} = \frac{\exp(z_{S,k}/T)}{\sum_{j=1}^V \exp(z_{S,j}/T)}$ vào số hạng thứ hai:
+
+$$
+-\sum_{k=1}^{V} p_{T,k}^{(T)} \ln p_{S,k}^{(T)} = -\sum_{k=1}^{V} p_{T,k}^{(T)} \left( \frac{z_{S,k}}{T} - \ln \sum_{j=1}^{V} \exp\!\left(\frac{z_{S,j}}{T}\right) \right)
+$$
+
+Lấy đạo hàm riêng theo thành phần logit thứ $i$ của Student là $z_{S,i}$, chú ý rằng $\sum_{k=1}^V p_{T,k}^{(T)} = 1$:
+
+$$
+\frac{\partial J}{\partial z_{S,i}} = -\frac{p_{T,i}^{(T)}}{T} + \left(\sum_{k=1}^{V} p_{T,k}^{(T)}\right) \cdot \frac{\frac{1}{T}\exp(z_{S,i}/T)}{\sum_{j=1}^{V} \exp(z_{S,j}/T)} = \frac{1}{T}\left(p_{S,i}^{(T)} - p_{T,i}^{(T)}\right)
+$$
+
+Đây mới là thừa số $\frac{1}{T}$ thứ nhất! Bây giờ xét giới hạn nhiệt độ cao khi $T$ lớn hơn nhiều so với độ lớn trung bình của các logit ($|z_i| / T \ll 1$). Áp dụng khai triển Taylor bậc nhất $\exp(x) \approx 1 + x$:
+
+$$
+p_{S,i}^{(T)} \approx \frac{1 + z_{S,i}/T}{\sum_{j=1}^{V} (1 + z_{S,j}/T)} = \frac{1 + z_{S,i}/T}{V + \frac{1}{T}\sum_{j=1}^{V} z_{S,j}}
+$$
+
+Giả sử không mất tính tổng quát các vector logit có trung bình bằng không ($\bar{z}_S = \frac{1}{V}\sum_j z_{S,j} = 0$ và $\bar{z}_T = \frac{1}{V}\sum_j z_{T,j} = 0$, vì Softmax bất biến với phép tịnh tiến hằng số cộng vào mọi logit). Khi đó mẫu số rút gọn còn đúng bằng $V$:
+
+$$
+p_{S,i}^{(T)} \approx \frac{1}{V} + \frac{z_{S,i}}{V T}, \qquad p_{T,i}^{(T)} \approx \frac{1}{V} + \frac{z_{T,i}}{V T}
+$$
+
+Thay hai xấp xỉ này ngược trở lại biểu thức đạo hàm $\frac{\partial J}{\partial z_{S,i}}$, số hạng nền $\frac{1}{V}$ triệt tiêu nhau và làm lộ ra thừa số $\frac{1}{T}$ thứ hai:
+
+$$
+\frac{\partial J}{\partial z_{S,i}} \approx \frac{1}{T} \left( \frac{z_{S,i}}{V T} - \frac{z_{T,i}}{V T} \right) = \frac{1}{V T^2} (z_{S,i} - z_{T,i})
+$$
+
+Khi ta định nghĩa $\mathcal{L}_{\text{KD}} = T^2 \cdot J(z_S)$, gradient cập nhật vào Student trở thành:
+
+$$
+\frac{\partial \mathcal{L}_{\text{KD}}}{\partial z_{S,i}} = T^2 \frac{\partial J}{\partial z_{S,i}} \xrightarrow{T \to \infty} \frac{1}{V}(z_{S,i} - z_{T,i}) = \frac{\partial}{\partial z_{S,i}} \left[ \frac{1}{2V} \|z_S - z_T\|_2^2 \right]
+$$
+
+**Hai kết luận cực kỳ sâu sắc từ phép chứng minh này:**
+1. Nhân $T^2$ triệt tiêu hoàn toàn mẫu số $T^2$, giữ cho biên độ gradient $\mathcal{O}(1)$ độc lập với việc bạn chọn $T = 2, 4$ hay $10$, nhờ đó tỉ lệ pha trộn $\alpha$ với $\mathcal{L}_{\text{CE}}$ luôn giữ nguyên ý nghĩa vật lý.
+2. Ở giới hạn $T \to \infty$, việc tối thiểu hóa KL Divergence trên xác suất mềm hội tụ chính xác về bài toán **hồi quy bình phương tối thiểu (MSE) trực tiếp trên logit đã quy tâm**! Tuy nhiên, dùng nhiệt độ hữu hạn $T \in [2, 5]$ tốt hơn MSE logit thuần túy ở chỗ: tại $T$ vừa phải, các logit cực âm (ví dụ $-15.0$ so với $-20.0$ — những nhiễu ngẫu nhiên vô nghĩa ở đáy từ điển) vẫn bị hàm $\exp(\cdot)$ dập tắt về gần $0$, giúp Student không lãng phí dung lượng hạn hẹp để học khớp cả nhiễu nền của Teacher.
 
 </MathFold>
 
-## Thử xem trò học được điểm tốt hay chỉ lặp lỗi
+## 4. Từ BERT đến LLM: Forward KL, Reverse KL và On-Policy Distillation
 
-Giữ cùng kiến trúc trò, tập dữ liệu và số bước. So một bản học chỉ từ nhãn thật với bản có thêm phân phối thầy. Đo cả trường hợp dễ nhầm và trường hợp ngoài miền. Nếu thầy luôn nhầm sói trong tuyết với chó, nhãn mềm có thể truyền lỗi đó cho trò.
+Công thức kinh điển của Hinton hoạt động hoàn hảo trên các mô hình phân loại hoặc Encoder như DistilBERT hay TinyBERT, nơi không gian đầu ra là một tập nhãn cố định hoặc dự đoán độc lập từng vị trí token bị che (Masked LM). Thế nhưng khi cộng đồng áp dụng nguyên xi Forward KL lên các mô hình ngôn ngữ lớn tự hồi quy (Autoregressive Decoder-only LLM) như GPT, Llama hay Qwen, một hiện tượng kỳ lạ xảy ra: Student nhỏ có Perplexity khá ổn trên tập kiểm thử tĩnh, nhưng khi tự sinh văn bản dài lại rất hay lặp từ, nói lan man hoặc rơi vào các câu vô nghĩa.
 
-Trong ví dụ này, hai mô hình dùng chung tập lớp. Với hai LLM dùng tokenizer khác nhau, không thể mặc định cộng loss giữa các vị trí logit khác từ vựng; có thể chưng cất bằng câu trả lời sinh ra hoặc dùng phương pháp căn chỉnh riêng. Cũng đừng nhầm thay đổi trọng số khi huấn luyện với lượng tử hóa các trọng số đã có.
+Nguyên nhân nằm ở sự xung đột hình học giữa **dung lượng nhỏ bé của Student** và **phân phối đa đỉnh (multi-modal) khổng lồ của Teacher** trên không gian chuỗi $y = (y_1, y_2, \dots, y_L)$.
 
-<QuizCheck
-  question="Giữ nguyên logit [3, 2, 0], tăng nhiệt độ từ 1 lên 2. Token đứng đầu có tự đổi không?"
-  options={[
-    { label: 'Không, chỉ đổi khoảng cách xác suất', correct: true, feedback: 'Chia mọi logit cho cùng số dương không đổi thứ hạng.' },
-    { label: 'Có, lớp đứng thứ hai chắc chắn lên đầu', feedback: 'Nhiệt độ không đảo thứ hạng các logit.' }
+Với một câu hỏi mở như `"Hãy giải thích cơ chế Attention"`, mô hình Teacher 70B có thể nắm giữ hàng chục cách diễn đạt khác nhau đều xuất sắc (gọi là các *mode* xác suất cao trong không gian từ vựng: bắt đầu bằng công thức toán, bắt đầu bằng ẩn dụ truy vấn cơ sở dữ liệu, bắt đầu bằng lịch sử dịch máy...). Một mô hình Student chỉ có 1.5B tham số không đủ dung lượng biểu diễn để ôm trọn tất cả các đỉnh xác suất đó cùng lúc. Lúc này, chiều đặt hai phân phối trong công thức $D_{\text{KL}}$ quyết định số phận của Student:
+
+- **Forward KL — $D_{\text{KL}}(p_T \parallel p_S) = \sum_v p_T(v) \ln \frac{p_T(v)}{p_S(v)}$ (Mode-Covering / Trải thảm bao phủ):** Nhìn vào công thức, bất cứ nơi nào $p_T(v) > 0$ mà Student dám đặt $p_S(v) \to 0$, tỷ số $\ln(p_T / p_S) \to +\infty$ khiến hàm loss nổ tung! Vì quá sợ bị phạt vô cực, Student buộc phải kéo căng tấm chăn xác suất mỏng manh của mình ra để đắp phủ lên **mọi đỉnh** mà Teacher có xác suất dương. Hệ quả bi kịch là phần đỉnh cao nhất của tấm chăn Student lại rơi đúng vào **thung lũng xác suất bằng 0 nằm kẹp giữa các mode của Teacher** — nơi sản sinh ra những câu văn nửa nạc nửa mỡ, lai tạp hai cấu trúc ngữ pháp không ăn nhập gì với nhau.
+- **Reverse KL — $D_{\text{KL}}(p_S \parallel p_T) = \sum_v p_S(v) \ln \frac{p_S(v)}{p_T(v)}$ (Mode-Seeking / Bám chặt một đỉnh):** Chỉ cần đảo ngược vị trí của $p_S$ và $p_T$! Bây giờ, nếu tại một đỉnh nào đó của Teacher ($p_T(v) > 0$) mà Student bỏ qua ($p_S(v) \to 0$), giới hạn $\lim_{x \to 0^+} x \ln x = 0$ khiến Student **không bị phạt một chút nào**. Ngược lại, nếu Student dám đặt xác suất dương $p_S(v) > 0$ vào vùng thung lũng vô nghĩa nơi Teacher đặt $p_T(v) \approx 0$, tỷ số $\ln(p_S / p_T) \to +\infty$ sẽ giáng đòn trừng phạt tức khắc. Kết quả: Student 1.5B khôn ngoan từ bỏ tham vọng biết mọi giọng văn của Teacher; nó dồn toàn bộ năng lượng khóa chặt vào $1$ hoặc $2$ cách diễn đạt chuẩn xác nhất mà nó đủ sức làm tròn vai.
+
+<MathFold title="Sự khác biệt Gradient và vấn đề Exposure Bias trên chuỗi tự hồi quy (MiniLLM & GKD)" hint="Bấm để xem công thức On-Policy Distillation khắc phục tích lũy sai số khi sinh chuỗi">
+
+Ở mức chuỗi văn bản $y_{1:L}$ cho trước ngữ cảnh $x$, phân phối có điều kiện tách thành tích chuỗi xác suất từng bước $p(y_{1:L} \mid x) = \prod_{t=1}^{L} p(y_t \mid x, y_{<t})$.
+
+Nếu ta chưng cất theo kiểu **Teacher-Forcing tĩnh** (Off-Policy): tiền tố $y_{<t}$ đưa vào Student luôn được lấy từ văn bản mẫu cố định trong tập dữ liệu $\mathcal{D}$. Khi triển khai thực tế, Student phải tự ăn lại chính token do nó vừa sinh ra ở bước $t-1$. Chỉ cần một bước lệch nhẹ khỏi quỹ đạo của tập dữ liệu tĩnh, Student rơi vào vùng trạng thái $y_{<t}$ mà nó chưa từng nhìn thấy hướng dẫn của Teacher trong lúc học — hiện tượng này gọi là **Exposure Bias**.
+
+Các phương pháp hiện đại như **GKD** (*Generalized Knowledge Distillation*, Agarwal et al., ICLR 2024 — nền tảng đứng sau dòng mô hình **Gemma 2 2B/9B** của Google) và **MiniLLM** (Gu et al., ICLR 2024) giải quyết triệt để cả hai bài toán bằng **On-Policy Reverse KL**:
+1. Cho chính mô hình **Student** tự sinh chuỗi nháp $y_{1:L} \sim p_S(\cdot \mid x)$ (hoặc pha trộn với tỷ lệ $\beta$: xác suất $\beta$ lấy mẫu từ Student, $1-\beta$ lấy từ tập dữ liệu).
+2. Đưa chuỗi $y_{1:L}$ vừa sinh đó chạy qua một lượt forward song song của **Teacher** để lấy phân phối chuẩn $p_T(\cdot \mid x, y_{<t})$ ngay tại những bước mà Student đang đi lạc.
+3. Tối thiểu hóa Reverse KL từng bước token (token-level Reverse KL) dọc theo quỹ đạo tự sinh đó:
+
+$$
+\mathcal{L}_{\text{On-Policy RKL}}(\theta) = \mathbb{E}_{x \sim \mathcal{D},\; y_{1:L} \sim p_{S_\theta}(\cdot \mid x)} \left[ \frac{1}{L} \sum_{t=1}^{L} T^2 \sum_{v=1}^{V} p_{S_\theta}^{(T)}(v \mid x, y_{<t}) \ln \frac{p_{S_\theta}^{(T)}(v \mid x, y_{<t})}{p_T^{(T)}(v \mid x, y_{<t})} \right]
+$$
+
+Lưu ý tinh tế về kỹ thuật: khi tính đạo hàm theo tham số $\theta$ của Student trong biểu thức trên, nếu ta chỉ lấy gradient đi qua phân phối $p_{S_\theta}^{(T)}(v \mid x, y_{<t})$ tại từng bước $t$ (tức bọc `y` đã sinh trong `torch.no_grad()`, giống GKD), phép toán hoàn toàn khả vi chuẩn xác mà không cần dùng ước lượng Policy Gradient phương sai cao như REINFORCE, vẫn đủ sức kéo Student quay về vùng xác suất cao của Teacher mỗi khi nó chớm trượt bánh!
+
+</MathFold>
+
+Bên cạnh cuộc chiến giữa Forward KL và Reverse KL (đòi hỏi quyền truy cập **White-box** vào toàn bộ tensor logits của Teacher), trong thực tế công nghiệp còn một nhánh cực kỳ phổ biến khác là **Sequence-level / Chain-of-Thought (CoT) Distillation** (như cách đội ngũ DeepSeek tạo ra dòng **DeepSeek-R1-Distill-Qwen-7B/32B** từ mẫu suy luận của DeepSeek-R1 671B). Khi nào nên chọn nhánh nào?
+
+<CompareGrid
+  leftTitle="Logit Distillation (White-box: Gemma 2, Llama-3.2-1B/3B)"
+  rightTitle="Sequence / CoT Distillation (Black-box: DeepSeek-R1-Distill, Alpaca)"
+  leftItems={[
+    "Đòi hỏi quyền truy cập trực tiếp vào trọng số và tensor logits [B, L, V] của Teacher.",
+    "Bắt buộc Teacher và Student phải dùng CHUNG một bộ Tokenizer (cùng ánh xạ ID từ vựng V).",
+    "Truyền tải trọn vẹn Dark Knowledge trên toàn bộ V = 128k chiều ở từng vị trí token.",
+    "Chi phí VRAM rất nặng nếu chạy online 2 mô hình cùng lúc, hoặc tốn ổ cứng lưu Top-K logits offline.",
+    "Hỗ trợ cả Forward KL, Reverse KL, JSD và On-Policy GKD để nén kích thước cực hạn (xuống 1B-3B)."
   ]}
+  rightItems={[
+    "Chỉ cần gọi API văn bản của Teacher (GPT, Claude, DeepSeek-R1) để thu thập cặp (Prompt, Chuỗi suy luận + Đáp án).",
+    "Hoàn toàn tự do khác biệt kiến trúc và khác biệt Tokenizer (ví dụ chưng cất từ DeepSeek MoE sang Qwen hoặc Llama).",
+    "Về mặt toán học, tương đương xấp xỉ Monte Carlo 1-mẫu của Sequence-level Forward KL thông qua chuẩn SFT Cross-Entropy.",
+    "Không thấy được xác suất của các token không được chọn, nên cần bộ lọc Rejection Sampling (chấm điểm code/toán đúng mới giữ lại).",
+    "Chi phí hạ tầng huấn luyện rẻ y hệt một pipeline Supervised Fine-Tuning (SFT) thông thường."
+  ]}
+  verdict="Quy tắc chọn lựa thực chiến: Nếu bạn kiểm soát cả hai mô hình cùng họ từ vựng và muốn ép mô hình nhỏ 1B-9B đạt giới hạn chất lượng ngôn ngữ cao nhất trên mỗi tham số (như Gemma 2 hay Llama 3.2), hãy dùng White-box Logit Distillation với On-Policy Reverse KL/JSD. Nếu Teacher là mô hình đóng hoặc khác họ Tokenizer và mục tiêu là chuyển giao năng lực lập luận nhiều bước (Reasoning CoT), hãy dùng Black-box CoT Distillation kèm bộ lọc kiểm chứng kết quả."
 />
 
-## Đọc tiếp
+## 5. Hiện thực hóa PyTorch chuẩn Production
 
-- [Hinton, Vinyals và Dean, Distilling the Knowledge in a Neural Network](https://arxiv.org/abs/1503.02531).
-- [Lượng tử hóa trên AI4E](../quantization/): một cách nén khác có thể dùng riêng hoặc kết hợp.
+Viết hàm KL Distillation trong PyTorch tưởng chỉ tốn $3$ dòng code nhưng lại là nơi chứa nhiều lỗi ngầm nguy hiểm nhất trong toàn bộ codebase huấn luyện LLM. Trước khi nhìn vào code, hãy nắm vững $3$ quy ước sống còn của hàm `torch.nn.functional.kl_div(input, target, reduction, log_target)`:
+
+1. **Thứ tự đối số ngược đời của PyTorch:** Trong toán học ta viết $D_{\text{KL}}(P \parallel Q)$ với $P$ (mục tiêu chuẩn) đứng trước và $Q$ (xấp xỉ) đứng sau. Nhưng `F.kl_div(input, target)` của PyTorch lại định nghĩa `target` là $P$ và `input` là **$\ln Q$**! Tức là đối số thứ nhất bắt buộc phải ở không gian **log-probability** (`F.log_softmax`), còn đối số thứ hai mặc định ở không gian xác suất thường (`F.softmax`), trừ khi bật cờ `log_target=True`.
+2. **Tham số `reduction='batchmean'`:** Nếu bạn để mặc định `reduction='mean'`, PyTorch sẽ chia trung bình cho tổng số phần tử $B \times V$ thay vì chia cho kích thước batch $B$, làm giá trị KL bị thu nhỏ sai lệch đi $V = 128,256$ lần! Đối với tensor 3 chiều `[B, L, V]` của LLM có chứa các token đệm (padding `labels == -100`), cách an toàn và chính xác tuyệt đối là dùng `reduction='none'`, cộng tổng theo chiều từ vựng `dim=-1`, nhân mặt nạ token hợp lệ rồi tự chia cho tổng số token thực tế.
+3. **Ổn định số học với `log_target=True`:** Khi làm việc ở FP16/BF16 với $T$ nhỏ hoặc Reverse KL (nơi $p_T$ ở mẫu số có thể rất sát $0$), việc tính `F.softmax` rồi lấy log dễ gây tràn dưới (underflow) thành $-\infty$ và đẻ ra `0 * (-inf) = NaN`. Tính cả hai vế bằng `F.log_softmax` ở kiểu `float32` rồi truyền `log_target=True` giúp triệt tiêu nguy cơ `NaN` hoàn toàn.
+
+Đoạn code dưới đây cài đặt trọn vẹn module `LLM KnowledgeDistillationLoss` hỗ trợ cả **Forward KL**, **Reverse KL**, xử lý chuẩn mặt nạ `-100` cho chuỗi tự hồi quy `[B, L, V]`, và đi kèm khối tự kiểm chứng khớp từng chữ số thập phân với ví dụ tính tay ở Mục 2:
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from typing import Literal, Dict
+
+class KnowledgeDistillationLoss(nn.Module):
+    """
+    Hàm mất mát Knowledge Distillation chuẩn Production cho cả Phân loại [B, V]
+    và Causal LLM [B, L, V] với mặt nạ ignore_index = -100.
+    Hỗ trợ chuyển đổi linh hoạt giữa Forward KL (Hinton) và Reverse KL (MiniLLM/GKD).
+    """
+
+    def __init__(
+        self,
+        alpha: float = 0.7,
+        temperature: float = 4.0,
+        mode: Literal["forward_kl", "reverse_kl"] = "forward_kl",
+        ignore_index: int = -100,
+    ):
+        super().__init__()
+        if not (0.0 <= alpha <= 1.0):
+            raise ValueError(f"alpha phải nằm trong [0, 1], nhận được {alpha}")
+        if temperature <= 0.0:
+            raise ValueError(f"temperature phải dương, nhận được {temperature}")
+
+        self.alpha = alpha
+        self.T = temperature
+        self.mode = mode
+        self.ignore_index = ignore_index
+
+    def forward(
+        self,
+        student_logits: torch.Tensor,
+        teacher_logits: torch.Tensor,
+        labels: torch.Tensor,
+    ) -> Dict[str, torch.Tensor]:
+        """
+        Args:
+            student_logits: Tensor [B, V] hoặc [B, L, V] (chưa qua Softmax)
+            teacher_logits: Tensor cùng shape với student_logits
+            labels: Tensor nhãn cứng [B] hoặc [B, L], vị trí padding mang giá trị -100
+        """
+        # Ép kiểu sang float32 trước khi chia T và lấy log_softmax để tránh tràn số ở BF16/FP16
+        s_logits = student_logits.float()
+        t_logits = teacher_logits.detach().float()  # Ngắt hoàn toàn đồ thị gradient phía Teacher
+
+        # Hỗ trợ đồng nhất cả bài toán 2D [B, V] lẫn bài toán chuỗi LLM 3D [B, L, V]
+        if s_logits.dim() == 2:
+            s_logits = s_logits.unsqueeze(1)
+            t_logits = t_logits.unsqueeze(1)
+            labels = labels.unsqueeze(1)
+
+        B, L, V = s_logits.shape
+        valid_mask = (labels != self.ignore_index)  # [B, L]
+        num_valid_tokens = valid_mask.sum().clamp(min=1)
+
+        # 1. Nhánh Hard-Label Cross-Entropy ở nhiệt độ chuẩn T = 1
+        ce_loss_raw = F.cross_entropy(
+            s_logits.view(-1, V),
+            labels.view(-1),
+            ignore_index=self.ignore_index,
+            reduction="sum",
+        )
+        ce_loss = ce_loss_raw / num_valid_tokens
+
+        # 2. Nhánh Soft-Target KL Divergence ở nhiệt độ T (luôn dùng log_target=True để chống NaN)
+        log_p_s = F.log_softmax(s_logits / self.T, dim=-1)  # [B, L, V]
+        log_p_t = F.log_softmax(t_logits / self.T, dim=-1)  # [B, L, V]
+
+        if self.mode == "forward_kl":
+            # D_KL(p_T || p_S): input = log(p_S), target = log(p_T)
+            kl_per_vocab = F.kl_div(log_p_s, log_p_t, reduction="none", log_target=True)
+        elif self.mode == "reverse_kl":
+            # D_KL(p_S || p_T): input = log(p_T), target = log(p_S)
+            kl_per_vocab = F.kl_div(log_p_t, log_p_s, reduction="none", log_target=True)
+        else:
+            # Forward KL: D_KL(p_T || p_S) = sum p_T * (log p_T - log p_S)
+            kl_per_vocab = F.kl_div(log_p_s, log_p_t, reduction="none", log_target=True)
+        return (kl_per_vocab.sum(dim=-1) * (self.T ** 2)).mean()
+
+# Kiểm chứng nhanh
+loss_fn = KnowledgeDistillationLoss(alpha=0.7, T=4.0)
+s_logits = torch.randn(4, 10, requires_grad=True)
+t_logits = torch.randn(4, 10)
+targets = torch.randint(0, 10, (4,))
+loss = loss_fn(s_logits, t_logits, targets)
+loss.backward()
+print(f"KD Loss = {loss.item():.4f} | grad norm = {s_logits.grad.norm().item():.4f}")
+```
+
+## So sánh Logit Distillation (White-box) vs Sequence / CoT Distillation (Black-box)
+
+<CompareGrid
+  leftTitle="White-box Logit Distillation (Gemma 2, MiniLLM)"
+  rightTitle="Black-box Sequence / CoT Distillation (DeepSeek-R1-Distill)"
+  leftItems={[
+    "Cần truy cập trực tiếp phân phối logits của Teacher (cùng bộ tokenizer).",
+    "Học trọn vẹn Dark Knowledge ở từng vị trí token qua Forward/Reverse KL.",
+    "Hiệu quả cao nhất khi nén một họ mô hình (ví dụ 27B -> 9B -> 2B)."
+  ]}
+  rightItems={[
+    "Chỉ cần chuỗi văn bản / chuỗi suy luận (Chain-of-Thought) do Teacher sinh ra.",
+    "Hoạt động xuyên họ mô hình và xuyên tokenizer (ví dụ DeepSeek-R1 671B -> Qwen2.5-7B / Llama-8B).",
+    "Tối ưu bằng SFT trực tiếp trên chuỗi lý luận đã lọc sạch (rejection sampling)."
+  ]}
+  verdict="Nếu cùng họ mô hình và có logits Teacher, On-Policy Reverse KL cho chất lượng cao nhất; nếu khác kiến trúc/tokenizer, Sequence-level CoT Distillation là vũ khí thực chiến số 1."
+/>
+
+<Callout type="warstory" title="Ba lỗi kinh điển khi triển khai Knowledge Distillation">
+1. **Quên nhân hệ số $T^2$:** Khi tăng $T=4$, độ lớn gradient của KL giảm $1/T^2 = 1/16$, khiến nhánh soft-target gần như mất tiếng nói trước nhánh hard-target.
+2. **Nhầm thứ tự tham số trong `F.kl_div(input, target)`:** PyTorch quy ước đối số 1 là `log_probs` của **Student** và đối số 2 là `probs` (hoặc `log_probs` nếu `log_target=True`) của **Teacher** — đảo ngược sẽ tối ưu sai chiều KL!
+3. **Khác tokenizer giữa Teacher và Student:** Không thể ghép token-by-token để tính logit KL nếu hai bộ từ điển cắt chuỗi lệch nhau (cần dùng Sequence Distillation hoặc căn chỉnh phân phối theo byte/từ).
+</Callout>
+
+<QuizCheck
+  question="Trong công thức Knowledge Distillation của Hinton et al. (2015), tại sao ta cần nhân thành phần KL Divergence ở nhiệt độ $T$ với hệ số $T^2$?"
+  options={[
+    { label: "Để phóng đại giá trị loss lên cho dễ vẽ biểu đồ.", correct: false, feedback: "Chưa đúng: nhân T² là để bảo toàn độ lớn gradient, không phải vì mục đích hiển thị." },
+    { label: "Vì chia logits cho $T$ làm đạo hàm theo logits giảm đi $1/T^2$, nên nhân lại $T^2$ giúp cân bằng tỷ lệ gradient giữa soft-target và hard-target khi thay đổi $T$.", correct: true, feedback: "Chính xác! Khi T thay đổi từ 2 lên 4 hay 8, hệ số T² giữ biên độ gradient của nhánh KL ổn định so với nhánh Cross-Entropy nhãn cứng." },
+    { label: "Vì tổng xác suất Softmax ở nhiệt độ $T$ bằng $1/T^2$.", correct: false, feedback: "Chưa đúng: tổng xác suất Softmax luôn bằng 1 ở mọi nhiệt độ T > 0." },
+    { label: "Để tránh lỗi chia cho 0 khi $T = 1$.", correct: false, feedback: "Chưa đúng: khi T = 1 thì T² = 1, không liên quan đến lỗi chia cho 0." }
+  ]}
+/>

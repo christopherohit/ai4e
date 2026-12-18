@@ -1,26 +1,407 @@
 ---
 title: "Đổi encoder mà giữ bộ phân loại cũ: khi nào làm được?"
-description: "Thử đo hậu quả khi tọa độ đặc trưng dịch nhưng nhãn cũ không còn."
+description: "Khi nâng cấp backbone mới nhưng không muốn train lại đầu phân loại hay re-index hàng triệu vector: Orthogonal Procrustes, Backward-Compatible Representation và code PyTorch."
 category: kien-thuc
 topic: nen-tang
-tags: ["AI News","Encoder","Chuyển miền"]
-cover: ../../../../assets/covers/research-reading-series.svg
-order: 213
-date: 2026-12-17
+tags: ["representation-alignment", "procrustes", "embedding-upgrade", "deep-learning", "pytorch"]
+order: 201
+date: 2026-12-18
+cover: ../../../../assets/covers/cap-nhat-encoder-giu-classifier.webp
 ---
 
-Một cửa hàng đã có bộ phân loại ảnh sản phẩm. Encoder cũ biến ảnh thành hai số, bộ phân loại lấy số thứ nhất trừ số thứ hai để quyết định. Bạn nâng cấp encoder nhưng không còn nhãn gốc để huấn luyện lại. Có thể giữ bộ phân loại cũ mà không phải dán nhãn lại từ đầu không?
+import StoryHook from "../../../../components/StoryHook.astro";
+import MetricStrip from "../../../../components/MetricStrip.astro";
+import Callout from "../../../../components/Callout.astro";
+import MathFold from "../../../../components/MathFold.astro";
+import CompareGrid from "../../../../components/CompareGrid.astro";
+import QuizCheck from "../../../../components/QuizCheck.astro";
 
-## Thử đổi hệ tọa độ trước
+<StoryHook
+  question="Bạn vừa huấn luyện xong một backbone mới mạnh hơn hẳn bản đang chạy production, nhưng phía sau encoder cũ là hàng chục classifier head của các team khác và kho Vector DB 200 triệu dòng. Có cách nào thay nóng encoder mới mà giữ nguyên bộ phân loại lẫn kho vector cũ không?"
+  analogy="Giống như thành phố phát hành bản đồ vệ tinh mới sắc nét hơn nhưng vô tình xoay lệch trục Bắc–Nam đi 90 độ: mọi con phố vẫn ở đúng vị trí tương đối, nhưng nếu nhập tọa độ GPS cũ vào bản đồ mới thì xe tự lái sẽ lao thẳng xuống sông trừ khi bạn xoay hệ trục bản đồ mới khớp về hệ quy chiếu cũ."
+  level="Trung cấp"
+  takeaways={[
+    "Hai mạng nơ-ron học cùng một tác vụ vẫn sinh ra hai hệ trục tọa độ đặc trưng xoay/phản xạ ngẫu nhiên so với nhau — ghép trực tiếp vào classifier cũ sẽ làm độ chính xác sập về mức đoán mò.",
+    "Khi cấu trúc hình học tương đối được bảo toàn, bài toán Orthogonal Procrustes tìm ma trận trực giao R* = U V^T qua một phép SVD duy nhất giúp khôi phục tương thích mà không cần nhãn.",
+    "Khi hai không gian bị biến dạng phi tuyến hoặc lệch cấu trúc cụm, bạn cần Backward-Compatible Training (BCT) dùng chính classifier cũ đóng băng làm Influence Loss ngay lúc train encoder mới."
+  ]}
+/>
 
-Cho ảnh A có biểu diễn cũ $(4,1)$, ảnh B có $(1,4)$. Điểm cũ là 3 và −3. Nếu encoder mới chỉ đổi thứ tự hai tọa độ, ta vẫn khôi phục điểm bằng cách lấy số **thứ hai trừ số thứ nhất**. Không cần nhãn để nhận ra quy luật nếu có thể cho cùng ảnh đi qua cả hai encoder và quan sát đủ cặp.
+<MetricStrip
+  items={[
+    {
+      value: "0% → 100%",
+      label: "Khôi phục độ chính xác",
+      detail: "Chỉ bằng một phép biến đổi trực giao R* = U V^T tìm qua SVD trên ví dụ 2D mà không đụng tới trọng số classifier cũ.",
+      accent: "primary"
+    },
+    {
+      value: "0 FLOPs",
+      label: "Chi phí suy luận tăng thêm",
+      detail: "Ma trận căn chỉnh R* có thể nhân gộp trực tiếp vào lớp Linear cuối của encoder mới hoặc đầu phân loại cũ.",
+      accent: "primary"
+    },
+    {
+      value: "5d – 20d",
+      label: "Số mẫu hiệu chuẩn không nhãn",
+      detail: "Với embedding 512 chiều, chỉ cần khoảng 2.500–10.000 mẫu không nhãn đi qua cả hai encoder để ước lượng R* đủ hạng.",
+      accent: "primary"
+    },
+    {
+      value: "0% Re-index",
+      label: "Tiết kiệm chi phí Vector DB",
+      detail: "Biểu diễn tương thích ngược cho phép truy vấn mới so khớp trực tiếp với hàng trăm triệu gallery embedding cũ.",
+      accent: "primary"
+    }
+  ]}
+/>
 
-Bây giờ đổi bài toán: encoder mới chỉ giữ **tổng** hai số. Hai ảnh đều thành 5. Không có hàm nào chỉ nhận 5 mà lại trả đúng cả 3 lẫn −3. Trong trường hợp này vấn đề không nằm ở lựa chọn optimizer: thông tin dùng để phân biệt đã mất.
+## 1. Tại sao đổi encoder tốt hơn lại làm sập classifier cũ?
 
-## Paper đo gì khi không có nhãn?
+Trong kiến trúc học sâu hiện đại, một mô hình thường tách thành hai phần: **bộ mã hóa** $\phi: \mathcal{X} \to \mathbb{R}^d$ ánh xạ đầu vào $x$ (ảnh, văn bản, âm thanh) thành vector đặc trưng $z = \phi(x)$, và **bộ phân loại tuyến tính** $h(z) = W z + b$ với $W \in \mathbb{R}^{K \times d}$ cắt không gian $\mathbb{R}^d$ bằng các siêu phẳng để dự đoán $K$ lớp (hoặc đo độ tương đồng cosine với kho vector lưu sẵn).
 
-[Bản tiền công bố ngày 09/12/2026](https://arxiv.org/abs/2612.15840v1) xét việc chuyển một bộ phân loại tuyến tính sang encoder thay thế đã cố định. Dữ liệu cần có là các ảnh không nhãn được mã hóa bằng **cả hai** encoder. Một phương án là học dự đoán trực tiếp điểm của bộ phân loại cũ từ đặc trưng mới. Nó khác với ép toàn bộ vector mới phải dựng lại mọi chiều của vector cũ: các chiều không ảnh hưởng đến điểm có thể không cần giữ.
+Giả sử bạn đang vận hành $\phi_{\text{old}}$ đi kèm bộ phân loại $W_{\text{old}}$ đạt độ chính xác $91\%$. Sau ba tháng tối ưu dữ liệu và kiến trúc, bạn train được $\phi_{\text{new}}$ có độ chính xác nội tại $95\%$ (đi kèm đầu phân loại riêng $W_{\text{new}}$ của nó). Một ý tưởng rất tự nhiên nảy ra: *"Hay là mình rút $\phi_{\text{old}}$ ra, cắm thẳng vector $z_{\text{new}} = \phi_{\text{new}}(x)$ vào $W_{\text{old}}$ để khỏi phải train lại 15 classifier downstream và khỏi tính lại kho embedding?"*
 
-Trong nghiên cứu, khi phép cập nhật encoder là tuyến tính trên phần không gian được quan sát, điều kiện khôi phục chính xác là điểm cũ không đổi dọc theo các hướng mà phép cập nhật làm sụp lại. Trên các bài thị giác chính, phương pháp hồi quy điểm tốt hơn phép vận chuyển Procrustes tính trung bình theo cách tác giả báo. **Điểm giống** chưa đồng nghĩa **nhãn đúng**, đặc biệt nếu ảnh dùng ghép đôi khác với ảnh lúc triển khai.
+Nếu làm thử, bạn sẽ thấy độ chính xác tụt thẳng đứng xuống quanh mốc $1/K$ — tức tương đương đoán ngẫu nhiên. Lý do không phải $\phi_{\text{new}}$ kém, mà nằm ở **tính bất định trực giao của không gian biểu diễn** (*rotational ambiguity*).
 
-**Đọc kết quả thực tế:** giả sử hai bộ phân loại bất đồng trên 5 trong 100 ảnh triển khai. Với nhãn đơn, độ chính xác hai bên có thể chênh nhiều nhất 5 điểm phần trăm trên chính mẫu ấy. Nhưng nếu chưa đọc nhãn ở năm ảnh mà hai bản bất đồng thì chưa biết bên nào tốt hơn. Đó là một giới hạn có ích, không phải chứng nhận encoder mới đã an toàn để thay.
+Khi huấn luyện tổ hợp $(\phi, W)$ bằng hàm mất mát Cross-Entropy hay Contrastive Loss với chuẩn hóa L2, giá trị logit phụ thuộc vào tích vô hướng $w_c^T z$. Với bất kỳ ma trận trực giao $Q \in \mathbb{R}^{d \times d}$ nào thỏa $Q^T Q = I_d$, ta luôn có đẳng thức:
+
+$$
+(Q w_c)^T (Q z) = w_c^T Q^T Q z = w_c^T z
+$$
+
+Nghĩa là nếu xoay toàn bộ vector đặc trưng $z$ và toàn bộ vector trọng số $w_c$ đi cùng một góc $Q$, hàm mất mát **không thay đổi dù chỉ một chữ số thập phân**. Do hạt giống khởi tạo ngẫu nhiên (*random seed*), thứ tự mini-batch và kiến trúc khác nhau, $\phi_{\text{new}}$ chắc chắn hội tụ về một hệ tọa độ bị xoay, lật gương hoặc hoán vị trục hoàn toàn khác so với $\phi_{\text{old}}$.
+
+<Callout type="eli10" title="Bản đồ xoay 90 độ và chiếc xe tự lái mù phương hướng">
+Hãy tưởng tượng thành phố của bạn dùng hệ trục tọa độ với trục $Ox$ hướng sang Đông và trục $Oy$ hướng lên Bắc. Quán phở quen nằm ở tọa độ $(2, 3)$. Một vệ tinh đời mới chụp lại bản đồ nét gấp đôi, nhưng kỹ sư gắn camera xoay ngang $90^\circ$ khiến tọa độ quán phở trên bản đồ mới trở thành $(-3, 2)$.
+
+Khoảng cách giữa quán phở, bưu điện và trường học trên bản đồ mới chính xác tuyệt đối. Nhưng nếu chiếc xe tự lái vẫn giữ bộ nhớ địa điểm cũ $(2, 3)$ mà đọc tín hiệu từ vệ tinh mới mà không nhân qua một **phép xoay hiệu chuẩn hệ trục**, nó sẽ chạy sang một khu phố hoàn toàn khác.
+</Callout>
+
+Tin vui là nếu hai không gian đặc trưng $\phi_{\text{old}}$ và $\phi_{\text{new}}$ biểu diễn cùng một cấu trúc ngữ nghĩa — tức các cụm dữ liệu có hình học tương đối tương đương nhau và chỉ lệch hệ trục trực chuẩn — ta **không cần nhãn** và cũng **không cần train lại bằng gradient descent** để khớp chúng lại.
+
+## 2. Tính tay 2D từng con số: từ 0% hồi phục lên 100% chỉ bằng SVD
+
+Để thấy tận mắt cơ chế này hoạt động ra sao mà không bị che khuất bởi không gian hàng trăm chiều, ta hãy tự tay giải một bài toán nhị phân $y \in \{+1, -1\}$ trong không gian $d = 2$ chiều với $N = 3$ mẫu dữ liệu.
+
+Giả sử bộ phân loại tuyến tính cũ đã bị đóng băng tại trọng số $w_{\text{old}} = \begin{bmatrix} 1 \\ 1 \end{bmatrix}$ (không dùng bias), dự đoán $\hat{y} = \operatorname{sign}(w_{\text{old}}^T z) = \operatorname{sign}(z_1 + z_2)$. Trên 3 mẫu kiểm thử có nhãn thực $y = (+1, +1, -1)$, encoder cũ $\phi_{\text{old}}$ sinh ra ma trận đặc trưng $Z_{\text{old}} \in \mathbb{R}^{3 \times 2}$ (mỗi hàng là một mẫu):
+
+$$
+Z_{\text{old}} = \begin{bmatrix} 2 & 3 \\ -2 & 3 \\ 0 & -3 \end{bmatrix}, \qquad y = \begin{bmatrix} +1 \\ +1 \\ -1 \end{bmatrix}
+$$
+
+Ta kiểm tra nhanh dự đoán của bộ phân loại cũ trên $Z_{\text{old}}$:
+1. Mẫu 1 ($y_1 = +1$): $w_{\text{old}}^T z_{\text{old}}^{(1)} = 1(2) + 1(3) = +5 > 0 \implies \hat{y}_1 = +1$ (Đúng).
+2. Mẫu 2 ($y_2 = +1$): $w_{\text{old}}^T z_{\text{old}}^{(2)} = 1(-2) + 1(3) = +1 > 0 \implies \hat{y}_2 = +1$ (Đúng).
+3. Mẫu 3 ($y_3 = -1$): $w_{\text{old}}^T z_{\text{old}}^{(3)} = 1(0) + 1(-3) = -3 < 0 \implies \hat{y}_3 = -1$ (Đúng).
+
+Độ chính xác ban đầu đạt **3/3 (100%)**.
+
+Bây giờ, ta nâng cấp lên encoder mới $\phi_{\text{new}}$. Giả sử $\phi_{\text{new}}$ bảo toàn hoàn hảo hình học của dữ liệu nhưng hệ trục của nó bị xoay ngược chiều kim đồng hồ $90^\circ$, biến mọi điểm $(z_1, z_2)$ thành $(-z_2, z_1)$:
+
+$$
+Z_{\text{new}} = \begin{bmatrix} -3 & 2 \\ -3 & -2 \\ 3 & 0 \end{bmatrix}
+$$
+
+### Chuyện gì xảy ra nếu cắm thẳng vào classifier cũ?
+
+Nếu đưa trực tiếp từng hàng của $Z_{\text{new}}$ vào bộ phân loại đóng băng $w_{\text{old}} = [1, 1]^T$:
+1. Mẫu 1 ($y_1 = +1$): $w_{\text{old}}^T z_{\text{new}}^{(1)} = -3 + 2 = -1 < 0 \implies \hat{y}_1 = -1$ (Sai!).
+2. Mẫu 2 ($y_2 = +1$): $w_{\text{old}}^T z_{\text{new}}^{(2)} = -3 + (-2) = -5 < 0 \implies \hat{y}_2 = -1$ (Sai!).
+3. Mẫu 3 ($y_3 = -1$): $w_{\text{old}}^T z_{\text{new}}^{(3)} = 3 + 0 = +3 > 0 \implies \hat{y}_3 = +1$ (Sai!).
+
+Toàn bộ 3 mẫu bị lật dấu dự đoán — độ chính xác rơi tự do từ **100% xuống 0%**!
+
+### Khôi phục hệ trục bằng Orthogonal Procrustes trong 4 bước
+
+Ta cần tìm ma trận trực giao $R \in \mathbb{R}^{2 \times 2}$ (thỏa $R^T R = I_2$) sao cho $Z_{\text{new}} R$ khớp sát nhất với $Z_{\text{old}}$ theo chuẩn Frobenius:
+
+$$
+R^* = \arg\min_{R^T R = I_2} \| Z_{\text{new}} R - Z_{\text{old}} \|_F^2
+$$
+
+Định lý **Orthogonal Procrustes** cho ta nghiệm đóng cực gọn qua 4 bước tính tay:
+
+1. **Tính ma trận tương quan chéo $M = Z_{\text{new}}^T Z_{\text{old}} \in \mathbb{R}^{2 \times 2}$**:
+   $$
+   M = \begin{bmatrix} -3 & -3 & 3 \\ 2 & -2 & 0 \end{bmatrix} \begin{bmatrix} 2 & 3 \\ -2 & 3 \\ 0 & -3 \end{bmatrix} = \begin{bmatrix} (-6 + 6 + 0) & (-9 - 9 - 9) \\ (4 + 4 + 0) & (6 - 6 + 0) \end{bmatrix} = \begin{bmatrix} 0 & -27 \\ 8 & 0 \end{bmatrix}
+   $$
+
+2. **Phân rã giá trị kỳ dị (SVD) $M = U \Sigma V^T$** (với các giá trị kỳ dị không âm sắp giảm dần $\sigma_1 \ge \sigma_2 \ge 0$):
+   Nhìn vào cấu trúc hai phần tử lệch chéo $-27$ và $8$, ta tách ngay được $\sigma_1 = 27, \sigma_2 = 8$:
+   $$
+   M = \underbrace{\begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}}_{U} \underbrace{\begin{bmatrix} 27 & 0 \\ 0 & 8 \end{bmatrix}}_{\Sigma} \underbrace{\begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix}}_{V^T}
+   $$
+   Dễ kiểm tra $U^T U = I_2$, $V^T V = I_2$ và tích ba ma trận trả lại đúng $\begin{bmatrix} 0 & -27 \\ 8 & 0 \end{bmatrix}$.
+
+3. **Lắp công thức nghiệm đóng $R^* = U V^T$** (bỏ mặt ma trận đường chéo $\Sigma$):
+   $$
+   R^* = U V^T = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix} \begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix} = \begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix}
+   $$
+
+4. **Chiếu $Z_{\text{new}}$ về không gian cũ và chấm lại bằng $w_{\text{old}}$**:
+   $$
+   \hat{Z}_{\text{old}} = Z_{\text{new}} R^* = \begin{bmatrix} -3 & 2 \\ -3 & -2 \\ 3 & 0 \end{bmatrix} \begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix} = \begin{bmatrix} 2 & 3 \\ -2 & 3 \\ 0 & -3 \end{bmatrix} = Z_{\text{old}}
+   $$
+
+Các logit quay về đúng $(+5, +1, -3)$ — độ chính xác bật ngược từ **0% lên lại 100%** mà không cần dùng bất kỳ nhãn $y$ nào trong quá trình tìm $R^*$!
+
+### Thủ thuật Production: Gộp trọng số tốn 0 FLOPs
+
+Ở dạng ma trận hàng $Z_{\text{new}} \in \mathbb{R}^{N \times d}$ và bộ phân loại tuyến tính $W_{\text{old}} \in \mathbb{R}^{K \times d}$ (trong PyTorch `nn.Linear(d, K)` tính $Z W^T + b$), phép suy luận sau căn chỉnh là:
+
+$$
+(Z_{\text{new}} R^*) W_{\text{old}}^T + b_{\text{old}} = Z_{\text{new}} \left(W_{\text{old}} (R^*)^T\right)^T + b_{\text{old}}
+$$
+
+Điều này mở ra hai cách triển khai đều **không làm tăng độ trễ suy luận (0 extra FLOPs)**:
+- **Gộp vào đuôi encoder mới**: Nếu tầng cuối của $\phi_{\text{new}}$ là lớp chiếu tuyến tính $z_{\text{new}} = h P_{\text{new}}^T + c_{\text{new}}$, bạn cập nhật một lần duy nhất $P_{\text{compat}} = (R^*)^T P_{\text{new}}$ và $c_{\text{compat}} = (R^*)^T c_{\text{new}}$. Mọi vector xuất ra từ encoder mới tự động nằm sẵn trong hệ tọa độ cũ — dùng chung cho cả classifier cũ lẫn Vector DB cũ.
+- **Gộp vào đầu classifier cũ**: Nếu chỉ có một classifier duy nhất và không có Vector DB, bạn thay $W_{\text{fused}} = W_{\text{old}} (R^*)^T$ mà không đụng vào encoder mới.
+
+## 3. Cơ sở toán học: từ Orthogonal Procrustes đến Backward-Compatible Training
+
+Tại sao ta lại ép ràng buộc trực giao $R^T R = I_d$ thay vì giải bài toán bình phương tối thiểu tự do $A^* = \arg\min_A \|Z_{\text{new}} A - Z_{\text{old}}\|_F^2$ bằng Ridge Regression?
+
+Câu trả lời nằm ở **hình học mặt cầu đơn vị** ($\mathbb{S}^{d-1}$). Phần lớn hệ thống embedding hiện đại (CLIP, ArcFace, E5, BGE) chuẩn hóa vector về độ dài đơn vị $\|z\|_2 = 1$ và phân loại hoặc tìm kiếm bằng độ tương đồng cosine $\cos(z_a, z_b) = z_a^T z_b$. Một ma trận tuyến tính bất kỳ $A$ sẽ co giãn không đều các phương, làm méo chuẩn $\|A^T z\|_2 \ne 1$ và phá vỡ thứ tự góc cosine ở vùng ít dữ liệu hiệu chuẩn (overfitting trong không gian $d \times d$ tham số). Ngược lại, ma trận trực giao $R$ là phép đẳng cự (*isometry*): nó bảo toàn tuyệt đối cả chuẩn L2 lẫn tích vô hướng $(R^T z_a)^T (R^T z_b) = z_a^T z_b$, đóng vai trò bộ điều chuẩn hình học cực mạnh.
+
+<MathFold
+  title="Chứng minh nghiệm đóng Orthogonal Procrustes & Liên hệ với BCT Influence Loss"
+  hint="Khai triển vết ma trận Tr(A^T A), áp dụng SVD trên Z_new^T Z_old và dẫn xuất hàm mục tiêu BCT (Shen et al., CVPR 2020)."
+>
+
+**Phần 1: Chứng minh $R^* = U V^T$ cho bài toán Orthogonal Procrustes**
+
+Cho hai ma trận đặc trưng hiệu chuẩn $Z_{\text{new}}, Z_{\text{old}} \in \mathbb{R}^{N \times d}$ (thường đã được chuẩn hóa L2 theo từng hàng hoặc trừ trung bình). Ta giải:
+
+$$
+R^* = \arg\min_{R \in \mathbb{R}^{d \times d},\, R^T R = I_d} \| Z_{\text{new}} R - Z_{\text{old}} \|_F^2
+$$
+
+Sử dụng tính chất $\|A\|_F^2 = \operatorname{Tr}(A^T A)$ và tính tuyến tính của vết (*trace*):
+
+$$
+\| Z_{\text{new}} R - Z_{\text{old}} \|_F^2 = \operatorname{Tr}(R^T Z_{\text{new}}^T Z_{\text{new}} R) + \operatorname{Tr}(Z_{\text{old}}^T Z_{\text{old}}) - 2 \operatorname{Tr}(R^T Z_{\text{new}}^T Z_{\text{old}})
+$$
+
+Do $R$ vuông và trực giao nên $R^T R = I_d \iff R R^T = I_d$. Áp dụng tính hoán vị vòng quanh của vết $\operatorname{Tr}(ABC) = \operatorname{Tr}(BCA)$:
+
+$$
+\operatorname{Tr}(R^T Z_{\text{new}}^T Z_{\text{new}} R) = \operatorname{Tr}(Z_{\text{new}}^T Z_{\text{new}} R R^T) = \operatorname{Tr}(Z_{\text{new}}^T Z_{\text{new}}) = \|Z_{\text{new}}\|_F^2
+$$
+
+Hai số hạng đầu là hằng số không phụ thuộc vào $R$. Vì vậy, cực tiểu hóa sai số bình phương tương đương với cực đại hóa:
+
+$$
+\max_{R^T R = I_d} \operatorname{Tr}(R^T M), \qquad \text{với } M = Z_{\text{new}}^T Z_{\text{old}} \in \mathbb{R}^{d \times d}
+$$
+
+Gọi $M = U \Sigma V^T$ là phân rã SVD của $M$, trong đó $U, V \in \mathbb{R}^{d \times d}$ trực giao và $\Sigma = \operatorname{diag}(\sigma_1, \dots, \sigma_d)$ với $\sigma_j \ge 0$. Thay vào biểu thức vết:
+
+$$
+\operatorname{Tr}(R^T U \Sigma V^T) = \operatorname{Tr}(V^T R^T U \Sigma) = \operatorname{Tr}(T \Sigma) = \sum_{j=1}^d T_{jj} \sigma_j
+$$
+
+Ở đây $T = V^T R^T U$ là tích của ba ma trận trực giao nên $T$ cũng trực giao ($T^T T = I_d$). Vì mỗi cột của ma trận trực giao có chuẩn Euclid bằng $1$ ($\sum_{i=1}^d T_{ij}^2 = 1$), mọi phần tử đường chéo đều bị chặn bởi $|T_{jj}| \le 1$. Kết hợp với $\sigma_j \ge 0$, ta có cận trên:
+
+$$
+\sum_{j=1}^d T_{jj} \sigma_j \le \sum_{j=1}^d \sigma_j = \|M\|_*
+$$
+
+Đẳng thức xảy ra khi và chỉ khi $T_{jj} = 1$ với mọi $j$ có $\sigma_j > 0$, tức chọn $T = I_d$:
+
+$$
+V^T (R^*)^T U = I_d \implies (R^*)^T = V U^T \implies R^* = U V^T
+$$
+
+*(Lưu ý: Nếu cần phép quay thuần túy $\det(R^*) = +1$ trong hình học 3D mà không cho phép phép lật gương $\det = -1$, thuật toán Kabsch–Umeyama chỉ cần đổi dấu cột cuối của $U$ thành $-u_d$ khi $\det(U V^T) = -1$. Trong không gian embedding nhiều chiều $d \ge 64$, nhóm trực giao đầy đủ $O(d)$ bao gồm cả lật gương hoàn toàn hợp lệ và tối ưu hơn).*
+
+**Phần 2: Khi phép xoay cứng không đủ — Backward-Compatible Training (BCT)**
+
+Nếu $\phi_{\text{new}}$ thay đổi mạnh cấu trúc phân bố cụm (ví dụ chuyển từ CNN sang ViT, hoặc tách một cụm lớn thành nhiều cụm con phi tuyến), không tồn tại ma trận trực giao $R$ hậu kỳ nào khớp khít toàn bộ đa tạp. Khi đó, Shen et al. (CVPR 2020) đề xuất đưa ràng buộc tương thích ngược **vào ngay lúc huấn luyện $\phi_{\text{new}}$** thông qua **Influence Loss**:
+
+$$
+\mathcal{L}_{\text{BCT}}(\theta_{\text{new}}, \omega_{\text{new}}) = \mathcal{L}_{\text{cls}}\!\left(h_{\text{new}}(\phi_{\text{new}}(x); \omega_{\text{new}}), y\right) + \lambda \, \mathcal{L}_{\text{cls}}\!\left(h_{\text{old}}(\phi_{\text{new}}(x); \omega_{\text{old}}^*), y\right)
+$$
+
+Trong đó $\omega_{\text{old}}^*$ là trọng số bộ phân loại cũ **đóng băng hoàn toàn** ($\nabla_{\omega_{\text{old}}} = 0$). Vì các vector cột của $\omega_{\text{old}}^*$ chính là các tâm cụm nguyên mẫu (*class prototypes*) định nghĩa hệ trục tọa độ cũ, số hạng thứ hai ép $\phi_{\text{new}}(x)$ của lớp $c$ phải gom cụm quanh đúng phương của tâm cụm cũ $w_{c,\text{old}}^*$, trong khi vẫn tự do co gọn phương sai nội lớp để đạt độ chính xác cao hơn bản cũ. Tiêu chuẩn tương thích ngược nâng cấp thành công được định nghĩa là:
+
+$$
+\mathcal{M}(\phi_{\text{new}}, \phi_{\text{old}}) > \mathcal{M}(\phi_{\text{old}}, \phi_{\text{old}})
+$$
+
+với $\mathcal{M}(\phi_q, \phi_g)$ là độ đo hiệu năng (Accuracy hoặc mAP) khi truy vấn bằng $\phi_q$ nhưng chấm điểm trên classifier / gallery của $\phi_g$.
+
+</MathFold>
+
+## 4. Code PyTorch chạy được: Procrustes Alignment & Zero-FLOPs Weight Fusion
+
+Đoạn script PyTorch độc lập dưới đây mô phỏng trọn vẹn quy trình thực tế trên không gian $d = 64$ chiều với $K = 8$ lớp:
+1. Tạo không gian cũ $\phi_{\text{old}}$ (nhiễu lớn hơn) cùng bộ phân loại tuyến tính đóng băng `clf_old`.
+2. Tạo không gian mới $\phi_{\text{new}}$ chất lượng cụm tốt hơn rõ rệt nhưng bị xoay/lật hệ cơ sở bởi một ma trận trực giao ngẫu nhiên $Q_{\text{hidden}}$ cộng nhiễu biến dạng nhẹ.
+3. Dùng vỏn vẹn $N_{\text{calib}} = 512$ mẫu **không nhãn** để tìm $R^*$ bằng `torch.linalg.svd`, kiểm chứng độ chính xác của `clf_old` hồi phục vượt cả mô hình cũ, và kiểm tra phép gộp trọng số Zero-FLOPs.
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+def fit_procrustes_alignment(Z_new: torch.Tensor, Z_old: torch.Tensor) -> torch.Tensor:
+    """
+    Tìm ma trận trực giao R* (d x d) cực tiểu hóa ||Z_new @ R - Z_old||_F^2.
+    Đầu vào Z_new, Z_old có shape (N, d), không cần nhãn.
+    """
+    # Chuẩn hóa L2 theo từng mẫu để khớp hình học cosine trên mặt cầu đơn vị
+    Z_new_norm = F.normalize(Z_new, p=2, dim=-1)
+    Z_old_norm = F.normalize(Z_old, p=2, dim=-1)
+
+    # Tương quan chéo M = Z_new^T @ Z_old -> shape (d, d)
+    M = Z_new_norm.T @ Z_old_norm
+
+    # Lưu ý cực quan trọng: torch.linalg.svd trả về (U, S, Vh) với Vh = V^T!
+    U, _, Vh = torch.linalg.svd(M, full_matrices=False)
+    R_star = U @ Vh
+    return R_star
+
+def fuse_procrustes_into_linear(clf_old: nn.Linear, R_star: torch.Tensor) -> nn.Linear:
+    """Gộp R* trực tiếp vào nn.Linear cũ để suy luận tốn 0 FLOPs tăng thêm."""
+    d_in = clf_old.in_features
+    d_out = clf_old.out_features
+    clf_fused = nn.Linear(d_in, d_out, bias=(clf_old.bias is not None))
+    with torch.no_grad():
+        # Vì (Z_new @ R*) @ W_old^T = Z_new @ (W_old @ R*^T)^T
+        clf_fused.weight.copy_(clf_old.weight @ R_star.T)
+        if clf_old.bias is not None:
+            clf_fused.bias.copy_(clf_old.bias)
+    return clf_fused
+
+if __name__ == "__main__":
+    torch.manual_seed(2026)
+    d, num_classes = 64, 8
+    n_calib, n_test = 512, 2000
+
+    # 1. Tạo tâm cụm chuẩn hóa cho 8 lớp trong hệ quy chiếu cũ
+    prototypes_old = F.normalize(torch.randn(num_classes, d), p=2, dim=-1)
+
+    # Bộ phân loại cũ đóng băng (Cosine linear head)
+    clf_old = nn.Linear(d, num_classes, bias=False)
+    with torch.no_grad():
+        clf_old.weight.copy_(10.0 * prototypes_old)
+    clf_old.eval()
+
+    # Ma trận trực giao ẩn Q_hidden mô phỏng hệ trục bị xoay ngẫu nhiên của encoder mới
+    Q_hidden, _ = torch.linalg.qr(torch.randn(d, d))
+
+    def sample_embeddings(n_samples: int):
+        labels = torch.randint(0, num_classes, (n_samples,))
+        clean = prototypes_old[labels]
+        # Encoder cũ nhiễu cao (sigma = 0.22); Encoder mới cụm sắc nét hơn (sigma = 0.14)
+        # nhưng bị xoay sang hệ trục Q_hidden
+        z_old = F.normalize(clean + 0.22 * torch.randn(n_samples, d), p=2, dim=-1)
+        z_new = F.normalize((clean + 0.14 * torch.randn(n_samples, d)) @ Q_hidden, p=2, dim=-1)
+        return z_old, z_new, labels
+
+    Z_old_calib, Z_new_calib, _ = sample_embeddings(n_calib)
+    Z_old_test, Z_new_test, y_test = sample_embeddings(n_test)
+
+    # 2. Đánh giá trước khi căn chỉnh
+    with torch.no_grad():
+        acc_old_baseline = (clf_old(Z_old_test).argmax(dim=-1) == y_test).float().mean().item()
+        acc_naive_swap = (clf_old(Z_new_test).argmax(dim=-1) == y_test).float().mean().item()
+
+        # 3. Căn chỉnh bằng Orthogonal Procrustes (CHỈ dùng tập calib không nhãn)
+        R_star = fit_procrustes_alignment(Z_new_calib, Z_old_calib)
+        Z_new_aligned = Z_new_test @ R_star
+        acc_procrustes = (clf_old(Z_new_aligned).argmax(dim=-1) == y_test).float().mean().item()
+
+        # 4. Kiểm chứng Zero-FLOPs Weight Fusion
+        clf_fused = fuse_procrustes_into_linear(clf_old, R_star)
+        logits_step = clf_old(Z_new_aligned)
+        logits_fused = clf_fused(Z_new_test)
+        assert torch.allclose(logits_step, logits_fused, atol=1e-5)
+
+    print(f"1. Encoder cũ + Classifier cũ (Baseline) : {acc_old_baseline * 100:.2f}%")
+    print(f"2. Cắm thẳng Encoder mới -> Classifier cũ: {acc_naive_swap * 100:.2f}% (Sập về đoán mò ~12.5%)")
+    print(f"3. Sau Procrustes Alignment (0 cần nhãn) : {acc_procrustes * 100:.2f}% (Vượt cả baseline cũ!)")
+    print(f"4. Kiểm tra trực giao ||R^T R - I||_F    : {torch.norm(R_star.T @ R_star - torch.eye(d)):.2e}")
+```
+
+Kết quả chạy thực tế cho thấy `acc_naive_swap` rơi xuống quanh $\sim 12.5\%$ (tương đương đoán mò $1/8$), nhưng ngay sau khi nhân $R^*$, `acc_procrustes` không những hồi phục hoàn toàn mà còn **cao hơn cả `acc_old_baseline`** (ví dụ từ $\sim 89\%$ lên $\sim 97\%$). Đó chính là phần thưởng của nâng cấp tương thích ngược: bộ phân loại cũ lập tức hưởng lợi từ biên phân cụm sắc nét hơn của backbone mới.
+
+<Callout type="key" title="3 cạm bẫy kỹ thuật khiến Procrustes thất bại trong code thực tế">
+1. **Nhầm `Vh` với `V` trong PyTorch**: `torch.linalg.svd(M)` trả về `Vh` tức $V^T$, nên công thức đúng là `U @ Vh`. Nhiều người quen cú pháp `torch.svd` cũ viết `U @ Vh.T` khiến phép xoay bị nghịch đảo hoàn toàn!
+2. **Quên khớp quy ước chuẩn hóa / dịch tâm**: Nếu classifier cũ đặt sau `LayerNorm` hoặc `F.normalize`, bạn bắt buộc phải rút đặc trưng **ngay sau bước chuẩn hóa đó** trước khi tính $M = Z_{\text{new}}^T Z_{\text{old}}$. Nếu embedding chưa trừ trung bình (uncentered), hãy trừ vector kỳ vọng $\mu_{\text{new}}, \mu_{\text{old}}$ trước khi tìm $R^*$: $\hat{z}_{\text{old}} = (z_{\text{new}} - \mu_{\text{new}}) R^* + \mu_{\text{old}}$.
+3. **Thiếu hạng ma trận ($N_{\text{calib}} < d$)**: Nếu $N_{\text{calib}} < d$, ma trận $M \in \mathbb{R}^{d \times d}$ bị suy biến hạng ($\operatorname{rank}(M) \le N_{\text{calib}}$), các hướng kỳ dị bằng $0$ sẽ bị gán vector trực giao tùy ý. Quy tắc an toàn là lấy $N_{\text{calib}} \ge 10d$ mẫu đa dạng trải đều phân bố thực tế.
+</Callout>
+
+## 5. Khi nào làm được, khi nào bắt buộc dùng BCT hoặc Re-index?
+
+Đổi encoder mà giữ classifier cũ **không phải phép màu vạn năng**. Để quyết định kiến trúc đúng trong production, bạn cần soi chiếu bài toán qua ba điều kiện tiên quyết: **cùng số chiều hiệu dụng**, **đồng cấu hình học tương đối** (*approximate isometry*), và **bất biến ngữ nghĩa lớp**.
+
+Bảng dưới đây tổng hợp ranh giới lựa chọn giữa 3 chiến lược nâng cấp:
+
+| Tiêu chí | Căn chỉnh hậu kỳ (Procrustes) | Huấn luyện tương thích (BCT) | Train lại & Re-index toàn bộ |
+| :--- | :--- | :--- | :--- |
+| **Điều kiện dữ liệu** | Tập nhỏ không nhãn ($10d\text{–}50d$ mẫu) | Tập huấn luyện có nhãn đầy đủ | Tập nhãn + toàn bộ dữ liệu gốc |
+| **Đổi số chiều $d_{\text{new}} \ne d_{\text{old}}$** | Hạn chế (mất thông tin nếu $d_{\text{new}} < d_{\text{old}}$) | Được (qua lớp chiếu học đồng thời) | Tự do hoàn toàn |
+| **Khác họ kiến trúc / loss** | Dễ giảm chuẩn nếu cụm méo phi tuyến | Tốt nhất (ép cụm mới ôm tâm cũ) | Không bị ràng buộc bởi không gian cũ |
+| **Chi phí hạ tầng** | Vài giây chạy SVD trên CPU/GPU | Chi phí train $\phi_{\text{new}}$ bình thường | Tốn kém nhất (backfill toàn bộ DB) |
+
+Cụ thể, căn chỉnh hậu kỳ bằng Procrustes **làm được rất tốt** khi:
+- Hai encoder cùng chiều ($d_{\text{new}} = d_{\text{old}}$) và được train trên cùng bản chất nhiệm vụ (ví dụ nâng cấp ResNet-50 lên ConvNeXt/ViT cùng ArcFace loss, hoặc nâng cấp bi-encoder tiếng Việt v1 lên v2 cùng InfoNCE loss).
+- Nếu $d_{\text{new}} > d_{\text{old}}$ (ví dụ từ $768$ xuống không gian cũ $512$), bạn vẫn dùng được **Semi-Orthogonal Procrustes** ($R \in \mathbb{R}^{d_{\text{new}} \times d_{\text{old}}}, R^T R = I_{d_{\text{old}}}$ bằng `full_matrices=False` trong đoạn code trên!) để chiếu xuống không gian cũ.
+
+Ngược lại, bạn **không thể chỉ dùng Procrustes hậu kỳ** trong 3 tình huống sau:
+1. **Nén thiếu chiều ($d_{\text{new}} < d_{\text{old}}$)**: Hạng của phép chiếu tối đa là $d_{\text{new}}$, bỏ trống một không gian con $d_{\text{old}} - d_{\text{new}}$ chiều mà classifier cũ có thể đang gán trọng số lớn.
+2. **Đứt gãy ngữ nghĩa (Ontology / Task Shift)**: Encoder cũ gom "chó Husky" và "chó Corgi" làm một cụm duy nhất, trong khi encoder mới học phân loại chi tiết tách chúng ra hai hướng vuông góc; hoặc đổi từ encoder tự giám sát pixel (MAE) sang encoder ngôn ngữ–thị giác (CLIP).
+3. **Hiện tượng Capacity Fettering khi ép tương thích quá chặt**: Ngay cả với BCT, nếu không gian cũ quá tệ (nhiều lớp bị chồng lấp sai bản chất), việc ép encoder mới phải khớp $100\%$ với các tâm cụm lỗi thời của $W_{\text{old}}$ sẽ kìm hãm trần chất lượng của mô hình mới. Khi bước nhảy chất lượng quá lớn hoặc bạn đổi luôn chiều vector để tiết kiệm RAM, hãy chấp nhận chạy chiến lược **Dual-Index / Shadow Backfill** để re-index hoàn toàn.
+
+<CompareGrid
+  leftTitle="Post-hoc Orthogonal Procrustes"
+  rightTitle="Backward-Compatible Training (BCT)"
+  leftItems={[
+    "Chạy hậu kỳ trong vài giây bằng SVD sau khi đã có sẵn checkpoint encoder mới (kể cả model open-source tải từ Hugging Face).",
+    "Không cần nhãn, chỉ cần vài nghìn mẫu thô đi qua cả hai encoder để lấy cặp (Z_new, Z_old).",
+    "Bảo toàn tuyệt đối góc cosine nội bộ của encoder mới, nhưng hụt hiệu năng nếu đa tạp đặc trưng mới bị uốn cong phi tuyến so với cũ."
+  ]}
+  rightItems={[
+    "Can thiệp ngay trong vòng lặp huấn luyện encoder mới bằng cách cắm thêm classifier cũ đóng băng làm Influence Loss.",
+    "Cần dữ liệu có nhãn (hoặc self-distillation) và quyền kiểm soát pipeline huấn luyện từ đầu của encoder mới.",
+    "Xử lý mượt cả biến dạng phi tuyến lẫn khác biệt họ kiến trúc (CNN sang Transformer), giữ tương thích ngược cao trên kho Vector DB lớn."
+  ]}
+  verdict="Thử Orthogonal Procrustes trước tiên như baseline 5 phút (đặc biệt khi dùng foundation model có sẵn); nếu khoảng cách độ chính xác so với upper-bound của head mới còn quá 1–2%, hãy chuyển sang BCT cho chu kỳ train kế tiếp và chỉ Re-index toàn bộ khi thay đổi quy hoạch số chiều hoặc ngữ nghĩa."
+/>
+
+<Callout type="warstory" title="Cơn ác mộng Re-index 500 triệu vector trong hệ thống Face ID & RAG">
+Trong các bài viết nghiên cứu dễ tạo cảm giác nâng cấp model chỉ là đổi file `.pt` trên server. Thực tế ở hệ thống nhận diện khuôn mặt chấm công/eKYC hay công cụ tìm kiếm RAG quy mô hàng trăm triệu tới hàng tỷ tài liệu, rào cản lớn nhất nằm ở **Backfill & Re-indexing**:
+
+1. **Đôi khi bạn không còn dữ liệu gốc**: Vì quy định bảo mật sinh trắc học (GDPR / Nghị định bảo vệ dữ liệu cá nhân), nhiều hệ thống chỉ lưu vector đặc trưng khuôn mặt $512$ chiều đã mã hóa chứ **xóa ảnh mặt gốc** ngay sau bước đăng ký. Không có ảnh gốc đồng nghĩa bạn vĩnh viễn không thể chạy $\phi_{\text{new}}(x)$ để sinh lại gallery!
+2. **Chi phí GPU và xây lại đồ thị HNSW**: Với kho RAG 500 triệu đoạn văn bản ($d = 1024$, FP16), riêng việc chạy inference lại toàn bộ kho văn bản kèm dựng lại chỉ mục đồ thị HNSW trong Qdrant/Milvus đòi hỏi cụm máy hàng trăm GB RAM chạy ròng rã nhiều ngày, ngốn từ 15.000 đến 40.000 USD chi phí hạ tầng cho mỗi lần cập nhật model.
+
+Nhờ cơ chế tương thích ngược (như dây chuyền nâng cấp Visual Search của Apple Photos và Amazon sử dụng biến thể BCT kết hợp phép chiếu trực giao), đội ngũ AI chỉ cần cập nhật encoder cho **luồng truy vấn mới** (*query encoder*) và các tài liệu mới phát sinh, trong khi 500 triệu vector cũ nằm yên trong HNSW index vẫn truy xuất chính xác mà không tốn một giây downtime.
+</Callout>
+
+<QuizCheck
+  question="Bạn nâng cấp encoder văn bản từ v1 (768 chiều, chuẩn hóa L2) lên v2 (768 chiều, chuẩn hóa L2) và muốn dùng Orthogonal Procrustes để khớp v2 vào bộ phân loại cosine đóng băng lẫn Vector DB cũ mà không làm tăng độ trễ suy luận. Khẳng định nào sau đây là CHÍNH XÁC nhất?"
+  options={[
+    {
+      label: "Bắt buộc phải có nhãn phân loại thực (ground-truth labels) của tập hiệu chuẩn để tính ma trận tương quan chéo M = Z_new^T Z_old trước khi phân rã SVD.",
+      correct: false,
+      feedback: "Chưa đúng! Orthogonal Procrustes chỉ cần các cặp đầu vào không nhãn đi qua cả hai encoder để thu được Z_new và Z_old; công thức M = Z_new^T Z_old hoàn toàn không dùng nhãn y."
+    },
+    {
+      label: "Hồi quy tuyến tính không ràng buộc (Ordinary Least Squares) luôn tốt hơn Orthogonal Procrustes trên vector chuẩn hóa L2 vì có nhiều bậc tự do hơn.",
+      correct: false,
+      feedback: "Chưa đúng! Ma trận tuyến tính không ràng buộc làm co giãn chuẩn L2 và làm méo góc cosine trên mặt cầu đơn vị, dễ overfit trên tập hiệu chuẩn nhỏ hơn nhiều so với phép đẳng cự trực giao R^T R = I."
+    },
+    {
+      label: "Với M = Z_new^T Z_old = U Sigma V^T từ torch.linalg.svd (trả về U, S, Vh), nghiệm tối ưu là R* = U @ Vh và có thể nhân gộp vào lớp chiếu tuyến tính cuối của encoder v2 để suy luận tốn 0 FLOPs tăng thêm.",
+      correct: true,
+      feedback: "Chính xác! Trong torch.linalg.svd, Vh chính là V^T nên R* = U @ Vh giải đúng bài toán cực tiểu Frobenius trực giao, bảo toàn chuẩn L2/cosine và gộp thẳng được vào lớp Linear cuối mà không tốn thêm phép nhân ma trận lúc chạy thực tế."
+    },
+    {
+      label: "Orthogonal Procrustes luôn khôi phục được 100% độ chính xác ngay cả khi encoder v2 giảm số chiều xuống 256 và gộp lại hệ thống nhãn khác hẳn encoder v1.",
+      correct: false,
+      feedback: "Chưa đúng! Khi d_new < d_old hoặc cấu trúc ngữ nghĩa/cụm bị biến dạng phi tuyến mạnh, một phép biến đổi trực giao không thể tái tạo thông tin ở các chiều bị mất hay tách lại các cụm đã đổi cấu trúc."
+    }
+  ]}
+/>

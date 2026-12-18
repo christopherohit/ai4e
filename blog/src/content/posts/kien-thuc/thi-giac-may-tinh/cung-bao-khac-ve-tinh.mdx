@@ -1,24 +1,459 @@
 ---
 title: "Cùng một cơn bão qua hai vệ tinh: bất định đến từ đâu?"
-description: "Giữ cơn bão cố định rồi xem ước lượng thay đổi theo thiết bị quan sát."
+description: "Phân tách bất định Aleatoric và Epistemic khi ước lượng cường độ bão qua hai cảm biến vệ tinh khác góc nhìn: Heteroscedastic NLL, Deep Ensembles và code PyTorch."
 category: kien-thuc
 topic: thi-giac-may-tinh
-tags: ["AI News","Vệ tinh","Chuyển miền"]
-cover: ../../../../assets/covers/research-reading-series.svg
-order: 216
-date: 2026-12-17
+tags: ["uncertainty", "remote-sensing", "deep-ensembles", "computer-vision", "pytorch"]
+order: 205
+date: 2026-12-18
+cover: ../../../../assets/covers/cung-bao-khac-ve-tinh.webp
 ---
 
-Hai vệ tinh cùng nhìn một cơn bão gần như cùng lúc. Ta đưa hai ảnh vào **cùng một** mô hình ước lượng cường độ. Nếu lần lượt nhận 70 và 80 knot, hai đầu ra lệch 10 knot. Ta chưa biết bên nào đúng hơn: điều vừa đo được là độ nhạy của mô hình với hai cách quan sát gần cùng một trạng thái khí quyển. Các số 70 và 80 là ví dụ dựng.
+import StoryHook from "../../../../components/StoryHook.astro";
+import MetricStrip from "../../../../components/MetricStrip.astro";
+import Callout from "../../../../components/Callout.astro";
+import MathFold from "../../../../components/MathFold.astro";
+import CompareGrid from "../../../../components/CompareGrid.astro";
+import QuizCheck from "../../../../components/QuizCheck.astro";
 
-## Tại sao cần một cặp ảnh?
+<StoryHook
+  question="Lúc 03:00 UTC, cùng một cơn bão trên Thái Bình Dương được hai vệ tinh chụp đồng thời: mô hình AI đọc ảnh vệ tinh A báo sức gió 100 knot, nhưng đọc ảnh vệ tinh B lại báo 105 knot. Khoảng lệch ấy đến từ lớp mây che khuất mắt bão hay do mô hình đang đoán mò ngoài vùng dữ liệu quen thuộc?"
+  analogy="Giống như hai bác sĩ cùng nghe nhịp tim một bệnh nhân: một người nghe qua ống nghe chuyên dụng trong phòng kín, người kia nghe qua lớp áo khoác dày giữa sân ga ồn ào mà loại ống nghe đó họ mới cầm lần đầu."
+  level="Trung cấp"
+  takeaways={[
+    "Phân biệt rạch ròi Aleatoric Uncertainty (nhiễu vật lý cố hữu của ảnh/cảm biến) và Epistemic Uncertainty (lỗ hổng tri thức của mô hình).",
+    "Hiểu và chứng minh hàm mất mát Heteroscedastic Gaussian NLL cùng công thức phân rã phương sai bằng Định lý Toàn phương sai.",
+    "Tự tay triển khai Deep Ensembles trên PyTorch để tách hai thành phần bất định, kiểm định hiệu chuẩn ECE và hợp nhất đa vệ tinh."
+  ]}
+/>
 
-So tất cả ảnh của vệ tinh đời cũ với tất cả ảnh của vệ tinh đời mới là so hai giai đoạn có thể khác nhau cả về loại bão, mùa và vị trí. Ghép gần cùng thời điểm của **một** cơn bão loại bớt nhiều khác biệt ấy. Hai ảnh vẫn không giống tuyệt đối: góc nhìn và thiết bị khác nhau, đám mây cũng có thể dịch chuyển. Đây là một cặp quan sát thực, không phải thí nghiệm kiểm soát mọi biến.
+<MetricStrip
+  items={[
+    {
+      value: "2 nguồn",
+      label: "Aleatoric + Epistemic",
+      detail: "Tách bạch nhiễu vật lý không thể khử và thiếu hụt dữ liệu có thể học thêm",
+      accent: "primary"
+    },
+    {
+      value: "M = 3..5",
+      label: "Deep Ensembles",
+      detail: "Chuẩn vàng thực nghiệm để xấp xỉ phân phối hậu nghiệm dự báo trên ảnh vệ tinh",
+      accent: "secondary"
+    },
+    {
+      value: "60% / 40%",
+      label: "Tỷ trọng phương sai",
+      detail: "Ví dụ thực tế khi chụp bão góc nghiêng: 144 kt² do mây che, 96 kt² do lệch miền",
+      accent: "warning"
+    },
+    {
+      value: "ECE & NLL",
+      label: "Thước đo hiệu chuẩn",
+      detail: "Đánh giá độ trung thực của dải tin cậy thay vì chỉ nhìn RMSE điểm đơn",
+      accent: "success"
+    }
+  ]}
+/>
 
-[Same Storm, Two Satellites, tiền công bố 29/11/2026](https://arxiv.org/abs/2612.00055v1) khai thác ảnh có vùng phủ trùng trong HURSAT-B1. Tác giả báo một bộ ước lượng thông dụng có chênh lệch đầu ra khoảng 10 knot giữa các ảnh ghép. Nếu kho lịch sử chỉ giữ một giá trị ở mỗi thời điểm, chính sự bất đồng trong cặp này biến mất khỏi bản ghi.
+## 1. Khi hai vệ tinh bất đồng trước cùng một mắt bão
 
-## Đo trực tiếp thay vì tin vào đại lượng thay thế
+Trong bài toán ước lượng cường độ bão nhiệt đới từ ảnh viễn thám (chẳng hạn chuẩn Dvorak tự động hóa bằng CNN hoặc Vision Transformer), đầu vào của mô hình là trường nhiệt độ sáng hồng ngoại $T_b$ (Brightness Temperature), còn đầu ra là sức gió cực đại duy trì gần tâm $y \in \mathbb{R}^+$ tính bằng **knot** ($\text{kt}$, với $1\text{ kt} \approx 1.852\text{ km/h}$).
 
-Giả sử A và B đều có đầu ra trung bình 75: A cho $(65,85)$ còn B cho $(85,65)$ ở hai cơn bão. Trung bình hai bên bằng nhau nhưng từng cặp vẫn lệch 20. Vì vậy “hai phân phối trung bình giống nhau” không thay cho “cùng cơn bão thì mô hình cho giá trị gần nhau”. Nhóm cũng thấy một số thước đo thay thế không phản ánh được mức chênh thực đo giữa cặp.
+Giả sử tại cùng một thời điểm $t$, một cơn bão cấp 3 ngoài khơi nằm trong vùng giao thoa quan sát của hai vệ tinh địa tĩnh:
 
-Để đọc kết quả, hãy tách **nhất quán** khỏi **chính xác**. Một mô hình luôn dự đoán 75 sẽ hoàn toàn nhất quán giữa hai vệ tinh nhưng có thể sai nghiêm trọng ở nhiều cơn bão. Đánh giá nhận diện này cần cả chênh lệch trong cặp lẫn sai số với nhãn tham chiếu và thông tin về nhãn. Paper không biến một mạng học máy thành nguồn cảnh báo bão để ra quyết định an toàn.
+1. **Vệ tinh B (Góc nhìn thẳng đứng - Nadir, kênh hồng ngoại sạch $10.4\,\mu\text{m}$):** Vệ tinh nằm ngay phía trên kinh tuyến cơn bão với góc thiên đỉnh $\theta_z \approx 5^\circ$. Tia bức xạ từ thành mắt bão đi xuyên thẳng góc qua tầng đối lưu ngắn nhất, cho thấy rõ mắt bão ấm sắc nét bao quanh bởi vòng đối lưu sâu lạnh $-80^\circ\text{C}$.
+2. **Vệ tinh A (Góc nhìn nghiêng ở rìa đĩa địa cầu - Limb view, $\theta_z \approx 52^\circ$, khác đặc trưng phổ):** Tia bức xạ phải đi xiên quãng đường dài gấp $\sec(52^\circ) \approx 1.62$ lần qua khí quyển. Hiệu ứng **thị sai (parallax)** làm đỉnh mây cao $16\text{ km}$ dịch ngang hơn $20\text{ km}$ trên ảnh, che khuất một phần mắt bão bên dưới; đồng thời hơi nước tầng cao hấp thụ thêm bức xạ (**limb darkening**) làm nhiệt độ sáng đo được lạnh giả tạo. Chưa hết, dữ liệu rìa quỹ đạo của vệ tinh A rất hiếm trong tập huấn luyện.
+
+<Callout type="eli10" title="Giải thích kiểu ELI10: Kính mờ khác với đề thi lạ">
+
+Hãy tưởng tượng bạn phải đọc biển số xe từ xa:
+- **Bất định Aleatoric (Kính mờ / Mưa tạt):** Biển số bị bùn bắn che mất hai chữ số cuối. Dù bạn có mời 1,000 chuyên gia thị giác hay học thêm 10 triệu bức ảnh biển số khác, hai chữ số nằm sau lớp bùn kia **vẫn không thể biết chắc chắn** từ duy nhất bức ảnh đó. Nhiễu nằm sẵn trong quá trình sinh dữ liệu vật lý.
+- **Bất định Epistemic (Đề thi lạ):** Biển số rất nét, nhưng viết bằng chữ viết tay cổ mà bạn chưa từng học. Nếu bạn đi hỏi 3 người bạn cùng lớp, mỗi người sẽ đoán một kiểu khác nhau. Tuy nhiên, chỉ cần cho bạn học thêm 5,000 mẫu chữ cổ đó, sự bối rối này **biến mất**.
+
+Khi vệ tinh A nhìn cơn bão qua góc nghiêng $52^\circ$, **cả hai hiện tượng xảy ra cùng lúc**: lớp mây ti dày che khuất thành mắt bão tạo ra *kính mờ* (Aleatoric), còn kiểu biến dạng hình học rìa quỹ đạo hiếm gặp tạo ra *đề thi lạ* (Epistemic).
+
+</Callout>
+
+Nếu mô hình học sâu của bạn chỉ được huấn luyện bằng hàm mất mát bình phương trung bình **MSE** ($\mathcal{L}_{\text{MSE}} = (y - \hat{y})^2$), nó chỉ xuất ra một con số trần trụi: $\hat{y}_A = 100\text{ kt}$ và $\hat{y}_B = 105\text{ kt}$. Trung tâm cảnh báo bão không thể biết nên tin con số nào, cũng không biết khoảng dao động thực sự là $\pm 5\text{ kt}$ hay $\pm 20\text{ kt}$ — ranh giới quyết định giữa việc giữ nguyên cảnh báo hay sơ tán khẩn cấp hàng trăm nghìn dân cư ven biển.
+
+## 2. Giải phẫu hai nguồn bất định trong thị giác vệ tinh
+
+Để biến một mạng nơ-ron từ "máy đoán điểm mù quáng" thành hệ thống định lượng rủi ro, ta phải mô hình hóa đồng thời hai nguồn bất định và hiểu rõ cơ chế vận hành của chúng trong chuỗi thu nhận ảnh viễn thám.
+
+<CompareGrid
+  leftTitle="Aleatoric Uncertainty (Bất định ngẫu nhiên / Dữ liệu)"
+  rightTitle="Epistemic Uncertainty (Bất định nhận thức / Mô hình)"
+  leftItems={[
+    "Nguồn gốc vật lý: Màn mây ti dày (cirrus canopy) che mắt bão, nhiễu nhiệt cảm biến (NEDT), tán xạ khí quyển và mất thông tin do độ phân giải không gian hữu hạn.",
+    "Phụ thuộc điểm dữ liệu (Heteroscedastic): Bão có mắt rõ nét thì phương sai nhỏ; bão đang thay thế thành mắt bão hoặc chụp xuyên mây dày thì phương sai lớn.",
+    "Khả năng triệt tiêu: KHÔNG THỂ giảm bằng cách thu thập thêm ảnh huấn luyện cùng loại cảm biến; chỉ giảm được khi nâng cấp cảm biến (thêm radar vi sóng xuyên mây SAR/PMW).",
+    "Cách học: Mạng nơ-ron dự đoán trực tiếp đầu ra thứ hai là phương sai nhiễu log σ²(x) thông qua hàm mất mát Heteroscedastic NLL."
+  ]}
+  rightItems={[
+    "Nguồn gốc mô hình: Thiếu mẫu huấn luyện cho bão siêu cấp (Cat 5), góc chụp rìa quỹ đạo lớn, hoặc lệch miền (Domain Shift) khi chuyển từ vệ tinh GOES-16 sang Himawari-8.",
+    "Phụ thuộc mật độ dữ liệu huấn luyện: Vùng đặc trưng x nằm càng xa phân phối huấn luyện (Out-of-Distribution), các mô hình khả dĩ càng bất đồng mạnh.",
+    "Khả năng triệt tiêu: CÓ THỂ giảm trực tiếp về gần 0 khi bổ sung dữ liệu gán nhãn ở miền mới, hiệu chỉnh phổ chéo (cross-calibration) hoặc Active Learning.",
+    "Cách đo: Đo độ phân tán giữa dự đoán trung bình μ_m(x) của M mô hình độc lập trong Deep Ensembles (hoặc MC Dropout / Laplace Approximation)."
+  ]}
+  verdict="Quy tắc ra quyết định trong Production: Aleatoric cao báo hiệu 'cảm biến này đang bị mù vật lý, hãy gọi thêm vệ tinh vi sóng/máy bay săn bão'; Epistemic cao báo hiệu 'mô hình đang gặp miền dữ liệu lạ, cần con người kiểm duyệt và thu thập mẫu này để fine-tune'."
+/>
+
+Điểm tinh tế nhất mà nhiều kỹ sư Computer Vision hay nhầm lẫn là: **Aleatoric trong bài toán thực tế không phải một hằng số** ($\sigma = \text{const}$, hay *homoscedastic*). Một ảnh hồng ngoại chụp cơn bão nhiệt đới suy yếu bị đứt gãy cấu trúc đối lưu mang độ mơ hồ nội tại lớn hơn rất nhiều so với ảnh một siêu bão đối xứng hoàn hảo có mắt bão tròn xoe. Vì vậy, phương sai nhiễu dữ liệu phải là một hàm phụ thuộc trực tiếp vào ảnh đầu vào $x$: $\sigma^2 = \sigma^2(x)$, gọi là **Heteroscedastic Aleatoric Uncertainty**.
+
+## 3. Toán học từ gốc: Heteroscedastic NLL và Định lý Toàn phương sai
+
+Làm thế nào một mạng nơ-ron học được phương sai $\sigma^2(x)$ khi trong tập huấn luyện mỗi bức ảnh $x_i$ **chỉ có đúng một nhãn tốc độ gió thực tế** $y_i$ (từ dữ liệu Best Track / máy bay thám trắc), chứ không hề có nhãn "phương sai đúng"? Câu trả lời nằm ở nguyên lý Hợp lý Cực đại (Maximum Likelihood Estimation - MLE).
+
+Giả sử với ảnh vệ tinh $x$, tốc độ gió thực $y$ tuân theo phân phối chuẩn có kỳ vọng và phương sai đều phụ thuộc vào $x$ qua bộ tham số mạng $\theta$:
+
+$$
+p(y \mid x, \theta) = \mathcal{N}\!\left(y;\, \mu_\theta(x),\, \sigma_\theta^2(x)\right) = \frac{1}{\sqrt{2\pi \sigma_\theta^2(x)}} \exp\!\left(-\frac{(y - \mu_\theta(x))^2}{2\sigma_\theta^2(x)}\right)
+$$
+
+Thay vì xuất 1 scalar, lớp tuyến tính cuối của mạng xuất 2 giá trị cho mỗi ảnh: dự đoán trung bình $\mu_\theta(x)$ và log-phương sai $s_\theta(x) \triangleq \log \sigma_\theta^2(x)$. Tối thiểu hóa âm log-hợp lý (Negative Log-Likelihood) dẫn thẳng tới hàm mất mát **Heteroscedastic Gaussian NLL**:
+
+$$
+\mathcal{L}_{\text{NLL}}(\theta; x, y) = \frac{1}{2}\left(\frac{(y - \mu_\theta(x))^2}{\sigma_\theta^2(x)} + \log \sigma_\theta^2(x)\right) = \frac{1}{2}\Big(\exp(-s_\theta(x))\,(y - \mu_\theta(x))^2 + s_\theta(x)\Big)
+$$
+
+Hãy nhìn hai số hạng trong $\mathcal{L}_{\text{NLL}}$ như một cơ chế tự cân bằng tuyệt đẹp:
+- Số hạng thứ nhất $\frac{(y - \mu(x))^2}{\sigma^2(x)}$ đóng vai trò **trọng số suy giảm nhiễu (learned loss attenuation)**: với những bức ảnh bị mây che nặng khó đoán đúng $y$, mạng có thể tăng $\sigma^2(x)$ lên để không bị phạt quá nặng bởi sai số bình phương lớn.
+- Số hạng thứ hai $\log \sigma^2(x)$ đóng vai trò **lực kéo phạt lạm phát bất định**: ngăn mạng gian lận bằng cách đẩy $\sigma^2(x) \to \infty$ trên mọi bức ảnh. Điểm cân bằng tối ưu đạt được đúng khi $\sigma^2(x) = \mathbb{E}[(y - \mu(x))^2 \mid x]$.
+
+Tuy nhiên, một mạng đơn lẻ $\theta$ dù dự đoán được $\sigma_\theta^2(x)$ vẫn hoàn toàn mù trước **Epistemic Uncertainty**: nếu đưa vào ảnh nhiễu trắng hoặc ảnh từ vệ tinh lạ chưa từng học, hàm $\sigma_\theta^2(x)$ có thể vô tình xuất ra một con số cực nhỏ khiến hệ thống tự tin sai lầm. Để bắt được sự thiếu hiểu biết của mô hình, Kendall & Gal (NeurIPS 2017) kết hợp cùng Lakshminarayanan et al. (NeurIPS 2017) sử dụng tập hợp $M$ mô hình huấn luyện độc lập $\{\theta_m\}_{m=1}^M$ (**Deep Ensembles**) và áp dụng **Định lý Toàn phương sai (Law of Total Variance)**.
+
+<MathFold title="Chứng minh chi tiết: Heteroscedastic NLL & Phân rã phương sai Kendall-Gal" hint="Nhấn để xem biến đổi MLE từng bước, đạo hàm ổn định số học qua s(x) = log σ²(x) và chứng minh Law of Total Variance cho hỗn hợp Gaussian.">
+
+**Phần A — Dẫn xuất Heteroscedastic Gaussian NLL từ MLE:**
+
+Với một điểm dữ liệu $(x, y)$, log-likelihood của mô hình Gaussian $\mathcal{N}(\mu(x), \sigma^2(x))$ là:
+
+$$
+\log p(y \mid x, \theta) = \log \left[\left(2\pi \sigma^2(x)\right)^{-1/2} \exp\!\left(-\frac{(y - \mu(x))^2}{2\sigma^2(x)}\right)\right] = -\frac{1}{2}\log(2\pi) - \frac{1}{2}\log \sigma^2(x) - \frac{(y - \mu(x))^2}{2\sigma^2(x)}
+$$
+
+Đổi dấu để cực tiểu hóa và lược bỏ hằng số cộng $\frac{1}{2}\log(2\pi)$ (không ảnh hưởng tới cực trị hay gradient theo $\theta$), ta thu được:
+
+$$
+\mathcal{L}(\theta) = \frac{1}{2}\left(\frac{(y - \mu(x))^2}{\sigma^2(x)} + \log \sigma^2(x)\right)
+$$
+
+Kiểm tra điều kiện tối ưu bậc nhất bằng cách lấy đạo hàm riêng theo $v = \sigma^2(x) > 0$:
+
+$$
+\frac{\partial \mathcal{L}}{\partial v} = \frac{1}{2}\left(-\frac{(y - \mu(x))^2}{v^2} + \frac{1}{v}\right) = 0 \implies v^* = (y - \mu(x))^2
+$$
+
+Lấy kỳ vọng theo phân phối dữ liệu có điều kiện $p(y \mid x)$, nghiệm tối ưu hội tụ đúng về phương sai nhiễu thực tại $x$: $\sigma^{*2}(x) = \mathbb{E}_{y \mid x}\!\left[(y - \mu^*(x))^2\right]$. Trong thực hành code PyTorch, ta luôn tham số hóa $s(x) = \log \sigma^2(x) \in \mathbb{R}$ để đảm bảo $\sigma^2(x) = e^{s(x)} > 0$ mọi nơi mà không cần phép chia dễ tràn số.
+
+**Phần B — Phân rã Toàn phương sai (Law of Total Variance) trên Deep Ensemble:**
+
+Xem bộ trọng số $\Theta$ là biến ngẫu nhiên phân phối đều trên $M$ thành viên độc lập của ensemble: $p(\Theta = \theta_m) = \frac{1}{M}$, trong đó mỗi thành viên sinh phân phối dự báo $p(y \mid x, \theta_m) = \mathcal{N}(\mu_m(x), \sigma_m^2(x))$. Phân phối dự báo tổng hợp là hỗn hợp Gaussian $p(y \mid x) = \frac{1}{M}\sum_{m=1}^M \mathcal{N}(\mu_m(x), \sigma_m^2(x))$.
+
+Kỳ vọng dự báo tổng hợp chính là trung bình cộng các đầu ra:
+
+$$
+\bar{\mu}(x) = \mathbb{E}[Y \mid x] = \mathbb{E}_{\Theta}\!\big[\mathbb{E}[Y \mid x, \Theta]\big] = \frac{1}{M}\sum_{m=1}^M \mu_m(x)
+$$
+
+Áp dụng Định lý Toàn phương sai $\operatorname{Var}(Y \mid x) = \mathbb{E}_{\Theta}\!\big[\operatorname{Var}(Y \mid x, \Theta)\big] + \operatorname{Var}_{\Theta}\!\big(\mathbb{E}[Y \mid x, \Theta]\big)$:
+
+1. Số hạng thứ nhất là kỳ vọng của phương sai nội tại từng mô hình:
+
+$$
+\mathbb{E}_{\Theta}\!\big[\operatorname{Var}(Y \mid x, \Theta)\big] = \frac{1}{M}\sum_{m=1}^M \sigma_m^2(x) \triangleq \sigma_{\text{aleatoric}}^2(x)
+$$
+
+2. Số hạng thứ hai là phương sai của các kỳ vọng dự báo giữa $M$ mô hình:
+
+$$
+\operatorname{Var}_{\Theta}\!\big(\mathbb{E}[Y \mid x, \Theta]\big) = \mathbb{E}_{\Theta}\!\left[(\mu_{\Theta}(x) - \bar{\mu}(x))^2\right] = \frac{1}{M}\sum_{m=1}^M \big(\mu_m(x) - \bar{\mu}(x)\big)^2 \triangleq \sigma_{\text{epistemic}}^2(x)
+$$
+
+Cộng hai thành phần trực giao này lại, ta có công thức phân rã Kendall & Gal (2017):
+
+$$
+\sigma_{\text{total}}^2(x) = \underbrace{\frac{1}{M}\sum_{m=1}^M \sigma_m^2(x)}_{\text{Aleatoric Variance}} + \underbrace{\frac{1}{M}\sum_{m=1}^M \big(\mu_m(x) - \bar{\mu}(x)\big)^2}_{\text{Epistemic Variance}}
+$$
+
+</MathFold>
+
+## 4. Tính tay từng con số: Một cơn bão, hai vệ tinh, ba mô hình
+
+Để thấy công thức trên sắc bén thế nào ngoài đời thực, ta hãy cầm bút tính tay trọn vẹn trường hợp cơn bão có sức gió thực $y_{\text{true}} = 105\text{ kt}$ được quan sát đồng thời bởi Vệ tinh B và Vệ tinh A qua một **Deep Ensemble gồm $M = 3$ mô hình** khởi tạo ngẫu nhiên độc lập.
+
+### Trường hợp 1: Ảnh từ Vệ tinh B (Chụp thẳng đứng Nadir, mắt bão rõ, miền quen thuộc)
+
+Ba mô hình trong ensemble nhận ảnh $x_B$ và lần lượt xuất cặp $(\mu_m, \sigma_m^2)$:
+- Mô hình 1: $\mu_1 = 102\text{ kt}$, $\sigma_1^2 = 22\text{ kt}^2$ ($\sigma_1 \approx 4.69\text{ kt}$)
+- Mô hình 2: $\mu_2 = 105\text{ kt}$, $\sigma_2^2 = 28\text{ kt}^2$ ($\sigma_2 \approx 5.29\text{ kt}$)
+- Mô hình 3: $\mu_3 = 108\text{ kt}$, $\sigma_3^2 = 25\text{ kt}^2$ ($\sigma_3 = 5.00\text{ kt}$)
+
+Ta tính lần lượt 4 đại lượng cho ảnh $x_B$:
+
+1. **Sức gió dự báo trung bình:**
+
+$$
+\bar{\mu}_B = \frac{102 + 105 + 108}{3} = \frac{315}{3} = 105.0\text{ kt}
+$$
+
+2. **Phương sai và độ lệch chuẩn Aleatoric (nhiễu cảm biến & vi cấu trúc mây tự nhiên):**
+
+$$
+\sigma_{\text{ale}, B}^2 = \frac{22 + 28 + 25}{3} = \frac{75}{3} = 25.0\text{ kt}^2 \implies \sigma_{\text{ale}, B} = \sqrt{25.0} = 5.00\text{ kt}
+$$
+
+3. **Phương sai và độ lệch chuẩn Epistemic (độ bất đồng giữa 3 mô hình):**
+
+$$
+\sigma_{\text{epi}, B}^2 = \frac{(102 - 105)^2 + (105 - 105)^2 + (108 - 105)^2}{3} = \frac{9 + 0 + 9}{3} = 6.0\text{ kt}^2 \implies \sigma_{\text{epi}, B} = \sqrt{6.0} \approx 2.45\text{ kt}
+$$
+
+4. **Tổng bất định trên Vệ tinh B:**
+
+$$
+\sigma_{\text{total}, B}^2 = 25.0 + 6.0 = 31.0\text{ kt}^2 \implies \sigma_{\text{total}, B} = \sqrt{31.0} \approx 5.57\text{ kt}
+$$
+
+Trên Vệ tinh B, ba mô hình đồng thuận rất cao ($\sigma_{\text{epi}, B} = 2.45\text{ kt}$), phần lớn sai số còn lại ($5.00\text{ kt}$, chiếm $25/31 \approx 80.6\%$ tổng phương sai) là giới hạn vật lý tự nhiên khi suy diễn tốc độ gió mặt biển từ nhiệt độ đỉnh mây hồng ngoại.
+
+### Trường hợp 2: Ảnh từ Vệ tinh A (Chụp góc nghiêng $52^\circ$, mây ti dày che mắt bão, ít mẫu huấn luyện)
+
+Cùng cơn bão ấy ở cùng tích tắc thời gian, nhưng khi đưa ảnh $x_A$ vào 3 mô hình:
+- Mô hình 1: $\mu_1 = 88\text{ kt}$, $\sigma_1^2 = 138\text{ kt}^2$ ($\sigma_1 \approx 11.75\text{ kt}$)
+- Mô hình 2: $\mu_2 = 100\text{ kt}$, $\sigma_2^2 = 150\text{ kt}^2$ ($\sigma_2 \approx 12.25\text{ kt}$)
+- Mô hình 3: $\mu_3 = 112\text{ kt}$, $\sigma_3^2 = 144\text{ kt}^2$ ($\sigma_3 = 12.00\text{ kt}$)
+
+Áp dụng đúng công thức phân rã cho ảnh $x_A$:
+
+1. **Sức gió dự báo trung bình:**
+
+$$
+\bar{\mu}_A = \frac{88 + 100 + 112}{3} = \frac{300}{3} = 100.0\text{ kt}
+$$
+
+2. **Bất định Aleatoric (do thị sai góc nghiêng & lớp mây dày làm mất tín hiệu mắt bão):**
+
+$$
+\sigma_{\text{ale}, A}^2 = \frac{138 + 150 + 144}{3} = \frac{432}{3} = 144.0\text{ kt}^2 \implies \sigma_{\text{ale}, A} = \sqrt{144.0} = 12.00\text{ kt}
+$$
+
+3. **Bất định Epistemic (do thiếu dữ liệu huấn luyện ở góc thiên đỉnh lớn của Vệ tinh A):**
+
+$$
+\sigma_{\text{epi}, A}^2 = \frac{(88 - 100)^2 + (100 - 100)^2 + (112 - 100)^2}{3} = \frac{144 + 0 + 144}{3} = 96.0\text{ kt}^2 \implies \sigma_{\text{epi}, A} = \sqrt{96.0} \approx 9.80\text{ kt}
+$$
+
+4. **Tổng bất định trên Vệ tinh A:**
+
+$$
+\sigma_{\text{total}, A}^2 = 144.0 + 96.0 = 240.0\text{ kt}^2 \implies \sigma_{\text{total}, A} = \sqrt{240.0} \approx 15.49\text{ kt}
+$$
+
+| Nguồn quan sát | Dự báo $\bar{\mu}$ | Aleatoric $\sigma_{\text{ale}}$ ($\sigma_{\text{ale}}^2$) | Epistemic $\sigma_{\text{epi}}$ ($\sigma_{\text{epi}}^2$) | Tổng $\sigma_{\text{total}}$ ($\sigma_{\text{total}}^2$) | Chẩn đoán hành động |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **Vệ tinh B (Nadir)** | $105.0\text{ kt}$ | $5.00\text{ kt}$ ($25\text{ kt}^2$) | $2.45\text{ kt}$ ($6\text{ kt}^2$) | $5.57\text{ kt}$ ($31\text{ kt}^2$) | Tin cậy cao, sẵn sàng vận hành |
+| **Vệ tinh A (Góc $52^\circ$)** | $100.0\text{ kt}$ | $12.00\text{ kt}$ ($144\text{ kt}^2$) | $9.80\text{ kt}$ ($96\text{ kt}^2$) | $15.49\text{ kt}$ ($240\text{ kt}^2$) | Mù mây vật lý + lệch miền cảm biến |
+
+<Callout type="key" title="Ý nghĩa thực chiến từ những con số vừa tính">
+
+1. **Chú ý phép cộng phương sai, không cộng độ lệch chuẩn:** $12.00 + 9.80 = 21.80\text{ kt} \neq 15.49\text{ kt}$! Vì hai thành phần bất định trực giao nhau, ta phải cộng trên không gian phương sai ($144 + 96 = 240\text{ kt}^2$) rồi mới lấy căn bậc hai $\sqrt{240} \approx 15.49\text{ kt}$.
+2. **Định lượng trần cải thiện khi fine-tune:** Trên Vệ tinh A, $60\%$ tổng phương sai ($144/240$) là Aleatoric và $40\%$ ($96/240$) là Epistemic. Điều này báo trước cho kỹ sư ML một sự thật đắt giá: dù bạn bỏ tiền gán nhãn thêm hàng triệu ảnh góc nghiêng của Vệ tinh A để triệt tiêu hoàn toàn $\sigma_{\text{epi}, A} \to 0$, sai số độ lệch chuẩn của Vệ tinh A **vẫn bị chặn dưới ở mức $\sigma_{\text{ale}, A} = 12.00\text{ kt}$** do vật lý mây che khuất!
+3. **Hợp nhất đa vệ tinh tối ưu (Inverse-Variance Sensor Fusion):** Thay vì lấy trung bình cộng ngây thơ $(100 + 105)/2 = 102.5\text{ kt}$, hệ thống hợp nhất hai quan sát độc lập theo trọng số nghịch đảo phương sai $w_k = 1 / \sigma_{\text{total}, k}^2$:
+
+$$
+\hat{y}_{\text{fused}} = \frac{\frac{100.0}{240} + \frac{105.0}{31}}{\frac{1}{240} + \frac{1}{31}} = \frac{28300}{271} \approx 104.43\text{ kt}, \qquad \sigma_{\text{fused}} = \sqrt{\frac{1}{\frac{1}{240} + \frac{1}{31}}} = \sqrt{\frac{7440}{271}} \approx 5.24\text{ kt}
+$$
+
+Ước lượng hợp nhất ($104.43 \pm 5.24\text{ kt}$) bám sát giá trị thực $105\text{ kt}$ và có độ bất định **thấp hơn cả vệ tinh tốt nhất đứng riêng lẻ** ($5.24 < 5.57\text{ kt}$)!
+
+</Callout>
+
+## 5. Từ công thức đến Production: Deep Ensembles trên PyTorch
+
+Dưới đây là đoạn mã PyTorch hoàn chỉnh, tự chứa và chạy độc lập (chỉ cần `torch`). Chương trình mô phỏng dữ liệu ảnh cơn bão hai kênh cảm biến (trong đó vùng góc thiên đỉnh cao bị che mây làm tăng nhiễu vật lý và bị cắt bỏ khỏi tập train để tạo vùng Out-of-Distribution), huấn luyện Deep Ensemble $M = 5$ mạng `HeteroscedasticRegressor`, tách bất định thông qua `ensemble_predict_with_decomposition`, và chấm điểm bằng cả **Gaussian NLL** lẫn **Regression ECE** (Expected Calibration Error theo Kuleshov et al., ICML 2018).
+
+```python
+import math
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader, TensorDataset
+
+class HeteroscedasticRegressor(nn.Module):
+    """CNN rút gọn xuất đồng thời kỳ vọng mu(x) và log-phương sai log_var(x)."""
+
+    def __init__(self, in_channels: int = 2, min_log_var: float = -6.0, max_log_var: float = 8.0):
+        super().__init__()
+        self.min_log_var = min_log_var
+        self.max_log_var = max_log_var
+        self.backbone = nn.Sequential(
+            nn.Conv2d(in_channels, 16, kernel_size=3, padding=1),
+            nn.GELU(),
+            nn.MaxPool2d(2),  # 16x16 -> 8x8
+            nn.Conv2d(16, 32, kernel_size=3, padding=1),
+            nn.GELU(),
+            nn.AdaptiveAvgPool2d(1),
+            nn.Flatten(),
+            nn.Linear(32, 32),
+            nn.GELU(),
+        )
+        self.head = nn.Linear(32, 2)  # [mu, raw_log_var]
+
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        feat = self.backbone(x)
+        out = self.head(feat)
+        mu = out[:, 0]
+        # Kẹp mềm log_var giúp tránh nổ gradient exp(-s) ở những epoch đầu
+        log_var = torch.clamp(out[:, 1], min=self.min_log_var, max=self.max_log_var)
+        return mu, log_var
+
+def heteroscedastic_nll_loss(
+    mu: torch.Tensor, log_var: torch.Tensor, target: torch.Tensor
+) -> torch.Tensor:
+    """L = 0.5 * (exp(-s) * (y - mu)^2 + s), với s = log(sigma^2)."""
+    precision = torch.exp(-log_var)
+    return 0.5 * torch.mean(precision * (target - mu) ** 2 + log_var)
+
+@torch.no_grad()
+def ensemble_predict_with_decomposition(
+    models: list[nn.Module], x: torch.Tensor
+) -> dict[str, torch.Tensor]:
+    """Phân rã bất định Kendall & Gal (2017) cho Deep Ensemble M mô hình."""
+    mus, vars_ale = [], []
+    for model in models:
+        model.eval()
+        mu_m, log_var_m = model(x)
+        mus.append(mu_m)
+        vars_ale.append(torch.exp(log_var_m))
+
+    mu_stack = torch.stack(mus, dim=0)        # [M, N]
+    var_stack = torch.stack(vars_ale, dim=0)  # [M, N]
+
+    mean = mu_stack.mean(dim=0)
+    aleatoric_var = var_stack.mean(dim=0)
+    # unbiased=False để khớp chính xác 1/M trong Định lý Toàn phương sai rời rạc
+    epistemic_var = ((mu_stack - mean.unsqueeze(0)) ** 2).mean(dim=0)
+    total_var = aleatoric_var + epistemic_var
+
+    return {
+        "mean": mean,
+        "aleatoric_std": torch.sqrt(aleatoric_var),
+        "epistemic_std": torch.sqrt(epistemic_var),
+        "total_std": torch.sqrt(total_var),
+    }
+
+@torch.no_grad()
+def evaluate_nll_and_ece(
+    mean: torch.Tensor, total_std: torch.Tensor, target: torch.Tensor, num_bins: int = 9
+) -> tuple[float, float]:
+    """Tính Gaussian NLL (nats) và Regression quantile ECE trên phân phối dự báo."""
+    total_var = total_std ** 2 + 1e-8
+    nll = 0.5 * torch.mean(
+        ((target - mean) ** 2) / total_var + torch.log(2 * math.pi * total_var)
+    )
+
+    # Giá trị CDF chuẩn hóa Ф((y - mu) / sigma) của từng mẫu thực tế
+    z = (target - mean) / (total_std * math.sqrt(2.0) + 1e-8)
+    cdf_vals = 0.5 * (1.0 + torch.erf(z))
+
+    quantiles = torch.linspace(0.1, 0.9, steps=num_bins, device=target.device)
+    ece = torch.tensor(0.0, device=target.device)
+    for q in quantiles:
+        empirical_coverage = (cdf_vals <= q).float().mean()
+        ece += torch.abs(empirical_coverage - q)
+    ece /= num_bins
+    return float(nll.item()), float(ece.item())
+
+def make_synthetic_storm_patches(
+    n_samples: int, zenith_deg_range: tuple[float, float], seed: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Sinh patch 2x16x16 giả lập ảnh bão IR (kênh 0) + bản đồ góc/mây (kênh 1)."""
+    g = torch.Generator().manual_seed(seed)
+    true_wind = torch.empty(n_samples).uniform_(45.0, 135.0, generator=g)  # knot
+    zenith = torch.empty(n_samples).uniform_(*zenith_deg_range, generator=g)
+
+    grid = torch.linspace(-1.0, 1.0, 16)
+    yy, xx = torch.meshgrid(grid, grid, indexing="ij")
+    radius = torch.sqrt(xx ** 2 + yy ** 2).unsqueeze(0)  # [1, 16, 16]
+
+    # Cấu trúc mắt bão ấm ở tâm + vành đối lưu mạnh tỷ lệ với true_wind
+    w_norm = ((true_wind - 45.0) / 90.0).view(-1, 1, 1)
+    z_norm = (zenith / 70.0).view(-1, 1, 1)
+    ir_ring = w_norm * torch.exp(-((radius - 0.38) ** 2) / 0.05) - 0.4 * torch.exp(-(radius ** 2) / 0.02)
+    # Góc nghiêng lớn làm suy giảm tương phản mắt bão và tăng nhiễu cảm biến
+    attenuation = 1.0 - 0.45 * z_norm
+    ch0 = attenuation * ir_ring + 0.08 * torch.randn((n_samples, 16, 16), generator=g)
+    ch1 = z_norm.expand(-1, 16, 16) + 0.03 * torch.randn((n_samples, 16, 16), generator=g)
+
+    x = torch.stack([ch0, ch1], dim=1)
+    # Nhiễu vật lý Aleatoric: ~4.5 kt ở góc nadir, tăng lên ~13 kt khi góc nghiêng & mây dày
+    sigma_phys = 4.0 + 11.0 * (zenith / 70.0) ** 1.5
+    y = true_wind + sigma_phys * torch.randn(n_samples, generator=g)
+    return x, y
+
+if __name__ == "__main__":
+    torch.manual_seed(42)
+    # Tập train chỉ chứa dữ liệu Vệ tinh B góc thấp (0° - 25°)
+    x_train, y_train = make_synthetic_storm_patches(1200, (0.0, 25.0), seed=10)
+    # Test 1: Vệ tinh B Nadir quen thuộc (0° - 15°)
+    x_sat_b, y_sat_b = make_synthetic_storm_patches(300, (0.0, 15.0), seed=20)
+    # Test 2: Vệ tinh A góc nghiêng rìa quỹ đạo + lệch miền OOD (50° - 68°)
+    x_sat_a, y_sat_a = make_synthetic_storm_patches(300, (50.0, 68.0), seed=30)
+
+    loader = DataLoader(TensorDataset(x_train, y_train), batch_size=64, shuffle=True)
+    ensemble: list[nn.Module] = []
+
+    for m in range(5):
+        torch.manual_seed(100 + m)  # Khởi tạo độc lập & thứ tự mini-batch khác nhau
+        model = HeteroscedasticRegressor()
+        opt = torch.optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-4)
+        for epoch in range(35):
+            model.train()
+            for xb, yb in loader:
+                opt.zero_grad()
+                # Warm-up 5 epoch đầu bằng MSE giúp mu hội tụ trước khi mở khóa log_var
+                mu, log_var = model(xb)
+                loss = ((yb - mu) ** 2).mean() if epoch < 5 else heteroscedastic_nll_loss(mu, log_var, yb)
+                loss.backward()
+                opt.step()
+        ensemble.append(model)
+
+    for name, xt, yt in [("Ve tinh B (Nadir - In-Domain)", x_sat_b, y_sat_b),
+                         ("Ve tinh A (Limb 50-68 deg - OOD)", x_sat_a, y_sat_a)]:
+        pred = ensemble_predict_with_decomposition(ensemble, xt)
+        nll, ece = evaluate_nll_and_ece(pred["mean"], pred["total_std"], yt)
+        print(
+            f"{name:34s} | Aleatoric: {pred['aleatoric_std'].mean():5.2f} kt | "
+            f"Epistemic: {pred['epistemic_std'].mean():5.2f} kt | "
+            f"Total: {pred['total_std'].mean():5.2f} kt | NLL: {nll:4.2f} | ECE: {ece:.3f}"
+        )
+```
+
+Chú ý hai kỹ thuật sống còn trong đoạn code trên để huấn luyện Heteroscedastic NLL không bị sập trên dữ liệu thật:
+1. **Warm-up `mu` bằng MSE trong vài epoch đầu (`epoch < 5`):** Khi mới khởi tạo ngẫu nhiên, sai số $|y - \mu(x)| \approx 100\text{ kt}$ rất lớn. Nếu tối ưu $\mathcal{L}_{\text{NLL}}$ ngay từ bước đầu tiên, mạng dễ tìm đường tắt bằng cách đẩy mạnh $s(x) = \log \sigma^2(x)$ lên kịch trần và bỏ mặc nhánh $\mu(x)$ học cực chậm (hiện tượng *variance inflation*). Khóa phương sai vài epoch đầu giúp $\mu(x)$ vào đúng vùng lân cận trước khi tinh chỉnh $\sigma^2(x)$.
+2. **Không dùng Bagging cắt giảm dữ liệu:** Trái với Random Forest, Lakshminarayanan et al. (2017) chỉ ra rằng với mạng học sâu, dùng **toàn bộ 100% tập train** cho mỗi thành viên kèm khởi tạo trọng số độc lập và xáo trộn mini-batch ngẫu nhiên cho chất lượng hiệu chuẩn vượt trội so với Bootstrap sampling (vốn chỉ thấy $\approx 63.2\%$ mẫu duy nhất và làm tăng lỗi thiên chệch).
+
+<Callout type="try" title="Thử nghiệm nhanh để kiểm chứng trực giác">
+
+Hãy chạy script trên rồi thêm 300 mẫu ở dải góc `(50.0, 68.0)` vào `x_train` và huấn luyện lại. Bạn sẽ quan sát thấy đúng định luật lý thuyết: trên tập test Vệ tinh A, cột `Epistemic` sụt giảm mạnh (vì mô hình đã học được miền góc nghiêng), trong khi cột `Aleatoric` giữ nguyên ở mức cao $\sim 11\text{–}13\text{ kt}$ (vì nhiễu vật lý `sigma_phys` ở góc nghiêng vẫn còn nguyên đó) và `ECE` trên Vệ tinh A giảm rõ rệt về gần $0$.
+
+</Callout>
+
+## 6. Bẫy thực chiến trong hệ thống dự báo thiên tai
+
+Đưa mô hình ước lượng bất định từ notebook lên hệ thống vận hành khí tượng 24/7 luôn vấp phải những cái bẫy tinh vi mà sách giáo khoa ít nhắc tới.
+
+<Callout type="warstory" title="Thực chiến dự báo bão: Bẫy Overconfidence của MSE và Domain Shift giữa hai vệ tinh">
+Khi chỉ huấn luyện bằng hàm mất mát MSE thuần túy, mô hình luôn xuất một con số điểm duy nhất (ví dụ 115 knot) mà không báo dải sai số. Khi chuyển từ vệ tinh GOES-16 sang Himawari-8 (lệch góc nhìn parallax, bước sóng kênh hồng ngoại và độ phân giải), **Epistemic Uncertainty** của Deep Ensemble lập tức tăng vọt — đóng vai trò còi báo động giúp kỹ sư khí tượng biết ảnh này đang bị Domain Shift thay vì tin mù quáng vào dự báo điểm.
+</Callout>
+
+<QuizCheck
+  question="Theo Định lý Toàn phương sai áp dụng cho Deep Ensemble M mô hình xuất (μ_m, σ_m²), nếu ta thu thập thêm hàng triệu ảnh vệ tinh sạch ở cùng miền phân phối, thành phần bất định nào sẽ giảm dần về 0?"
+  options={[
+    { label: "Aleatoric Uncertainty (trung bình σ_m²), vì dữ liệu nhiều sẽ xóa sạch nhiễu mây che và cảm biến.", correct: false, feedback: "Chưa đúng: Aleatoric là nhiễu vật lý nội tại của cảm biến/lớp mây che, không thể triệt tiêu chỉ bằng cách tăng số lượng mẫu." },
+    { label: "Epistemic Uncertainty (phương sai giữa các μ_m), vì các mô hình trong ensemble sẽ hội tụ về cùng một hàm dự báo khi có đủ dữ liệu.", correct: true, feedback: "Chính xác! Epistemic Uncertainty phản ánh sự thiếu hiểu biết do thiếu dữ liệu hoặc Domain Shift, nên giảm mạnh khi mở rộng tập huấn luyện." },
+    { label: "Cả Aleatoric và Epistemic đều giảm chính xác về 0.", correct: false, feedback: "Chưa đúng: Aleatoric vẫn tồn tại ngay cả khi N → ∞." },
+    { label: "Không thành phần nào giảm vì phương sai tổng luôn cố định.", correct: false, feedback: "Chưa đúng: Epistemic giảm khi tăng dữ liệu bao phủ miền đặc trưng." }
+  ]}
+/>

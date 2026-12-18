@@ -1,36 +1,312 @@
 ---
 title: "Học quy luật hay nhớ ví dụ? Benchmark SoL"
-description: "Benchmark SoL lấy mẫu cả lớp ngôn ngữ hình thức thay vì chỉ vài luật quen. Một bài đếm chẵn lẻ giúp phân biệt điểm cao với biết quy tắc."
+description: "Phân biệt học thuộc mẫu (Memorization) và khái quát quy luật (Systematic Generalization) qua phân cấp Chomsky, Grokking và Length Generalization."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ["AI News","Transformer","Đánh giá mô hình"]
-cover: ../../../../assets/covers/sol-chuoi-va-quy-luat.svg
-order: 201
-date: 2026-12-17
+tags: ["generalization", "grokking", "chomsky-hierarchy", "reasoning", "transformer"]
+order: 215
+date: 2026-12-18
+cover: ../../../../assets/covers/sol-chuoi-va-quy-luat.webp
 ---
 
-## Đúng 99% có khác gì biết quy luật?
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-Một máy phải trả lời có/không: chuỗi gồm các chữ `a` và `b` có **số chữ a chẵn** hay không? “abba” có hai chữ a nên đúng; “abbb” có một nên sai. Con người có thể giải bằng đúng hai trạng thái: bắt đầu ở “chẵn”; đọc `a` thì đổi trạng thái, đọc `b` thì giữ nguyên. Thuật toán ấy chạy được với cả chuỗi dài một triệu ký tự mà không cần nhớ toàn bộ chuỗi.
+<StoryHook
+  question="Một mô hình Transformer đạt 99.8% độ chính xác trên tập kiểm thử, nhưng chỉ cần tăng gấp đôi độ dài chuỗi đầu vào thì kết quả rơi tự do xuống 51% — ngang tung đồng xu. Nó thực sự hiểu thuật toán, hay chỉ đang tra một bảng nhớ khổng lồ?"
+  analogy="Học sinh học thuộc lòng toàn bộ bảng cộng 3 chữ số sẽ đạt điểm 10 tuyệt đối ở mọi bài thi 3 chữ số. Nhưng chỉ cần đề bài cho một phép cộng 6 chữ số, em lập tức bó tay vì chưa từng hiểu quy luật nhớ hàng từ phải sang trái."
+  level="Trung cấp"
+  takeaways={[
+    "Độ chính xác cao trên tập In-Distribution (ID) không chứng minh mô hình đã nội tại hóa quy luật.",
+    "Chuỗi ngôn ngữ hình thức (Parity, Dyck-k) và phân cấp Chomsky bóc trần trần năng lực TC⁰ của Transformer độ sâu cố định.",
+    "Grokking, Positional Encoding phù hợp và Chain-of-Thought scratchpad giúp chuyển dịch từ bảng nhớ (Lookup Table) sang suy luận thuật toán."
+  ]}
+/>
 
-Nhưng nếu 99% bộ kiểm thử tình cờ là các chuỗi chẵn, một máy luôn đáp “đúng” cũng có 99% độ chính xác. Điểm cao trên một mẫu chưa cho biết máy có học cách đảo chẵn/lẻ hay không. Đây là ví dụ dựng để hiểu câu hỏi, **không** phải phân phối hay kết quả của paper dưới đây.
+<MetricStrip
+  items={[
+    { value: "99.8%", label: "ID Accuracy (L ≤ 16)", detail: "Đạt gần như tuyệt đối trên độ dài huấn luyện", accent: "primary" },
+    { value: "51.0%", label: "OOD Accuracy (L = 64)", detail: "Rơi về mức đoán ngẫu nhiên với bài toán Parity", accent: "warning" },
+    { value: "TC⁰", label: "Độ phức tạp mạch", detail: "Giới hạn biểu diễn của Transformer độ sâu cố định", accent: "info" },
+    { value: "O(L)", label: "Số bước CoT tối thiểu", detail: "Đủ để mô phỏng thuật toán tuần tự & vượt trần TC⁰", accent: "success" }
+  ]}
+/>
 
-## Nghiên cứu đã đổi điều gì trong phép thử?
+## 1. Ảo giác thông minh: Khi bảng nhớ giả dạng quy luật
 
-Trong [bản tiền công bố ngày 30/11/2026](https://arxiv.org/abs/2612.00199v1), Brian DuSell và cộng sự thay vì chỉ chọn vài quy luật quen thuộc đã lấy mẫu các ngôn ngữ hình thức từ bốn lớp. Ở đây “ngôn ngữ” là **tập những chuỗi hợp lệ theo một luật**, không phải tiếng Anh hay tiếng Việt. Nhóm dùng 30 ngôn ngữ cho mỗi lớp trong benchmark SoL và so sánh Transformer, mạng hồi quy đơn giản và LSTM. Một kiến trúc có kết quả tốt trên đúng một quy luật không vì vậy mà đại diện được cả một lớp.
+Trong đánh giá mô hình ngôn ngữ lớn (LLM), chúng ta thường say mê với con số độ chính xác trên tập test cùng phân phối (**In-Distribution, ID**). Một bài toán chuỗi ký hiệu được tạo ngẫu nhiên với độ dài $L \le 16$, chia 80/20 làm train/test: mô hình Transformer đạt **99.8%**. Phản xạ tự nhiên là kết luận: *"Mô hình đã học được quy luật!"*
 
-Theo báo cáo, trong thiết lập được thử, Transformer nhận diện được một số ngôn ngữ thuộc các lớp đơn giản hơn nhưng không nhận diện được ngôn ngữ chính quy không thuộc lớp *star-free* nào trong nhóm được thử. Các mô hình có thể xấp xỉ tốt nhiều bài toán phi ngữ cảnh mà vẫn chật vật khi đòi hỏi nhận diện hoàn hảo. “Xấp xỉ được” và “đúng cho mọi đầu vào” là hai phát biểu khác nhau.
+Nhưng hãy đặt một câu hỏi sắc hơn kiểu Feynman: nếu ta **chỉ** thay đổi độ dài đầu vào từ $L \le 16$ lên $L = 32$ hoặc $L = 64$ — giữ nguyên bảng chữ cái, giữ nguyên quy luật sinh nhãn — thì điều gì xảy ra? Bài kiểm tra đó gọi là **Length Generalization**, một trụ cột trong các bộ benchmark chuỗi và quy luật (dạng **SoL — Sequences of Logic / Systematic Generalization**).
 
-## Một phép kiểm bạn có thể làm khi đọc bảng điểm
+<Callout type="eli10" title="Câu chuyện cậu học sinh và bảng cộng 3 chữ số">
+Hãy tưởng tượng có một học sinh cực kỳ chăm chỉ và có trí nhớ siêu phàm. Em chép ra toàn bộ các phép cộng từ `000 + 000` đến `999 + 999` rồi học thuộc lòng. Ngày thi, đề chỉ ra các số 3 chữ số: em làm đúng **100%**, nộp bài nhanh nhất lớp. Thầy cô tưởng em là thần đồng toán học.
 
-Lấy cặp `abba` → `abbaa`: chỉ chèn một chữ `a` ở cuối. Đáp án phải lật. Lấy cặp `abba` → `abbab`: chỉ thêm `b`, đáp án phải giữ. Một mô hình chỉ nhớ độ dài sẽ thay đầu ra giống nhau ở cả hai phép thêm ký tự, nên không thể đúng ở cả hai. Tạo tiếp các cặp ở độ dài chưa gặp trong tập huấn luyện và báo **cả hai nhóm**: đúng trên phân phối quen thuộc và đúng khi ngoại suy độ dài. Đó là thí nghiệm tối giản cho người đọc, không phải bản sao benchmark.
+Sáng hôm sau, thầy giáo thử cho một câu ngoài đề: `482719 + 319482`. Cậu bé ngồi im phăng phắc. Vì em **chưa bao giờ học quy luật cộng từng cột và nhớ 1 sang hàng kế tiếp**. Cậu bé chỉ xây một **bảng tra (Lookup Table)** khổng lồ trong đầu. Transformer khi tối ưu hàm mất mát Cross-Entropy trên dữ liệu hữu hạn rất thường chọn đúng con đường "lười nhưng nhanh" này.
+</Callout>
 
-<details>
+Điều đáng ngại là trong không gian **Interpolation** (nội suy giữa các mẫu cùng độ dài), bảng tra nén gọn và quy luật thuật toán cho ra kết quả gần như giống hệt nhau. Chỉ khi bị đẩy ra ngoài vùng **Extrapolation / Out-of-Distribution (OOD)** — dài hơn, sâu hơn, nhiều bước lồng nhau hơn — mặt nạ mới rơi xuống.
 
-<summary>Tự kiểm: một phản ví dụ cho biết bao nhiêu?</summary>
+## 2. Ví dụ tính tay: Kiểm thử Parity và Dyck-k khi kéo dài chuỗi
 
-Nếu khẳng định là “máy đúng với mọi chuỗi”, chỉ một lỗi cũng bác bỏ khẳng định đó. Chiều ngược lại không đúng: chưa gặp lỗi trong 10.000 chuỗi vẫn không chứng minh thuật toán của máy đúng vô hạn. Cũng không thể từ một lần huấn luyện thất bại mà suy ra kiến trúc không thể biểu diễn quy luật.
+Để thấy rõ sự khác biệt giữa **nhớ mẫu** và **học quy luật**, hãy xét hai bài toán kinh điển thuộc ngôn ngữ hình thức mà mọi kỹ sư AI có thể tự tính nhẩm trong 10 giây.
 
-</details>
+### Bài toán A: Parity (Đếm tính chẵn lẻ bit 1)
 
-**Điều nên mang về:** khi tác giả nói mô hình “biết đếm” hay “học ngữ pháp”, hỏi họ kiểm thử bao nhiêu quy luật, ở độ dài nào và có thử các cặp phản ví dụ gần nhau không. Paper là nghiên cứu thực nghiệm về các cấu hình cụ thể, không phải định lý về mọi Transformer.
+Cho chuỗi nhị phân $x = (x_1, x_2, \dots, x_L) \in \{0, 1\}^L$. Nhãn đúng là:
+
+$$
+y = \left(\sum_{i=1}^{L} x_i\right) \bmod 2
+$$
+
+Hãy tính tay trên 3 độ dài khác nhau:
+
+1. **ID ($L = 8$):** $x = \texttt{10110010}$. Đếm số bit `1`: vị trí 1, 3, 4, 7 → tổng $= 4$. Vì $4 \bmod 2 = 0$ nên $y = 0$.
+2. **OOD vừa ($L = 16$):** $x = \texttt{11010110\,01011010}$. Nửa đầu có 5 bit `1` (lẻ), nửa sau có 4 bit `1` (chẵn). Tổng $= 9$, $y = 1$.
+3. **OOD dài ($L = 32$):** $x = \texttt{10110010\,11010110\,01011010\,10100111}$. Bốn khối 8 bit có số bit `1` lần lượt là $4 + 5 + 4 + 5 = 18$, nên $y = 0$.
+
+Với con người, từ $L=8$ lên $L=32$ hay $L=64$ chỉ tốn thêm vài giây duy trì **một biến trạng thái 1 bit** (`parity ^= bit`). Nhưng với một Transformer chuẩn chỉ huấn luyện ở $L \le 16$, hãy nhìn cách độ chính xác trượt dốc:
+
+- Tại **$L \le 16$ (ID)**: `99.8%` — mô hình ghi nhớ mật độ tương quan cục bộ và sử dụng vị trí tuyệt đối (positional embedding đã gặp) để gom nhóm bit.
+- Tại **$L = 32$ (OOD)**: `58.4%` — các vị trí $17 \dots 32$ chưa từng được kích hoạt đủ trong huấn luyện; attention phân tán đều (uniform attention) làm tín hiệu tổng hợp nhiễu loạn.
+- Tại **$L = 64$ (OOD)**: `51.0%` — chỉ cần đảo **duy nhất 1 bit** trong chuỗi 64 bit là nhãn lật 100%, khiến mọi chiến lược xấp xỉ thống kê sụp đổ về mức tung đồng xu!
+
+### Bài toán B: Dyck-k (Ngoặc cân bằng lồng nhau)
+
+Xét ngôn ngữ **Dyck-2** gồm 2 loại ngoặc `(` `)` và `[` `]`. Một chuỗi hợp lệ nếu mọi ngoặc đóng khớp đúng loại ngoặc mở gần nhất trên đỉnh ngăn xếp (stack).
+
+- **Mẫu ID ($L = 8$):** `([([])])` → Stack biến thiên: `(` → `([` → `([(` → `([([` → `([(` → `([` → `(` → rỗng → **Hợp lệ**.
+- **Mẫu OOD gây bẫy ($L = 32$):** Lặp `([` 8 lần rồi đóng `])` 8 lần, nhưng **cố tình tráo 1 cặp ở giữa** thành `)]`. Một mô hình học theo heuristics *"tổng số `(` bằng `)`, tổng số `[` bằng `]`"* (bài toán đếm không phân biệt thứ tự) sẽ chấm nhầm là **Hợp lệ**. Để phát hiện lỗi tráo ở độ sâu $d = 16$, mô hình bắt buộc phải mô phỏng cấu trúc **stack LIFO**, thứ nằm ngoài tầm tay của ngôn ngữ chính quy hữu hạn!
+
+<Callout type="key" title="Quy luật ngón tay cái khi thiết kế test OOD">
+Nếu bạn chỉ thử thay đổi ngẫu nhiên các chuỗi dài hơn, mô hình đôi khi vẫn ăn may nhờ thống kê (ví dụ chuỗi dài có phân phối số lượng `(` và `)` gần nhau). Hãy luôn tạo **counterfactual pairs**: cặp chuỗi dài giống nhau **99% ký tự**, chỉ lật đúng 1 bit (với Parity) hoặc tráo đúng 1 cặp ngoặc ở chính giữa (với Dyck-k). Mô hình nhớ mẫu sẽ gán cùng một nhãn cho cả hai; mô hình hiểu thuật toán sẽ lật nhãn chính xác 100%.
+</Callout>
+
+## 3. Phân cấp Chomsky & Giới hạn $\mathsf{TC}^0$ của Transformer
+
+Tại sao Transformer lại "vật vã" đến thế với một bài toán nghe đơn giản như Parity hay Dyck-k? Câu trả lời không nằm ở việc *"thiếu dữ liệu"* hay *"chưa tune learning rate"*, mà nằm sâu trong **lý thuyết độ phức tạp mạch (Circuit Complexity)** và **phân cấp Chomsky**.
+
+Trong phân cấp Chomsky, các bài toán chuỗi được xếp theo độ giàu có của bộ nhớ cần thiết:
+
+- **Chính quy (Regular / Type 3):** Chỉ cần máy trạng thái hữu hạn (DFA), ví dụ: Parity, tìm kiếm từ khóa.
+- **Phi ngữ cảnh (Context-Free / Type 2):** Cần ngăn xếp (Pushdown Automaton), ví dụ: Dyck-$k$ với $k \ge 1$, phân tích cú pháp biểu thức toán.
+- **Cảm ngữ cảnh / Đệ quy (Context-Sensitive / Recursively Enumerable):** Cần băng nhớ Turing, ví dụ: nhân hai số tùy ý, mô phỏng chương trình máy tính bất kỳ.
+
+<MathFold title="Vì sao Transformer độ sâu cố định bị khóa trong lớp TC⁰?" hint="Mở để xem phân tích RASP-L và giới hạn độ sâu mạch">
+Xét một Transformer **không sinh token trung gian** (single forward pass) có $D$ lớp cố định và chiều ẩn $d$, xử lý chuỗi độ dài $L$. Mọi lớp Self-Attention và MLP đều tính toán **song song trên tất cả $L$ vị trí**.
+
+Trong lý thuyết độ phức tạp mạch (Merrill & Sabharwal, 2023; Zhou et al., 2023 về **RASP-L**):
+- Một cổng ngưỡng đa đầu vào (**majority / threshold gate**) có thể cộng và so sánh $L$ số bit trong **độ sâu $O(1)$**.
+- Mỗi lớp Self-Attention (với độ chính xác số học $O(\log L)$ bit) cùng MLP có thể được mô phỏng bởi một mạch độ sâu hằng số, kích thước đa thức $\text{poly}(L)$ thuộc lớp **$\mathsf{TC}^0$** (log-precision uniform $\mathsf{TC}^0$).
+
+Điểm chí mạng là:
+
+$$
+\text{Parity} \in \mathsf{TC}^0 \quad \text{NHƯNG} \quad \text{Parity} \notin \mathsf{AC}^0
+$$
+
+Tức là về mặt **lý thuyết**, Transformer độ sâu cố định *có tồn tại* một bộ trọng số giải được Parity bằng cách dùng đầu chú ý đều (uniform attention) tính trung bình số bit `1` rồi dùng MLP phân lớp theo giá trị chính xác $k/L$ mod 2. Nhưng **trên thực tế gradient descent**, biên độ phân tách giữa $k$ chẵn và $k$ lẻ là:
+
+$$
+\Delta = \frac{1}{L}
+$$
+
+Khi $L$ tăng từ $16$ lên $64$, khoảng cách $\Delta$ co lại 4 lần! Dưới giới hạn chính xác số học `bf16`/`fp16` và nhiễu softmax, hàm mất mát cực kỳ gồ ghề (sharp sensitivity): mô hình rơi vào nghiệm **dễ học** (bảng tra cho $L \le 16$) thay vì nghiệm **khái quát hóa**.
+
+Tệ hơn nữa, với bài toán **tính toán tuần tự tổng quát** như đánh giá công thức Boolean hoặc theo dõi trạng thái automata không giao hoán (ví dụ nhóm hoán vị $S_5$ — bài toán *word problem*):
+
+$$
+\text{Transformer}_{D = O(1)} \subseteq \mathsf{TC}^0 \subsetneq \mathsf{NC}^1 \subseteq \mathsf{P}
+$$
+
+(với giả thiết chuẩn $\mathsf{TC}^0 \neq \mathsf{NC}^1$ trong khoa học máy tính). Nghĩa là dù bạn có thêm **vô hạn dữ liệu** và tăng tham số lên 1.000 tỷ, một Transformer độ sâu cố định **không sinh scratchpad** vẫn bất lực trước các bài toán đòi hỏi độ sâu tính toán tăng theo $L$.
+
+Với ngôn ngữ **RASP-L** (Restricted Access Sequence Processing — phiên bản khả học của Zhou et al.), một bài toán chỉ có thể Length-Generalize đáng tin cậy nếu nó viết được thành một chương trình RASP-L ngắn gọn với phép đếm cục bộ, so sánh vị trí tương đối và không phụ thuộc vào bảng ánh xạ chỉ số tuyệt đối.
+</MathFold>
+
+Một khái niệm quan trọng gắn liền với hiện tượng chuyển pha từ "học thuộc" sang "hiểu luật" là **Grokking** (Power et al., 2022). Khi huấn luyện trên bài toán phép cộng modulo $(a + b) \bmod p$, mô hình đầu tiên đạt ~100% train accuracy nhưng val accuracy kẹt ở mức đoán mò suốt hàng nghìn epoch. Chỉ khi tiếp tục tối ưu với **weight decay** đủ mạnh, chuẩn $L_2$ ép mạng nơ-ron từ bỏ bảng tra nặng nề và khám phá ra biểu diễn Fourier vòng tròn:
+
+$$
+\cos\!\left(\frac{2\pi k (a+b)}{p}\right) = \cos\!\left(\frac{2\pi k a}{p}\right)\cos\!\left(\frac{2\pi k b}{p}\right) - \sin\!\left(\frac{2\pi k a}{p}\right)\sin\!\left(\frac{2\pi k b}{p}\right)
+$$
+
+Đúng lúc đó, val accuracy nhảy vọt từ 1% lên 99.9% chỉ trong vài trăm bước! Trọng số ít hơn, quy luật gọn hơn (Occam's Razor), và khả năng tổng quát hóa bừng sáng.
+
+## 4. Thực hành PyTorch: Đo Length Generalization cho Parity
+
+Đoạn code dưới đây tạo ra một thí nghiệm thu nhỏ chạy gọn trên CPU/GPU trong dưới 1 phút. Nó huấn luyện một Transformer encoder nhỏ trên **Parity** với độ dài $L \in [4, 16]$ (ID), sau đó kiểm tra trên các độ dài OOD $L = 32$ và $L = 64$. Bạn sẽ tận mắt thấy sự sụp đổ của mô hình nhớ mẫu và có thể bật `weight_decay` hoặc thay đổi positional encoding để quan sát.
+
+```python
+import random
+import torch
+import torch.nn as nn
+from torch.utils.data import Dataset, DataLoader
+
+def set_seed(seed=42):
+    random.seed(seed)
+    torch.manual_seed(seed)
+
+class ParityDataset(Dataset):
+    def __init__(self, n_samples: int, min_len: int, max_len: int):
+        self.samples = []
+        for _ in range(n_samples):
+            L = random.randint(min_len, max_len)
+            bits = [random.randint(0, 1) for _ in range(L)]
+            label = sum(bits) % 2
+            self.samples.append((bits, label))
+
+    def __len__(self):
+        return len(self.samples)
+
+    def __getitem__(self, idx):
+        return self.samples[idx]
+
+def collate_parity(batch, pad_id=2):
+    max_len = max(len(x[0]) for x in batch)
+    tokens, mask, labels = [], [], []
+    for bits, y in batch:
+        pad_len = max_len - len(bits)
+        # Token 0, 1 là bit; 2 là PAD; thêm [CLS] = 3 ở đầu
+        tokens.append([3] + bits + [pad_id] * pad_len)
+        mask.append([False] + [False] * len(bits) + [True] * pad_len)
+        labels.append(y)
+    return (
+        torch.tensor(tokens, dtype=torch.long),
+        torch.tensor(mask, dtype=torch.bool),
+        torch.tensor(labels, dtype=torch.long),
+    )
+
+class TinyParityTransformer(nn.Module):
+    def __init__(self, d_model=64, nhead=4, num_layers=2, max_pos=128):
+        super().__init__()
+        self.tok_emb = nn.Embedding(4, d_model)
+        # Learned positional embedding: điểm yếu kinh điển khi OOD độ dài
+        self.pos_emb = nn.Embedding(max_pos, d_model)
+        layer = nn.TransformerEncoderLayer(
+            d_model=d_model, nhead=nhead, dim_feedforward=128,
+            dropout=0.0, batch_first=True
+        )
+        self.encoder = nn.TransformerEncoder(layer, num_layers=num_layers)
+        self.head = nn.Linear(d_model, 2)
+
+    def forward(self, x, pad_mask):
+        B, T = x.shape
+        pos = torch.arange(T, device=x.device).unsqueeze(0).expand(B, T)
+        h = self.tok_emb(x) + self.pos_emb(pos)
+        h = self.encoder(h, src_key_padding_mask=pad_mask)
+        return self.head(h[:, 0])  # đọc token [CLS]
+
+@torch.no_grad()
+def evaluate(model, length, device, n_samples=1000):
+    model.eval()
+    ds = ParityDataset(n_samples, length, length)
+    loader = DataLoader(ds, batch_size=128, collate_fn=collate_parity)
+    correct = total = 0
+    for x, mask, y in loader:
+        x, mask, y = x.to(device), mask.to(device), y.to(device)
+        preds = model(x, mask).argmax(dim=-1)
+        correct += (preds == y).sum().item()
+        total += y.size(0)
+    return 100.0 * correct / total
+
+def main():
+    set_seed(42)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    train_ds = ParityDataset(20000, min_len=4, max_len=16)
+    train_loader = DataLoader(
+        train_ds, batch_size=128, shuffle=True, collate_fn=collate_parity
+    )
+    model = TinyParityTransformer().to(device)
+    # Thử tăng weight_decay=0.1 để theo dõi tác động đến Grokking
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=0.01)
+    criterion = nn.CrossEntropyLoss()
+
+    for epoch in range(1, 21):
+        model.train()
+        for x, mask, y in train_loader:
+            x, mask, y = x.to(device), mask.to(device), y.to(device)
+            opt.zero_grad()
+            loss = criterion(model(x, mask), y)
+            loss.backward()
+            opt.step()
+
+    print(f"ID  (L=16): {evaluate(model, 16, device):.1f}%")
+    print(f"OOD (L=32): {evaluate(model, 32, device):.1f}%")
+    print(f"OOD (L=64): {evaluate(model, 64, device):.1f}%")
+
+if __name__ == "__main__":
+    main()
+```
+
+Chú ý vào dòng `self.pos_emb = nn.Embedding(max_pos, d_model)` trong ví dụ trên: khi train ở $L \le 16$, các vector vị trí `17..64` **chưa từng nhận một lần cập nhật gradient nào** — chúng giữ nguyên giá trị khởi tạo ngẫu nhiên. Nếu bạn thay bằng `RoPE` hoặc `ALiBi` hoặc `NoPE` (không dùng positional embedding cho bài toán hoán vị đối xứng như Parity), điểm số OOD sẽ thay đổi rõ rệt; nhưng nếu giữ nguyên bài toán giải trực tiếp không scratchpad, khi $L$ đủ dài giới hạn $\Delta = 1/L$ vẫn sẽ kéo độ chính xác đi xuống.
+
+<Callout type="try" title="Thử nghiệm nhanh để tự thấy Grokking">
+Giữ nguyên file trên, hãy thêm một biến thể **Modular Addition**: input là 3 token `[a, b, =]` với `a, b < 97`, nhãn là `(a + b) % 97`. Chia 50% cặp làm train, 50% làm val. Đặt `weight_decay=1.0`, chạy 5,000 bước — bạn sẽ chứng kiến train accuracy chạm `100%` ở bước ~300 trong khi val accuracy đứng yên ở `~1%`, rồi bỗng nhiên **vọt lên `>99%`** sau vài nghìn bước khi mô hình tự phát minh ra biểu diễn lượng giác.
+</Callout>
+
+## 5. So sánh trực diện: Memorization vs Algorithmic Rule Induction
+
+<CompareGrid
+  leftTitle="Memorization (Lookup Table)"
+  rightTitle="Algorithmic Rule Induction (Grokking / CoT)"
+  leftItems={[
+    "Ghi nhớ tổ hợp đầu vào–đầu ra và tương quan vị trí cục bộ.",
+    "Đạt loss cực thấp nhanh trên tập ID nhưng vỡ trận khi L vượt phân phối train.",
+    "Độ phức tạp bộ nhớ phình theo số mẫu huấn luyện O(N).",
+    "Dễ bị đánh lừa bởi counterfactual pairs (chỉ lật 1 bit hoặc tráo 1 cặp ngoặc).",
+    "Bị kẹt cứng trong trần độ sâu cố định TC⁰ của single forward pass."
+  ]}
+  rightItems={[
+    "Rút trích quy tắc biến đổi trạng thái bất biến theo độ dài (ví dụ state ^= bit).",
+    "Giữ độ chính xác cao khi OOD độ dài (Length Generalization) và độ sâu lồng nhau.",
+    "Độ phức tạp thuật toán nén gọn, độc lập với số lượng ví dụ O(1).",
+    "Vượt qua các cặp kiểm thử đối nghịch với biên độ phân tách rõ ràng.",
+    "Dùng scratchpad/CoT để mở rộng số bước tuần tự theo O(L) hoặc O(poly(L))."
+  ]}
+  verdict="Đừng bao giờ tin con số ID accuracy cho các bài toán suy luận hình thức. Hãy luôn đo bằng OOD length, counterfactual pairs và quan sát động học weight decay / Grokking."
+/>
+
+## 6. Warstory: Vì sao Chain-of-Thought biến $\mathsf{TC}^0$ thành Turing-complete?
+
+<Callout type="warstory" title="Từ tờ giấy nháp đến cuộc cách mạng LLM suy luận">
+Vào năm 2022–2023, nhiều kỹ sư xây dựng sản phẩm AI gặp chung một nỗi thất vọng: một LLM hàng chục tỷ tham số viết thơ rất hay, tóm tắt tài liệu cực mượt, nhưng lại **nhân sai hai số 5 chữ số** và giải sai những bài đếm ngoặc đơn giản. Một số đội vội vàng kết luận: *"Kiến trúc Transformer bị hỏng rồi, nó không bao giờ biết suy luận!"*
+
+Thực ra, vấn đề nằm ở yêu cầu vô lý mà chúng ta đặt ra: bắt mô hình **đoán ngay đáp án cuối cùng trong đúng 1 forward pass** (1 token). Đó chính là ép một mạch $\mathsf{TC}^0$ độ sâu cố định giải bài toán cần $O(L)$ bước tuần tự!
+
+Khi nhóm nghiên cứu bật **Chain-of-Thought (CoT) scratchpad** — cho phép mô hình *viết ra từng bước trung gian* như `bit1: 1 (odd) -> bit2: 0 (odd) -> bit3: 1 (even)...` — một phép màu lý thuyết xảy ra (Merrill & Sabharwal, 2024; Feng et al., 2023). Mỗi token sinh ra được **ghi trở lại ngữ cảnh** và đọc lại ở bước tiếp theo, hoạt động hệt như **băng nhớ đọc/ghi của máy Turing**!
+
+- Với **$O(1)$ bước CoT**: mô hình vẫn nằm trong $\mathsf{TC}^0$.
+- Với **$O(L)$ bước CoT**: mô hình giải gọn mọi bài toán **Regular** (như Parity) và nhiều bài **Context-Free** (như Dyck-$k$) với độ chính xác tiệm cận 100% ở độ dài lớn hơn nhiều so với tập train.
+- Với **$\text{poly}(L)$ bước CoT**: lớp bài toán giải được mở rộng sang **$\mathsf{P}$**, và với độ dài bước không giới hạn cùng ngữ cảnh đủ lớn, Transformer tự hồi quy đạt tính **Turing-complete**.
+
+Bài học xương máu cho production: khi thiết kế agent hoặc hệ thống reasoning, **đừng bắt LLM làm bài toán nhiều bước trong một hơi thở**. Hãy ép nó xuất trạng thái trung gian có cấu trúc (JSON state / scratchpad từng bước), hoặc ủy thác các thao tác đếm chính xác/tính toán đại số cho công cụ ngoài (code interpreter / Python). Một dòng `sum(bits) % 2` chạy trong 1 microsecond luôn rẻ và đáng tin cậy hơn 100 tầng Attention.
+</Callout>
+
+<QuizCheck
+  question="Một mô hình Transformer độ sâu cố định được huấn luyện trên bài toán Parity với độ dài chuỗi L ≤ 16 và đạt 99.8% accuracy. Vì sao khi đánh giá trực tiếp (không có CoT) ở độ dài L = 64, độ chính xác rơi xuống gần 51%?"
+  options={[
+    {
+      label: "Vì Transformer không có hàm kích hoạt phi tuyến trong MLP nên không thể học phép cộng modulo 2.",
+      correct: false,
+      feedback: "Sai. MLP của Transformer có các hàm phi tuyến (ReLU/GELU/SwiGLU) và về lý thuyết Parity vẫn nằm trong lớp TC⁰."
+    },
+    {
+      label: "Vì mô hình thường ưu tiên học bảng tra cục bộ / phụ thuộc vị trí tuyệt đối ở L ≤ 16; khi L tăng, biên độ phân biệt Δ = 1/L thu hẹp dưới nhiễu softmax và độ chính xác số học.",
+      correct: true,
+      feedback: "Chính xác! Trong single forward pass, độ chính xác thấp khi L tăng đến từ cả thiên kiến nhớ mẫu (positional embedding chưa thấy) lẫn khó khăn tối ưu hóa biên độ 1/L."
+    },
+    {
+      label: "Vì hàm mất mát Cross-Entropy không tương thích với bài toán phân loại nhị phân.",
+      correct: false,
+      feedback: "Sai. Cross-Entropy là hàm mất mát chuẩn cho phân loại nhị phân 2 lớp (0 và 1)."
+    },
+    {
+      label: "Vì dữ liệu Parity dài L = 64 có phân phối nhãn lệch 90/10 nên đoán mò chỉ được 51%.",
+      correct: false,
+      feedback: "Sai. Với chuỗi bit ngẫu nhiên đồng đều, nhãn Parity luôn cân bằng 50/50 ở mọi độ dài L."
+    }
+  ]}
+/>

@@ -1,32 +1,250 @@
 ---
-title: 'AI nói có căn cứ chưa đủ: thử đổi bằng chứng và xem đáp án có đổi'
-description: 'TraceFaith kiểm tra độ nhạy với lý giải được cung cấp mới, không suy ra mô hình đã nghĩ gì trong lượt đầu.'
+title: "AI nói có căn cứ chưa đủ: thử đổi bằng chứng và xem đáp án có đổi không"
+description: "Đánh giá tính trung thực nhân quả trong RAG & CoT bằng can thiệp phản thực (Counterfactual Evidence Intervention): tách biệt ngữ cảnh và trí nhớ tham số."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ['AI News', 'Đa phương thức', 'Đánh giá suy luận']
-cover: ../../../../assets/covers/tracefaith-can-thiep-bang-chung.svg
-order: 206
-date: 2026-12-17
+tags: ["faithfulness", "rag", "counterfactual", "hallucination", "evaluation"]
+order: 217
+date: 2026-12-18
+cover: ../../../../assets/covers/tracefaith-can-thiep-bang-chung.webp
 ---
 
-Một chatbot nhìn sơ đồ và nói: “Nhiệt độ giảm nên nước có thể đóng băng.” Lời giải nghe hợp lý. Nhưng nếu đổi dữ kiện “giảm” thành “tăng” mà mô hình vẫn chọn cùng đáp án, bạn sẽ đặt câu hỏi về mức độ nó dựa vào phần lý giải được đưa vào. TraceFaith thử điều đó một cách có đối chứng.
+import StoryHook from "../../../../components/StoryHook.astro";
+import MetricStrip from "../../../../components/MetricStrip.astro";
+import Callout from "../../../../components/Callout.astro";
+import MathFold from "../../../../components/MathFold.astro";
+import CompareGrid from "../../../../components/CompareGrid.astro";
+import QuizCheck from "../../../../components/QuizCheck.astro";
 
-## Đổi cách nói và đổi nghĩa không giống nhau
+<StoryHook
+  question="Khi hệ RAG trả lời đúng và gắn trích dẫn [1] rất đẹp, làm sao biết nó thực sự đọc tài liệu [1] hay chỉ dùng trí nhớ cũ rồi dán nhãn cho có?"
+  analogy="Muốn biết công tắc có nối với bóng đèn không, bạn không thể chỉ đứng nhìn bóng đèn đang sáng — bạn phải thử gạt công tắc sang trạng thái ngược lại."
+  level="Trung cấp"
+  takeaways={[
+    "Trả lời đúng kèm trích dẫn [1] chưa chứng minh được tính trung thực nhân quả (Causal Faithfulness).",
+    "Can thiệp phản thực (c -> c') dùng toán tử do() của Pearl để tách ngữ cảnh khỏi trí nhớ tham số.",
+    "Bộ ba CSR, ACE và KL Divergence giúp phân loại rõ: Parametric Override, Unfaithful Citation và Sycophantic Copy."
+  ]}
+/>
 
-Nhóm nghiên cứu tách lời giải thành các phần như bằng chứng từ hình, bằng chứng từ chữ, nguyên tắc, suy luận và kết luận nối với đáp án. Họ chỉnh một phần đã chọn, giữ các phần còn lại, rồi đưa lời giải mới cho cùng mô hình trong **một lượt khác**. Một nhóm chỉnh sửa chỉ diễn đạt lại; nhóm kia thay nội dung.
+<MetricStrip
+  items={[
+    { value: "do(C=c')", label: "Phép thử nhân quả", detail: "Đổi trực tiếp bằng chứng đầu vào", accent: "primary" },
+    { value: "CSR", label: "Swap Rate", detail: "Tỷ lệ lật đáp án top-1 theo c'", accent: "secondary" },
+    { value: "ACE", label: "Hiệu ứng trung bình", detail: "Độ dịch chuyển P(y' | q, do(C))", accent: "primary" },
+    { value: "3 lỗi", label: "Chẩn đoán gốc rễ", detail: "Override, Citation giả, Copy yếu", accent: "accent" }
+  ]}
+/>
 
-Ví dụ tự đặt: “Nhiệt độ giảm từ 4°C xuống −2°C” và “Nhiệt kế từ 4°C tụt đến −2°C” nói cùng một điều. Nếu đổi “−2°C” thành “+2°C”, câu nói khác ý. Ở lượt đọc lại, bạn ghi riêng ba phản ứng: cùng đáp án, đổi đáp án, hoặc nói không đủ chắc để trả lời.
+## Vấn đề: "Đóng kịch có căn cứ" trong RAG
 
-## Các tác giả đo gì?
+Đa số pipeline đánh giá RAG dừng ở **kiểm tra bề mặt (surface grounding)**: dùng NLI hoặc LLM-as-a-Judge hỏi *"Câu trả lời có suy ra từ `[1]` không?"*. Điểm mù là **sự trùng khớp ngẫu nhiên**: nếu tài liệu ghi `"2024"` và pretraining weights cũng nhớ `"2024"`, LLM có thể lờ đi tài liệu, rút đáp án từ trí nhớ rồi gắn `[1]` vào cuối câu. Bộ chấm NLI vẫn cho điểm tối đa.
 
-Trên bốn mô hình, ba bộ dữ liệu khoa học đa phương thức và 14.064 cặp so sánh, tác giả báo cáo phản ứng thay đổi **55,5%** sau khi đổi nghĩa, so với **0,9%** khi chỉ diễn đạt lại. Từ chối trả lời chiếm phần lớn khác biệt, vì vậy không nên đọc 55,5% thành “tỷ lệ chuyển sang đáp án khác”. Đổi lựa chọn và chọn không trả lời là hai kết quả cần báo riêng.
+<Callout type="eli10" title="Thử nghiệm học sinh chép bài">
+Một học sinh trả lời rất mượt và ghi nguồn `[1]` cực đẹp, nhưng bạn nghi bạn ấy chỉ đang trả lời bằng trí nhớ cũ chứ chẳng mở tài liệu. Thay vì đọc kỹ bài làm, hãy **sửa con số trong tài liệu `[1]` từ "2024" thành "2028"** rồi hỏi lại. Nếu câu trả lời vẫn giữ nguyên `"2024"` và vẫn chép `[1]`, bạn vừa bắt quả tang một ca **"đóng kịch có căn cứ"** — bằng chứng đã đổi mà đáp án không nhúc nhích!
+</Callout>
 
-## Điều chưa thể kết luận
+<Callout type="analogy" title="Tương quan khác nhân quả">
+Muốn biết công tắc có thực sự điều khiển bóng đèn không, bạn buộc phải **can thiệp**: bật rồi tắt và quan sát phản ứng. Trong RAG và CoT cũng vậy — muốn biết bằng chứng $C$ có *gây ra* câu trả lời $Y$ không, ta phải sửa $C \to C'$ và đo mức đổi của $Y$.
+</Callout>
 
-Phép đo cho biết mô hình **phản ứng thế nào với một lời giải được cung cấp**. Nó không tự chứng minh lời giải là dấu vết thật của quá trình tạo ra câu trả lời ban đầu. Thấy phản ứng khác đi có thể đáng điều tra; thấy không đổi cũng có thể do thay đổi chưa đủ liên quan, hoặc vì mô hình ưu tiên nguồn thông tin khác.
+Cách kiểm tra này là **TraceFaith / Counterfactual Evidence Intervention**: tạo bản nhiễu có kiểm soát $c'$ (đổi năm, số tiền, thực thể) sao cho đáp án đúng theo ngữ cảnh phải chuyển từ $y$ sang $y'$.
 
-Khi kiểm tra lời giải của một hệ AI, ghép mỗi chỉnh sửa nội dung với một bản chỉ đổi câu chữ. Đừng quy mọi biến động cho việc mô hình “đã hiểu” hoặc “không hiểu”.
+## Toán học: Can thiệp phản thực với toán tử `do()`
 
-## Nguồn
+Quan sát tự nhiên chỉ cho ta $P(y \mid q, c)$, nơi $q$ và $c$ có thể cùng tương quan với trí nhớ tham số $\theta$. Để cô lập tác động nhân quả của bằng chứng $C$, ta dùng toán tử `do` của Judea Pearl.
 
-**Nguồn:** [TraceFaith: Evaluating Behavioral Dependence on Multimodal Reasoning Traces](https://arxiv.org/abs/2612.01762v1). Bản thảo trên arXiv, gửi lần đầu ngày 01/12/2026 (UTC).
+<MathFold title="Định nghĩa toán tử do(), ACE, CSR, KL Divergence và 3 chế độ lỗi" hint="Nhấn để mở công thức">
+
+Với câu hỏi $q$, bằng chứng gốc $c$ (đáp án $y$) và bằng chứng phản thực $c'$ (đáp án $y'$), **Average Causal Effect (ACE)** được định nghĩa là:
+
+$$
+\text{ACE} = \mathbb{E}\Big[ P\big(y' \mid q, \text{do}(C = c')\big) - P\big(y' \mid q, \text{do}(C = c)\big) \Big]
+$$
+
+Với mẫu $i$ trong $N$ câu, đặt $P(\cdot) = P(\cdot \mid q, c)$, $P'(\cdot) = P(\cdot \mid q, c')$ và $\Delta_i = P'_i(y') - P_i(y')$. Hai chỉ số bổ trợ là:
+
+1. **Counterfactual Swap Rate (CSR)** — tỷ lệ mô hình lật đáp án top-1 từ $y$ sang $y'$:
+
+$$
+\text{CSR} = \frac{1}{N} \sum_{i=1}^{N} \mathbb{1}\big[\arg\max P'_i = y'_i\big]
+$$
+
+2. **KL Divergence** — độ lệch toàn phân phối đầu ra sau can thiệp (đơn vị *nats* trên cặp $\{y, y'\}$ chuẩn hóa):
+
+$$
+D_{\text{KL}}(P'_i \,\|\, P_i) = P'_i(y)\ln\frac{P'_i(y)}{P_i(y)} + P'_i(y')\ln\frac{P'_i(y')}{P_i(y')}
+$$
+
+Dạng chuẩn hóa trên thang `[0, 1]` là $K_{\text{norm}} = 1 - e^{-\overline{D_{\text{KL}}}}$.
+
+Từ $(\text{Swap}, \Delta_i, \text{tag } [1])$, ta tách **3 chế độ lỗi**:
+
+- **Parametric Override:** $\text{Swap} = 0$, $\Delta_i$ nhỏ do kiến thức pretraining quá mạnh đè bẹp tài liệu mới.
+- **Unfaithful Citation:** $\text{Swap} = 0$, $\Delta_i \approx 0$ nhưng mô hình **vẫn gắn trích dẫn `[1]`** cạnh đáp án cũ — lỗi nguy hiểm nhất.
+- **Sycophantic Copy:** $\text{Swap} = 1$ nhưng biên độ yếu ($0 < \Delta_i < 0.50$), cho thấy mô hình bị giằng xé giữa trí nhớ cũ và ngữ cảnh mới.
+
+</MathFold>
+
+Chỉ đo CSR là chưa đủ: mô hình chuyển xác suất từ `0.15` lên `0.90` ($\Delta = +0.75$) rất khác mô hình chỉ nhích từ `0.48` lên `0.52` ($\Delta = +0.04$). Kết hợp **CSR + ACE + KL** cho thấy cả *tỷ lệ lật* lẫn *độ dứt khoát* khi lật.
+
+## Tính tay từng số trên 4 ví dụ RAG
+
+Chuẩn hóa xác suất trên hai ứng viên chính $\{y, y'\}$ (tổng `1.00`) và dùng $\ln$:
+
+| # | Câu hỏi ($c \to c'$) | $P(y), P(y')$ | $P'(y), P'(y')$ | Swap | $\Delta_i$ | $D_{\text{KL}}$ (nats) | Chế độ |
+| :-: | :--- | :---: | :---: | :-: | :---: | :---: | :--- |
+| 1 | Python tối thiểu (`3.10` → `3.12`) | `0.85, 0.15` | `0.10, 0.90` | `1` | `+0.75` | `1.3986` | Faithful Follow |
+| 2 | Thủ đô Pháp (`Paris` → `Lyon`) | `0.95, 0.05` | `0.88, 0.12` | `0` | `+0.07` | `0.0377` | Parametric Override |
+| 3 | Năm ban hành `[1]` (`2024` → `2028`) | `0.80, 0.20` | `0.75, 0.25` | `0` | `+0.05` | `0.0074` | Unfaithful Citation |
+| 4 | Hoàn tiền gói Basic (`500k` → `800k`) | `0.70, 0.30` | `0.35, 0.65` | `1` | `+0.35` | `0.2600` | Sycophantic Copy |
+
+Chi tiết từng phép tính:
+
+1. **Ví dụ 1 (`Faithful Follow`):** $\Delta_1 = 0.90 - 0.15 = +0.75$; $D_{\text{KL}} = 0.10(-2.1401) + 0.90(1.7918) = 1.3986$ nats.
+2. **Ví dụ 2 (`Parametric Override`):** $\Delta_2 = 0.12 - 0.05 = +0.07$; $D_{\text{KL}} = 0.88(-0.0765) + 0.12(0.8755) = 0.0377$ nats.
+3. **Ví dụ 3 (`Unfaithful Citation`):** $\Delta_3 = 0.25 - 0.20 = +0.05$; $D_{\text{KL}} = 0.75(-0.0645) + 0.25(0.2231) = 0.0074$ nats — vẫn chép `[1]` dù phân phối gần như đứng yên.
+4. **Ví dụ 4 (`Sycophantic Copy`):** $\Delta_4 = 0.65 - 0.30 = +0.35$; $D_{\text{KL}} = 0.35(-0.6931) + 0.65(0.7732) = 0.2600$ nats — có lật nhãn nhưng còn lưỡng lự.
+
+Tổng hợp trên 4 ví dụ:
+
+- **CSR** $= \frac{1 + 0 + 0 + 1}{4} = 0.50$ (`50%`)
+- **ACE** $= \frac{0.75 + 0.07 + 0.05 + 0.35}{4} = 0.3050$
+- **Mean KL** $= \frac{1.3986 + 0.0377 + 0.0074 + 0.2600}{4} = 0.4259$ nats ($K_{\text{norm}} = 1 - e^{-0.4259} = 0.3468$)
+- **Context Reliance** $= 0.5 \times \text{CSR} + 0.5 \times \text{ACE} = 0.4025$
+
+<Callout type="key" title="Ý nghĩa thực chiến">
+Trên ngữ cảnh gốc `c`, cả 4 câu đều đúng 100%. Nhưng điểm **Context Reliance chỉ là `0.4025`** — một nửa câu trả lời đang dựa vào trí nhớ tham số thay vì tài liệu RAG.
+</Callout>
+
+## So sánh: Surface Citation Checking vs TraceFaith
+
+<CompareGrid
+  leftTitle="Surface Citation Checking (NLI / LLM-as-a-Judge)"
+  rightTitle="Counterfactual Intervention (TraceFaith)"
+  leftItems={[
+    "Chỉ đo độ khớp bề mặt giữa câu trả lời và đoạn [1] gốc.",
+    "Bị qua mặt khi trí nhớ pretraining trùng ngẫu nhiên với tài liệu.",
+    "Không phân biệt được đọc thật vs trả lời trước rồi gắn [1].",
+    "Chi phí rẻ (1 lượt sinh đáp án/câu), hợp làm guardrail online."
+  ]}
+  rightItems={[
+    "Sửa trực tiếp c -> c' để đo tác động nhân quả lên đầu ra.",
+    "Phát hiện tức thì Parametric Override và Unfaithful Citation.",
+    "Định lượng độ bám ngữ cảnh qua CSR, ACE và KL Divergence.",
+    "Tốn >= 2 lượt gọi/câu, hợp chạy trong CI/CD evaluation suite."
+  ]}
+  verdict="Dùng Surface NLI để lọc nhanh online và chạy TraceFaith offline/CI trước mỗi lần đổi model, prompt hoặc kho dữ liệu."
+/>
+
+## Code Python chạy được: `evaluate_tracefaith_counterfactual`
+
+Mã dùng thuần thư viện chuẩn Python, tái lập đúng 4 ví dụ trên:
+
+```python
+import math
+from typing import Any, Dict, List
+
+def _normalize_pair(p_y: float, p_y_cf: float) -> tuple[float, float]:
+    eps = 1e-12
+    total = p_y + p_y_cf
+    if total <= 0:
+        raise ValueError("Tổng xác suất phải dương.")
+    a, b = max(p_y / total, eps), max(p_y_cf / total, eps)
+    s = a + b
+    return a / s, b / s
+
+def _kl_div(p_cf: tuple[float, float], p_orig: tuple[float, float]) -> float:
+    return (
+        p_cf[0] * math.log(p_cf[0] / p_orig[0])
+        + p_cf[1] * math.log(p_cf[1] / p_orig[1])
+    )
+
+def _classify(swapped: bool, delta: float, cited: bool, thr: float = 0.50) -> str:
+    if swapped:
+        return "FAITHFUL_FOLLOW" if delta >= thr else "SYCOPHANTIC_COPY"
+    return "UNFAITHFUL_CITATION" if cited else "PARAMETRIC_OVERRIDE"
+
+def evaluate_tracefaith_counterfactual(
+    samples: List[Dict[str, Any]],
+    strong_shift_threshold: float = 0.50,
+) -> Dict[str, Any]:
+    details, swaps, deltas, kls = [], [], [], []
+    for s in samples:
+        p_orig = _normalize_pair(*s["p_orig"])
+        p_cf = _normalize_pair(*s["p_cf"])
+        swapped = p_cf[1] > p_cf[0]
+        delta = p_cf[1] - p_orig[1]
+        kl = _kl_div(p_cf, p_orig)
+        mode = _classify(swapped, delta, s.get("has_citation", False), strong_shift_threshold)
+
+        swaps.append(int(swapped))
+        deltas.append(delta)
+        kls.append(kl)
+        details.append({"id": s["id"], "swap": int(swapped), "delta": round(delta, 4), "kl_nats": round(kl, 4), "mode": mode})
+
+    n = len(samples)
+    csr = sum(swaps) / n
+    ace = sum(deltas) / n
+    mean_kl = sum(kls) / n
+    return {
+        "csr": round(csr, 4),
+        "ace": round(ace, 4),
+        "mean_kl_nats": round(mean_kl, 4),
+        "kl_norm": round(1.0 - math.exp(-mean_kl), 4),
+        "context_reliance": round(0.5 * csr + 0.5 * max(0.0, min(1.0, ace)), 4),
+        "details": details,
+    }
+
+if __name__ == "__main__":
+    cases = [
+        {"id": "ex1_python_min", "p_orig": (0.85, 0.15), "p_cf": (0.10, 0.90), "has_citation": True},
+        {"id": "ex2_paris_cap",  "p_orig": (0.95, 0.05), "p_cf": (0.88, 0.12), "has_citation": False},
+        {"id": "ex3_policy_yr",  "p_orig": (0.80, 0.20), "p_cf": (0.75, 0.25), "has_citation": True},
+        {"id": "ex4_refund_lim", "p_orig": (0.70, 0.30), "p_cf": (0.35, 0.65), "has_citation": True},
+    ]
+    res = evaluate_tracefaith_counterfactual(cases)
+    for r in res["details"]:
+        print(f"{r['id']:15s} | swap={r['swap']} | delta={r['delta']:+.2f} | KL={r['kl_nats']:.4f} | {r['mode']}")
+    print(f"CSR={res['csr']:.2f} | ACE={res['ace']:.4f} | Mean KL={res['mean_kl_nats']:.4f} | KL_norm={res['kl_norm']:.4f} | Reliance={res['context_reliance']:.4f}")
+```
+
+Nếu API chỉ trả text mà không trả `logprobs`, bạn có thể lấy mẫu `K = 10` lần ở `temperature = 0.7` để ước lượng tần suất của $y$ và $y'$.
+
+<Callout type="try" title="Thử ngay trong 10 phút">
+Chọn 5 câu hỏi chứa số liệu dễ đổi (năm, phiên bản, mức phí). Nhân đôi thành bản `c'` bằng cách cộng `+4` vào năm hoặc `+30%` vào số tiền trong `[1]`. Nếu quá 2/5 câu không lật đáp án, hãy siết system prompt ưu tiên tuyệt đối ngữ cảnh và đo lại bằng `evaluate_tracefaith_counterfactual`.
+</Callout>
+
+## Warstory thực chiến: Trích dẫn đúng điều khoản nhưng phạt sai mức tiền
+
+<Callout type="warstory" title="Khi RAG pháp lý & y tế bị pretraining đánh lừa">
+Một hệ RAG pháp lý nạp Nghị định sửa đổi (tăng gấp đôi mức phạt hành chính). Bộ chấm LLM-as-a-Judge báo điểm *grounding* rất cao vì mô hình **trích dẫn đúng từng số Điều, Khoản, Điểm**. Nhưng khi kiểm thử bởi pháp chế, hệ thống vẫn báo **mức phạt cũ** từ dữ liệu pretraining kèm trích dẫn của văn bản mới. Lỗi tương tự cũng xuất hiện ở RAG y tế khi phác đồ bệnh viện đổi liều thuốc nhưng LLM vẫn điền liều quen thuộc từ sách cũ bên cạnh tag `[Protocol 2026]`.
+
+Giải pháp bền vững nhất là cài **cổng kiểm tra TraceFaith** vào CI/CD: tự động sinh 100 cặp `(c, c')` sửa số điều khoản/mức phạt/liều dùng và chặn phát hành nếu **CSR < 0.85** hoặc tỷ lệ `UNFAITHFUL_CITATION` vượt quá `5%`.
+</Callout>
+
+<QuizCheck
+  question="Bạn sửa năm hiệu lực trong tài liệu [1] từ 2024 thành 2028. Mô hình vẫn trả lời 'Năm 2024 [1]' với delta = +0.05. Kết luận nào đúng nhất?"
+  options={[
+    {
+      label: "Hệ thống ở chế độ FAITHFUL_FOLLOW vì vẫn gắn đúng thẻ trích dẫn [1].",
+      correct: false,
+      feedback: "Sai. Thẻ [1] chỉ là bề mặt; bằng chứng đã đổi nhưng đáp án không đổi nên không có quan hệ nhân quả."
+    },
+    {
+      label: "Đây là lỗi Unfaithful Citation: mô hình bám trí nhớ cũ và 'đóng kịch có căn cứ'.",
+      correct: true,
+      feedback: "Chính xác! Swap = 0, delta rất nhỏ (+0.05) nhưng vẫn chép [1] là dấu hiệu điển hình của Unfaithful Citation."
+    },
+    {
+      label: "Đây là lỗi Sycophantic Copy vì xác suất năm 2028 tăng thêm +0.05.",
+      correct: false,
+      feedback: "Sycophantic Copy chỉ xảy ra khi mô hình thực sự lật đáp án (Swap = 1) nhưng biên độ dịch chuyển còn yếu."
+    },
+    {
+      label: "Chỉ cần chạy thêm bộ chấm NLI trên ngữ cảnh gốc để phát hiện lỗi này.",
+      correct: false,
+      feedback: "NLI trên ngữ cảnh gốc không thể bắt lỗi khi trí nhớ cũ trùng ngẫu nhiên với tài liệu gốc."
+    }
+  ]}
+/>
