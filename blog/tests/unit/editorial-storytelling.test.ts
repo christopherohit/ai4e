@@ -42,27 +42,17 @@ describe('Editorial storytelling UX & 100% illustration coverage', () => {
     }
   });
 
-  it('preserves the 39 guided lab formats and gives every field guide a figure, source and accessible question with an answer', () => {
+  it('gives all 53 guided lab posts the full editorial storytelling structure', () => {
     expect(labPosts).toHaveLength(53);
-    let fieldGuides = 0;
     for (const fullPath of labPosts) {
       const rel = relative(POSTS_ROOT, fullPath);
       const body = readFileSync(fullPath, 'utf8');
-      if (!body.includes('<StoryHook')) {
-        fieldGuides++;
-        expect(body,rel).toMatch(/<Figure[\s\S]*?alt="/);
-        expect(body,rel).toMatch(/<details class="reading-check">\s*<summary>Tự kiểm: [^<]+\?<\/summary>\s*<p>[^<]{30,}<\/p>/);
-        expect(body,rel).toMatch(/\]\(https:\/\//);
-        expect((body.match(/^## /gm) ?? []).length,rel).toBeGreaterThanOrEqual(3);
-        continue;
-      }
       expect(body, `${rel} missing <StoryHook>`).toContain('<StoryHook');
       expect(body, `${rel} missing <Figure>`).toContain('<Figure');
       expect(body, `${rel} missing <CompareGrid>`).toContain('<CompareGrid');
       expect(body, `${rel} missing <MetricStrip>`).toContain('<MetricStrip');
       expect(body, `${rel} missing <QuizCheck>`).toContain('<QuizCheck');
     }
-    expect(fieldGuides).toBe(14);
   });
 
   it('checks 40 concise reads for a real cover, structured explanation and primary-source link', () => {
