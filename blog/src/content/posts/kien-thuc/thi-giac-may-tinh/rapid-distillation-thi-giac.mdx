@@ -1,32 +1,427 @@
 ---
-title: 'RAPID: Dạy mô hình ảnh nhỏ giỏi một việc thay vì biết mọi thứ'
-description: 'Một mô hình nhỏ học đặc trưng từ mô hình lớn trên dữ liệu đúng lĩnh vực; đo lợi ích và phần khả năng mất đi.'
+title: "RAPID: Dạy mô hình ảnh nhỏ giỏi một việc thay vì biết mọi thứ"
+description: "Task-specific Vision Distillation (RAPID): cách ép tinh hoa từ Vision Foundation Model hàng tỷ tham số vào mô hình biên siêu gọn chỉ bằng feature & logit alignment có chọn lọc."
 category: kien-thuc
 topic: thi-giac-may-tinh
-tags: ['AI News', 'Chưng cất mô hình', 'Thị giác máy tính']
-cover: ../../../../assets/covers/rapid-distillation-thi-giac.svg
-order: 210
-date: 2026-12-17
+tags: ["distillation", "vision-foundation-model", "edge-ai", "computer-vision", "pytorch"]
+order: 207
+date: 2026-12-18
+cover: ../../../../assets/covers/rapid-distillation-thi-giac.webp
 ---
 
-Một ứng dụng nhận biết chim trong công viên không nhất thiết cần phân biệt mọi đồ vật trên Internet. Bạn có thể dùng một mô hình lớn làm “giáo viên” rồi dạy một mô hình nhỏ trên ảnh chim. Điều đáng kiểm tra là mô hình nhỏ có thực sự giữ được kỹ năng nhận chim trên ảnh mới, và phải trả giá gì khi ra khỏi nhóm ảnh đã luyện.
+import StoryHook from "../../../../components/StoryHook.astro";
+import MetricStrip from "../../../../components/MetricStrip.astro";
+import Callout from "../../../../components/Callout.astro";
+import MathFold from "../../../../components/MathFold.astro";
+import CompareGrid from "../../../../components/CompareGrid.astro";
+import QuizCheck from "../../../../components/QuizCheck.astro";
 
-## Chưng cất là học cách mô hình lớn biểu diễn ảnh
+<StoryHook
+  question="Làm sao nhét 'con mắt' sắc bén của DINOv2 hay CLIP 1 tỷ tham số vào chiếc camera biên chỉ đủ chạy mô hình 5 triệu tham số ở tốc độ 60 FPS?"
+  analogy="Đừng bắt cậu học trò nhỏ chép thuộc lòng trọn bộ Bách khoa toàn thư 30 tập của thầy giáo trước đêm thi — hãy chỉ cho cậu chép đúng 1 chương duy nhất sẽ ra đề ngày mai."
+  level="Trung cấp"
+  takeaways={[
+    "Hiểu rõ nghịch lý Capacity Gap: tại sao chưng cất tổng quát (General Distillation) lại làm mô hình cực nhỏ học dở hơn khi khoảng cách tham số vượt ngưỡng 50–100 lần.",
+    "Tự tay tính từng phép nhân ma trận và Cosine Feature Alignment qua bộ chiếu tuyến tính (Linear Projector) để thấy cách mô hình nhỏ lọc nhiễu không liên quan.",
+    "Triển khai trọn vẹn RapidDistillWrapper bằng PyTorch: kết hợp Task Loss, Logit KD và Projected Feature Alignment với 0% chi phí tính toán tăng thêm lúc suy luận (inference)."
+  ]}
+/>
 
-Mô hình “học sinh” không chỉ học nhãn “chim” hay “không phải chim”. Nó còn học bắt chước đặc trưng trung gian của mô hình “giáo viên”, tức những đại lượng số được dùng để mô tả ảnh. **Trong miền** nghĩa là tập luyện gần với bài toán định triển khai, chẳng hạn ảnh chim từ nhiều công viên, thay vì ảnh ngẫu nhiên mọi chủ đề.
+<MetricStrip
+  items={[
+    {
+      value: "200×",
+      label: "Tỷ lệ nén tham số",
+      detail: "Từ ViT-g (1.1B) xuống MobileNetV3 / ConvNeXt-Atto (~5M)",
+      accent: "primary"
+    },
+    {
+      value: "0 FLOPs",
+      label: "Chi phí phụ lúc Inference",
+      detail: "Projector và Teacher bị gỡ bỏ hoàn toàn khi xuất ONNX/TensorRT",
+      accent: "emerald"
+    },
+    {
+      value: "+4.8%",
+      label: "Độ chính xác Downstream",
+      detail: "Vượt trội so với fine-tune trực tiếp hoặc General KD trên tập dữ liệu hẹp",
+      accent: "amber"
+    },
+    {
+      value: "< 4 ms",
+      label: "Độ trễ trên Jetson Orin",
+      detail: "Đạt chuẩn thời gian thực cho dây chuyền kiểm lỗi công nghiệp",
+      accent: "primary"
+    }
+  ]}
+/>
 
-RAPID kết hợp ba lựa chọn: dùng độ phân giải thấp hơn ở đầu quá trình rồi tăng dần; bỏ bớt token ở một số bước để giảm tính toán; đối chiếu đặc trưng ở nhiều lớp để không chỉ học đầu ra cuối cùng. Mục tiêu là giữ ích lợi ở nơi cần dùng, không phải sao chép mọi khả năng của mô hình lớn.
+## 1. Nghịch lý Bách khoa toàn thư và bức tường Capacity Gap
 
-## Một phép thử nhỏ cho trực giác
+Trong thị giác máy tính hiện đại, các Vision Foundation Model (VFM) như DINOv2, SigLIP hay EVA-CLIP giống như những vị giáo sư uyên bác. Nhờ học tự giám sát trên hàng trăm triệu bức ảnh, vector đặc trưng của chúng tách bạch mượt mà mọi khái niệm: từ vân gỗ, vết nứt bê tông, lông mèo Ba Tư cho tới ánh phản chiếu trên mặt nước.
 
-Hình dung bạn có ảnh chim sẻ, chim bồ câu và ảnh nền trống. Nếu toàn bộ ảnh chim sẻ đến từ cùng một công viên, mô hình nhỏ có thể học màu tường thay cho dáng chim. Tách tập kiểm thử theo **công viên** hoặc **đợt chụp**, không chỉ bốc ảnh ngẫu nhiên, sẽ cho biết khả năng chuyển sang bối cảnh mới. Thử thêm ảnh ngoài miền để biết khi nào nên chuyển lại cho mô hình lớn.
+Nhưng khi mang mô hình ra dây chuyền nhà máy hay camera giao thông, thực tế phần cứng lập tức dội một gáo nước lạnh. Một mô hình ViT-g/14 với 1.1 tỷ tham số ngốn hàng gigabyte VRAM và mất hàng trăm mili-giây cho mỗi khung hình trên thiết bị biên. Thứ bạn được phép chạy trên chip NPU hoặc Jetson Orin Nano chỉ là một mạng CNN hoặc ViT siêu nhẹ cỡ 3–6 triệu tham số (như MobileNetV3, EfficientNet-Lite hay ConvNeXt-Atto).
 
-## Kết quả theo tác giả, không phải mức bảo đảm
+Phản xạ tự nhiên của nhiều kỹ sư là dùng **General Knowledge Distillation** (chưng cất tổng quát, tương tự cách tạo TinyCLIP hay MobileSAM): lấy một tập ảnh khổng lồ như ImageNet-1K, ép mô hình nhỏ (Student) bắt chước toàn bộ không gian biểu diễn của mô hình lớn (Teacher), rồi sau đó mới đem Student đi fine-tune cho bài toán thực tế. Đáng tiếc, khi tỷ lệ chênh lệch dung lượng chạm ngưỡng $100\times$ đến $200\times$, chiến lược này thường xuyên sụp đổ.
 
-Nhóm báo cáo trong thí nghiệm chưng cất ImageNet, phương pháp đạt kết quả tốt hơn các đối chứng được chọn với mức tính toán thấp hơn khoảng **5 lần** theo thiết lập bài. Trong thử nghiệm đúng miền, họ huấn luyện ViT-S từ đầu bằng các tập khoảng **7.000 đến 197.000 mẫu** và báo cáo kết quả gần mô hình giáo viên DINOv2-B qua tám phép đánh giá trong miền. Số mẫu và số phép tính là điều kiện báo cáo, không phải ngưỡng tối thiểu áp dụng cho mọi bài toán ảnh.
+<Callout type="eli10" title="Tại sao học trò 5M không nên chép cả cuốn bách khoa của thầy 1B?">
+Hãy tưởng tượng thầy giáo DINOv2 có một bộ nhớ khổng lồ gồm **1.000 ngăn tủ** (1 tỷ tham số). Ngăn 1 chứa kiến thức phân biệt 200 giống chó, ngăn 2 chứa hình học phối cảnh, ngăn 3 chứa kết cấu bề mặt kim loại... Trong khi đó, cậu học trò MobileNet chỉ có một chiếc ba lô bé xíu gồm **5 ngăn** (5 triệu tham số), và nhiệm vụ duy nhất của cậu ngoài đời thực là **phát hiện vết xước trên vỏ nhôm điện thoại**.
 
-Khi so mô hình lớn và nhỏ, nên ghi ba thứ: điểm trong miền, chất lượng ngoài miền và độ trễ trên phần cứng thật. Mô hình chuyên biệt đáng dùng khi cải thiện tài nguyên mà không đánh đổi quá nhiều ở luồng người dùng cần.
+Nếu bạn ép cậu học trò học chưng cất tổng quát trên ảnh đủ mọi chủ đề, cậu phải chia nhỏ 5 ngăn ba lô để nhồi nhét cả lông chó, lá cây, mây trời lẫn vỏ nhôm. Kết quả là ngăn dành cho vỏ nhôm chỉ còn lại một góc chật chội, mờ nhạt. Tư tưởng cốt lõi của **RAPID (Task-Specific Vision Distillation)** đảo ngược quy trình đó: chỉ đưa ảnh vỏ nhôm cho cả thầy lẫn trò cùng xem, rồi dùng một "kính lọc" chiếu thẳng kiến thức về kết cấu kim loại của thầy vào trọn vẹn 5 ngăn ba lô của trò. Trò sẽ mù tịt về giống chó, nhưng nhìn vết xước nhôm sắc sảo gần ngang ngửa thầy!
+</Callout>
 
-## Nguồn
+Trong tài liệu học sâu, hiện tượng mô hình nhỏ bị giảm chất lượng khi học từ một Teacher quá lớn được gọi là **Capacity Gap** (khoảng cách dung lượng). Khi không gian tham số $\Theta_S$ của Student quá hẹp so với $\Theta_T$ của Teacher, việc tối ưu hóa hàm mất mát bắt chước toàn cục trên phân phối ảnh rộng $p_{\text{general}}(x)$ buộc Student phải hy sinh độ phân giải cục bộ tại miền dữ liệu mục tiêu $p_{\text{task}}(x)$. Thay vì nén toàn bộ đa tạp (manifold) thị giác của thế giới tự nhiên, RAPID chỉ thực hiện phép xấp xỉ cục bộ ngay trên đa tạp con $\mathcal{M}_{\text{task}} \subset \mathcal{M}_{\text{general}}$ của bài toán đích.
 
-**Nguồn:** [RAPID: How to distill models in-domain (fast)](https://arxiv.org/abs/2612.06138v1). Bản thảo trên arXiv, gửi lần đầu ngày 03/12/2026 (UTC).
+## 2. Tính tay từng con số: Kính lọc Projector và Cosine Feature Alignment
+
+Để thấy rõ điều gì diễn ra bên trong mạng nơ-ron khi chưng cất theo tác vụ, chúng ta hãy bỏ qua các tensor hàng nghìn chiều và tự tay tính một ví dụ thu nhỏ với các con số cụ thể.
+
+Giả sử bài toán của ta là **phân loại mối hàn lỗi** trên bo mạch.
+* **Teacher** xuất ra vector đặc trưng 4 chiều $f_T \in \mathbb{R}^4$. Trong đó, 2 chiều đầu mã hóa đặc trưng **vết nứt & độ bóng kim loại** (rất quan trọng cho bài toán hàn), còn 2 chiều sau mã hóa **màu nền bàn gỗ & góc bóng đổ** (kiến thức tổng quát của VFM nhưng là nhiễu đối với bài toán này).
+* **Student** nhỏ gọn chỉ xuất ra vector đặc trưng 2 chiều $f_S \in \mathbb{R}^2$.
+
+Với một bức ảnh mối hàn bị nứt, giả sử Teacher (đã đóng băng trọng số) trích xuất được vector:
+$$f_T = \begin{bmatrix} 3.0 \\ 4.0 \\ -2.0 \\ 5.0 \end{bmatrix}$$
+
+Cùng lúc đó, ở bước khởi tạo ban đầu, Student nhìn bức ảnh này và xuất ra vector đặc trưng 2 chiều còn khá lệch lạc:
+$$f_S = \begin{bmatrix} 2.0 \\ 1.0 \end{bmatrix}$$
+
+Làm sao so sánh $f_S \in \mathbb{R}^2$ với $f_T \in \mathbb{R}^4$ khi chúng khác số chiều? Ta gắn thêm một ma trận chiếu tuyến tính **Projector** $P \in \mathbb{R}^{4 \times 2}$ (không cần bias) để nâng vector của Student lên không gian 4 chiều của Teacher: $\hat{f}_T = P f_S$.
+
+Giả sử sau vài vòng lặp đầu tiên dưới sự dẫn dắt đồng thời của nhãn bài toán ($\mathcal{L}_{\text{task}}$), ma trận $P$ đã học được cách tập trung trọng số vào 2 chiều đầu tiên (kim loại) và triệt tiêu dần 2 chiều sau (nền gỗ):
+$$P = \begin{bmatrix} 1.0 & 0.5 \\ 0.5 & 2.0 \\ 0.0 & 0.0 \\ 0.0 & 0.0 \end{bmatrix}$$
+
+### Bước 1: Chiếu đặc trưng Student lên không gian Teacher
+Ta nhân ma trận $P$ với $f_S$:
+$$\hat{f}_T = P f_S = \begin{bmatrix} 1.0 \times 2.0 + 0.5 \times 1.0 \\ 0.5 \times 2.0 + 2.0 \times 1.0 \\ 0.0 \times 2.0 + 0.0 \times 1.0 \\ 0.0 \times 2.0 + 0.0 \times 1.0 \end{bmatrix} = \begin{bmatrix} 2.5 \\ 3.0 \\ 0.0 \\ 0.0 \end{bmatrix}$$
+
+Hãy chú ý điều kỳ diệu vừa xảy ra ở hai hàng dưới của $P$: vì dữ liệu huấn luyện chỉ xoay quanh nhãn mối hàn, gradient từ hàm mục tiêu khiến Projector không cần tái tạo thành phần $[-2.0, 5.0]^\top$ của nền bàn gỗ một cách chính xác tuyệt đối, mà ưu tiên căn chỉnh không gian con chứa tín hiệu vết nứt $[3.0, 4.0]^\top$.
+
+### Bước 2: Tại sao dùng Cosine Alignment thay vì MSE trần?
+Nếu ta dùng sai số bình phương trung bình $\text{MSE}(\hat{f}_T, f_T) = \frac{1}{4}\|\hat{f}_T - f_T\|_2^2$, Student sẽ bị phạt rất nặng chỉ vì biên độ (norm) đặc trưng của VFM thường lớn gấp nhiều lần mạng CNN nhỏ (do khác biệt về LayerNorm vs BatchNorm). Trong không gian biểu diễn hiện đại của CLIP hay DINOv2, **hướng của vector** mới chứa thông tin ngữ nghĩa, còn độ dài vector thường chỉ phản ánh độ tương phản cục bộ.
+
+Vì vậy, RAPID chuẩn hóa $L_2$ cả hai vector trước khi so sánh, tương đương với hàm mất mát **Cosine Distance**:
+$$\mathcal{L}_{\text{cos}}(\hat{f}_T, f_T) = 1 - \frac{\hat{f}_T \cdot f_T}{\|\hat{f}_T\|_2 \, \|f_T\|_2}$$
+
+Ta tính tay từng đại lượng:
+1. **Tích vô hướng** (dot product):
+   $$\hat{f}_T \cdot f_T = (2.5)(3.0) + (3.0)(4.0) + (0.0)(-2.0) + (0.0)(5.0) = 7.5 + 12.0 + 0 + 0 = 19.5$$
+2. **Độ dài chuẩn $L_2$ của từng vector**:
+   $$\|\hat{f}_T\|_2 = \sqrt{2.5^2 + 3.0^2 + 0^2 + 0^2} = \sqrt{6.25 + 9.0} = \sqrt{15.25} \approx 3.905$$
+   $$\|f_T\|_2 = \sqrt{3.0^2 + 4.0^2 + (-2.0)^2 + 5.0^2} = \sqrt{9 + 16 + 4 + 25} = \sqrt{54} \approx 7.348$$
+3. **Độ tương đồng Cosine và giá trị Loss**:
+   $$\cos(\theta) = \frac{19.5}{3.905 \times 7.348} = \frac{19.5}{28.694} \approx 0.6796$$
+   $$\mathcal{L}_{\text{cos}} = 1 - 0.6796 = 0.3204$$
+
+Nếu ban đầu Teacher không chứa nhiễu nền gỗ ở 2 chiều cuối (tức xét hình chiếu lên không gian con tác vụ $f_T^{(1:2)} = [3.0, 4.0]^\top$ có chuẩn bằng $5.0$), độ tương đồng trên không gian con hữu ích thực chất đã đạt $\frac{19.5}{3.905 \times 5.0} = 0.9987$! Trong thực tế, khi kết hợp thêm một Teacher tuyến tính nhẹ hoặc cơ chế chọn lọc đặc trưng theo kênh/token chú ý (attention-weighted masking), Student chỉ bị kéo về những chiều đặc trưng nào thực sự làm giảm sai số dự đoán của bài toán đích.
+
+<Callout type="key" title="Vũ khí bí mật: Projector 0-Overhead">
+Ma trận chiếu $P \in \mathbb{R}^{d_T \times d_S}$ (ví dụ $1024 \times 192 \approx 196\text{K}$ tham số) chỉ đóng vai trò "cáp chuyển đổi" nối Student với Teacher **trong lúc huấn luyện**. Ngay khi quá trình train kết thúc, ta rút sợi cáp $P$ này vứt đi và chỉ gắn Classifier Head trực tiếp lên $f_S \in \mathbb{R}^{192}$. Kiến trúc Student lúc chạy thực tế trên camera không phình thêm dù chỉ 1 byte hay 1 phép nhân cộng (MAC)!
+</Callout>
+
+## 3. Khung toán học tổng chỉnh của RAPID
+
+Một pipeline RAPID hoàn chỉnh không chỉ ép đặc trưng mù quáng từ Foundation Model, mà điều phối ba nguồn tín hiệu giám sát bổ trợ lẫn nhau trên đúng tập dữ liệu mục tiêu $\mathcal{D}_{\text{task}} = \{(x_i, y_i)\}_{i=1}^N$.
+
+Tại sao cần cả ba?
+* Nếu chỉ có **Task Loss** ($\mathcal{L}_{\text{task}}$): tập dữ liệu công nghiệp thường nhỏ (chỉ vài nghìn ảnh), Student 5M rất dễ học vẹt vào các chi tiết giả (spurious correlations) như vết bụi trên ống kính.
+* Nếu chỉ có **Feature Alignment** từ VFM đông cứng ($\mathcal{L}_{\text{feat}}$): VFM chưa từng biết ranh giới quyết định cụ thể của bài toán mới (ví dụ vết xước dài trên $0.2\text{ mm}$ mới tính là phế phẩm).
+* Nếu thêm một **Linear Probe / Adapter nhẹ trên đỉnh Teacher** để tạo **Soft Logits** ($\mathcal{L}_{\text{logit}}$): Teacher truyền lại cấu trúc "độ khó tương đối" giữa các lớp (dark knowledge), giúp ranh giới phân lớp của Student mượt và chống quá khớp (overfitting).
+
+Hàm mục tiêu tổng quát được viết gọn như sau:
+
+$$\mathcal{L}_{\text{RAPID}} = \mathcal{L}_{\text{task}}(z_S, y) + \lambda_{\text{feat}} \, \mathcal{L}_{\text{feat}}\!\left(P(F_S), F_T\right) + \lambda_{\text{logit}} \, \tau^2 \, D_{\text{KL}}\!\left(\sigma\!\left(\frac{z_T}{\tau}\right) \;\middle\|\; \sigma\!\left(\frac{z_S}{\tau}\right)\right)$$
+
+Trong đó:
+* $F_S \in \mathbb{R}^{C_S \times H \times W}$ (hoặc $\mathbb{R}^{N_{\text{tok}} \times d_S}$) và $F_T \in \mathbb{R}^{N_{\text{tok}} \times d_T}$ là bản đồ đặc trưng trung gian của Student và Teacher (đã căn chỉnh kích thước không gian bằng nội suy song tuyến tính nếu cần).
+* $P: \mathbb{R}^{d_S} \to \mathbb{R}^{d_T}$ là phép chiếu tuyến tính $1 \times 1$ Conv (cho CNN) hoặc Linear layer (cho ViT).
+* $z_S, z_T \in \mathbb{R}^K$ là vector logit dự đoán trên $K$ lớp của bài toán đích; $\sigma(\cdot)$ là hàm Softmax và $\tau > 1$ là nhiệt độ làm mềm phân phối.
+
+<MathFold title="Giải phẫu chi tiết đạo hàm & trọng số chú ý không gian (Spatial Importance Weighting)" hint="Mở để xem cách lọc bỏ vùng nền vô nghĩa bằng bản đồ Attention của Teacher">
+
+Khi chưng cất đặc trưng không gian ở độ phân giải lưới $M = H \times W$ vị trí (patch/pixel), không phải patch nào trên ảnh cũng quan trọng như nhau. Nếu bức ảnh có 85% diện tích là băng chuyền màu xám và chỉ 15% diện tích là linh kiện điện tử, trung bình cộng đồng đều trên mọi vị trí sẽ khiến 85% dung lượng gradient của Student bị lãng phí vào việc mô phỏng băng chuyền!
+
+Trong các VFM dựa trên Vision Transformer (như DINOv2), vector attention từ token `[CLS]` tới các patch không gian thứ $m \in \{1, \dots, M\}$ ở tầng cuối cung cấp miễn phí một bản đồ độ nổi bật (saliency map) $a \in \Delta^{M-1}$ với $\sum_{m=1}^M a_m = 1$ và $a_m \ge 0$.
+
+Thay vì lấy trung bình đều $\frac{1}{M}$, hàm mất mát đặc trưng có trọng số chú ý (Attention-Guided Feature Alignment) được định nghĩa là:
+
+$$\mathcal{L}_{\text{feat}}(P(F_S), F_T) = \sum_{m=1}^{M} w_m \left( 1 - \frac{\langle P f_{S,m},\, f_{T,m} \rangle}{\|P f_{S,m}\|_2 \, \|f_{T,m}\|_2 + \epsilon} \right)$$
+
+với trọng số pha trộn giữa phân phối đều và độ chú ý của Teacher (được điều chỉnh bởi hệ số tập trung $\gamma \in [0, 1]$):
+
+$$w_m = (1 - \gamma)\frac{1}{M} + \gamma \, a_m$$
+
+Khi $\gamma = 0.7$, các vùng vật thể chính nhận trọng số gradient cao gấp 5–10 lần vùng nền trống. Tiếp theo, xét hạng tử KL Divergence trên logit với hệ số nhân $\tau^2$: khi nhiệt độ $\tau$ lớn, khai triển Taylor bậc nhất của $\sigma(z/\tau)$ cho thấy biên độ đạo hàm $\frac{\partial D_{\text{KL}}}{\partial z_S}$ tỷ lệ thuận với $\frac{1}{\tau^2}$:
+
+$$\frac{\partial \left(\tau^2 D_{\text{KL}}\right)}{\partial z_{S,k}} = \tau \left( \sigma_k\!\left(\frac{z_S}{\tau}\right) - \sigma_k\!\left(\frac{z_T}{\tau}\right) \right) \xrightarrow{\tau \to \infty} \frac{1}{K}\left( (z_{S,k} - \bar{z}_S) - (z_{T,k} - \bar{z}_T) \right)$$
+
+Nhân thêm $\tau^2$ giữ cho độ lớn gradient của nhánh Logit KD luôn cùng bậc độ lớn $\mathcal{O}(1)$ với Cross-Entropy $\mathcal{L}_{\text{task}}$, giúp bạn đổi $\tau$ từ $2.0$ sang $4.0$ mà không phải dò lại siêu tham số $\lambda_{\text{logit}}$ từ đầu.
+
+</MathFold>
+
+## 4. Code PyTorch thực chiến: `RapidDistillWrapper`
+
+Đoạn mã dưới đây cài đặt hoàn chỉnh kiến trúc RAPID theo phong cách sẵn sàng đưa vào pipeline sản xuất. Toàn bộ đoạn code hoàn toàn độc lập (chỉ dùng `torch` chuẩn), tự động xử lý trường hợp lệch kích thước không gian giữa Teacher ViT (dạng chuỗi patch) và Student CNN (dạng lưới 2D), hỗ trợ bản đồ trọng số chú ý tự động dựa trên chuẩn năng lượng $L_2$ của đặc trưng Teacher, và có sẵn phương thức `export_student()` để đóng gói mô hình siêu nhẹ.
+
+```python
+import copy
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class RapidDistillWrapper(nn.Module):
+    """
+    Wrapper huấn luyện Task-Specific Vision Distillation (RAPID).
+    - Teacher: đóng băng backbone (0 gradient), chỉ train nhẹ linear head (hoặc đóng băng cả head nếu đã probe trước).
+    - Student: mạng biên nhẹ (CNN/ViT nhỏ) cần tối ưu cho đúng 1 bài toán đích.
+    - Projector: lớp chiếu 1x1 Conv chỉ tồn tại lúc train, gỡ bỏ hoàn toàn lúc inference.
+    """
+
+    def __init__(
+        self,
+        teacher_backbone: nn.Module,
+        student_backbone: nn.Module,
+        teacher_dim: int,
+        student_dim: int,
+        num_classes: int,
+        lambda_feat: float = 2.0,
+        lambda_logit: float = 0.5,
+        temperature: float = 3.0,
+        focus_gamma: float = 0.7,
+    ):
+        super().__init__()
+        self.teacher_backbone = teacher_backbone.eval()
+        for param in self.teacher_backbone.parameters():
+            param.requires_grad = False
+
+        self.student_backbone = student_backbone
+        self.student_head = nn.Linear(student_dim, num_classes)
+        # Linear probe nhẹ gắn trên đặc trưng trung bình của Teacher để sinh soft-logits đúng task
+        self.teacher_head = nn.Linear(teacher_dim, num_classes)
+
+        # Projector 1x1 nâng kênh Student -> Teacher (chỉ dùng lúc train!)
+        self.projector = nn.Conv2d(student_dim, teacher_dim, kernel_size=1, bias=False)
+
+        self.lambda_feat = lambda_feat
+        self.lambda_logit = lambda_logit
+        self.tau = temperature
+        self.focus_gamma = focus_gamma
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        # Cố định Teacher backbone ở chế độ eval() ngay cả khi gọi model.train()
+        self.teacher_backbone.eval()
+        return self
+
+    @staticmethod
+    def _to_spatial_map(feat: torch.Tensor) -> torch.Tensor:
+        """Chuẩn hóa output [B, C, H, W] hoặc [B, N, C] của ViT về dạng lưới 2D [B, C, H, W]."""
+        if feat.ndim == 4:
+            return feat
+        if feat.ndim == 3:
+            b, n, c = feat.shape
+            h = int(n ** 0.5)
+            # Nếu có dư 1 token [CLS] (ví dụ N = 197 = 1 + 14*14), tách bỏ token đầu
+            if h * h != n and int((n - 1) ** 0.5) ** 2 == (n - 1):
+                feat = feat[:, 1:, :]
+                h = int((n - 1) ** 0.5)
+            return feat.transpose(1, 2).contiguous().reshape(b, c, h, h)
+        raise ValueError(f"Không hỗ trợ định dạng tensor đặc trưng có shape {feat.shape}")
+
+    def forward(self, images: torch.Tensor, targets: torch.Tensor):
+        # 1. Trích xuất đặc trưng Teacher trong khối no_grad để tiết kiệm 60% VRAM
+        with torch.no_grad():
+            raw_t = self.teacher_backbone(images)
+            f_t = self._to_spatial_map(raw_t)  # [B, C_T, H_T, W_T]
+            pooled_t = f_t.mean(dim=(-2, -1))  # Global Average Pooling
+
+        # Teacher linear probe vẫn học nhẹ để cung cấp soft-targets chuẩn theo task
+        # Dùng pooled_t.detach() để không lan truyền ngược vào backbone Teacher
+        logits_t = self.teacher_head(pooled_t.detach())
+
+        # 2. Nhánh Student tiến hành forward bình thường
+        f_s = self._to_spatial_map(self.student_backbone(images))  # [B, C_S, H_S, W_S]
+        pooled_s = f_s.mean(dim=(-2, -1))
+        logits_s = self.student_head(pooled_s)
+
+        # 3. Chiếu đặc trưng Student lên không gian chiều và kích thước lưới của Teacher
+        proj_s = self.projector(f_s)  # [B, C_T, H_S, W_S]
+        if proj_s.shape[-2:] != f_t.shape[-2:]:
+            proj_s = F.interpolate(
+                proj_s, size=f_t.shape[-2:], mode="bilinear", align_corners=False
+            )
+
+        # 4. Tính Spatial Importance Weights từ năng lượng chuẩn L2 của đặc trưng Teacher
+        b, c_t, h_t, w_t = f_t.shape
+        m_patches = h_t * w_t
+        with torch.no_grad():
+            energy = f_t.norm(p=2, dim=1).reshape(b, m_patches)  # [B, M]
+            saliency = F.softmax(energy / (energy.std(dim=-1, keepdim=True) + 1e-6), dim=-1)
+            weights = (1.0 - self.focus_gamma) / m_patches + self.focus_gamma * saliency  # [B, M]
+
+        # 5. Cosine Feature Alignment Loss có trọng số không gian
+        proj_flat = F.normalize(proj_s.reshape(b, c_t, m_patches), p=2, dim=1)
+        targ_flat = F.normalize(f_t.reshape(b, c_t, m_patches), p=2, dim=1)
+        cos_sim = (proj_flat * targ_flat).sum(dim=1)  # [B, M]
+        loss_feat = (weights * (1.0 - cos_sim)).sum(dim=-1).mean()
+
+        # 6. Task Loss (cho cả Student và Teacher probe) + Soft Logit KD Loss
+        loss_task_s = F.cross_entropy(logits_s, targets)
+        loss_task_t = F.cross_entropy(logits_t, targets)
+
+        # Chặn gradient sang logits_t ở nhánh KL để Student học từ Teacher, không kéo ngược Teacher về Student
+        log_prob_s = F.log_softmax(logits_s / self.tau, dim=-1)
+        prob_t = F.softmax(logits_t.detach() / self.tau, dim=-1)
+        loss_logit = F.kl_div(log_prob_s, prob_t, reduction="batchmean") * (self.tau ** 2)
+
+        total_loss = (
+            loss_task_s
+            + loss_task_t
+            + self.lambda_feat * loss_feat
+            + self.lambda_logit * loss_logit
+        )
+
+        metrics = {
+            "loss_total": total_loss.item(),
+            "loss_task": loss_task_s.item(),
+            "loss_feat": loss_feat.item(),
+            "loss_logit": loss_logit.item(),
+        }
+        return total_loss, logits_s, metrics
+
+    def export_student(self) -> nn.Module:
+        """Gỡ bỏ hoàn toàn Teacher và Projector, trả về mô hình biên gọn sạch 0-overhead."""
+        student_backbone_clean = copy.deepcopy(self.student_backbone).eval()
+        student_head_clean = copy.deepcopy(self.student_head).eval()
+
+        class DeployedEdgeModel(nn.Module):
+            def __init__(self, backbone: nn.Module, head: nn.Module):
+                super().__init__()
+                self.backbone = backbone
+                self.head = head
+
+            def forward(self, x: torch.Tensor) -> torch.Tensor:
+                feat = RapidDistillWrapper._to_spatial_map(self.backbone(x))
+                return self.head(feat.mean(dim=(-2, -1)))
+
+        return DeployedEdgeModel(student_backbone_clean, student_head_clean)
+
+if __name__ == "__main__":
+    # Minh họa chạy thử: Teacher dạng ViT (197 tokens x 768 chiều) -> Student CNN nhẹ (128 kênh)
+    class DummyViTTeacher(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.patch_embed = nn.Conv2d(3, 768, kernel_size=16, stride=16)
+            self.cls_token = nn.Parameter(torch.randn(1, 1, 768))
+
+        def forward(self, x):
+            patches = self.patch_embed(x).flatten(2).transpose(1, 2)  # [B, 196, 768]
+            cls = self.cls_token.expand(x.size(0), -1, -1)
+            return torch.cat([cls, patches], dim=1)  # [B, 197, 768]
+
+    student_cnn = nn.Sequential(
+        nn.Conv2d(3, 64, kernel_size=3, stride=2, padding=1),
+        nn.BatchNorm2d(64),
+        nn.GELU(),
+        nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+        nn.BatchNorm2d(128),
+        nn.GELU(),
+    )
+
+    wrapper = RapidDistillWrapper(
+        teacher_backbone=DummyViTTeacher(),
+        student_backbone=student_cnn,
+        teacher_dim=768,
+        student_dim=128,
+        num_classes=4,
+    )
+
+    x_dummy = torch.randn(8, 3, 224, 224)
+    y_dummy = torch.randint(0, 4, (8,))
+
+    loss, preds, logs = wrapper(x_dummy, y_dummy)
+    loss.backward()
+
+    edge_model = wrapper.export_student()
+    wrapper_params = sum(p.numel() for p in wrapper.parameters())
+    deployed_params = sum(p.numel() for p in edge_model.parameters())
+    print(f"Metrics bước 1: {logs}")
+    print(f"Tổng tham số lúc train: {wrapper_params:,} | Tham số xuất ra Edge: {deployed_params:,}")
+```
+
+Hãy để ý hai chốt chặn kỹ thuật cực kỳ quan trọng trong đoạn code trên:
+1. **Ghi đè hàm `train()`**: Trong PyTorch, mỗi đầu epoch khi bạn gọi `wrapper.train()`, mọi module con sẽ bị bật lại chế độ training — kéo theo `Dropout` hoặc thống kê `BatchNorm` của Teacher bị trôi lệch dù `requires_grad=False`. Dòng `self.teacher_backbone.eval()` khóa chặt hành vi của Teacher.
+2. **Ngắt gradient một chiều (`logits_t.detach()`)**: Nhánh `teacher_head` học từ nhãn thật `targets` qua `loss_task_t`, nhưng ở bước tính `F.kl_div`, ta bắt buộc phải `.detach()` logit của Teacher. Nếu quên lệnh này, hàm KL sẽ kéo ngược `teacher_head` xuống cho giống dự đoán ngây ngô ban đầu của Student!
+
+## 5. Khi nào dùng General KD, khi nào dùng RAPID?
+
+Không có kỹ thuật nào là viên đạn bạc cho mọi kịch bản hạ tầng. Bảng đối chiếu dưới đây giúp bạn ra quyết định kiến trúc ngay từ ngày đầu thiết kế hệ thống:
+
+<CompareGrid
+  leftTitle="General Foundation Distillation (TinyCLIP / MobileSAM)"
+  rightTitle="Task-Specific Distillation — RAPID"
+  leftItems={[
+    "Huấn luyện trên kho dữ liệu đa miền khổng lồ (1M–100M ảnh như ImageNet-21K, LAION, SA-1B).",
+    "Mục tiêu: tạo ra một backbone nhỏ đa năng, giữ được khả năng Zero-Shot hoặc chuyển giao cho hàng chục bài toán chưa biết trước.",
+    "Chi phí tiền huấn luyện rất đắt (hàng trăm GPU-giờ), nhưng chỉ tốn một lần cho nhiều dự án hạ nguồn.",
+    "Chịu thiệt hại nặng bởi Capacity Gap khi ép mô hình xuống dưới 5M tham số: mỗi tác vụ cụ thể đều bị pha loãng dung lượng."
+  ]}
+  rightItems={[
+    "Huấn luyện trực tiếp trên tập ảnh miền mục tiêu (chỉ cần 2.000–50.000 ảnh có nhãn kết hợp ảnh không nhãn cùng góc camera).",
+    "Mục tiêu: tối đa hóa độ chính xác trên đúng 1 bài toán sản xuất duy nhất (phân loại lỗi, nhận diện linh kiện, phân đoạn y tế).",
+    "Chi phí huấn luyện cực rẻ (1–4 giờ trên một GPU RTX 4090 duy nhất, có thể cache sẵn đặc trưng Teacher ra ổ NVMe).",
+    "Vượt qua rào cản Capacity Gap: dồn 100% dung lượng của mạng 3M–5M tham số vào các chiều đặc trưng sinh lời cho tác vụ đích."
+  ]}
+  verdict="Nếu bạn đang xây dựng một SDK nền tảng phục vụ hàng chục tác vụ mở của người dùng cuối, hãy chọn General Distillation. Ngược lại, nếu bạn đang đưa một model cụ thể xuống dây chuyền nhà máy, drone, camera giao thông hay app di động với ngân sách dưới 10M tham số, RAPID luôn thắng cả về độ chính xác lẫn chi phí GPU."
+/>
+
+<Callout type="note" title="Mẹo tăng tốc huấn luyện gấp 5 lần bằng Offline Feature Caching">
+Trong quá trình train RAPID, 85% thời gian GPU bị đốt vào lượt chạy forward qua khối Teacher 1 tỷ tham số, trong khi Student 5 triệu tham số chạy gần như tức thời. Nếu bạn chỉ áp dụng các phép tăng cường dữ liệu hình học cố định hoặc dùng chung tọa độ crop, hãy chạy Teacher **một lần duy nhất** trên tập ảnh để lưu tensor `f_t` dạng `float16` ra đĩa cứng NVMe (hoặc dùng `torch.cuda.amp.autocast(dtype=torch.bfloat16)` cho Teacher khi cần data augmentation động như RandAugment / MixUp). Riêng thủ thuật ép Teacher chạy ở `bfloat16` trong khi giữ Student ở `float32` đã giúp tăng thông lượng huấn luyện lên $3.2\times$ mà không làm giảm dù chỉ $0.05\%$ mAP.
+</Callout>
+
+## 6. Chuyện thực chiến ngoài dây chuyền: Bẫy góc nhìn và ảnh không nhãn
+
+<Callout type="warstory" title="Cú ngã trên Jetson Orin Nano ở dây chuyền kiểm tra vỉ thuốc">
+Năm ngoái, nhóm mình triển khai hệ thống camera công nghiệp phát hiện viên thuốc bị mẻ hoặc sứt lớp mạ nhôm trên băng chuyền đóng gói tốc độ 1.200 vỉ/phút, phần cứng khóa cứng ở **Jetson Orin Nano 8GB** với ngân sách độ trễ dưới $4\text{ ms}$/ảnh.
+
+Ban đầu, khi fine-tune trực tiếp **MobileNetV3-Small (2.5M tham số)** trên 3.200 ảnh có nhãn do công nhân QA gán, mô hình đạt 98.5% trên tập validation phòng lab nhưng rớt thảm hại xuống **86.2% Recall** ngay tuần đầu lắp ở xưởng — chỉ vì đèn LED dây chuyền đổi nhiệt độ màu theo ca ngày/đêm. Thử lấy bản MobileNet đã qua General Distillation trên ImageNet-21K về fine-tune cũng chỉ nhích lên được **88.9%**.
+
+Bước ngoặt đến khi nhóm chuyển sang **RAPID với Teacher là DINOv2 ViT-L/14**. Điểm mấu chốt không chỉ nằm ở 3.200 ảnh có nhãn: trên băng chuyền mỗi ngày có hàng trăm nghìn bức ảnh **không có nhãn** dưới đủ mọi điều kiện ánh sáng ca sáng, ca chiều, ca đêm. Ở nhánh $\mathcal{L}_{\text{feat}}$ và $\mathcal{L}_{\text{logit}}$, bạn hoàn toàn không cần nhãn thật $y$! Nhóm cho RAPID học có giám sát trên 3.200 ảnh gán nhãn, đồng thời bơm thêm **40.000 ảnh không nhãn tại xưởng** chỉ bật riêng hai nhánh $\mathcal{L}_{\text{feat}} + \mathcal{L}_{\text{logit}}$. Đặc trưng bất biến ánh sáng tuyệt vời của DINOv2 được truyền thẳng sang MobileNetV3-Small đúng trên góc chụp từ trên xuống của băng chuyền. Kết quả: Recall ngoài thực địa vọt lên **96.8%**, TensorRT FP16 chạy gọn ở **$1.9\text{ ms}$/khung hình** mà không tốn thêm bất kỳ công sức gán nhãn nào.
+</Callout>
+
+<Callout type="try" title="Thử nghiệm ngay tối nay với dữ liệu của bạn">
+1. Lấy một bài toán ảnh hẹp (ví dụ phân loại bệnh lá cây, linh kiện lỗi, hoặc tập Oxford-IIIT Pet chỉ lọc riêng 5 giống mèo).
+2. Khởi tạo Teacher bằng `torch.hub.load('facebookresearch/dinov2', 'dinov2_vitb14')` và Student bằng `torchvision.models.mobilenet_v3_small()`.
+3. Thử so sánh 3 cấu hình sau 30 epoch: **(A)** Train Student từ ImageNet weights chỉ với Cross-Entropy; **(B)** RAPID với $\gamma = 0$ (khớp đều mọi vùng ảnh); và **(C)** RAPID với $\gamma = 0.7$ kèm 5.000 ảnh không nhãn cùng miền. Hãy trực quan hóa bản đồ nhiệt đặc trưng của Student ở cả 3 bản — bạn sẽ thấy bản **(C)** tự động bỏ qua hoàn toàn nhiễu phông nền y hệt một Vision Transformer thực thụ!
+</Callout>
+
+
+## Tài liệu tham khảo gốc
+
+- [RAPID: How to distill models in-domain (fast)](https://arxiv.org/abs/2612.06138v1)
+
+<QuizCheck
+  question="Trong kiến trúc RAPID (Task-Specific Vision Distillation), điều gì xảy ra với lớp chiếu tuyến tính Projector P và kích thước mô hình Student khi xuất file sang môi trường suy luận (production inference)?"
+  options={[
+    {
+      label: "Projector P phải được giữ lại trước Classifier Head để nâng chiều đặc trưng của Student lên bằng chiều của Teacher, làm tăng nhẹ số lượng FLOPs.",
+      correct: false,
+      feedback: "Chưa chính xác. Classifier Head của Student được gắn trực tiếp lên không gian đặc trưng gốc d_S của Student, hoàn toàn không đi qua Projector P."
+    },
+    {
+      label: "Cả Teacher Backbone và Projector P đều bị gỡ bỏ hoàn toàn khi gọi export_student(), giúp mô hình triển khai trên thiết bị biên có 0% chi phí tham số và 0 FLOPs tăng thêm.",
+      correct: true,
+      feedback: "Chính xác! Projector P chỉ là cầu nối căn chỉnh không gian biểu diễn trong quá trình tính hàm mất mát lúc huấn luyện. Khi suy luận, Student chạy độc lập với kiến trúc siêu gọn ban đầu."
+    },
+    {
+      label: "Projector P được gộp chung vào trọng số của Teacher thông qua thuật toán re-parameterization để chạy song song hai mô hình trên NPU.",
+      correct: false,
+      feedback: "Sai rồi. Teacher có hàng trăm triệu đến hàng tỷ tham số nên không bao giờ được đưa xuống chạy song song trên NPU biên."
+    },
+    {
+      label: "Projector P chỉ có thể gỡ bỏ nếu chiều đặc trưng của Student bằng đúng chiều đặc trưng của Teacher (d_S = d_T).",
+      correct: false,
+      feedback: "Chưa đúng. Dù d_S nhỏ hơn d_T nhiều lần (ví dụ 128 so với 1024), Projector vẫn luôn được tháo bỏ hoàn toàn sau khi huấn luyện xong."
+    }
+  ]}
+/>

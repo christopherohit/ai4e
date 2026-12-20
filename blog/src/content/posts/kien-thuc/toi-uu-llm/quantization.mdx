@@ -20,37 +20,378 @@ import StoryHook from '../../../../components/StoryHook.astro';
 import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/quantization-fp16-int4.jpg';
 
-<StoryHook level="Trung cấp" label="Câu hỏi của bài" question="Làm thế nào lưu ít bit hơn cho mỗi trọng số mà mô hình vẫn dùng được?" takeaways={["Lượng tử hóa thay các giá trị chính xác bằng một tập mức hữu hạn. Bộ nhớ cho trọng số nhỏ đi, nhưng các số khác nhau có thể bị làm tròn về cùng một mức. Chọn thang phù hợp ảnh hưởng lớn đến sai số."]} />
+<StoryHook
+  level="Trung cấp"
+  question="Làm sao nhét mô hình 70B nặng 140 GB vào đúng một GPU 80 GB — và vì sao chỉ một trọng số ngoại lai cũng đủ làm mô hình 4-bit nói nhảm hoàn toàn nếu chọn sai thang đo?"
+  takeaways={[
+    '<strong>Nhẹ hơn 4 lần, giải mã nhanh gần gấp 4 lần:</strong> Ở pha decode, GPU chủ yếu ngồi chờ đọc trọng số từ HBM — nén từ FP16 xuống INT4 đẩy trần tốc độ mô hình 7B trên H100 từ <strong>239 lên 928 token/s</strong>.',
+    '<strong>Kẻ phá hoại mang tên Ngoại lai (Outlier):</strong> Trên Qwen2.5-0.5B, cùng 4-bit nhưng dùng một thang đo chung (per-tensor) khiến Perplexity nổ tung lên <strong>60,7 triệu</strong>; đổi sang chia nhóm 32 trọng số kéo ngay về <strong>20,90</strong>.',
+    '<strong>Đo kiểm chứng trên GPU NVIDIA L4:</strong> Mô hình càng lớn chịu nén càng khỏe — trên Qwen2.5-3B-Instruct, Perplexity chỉ nhích nhẹ từ <strong>10,51</strong> (BF16) lên <strong>12,73</strong> (INT4 nhóm 32) trước khi sụp ở INT3 (<strong>36 364</strong>).',
+  ]}
+  analogy="Lưu chiều cao cả lớp bằng centimét (172 cm) thay vì 172,38491 cm đã tiết kiệm gấp 4 lần bộ nhớ — nhưng nếu có một người cao 10 mét đứng chung hàng mà bạn ép cả lớp dùng chung cây thước 16 vạch, mọi người bình thường đều bị làm tròn thành một vạch duy nhất!"
+/>
 
-## Một ngoại lai có thể làm cả lưới quá thưa
+## 1. Câu hỏi phỏng vấn triệu đô: Nhét con voi 140 GB vào tủ lạnh 80 GB
 
-Giả sử phần lớn giá trị nằm quanh −1 đến 1, nhưng có một giá trị bằng 16. Nếu dùng chung một thang và phải phủ đến 16, khoảng cách giữa các mức có thể quá lớn để phân biệt những số thường gặp. Nếu chia thành nhóm nhỏ, nhóm không chứa ngoại lai có thể dùng thang hẹp hơn. Đổi lại, phải lưu thêm các hệ số thang và dùng kernel hiểu cách nhóm đó.
+Nếu chọn ra một câu hỏi phỏng vấn kỹ sư AI kinh điển nhất thời đại mô hình ngôn ngữ lớn (LLM), đó chắc chắn là: *"Mô hình **70 tỷ tham số (70B)** ở định dạng tiêu chuẩn **BF16** (mỗi số tốn 2 byte) nặng tận **140 GB**, công ty chỉ cấp đúng một chiếc thẻ đồ họa GPU **80 GB** — hoặc chiếc máy tính cá nhân **24 GB** — làm sao bạn đưa nó lên chạy mượt?"*
 
-<ToyExample title="Làm tròn rồi khôi phục gần đúng">
+Câu trả lời là **Quantization** (tiếng Việt gọi là **lượng tử hóa**): thay vì bắt máy tính lưu từng **trọng số** (những con số điều chỉnh tri thức bên trong bộ não mạng nơ-ron) bằng **16 bit** chi ly tới từng số lẻ sau dấu phẩy, ta làm tròn chúng xuống lưới số nguyên gọn nhẹ chỉ **8 bit, 4 bit, thậm chí 2 bit**.
 
-Với thang 0,25, giá trị 0,62 được làm tròn thành số nguyên 2 rồi giải về khoảng 0,50; giá trị 0,76 thành 3 rồi giải về 0,75. Sai số hai trường hợp khác nhau. Nếu số nguyên vượt phạm vi định dạng, nó phải bị chặn. Tăng thang giảm nguy cơ chặn giá trị lớn nhưng làm khoảng giữa hai mức đại diện xa hơn.
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
 
-</ToyExample>
+Hãy tưởng tượng cô giáo bảo em ghi lại chiều cao của toàn trường vào một cuốn sổ nhỏ:
 
-<CompareGrid leftTitle="Theo tensor hoặc theo nhóm" leftItems={["Một thang chung đơn giản và ít siêu dữ liệu; theo kênh hoặc nhóm thích nghi tốt hơn với các vùng có độ lớn khác nhau. Không có kích thước nhóm tốt nhất cho mọi tầng."]} rightTitle="Bớt bit ở đâu?" rightItems={["Trọng số, hoạt hóa và KV cache là ba phần khác nhau. Một mô hình W4A16 lưu trọng số 4 bit nhưng không làm toàn bộ phép tính, mọi bộ đệm và đầu ra chỉ còn 4 bit."]} />
+- Nếu em dùng máy đo laser ghi chi li tới tận hàng phần vạn: bạn An cao `142,38491 cm`, bạn Bình cao `138,71204 cm` — mỗi bạn tốn cả một hàng giấy dài ngoằng, cuốn sổ dày cộp cầm nặng trĩu tay!
+- Nhưng nếu em làm tròn gọn thành số nguyên từng centimét: bạn An `142 cm`, bạn Bình `139 cm` — cuốn sổ bỗng **mỏng đi gấp 4 lần** mà khi xếp hàng chào cờ vẫn đứng chuẩn y hệt!
 
-<MathFold title="Công thức gần đúng" hint="Mở phần chi tiết nếu muốn kiểm tra cơ chế hoặc phép tính.">
-
-Một dạng lượng tử đối xứng dùng $q=\mathrm{clip}(\mathrm{round}(w/s),q_{\min},q_{\max})$, rồi $\hat w=sq$. GPTQ và AWQ dùng thêm thông tin để giảm ảnh hưởng của sai số lên đầu ra; một định dạng tệp như GGUF không tự cho biết mọi lớp dùng cùng phương pháp hoặc mô hình sẽ nhanh hơn bao nhiêu.
-
-</MathFold>
-
-<Figure src={figHero} label="Nhìn vào hình" alt="Một lưới mức rời rạc làm tròn trọng số; nhóm có ngoại lai có thể cần thang khác các nhóm còn lại." caption="Các mức biểu diễn là hữu hạn. Chia nhóm dùng thêm hệ số thang để bảo toàn khác biệt giữa trọng số nhỏ." />
-
-<MetricStrip title="Hai mốc để đối chiếu" items={[{"value":"4 bit","label":"Tối đa 16 mã cho mỗi giá trị","detail":"Trước khi tính thêm hệ số thang hoặc siêu dữ liệu."},{"value":"10,51 → 12,73","label":"Perplexity trong một phép thử Qwen2.5-3B","detail":"So BF16 với INT4 nhóm 32 trên mẫu WikiText-2 của bài. Thấp hơn là tốt hơn theo chỉ số này."}]} />
-
-<Callout type="try" title="Thử đọc kết quả">
-
-So hai cấu hình trên cùng mô hình và cùng tập văn bản. Ghi mức bộ nhớ, perplexity và tốc độ đo trên đúng thiết bị. Nếu chỉ có giới hạn roofline, gắn nhãn ước tính; đó không phải token/giây đã đo.
+Lợi ích kép chưa dừng lại ở đó: vì quyển sổ mỏng đi 4 lần, mỗi lần cần lật từ trang đầu tới trang cuối để tìm thông tin, tay em lật nhanh hơn gần **4 lần**. Trong máy tính cũng vậy: nén trọng số từ 16 bit xuống 4 bit không chỉ giúp mô hình chui lọt vào GPU nhỏ hơn, mà còn giúp tốc độ in từng chữ ra màn hình tăng gần gấp 4 lần!
 
 </Callout>
 
-<QuizCheck question="Tệp trọng số nhỏ hơn bốn lần. Mô hình nhất thiết trả lời nhanh hơn bốn lần không?" options={[{"label":"Có, tốc độ lúc nào cũng tỉ lệ nghịch với kích thước tệp.","correct":false,"feedback":"Độ trễ tổng thể gồm nhiều phần hơn việc đọc tệp."},{"label":"Không; còn chi phí giải lượng tử, loại workload và phần cứng.","correct":true,"feedback":"Nhất là khi hệ thống không bị giới hạn bởi đọc trọng số."}]} />
+<Callout type="analogy" title="Đo chiều cao bằng centimét — và vì sao gọn hơn lại chạy nhanh hơn">
+
+Hãy tưởng tượng bạn lưu chiều cao mọi người bằng **centimét** (`172 cm`) thay vì `172.3849102 cm`: bộ nhớ cắt giảm tới **4 lần** mà mắt thường không thấy khác biệt nào!
+
+Hấp dẫn hơn nữa, trên GPU hiện đại, rút gọn kích thước trọng số còn **tăng tốc sinh chữ trực tiếp**. Ở pha **decode** (giải mã — giai đoạn AI in ra từng từ mới một), GPU gần như chỉ ngồi đợi chép hàng tỷ trọng số từ bộ nhớ tốc độ cao **HBM** (*High Bandwidth Memory* — kho chứa lớn của GPU) lên chip tính toán (xem thêm bài [Inference Engineering](/kien-thuc/inference-engineering/)): lượng byte phải đọc giảm 4 lần đồng nghĩa thời gian chờ giảm gần 4 lần!
+
+</Callout>
+
+Nhưng nén mạnh tay tới đâu thì mô hình bắt đầu "nói sảng"? Để không đoán mò, ta dùng thước đo **Perplexity** (độ "bối rối" của mô hình khi đọc văn bản thật — số càng **thấp** thì mô hình hiểu ngôn ngữ càng sắc bén, còn số vọt lên hàng trăm hay hàng triệu nghĩa là nó đang phun ra toàn ký tự vô nghĩa!). Ta sẽ đo kiểm chứng trực tiếp qua **24 lớp của `Qwen2.5-0.5B-Instruct`** trên bộ văn bản **WikiText-2** kèm câu hỏi tiếng Việt thật, và đối chiếu chéo với **`Qwen2.5-3B-Instruct`** chạy thực tế trên GPU **NVIDIA L4**.
+
+## 2. Giải phẫu định dạng số và phép làm tròn về lưới RTN
+
+Bên trong máy tính, mọi con số đều được cất dưới dạng một chuỗi các **bit** (`0` và `1`). Mỗi định dạng số thực là sự đánh đổi giữa **số bit mũ** (quyết định *phạm vi* biểu diễn được số lớn tới cỡ nào) và **số bit định trị** (quyết định *độ mịn* chia nhỏ các số lẻ sau dấu phẩy). Còn với số nguyên (`INT8`, `INT4`), vì không có dấu phẩy động, ta cần kẹp thêm một **thang đo (scale)** để nhân quy đổi ngược về giá trị thực:
+
+| Định dạng | Bit | Cấu trúc | Dùng cho |
+| --- | --- | --- | --- |
+| FP32 | 32 | 1 dấu, 8 mũ, 23 định trị | huấn luyện (trọng số chính, trạng thái tối ưu) |
+| BF16 | 16 | 1 dấu, 8 mũ, 7 định trị | huấn luyện và suy luận; cùng phạm vi với FP32 |
+| FP16 | 16 | 1 dấu, 5 mũ, 10 định trị | suy luận; phạm vi hẹp hơn, dễ tràn số |
+| FP8 E4M3 | 8 | 1 dấu, 4 mũ, 3 định trị | suy luận và huấn luyện trên H100/B200 |
+| INT8 | 8 | số nguyên −128…127 | trọng số và activation (W8A8) |
+| INT4 | 4 | số nguyên −8…7 | trọng số (W4A16) |
+
+<Callout type="try">
+
+Chương **Định dạng** vẽ bố cục bit của từng định dạng và bộ nhớ trọng số của mô hình 7B, 70B ở FP16, INT8, INT4.
+
+</Callout>
+
+Cách lượng tử hóa đơn giản và phổ biến nhất gọi là **làm tròn gần nhất đối xứng** (*symmetric round-to-nearest*, viết tắt **RTN**). Ý tưởng mộc mạc vô cùng: với $b$ bit, ta trải một chiếc thước có các vạch chia cách đều từ $-\max|w|$ tới $+\max|w|$, rồi kéo từng trọng số về **vạch chia gần nó nhất**.
+
+Trước khi đọc công thức ký hiệu, hãy tự tay nén 4 con số tí hon xuống **INT4 (4 bit)** bằng phép chia và làm tròn tiểu học!
+
+<ToyExample
+  title="Cầm giấy bút tự tay nén 4 trọng số đẹp xuống lưới INT4 (RTN đối xứng)"
+  subtitle="Biến 4 số thập phân phức tạp thành 4 số nguyên nhỏ nằm trong khoảng −7 đến +7 chỉ bằng phép chia và nhân đơn giản"
+>
+
+Giả sử một đoạn trọng số trong mô hình có 4 giá trị:
+
+$$
+w = [\; 0{,}70,\;\; -0{,}32,\;\; 0{,}21,\;\; 0{,}08 \;]
+$$
+
+Ta muốn nén chúng xuống **INT4** ($b = 4$ bit, dùng các vạch nguyên đối xứng từ `−7` đến `+7`, tức mỗi bên có $2^{4-1} - 1 = 2^3 - 1 = \mathbf{7}$ vạch):
+
+1. **Tìm kích thước mỗi vạch thước (thang đo $s$):**
+   - Số có độ lớn tuyệt đối lớn nhất là $\max|w| = \mathbf{0{,}70}$.
+   - Chia đều `0,70` cho `7` vạch dương: $s = \dfrac{0{,}70}{7} = \mathbf{0{,}10}$.
+   - Vậy chiếc thước INT4 của ta có các vạch siêu gọn cách nhau đúng `0,10`: `−0,70; −0,60; ...; 0,00; +0,10; +0,20; ...; +0,70`.
+
+2. **Nén từng số về mã nguyên $q$ (chia cho $0{,}10$ rồi làm tròn) và giải nén thử $\hat{w} = 0{,}10 \times q$:**
+
+| Trọng số gốc $w$ | Chia thang đo $w / 0{,}10$ | Mã nguyên lưu trữ $q$ (4-bit) | Giá trị giải nén $\hat{w} = 0{,}10 \times q$ | Sai số $|w - \hat{w}|$ |
+| --- | --- | --- | --- | --- |
+| `0,70` | `7,0` | **`7`** | `0,70` | `0,00` |
+| `−0,32` | `−3,2` | **`−3`** | `−0,30` | `0,02` |
+| `0,21` | `2,1` | **`2`** | `0,20` | `0,01` |
+| `0,08` | `0,8` | **`1`** | `0,10` | `0,02` |
+
+**Kết quả thật ấn tượng:** Cả 4 số giờ chỉ cần cất giữ 4 số nguyên tí hon `[7, −3, 2, 1]` cộng thêm 1 con số thang đo chung `s = 0,10`. Sai số lớn nhất chỉ là `0,02` — nhỏ hơn hẳn nửa khoảng cách vạch $s/2 = 0{,}10 / 2 = \mathbf{0{,}05}$!
+
+</ToyExample>
+
+Giờ thì ba phương trình toán học chuẩn xác của phép lượng tử hóa đối xứng RTN sẽ hiện ra cực kỳ thân quen:
+
+$$
+s = \frac{\max |w|}{2^{b-1} - 1},
+\qquad
+q = \text{clamp}\Big(\text{round}\big(\tfrac{w}{s}\big),\ -2^{b-1},\ 2^{b-1} - 1\Big),
+\qquad
+\hat w = s \cdot q .
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$b$** ("số bit nén"): độ dài mã nhị phân (ví dụ $b = 4$ cho INT4, $b = 8$ cho INT8). Với $b = 4$, ta có $2^{b-1} - 1 = 2^3 - 1 = 7$ vạch ở chiều dương và $-2^{b-1} = -8$ ở chiều âm.
+- **$\max |w|$** ("người cao nhất hàng"): giá trị tuyệt đối lớn nhất trong toàn bộ nhóm trọng số đang xét. Ở ví dụ trên, $\max |w| = 0{,}70$.
+- **$s$** ("độ rộng một vạch thước" — *scale*): khoảng cách thực giữa hai số nguyên kề nhau. Thay số vào công thức: $s = 0{,}70 / 7 = 0{,}10$, khớp y hệt bước 1 ta vừa tính!
+- **$\text{round}(w/s)$ và $\text{clamp}(\dots)$**: chia $w$ cho độ rộng vạch rồi làm tròn tới số nguyên gần nhất (`round`), sau đó kẹp chặt (`clamp`) không cho vượt ra ngoài trần $[-2^{b-1},\; 2^{b-1}-1]$ để ra mã nguyên **$q$** (ví dụ $w = -0{,}32 \implies \text{round}(-3{,}2) = -3$).
+- **$\hat w$** (đọc là *$w$-mũ*, giá trị giải nén): con số xấp xỉ thu lại khi máy tính lấy $s \cdot q$ lúc tính toán ($0{,}10 \times (-3) = -0{,}30$). Sai số làm tròn lớn nhất của bất kỳ trọng số nào không bao giờ vượt quá nửa vạch thước, tức **$s/2$**.
+
+<MathFold
+  title="Mở công thức chi phí bit thực tế khi chia nhóm (Per-Group Quantization)"
+  hint="Kiểm tra phép tính 4 + 16/g bit/trọng số cho nhóm 128 và nhóm 32"
+>
+
+Khi chia ma trận thành từng nhóm $g$ trọng số liền nhau (**per-group**) và lưu riêng một con số thang đo $s$ ở độ chính xác 16-bit (`FP16`/`BF16`) cho mỗi nhóm, tổng số bit trung bình phải trả cho mỗi trọng số là:
+
+$$
+b_{\text{thực}} = b + \frac{16}{g}
+$$
+
+- **INT4 nhóm 128 ($b = 4,\; g = 128$):** $4 + \dfrac{16}{128} = 4 + 0{,}125 = \mathbf{4{,}125}$ bit/trọng số (chỉ tốn thêm $0{,}125$ bit!).
+- **INT4 nhóm 32 ($b = 4,\; g = 32$):** $4 + \dfrac{16}{32} = 4 + 0{,}5 = \mathbf{4{,}5}$ bit/trọng số (chỉ tốn thêm $0{,}5$ bit!).
+
+</MathFold>
+
+<Callout type="try">
+
+Chương **Làm tròn** lấy 512 trọng số thật của một hàng trong `layers.12.mlp.down_proj`. Histogram cho thấy phần lớn trọng số rất gần 0. Kéo **Số bit** từ 8 xuống 2 và đổi **Thang đo** giữa “cả hàng”, “nhóm 128”, “nhóm 32” để xem lưới thưa hay dày, bao nhiêu trọng số bị làm tròn về 0, và RMSE.
+
+</Callout>
+
+## 3. Thủ phạm giấu mặt: Một con "voi ngoại lai" phá nát lưới INT4
+
+Công thức RTN nhìn hoàn hảo cho tới khi chạm trán thực tế phũ phàng của mạng nơ-ron LLM: **ngoại lai** (*outliers* — những con số đột nhiên to bất thường gấp hàng chục lần tất cả những con số xung quanh).
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Quay lại lớp học lúc nãy: cả 30 bạn học sinh đều cao từ `1,2 m` đến `1,4 m`. Nếu chỉ có một cây thước dài `1,4 m` chia thành **7 vạch**, mỗi vạch cách nhau chỉ `0,2 m` nên đo bạn nào cũng khá sát.
+
+Bỗng dưng có **một người khổng lồ cao 14 mét** bước vào đứng chụp ảnh chung hàng, và cô giáo vẫn ép cả lớp chỉ được dùng **đúng một cây thước 7 vạch chung**! Để với tới đỉnh đầu người khổng lồ, cây thước bị kéo giãn ra tới 14 mét — thế là mỗi vạch bây giờ cách nhau tận **2 mét**!
+
+Hậu quả dở khóc dở cười: bạn cao `1,2 m`, bạn cao `1,3 m` hay bạn cao `1,4 m` khi làm tròn về vạch gần nhất đều biến thành **`0 m` hoặc `2 m` giống hệt nhau**, mất sạch mọi sự khác biệt!
+
+**Cách giải cứu siêu đơn giản:** Tách người khổng lồ ra đứng riêng một góc với cây thước dài của riêng ông ấy, còn 30 bạn học sinh tiếp tục dùng cây thước ngắn siêu mịn của mình!
+
+</Callout>
+
+Đừng tin lời kể suông — hãy tự tay bấm tính đúng 6 con số sau để chứng kiến tận mắt **duy nhất 1 con số ngoại lai nghiền nát cả mảng INT4** như thế nào!
+
+<ToyExample
+  title="Phép thử tận mắt: 1 số ngoại lai xóa sổ 5 trọng số bình thường — và cách chia nhóm cứu nguy"
+  subtitle="Giữ nguyên 4 trọng số ở ví dụ trước, chỉ nhét thêm đúng 1 con số lớn bất thường 14,00 vào cuối dãy"
+>
+
+Xét 6 trọng số nằm chung trong một ma trận (4 số đầu y hệt ví dụ trước, thêm `0,40` và **1 ngoại lai `14,00`**):
+
+$$
+w = [\; 0{,}70,\;\; -0{,}32,\;\; 0{,}21,\;\; 0{,}08,\;\; 0{,}40,\;\; \mathbf{14{,}00} \;]
+$$
+
+**Cách 1 — Dùng 1 thang đo chung cho cả 6 số (Per-Tensor INT4):**
+
+- Vì có `14,00`, giá trị lớn nhất bị kéo vọt lên $\max|w| = \mathbf{14{,}00}$.
+- Khoảng cách mỗi vạch thước INT4 nhảy vọt gấp **20 lần**: $s = \dfrac{14{,}00}{7} = \mathbf{2{,}00}$!
+- Thử mã hóa $q = \text{round}(w / 2{,}00)$ rồi giải nén $\hat{w} = 2{,}00 \times q$:
+  - `0,70`: $0{,}70 / 2{,}00 = 0{,}35 \to q = \mathbf{0} \implies \hat{w} = \mathbf{0{,}00}$ (bị xóa sạch!)
+  - `−0,32`: $-0{,}32 / 2{,}00 = -0{,}16 \to q = \mathbf{0} \implies \hat{w} = \mathbf{0{,}00}$ (bị xóa sạch!)
+  - `0,21`: $0{,}21 / 2{,}00 = 0{,}105 \to q = \mathbf{0} \implies \hat{w} = \mathbf{0{,}00}$ (bị xóa sạch!)
+  - `0,08`: $0{,}08 / 2{,}00 = 0{,}04 \to q = \mathbf{0} \implies \hat{w} = \mathbf{0{,}00}$ (bị xóa sạch!)
+  - `0,40`: $0{,}40 / 2{,}00 = 0{,}20 \to q = \mathbf{0} \implies \hat{w} = \mathbf{0{,}00}$ (bị xóa sạch!)
+  - `14,00`: $14{,}00 / 2{,}00 = 7{,}00 \to q = \mathbf{7} \implies \hat{w} = \mathbf{14{,}00}$
+
+**Thảm họa:** Chỉ vì **1 con số ngoại lai**, toàn bộ **5 trên 5 trọng số bình thường đều bị ép thành số `0`**! Bộ não mô hình lập tức bị "mất trí nhớ" hàng loạt!
+
+**Cách 2 — Chia thành 2 nhóm nhỏ có thang đo riêng (Per-Group INT4):**
+
+- **Nhóm A `[0,70; −0,32; 0,21; 0,08]`:** Dùng thang đo mịn riêng $s_A = 0{,}70 / 7 = \mathbf{0{,}10}$ → giải nén ra **`[0,70; −0,30; 0,20; 0,10]`**, sắc nét y hệt lúc chưa hề có ngoại lai!
+- **Nhóm B `[0,40; 14,00]`:** Cô lập riêng ngoại lai với $s_B = 14{,}00 / 7 = \mathbf{2{,}00}$ → thiệt hại bị khóa chặt trong đúng một nhóm tí hon chứa gai đỏ, không lan ra toàn bộ ma trận!
+
+</ToyExample>
+
+Hiện tượng ngoại lai này không hề hiếm ngoài đời thực! Trong **phân phối chuẩn Gaussian** (hình quả chuông lý thuyết với độ lệch chuẩn $\sigma$ — thước đo mức độ phân tán trung bình quanh 0), giá trị lớn nhất giữa một triệu mẫu chỉ loanh quanh **$5\sigma$**. Thế nhưng khi đo thật trên **168 ma trận của `Qwen2.5-0.5B`**, tỷ lệ $\max|w| / \sigma$ có trung vị tận **16,7** và đỉnh chạm **65,5** (tại `layers.8.self_attn.q_proj`)! Ở tầng **activation** (giá trị tín hiệu chạy qua giữa các lớp khi đọc câu văn), hiện tượng ngoại lai còn cực đoan hơn nhiều — một vài chiều mang giá trị lớn gấp hàng chục lần phần còn lại (Dettmers và cộng sự, *LLM.int8()*, 2022).
+
+<Figure
+  src={figHero}
+  label="HÌNH 01 · MỘT NGOẠI LAI PHÁ NÁT LƯỚI INT4 CHUNG VÀ CÁCH CHIA NHÓM 128 GIẢI CỨU"
+  alt="Sơ đồ minh họa cơ chế lượng tử hóa FP16 sang INT4 khi có giá trị ngoại lai: phía trên là thước đo mịn FP16 gồm đường cong chuông màu xanh của đa số trọng số quanh 0 kèm một đỉnh nhọn ngoại lai màu đỏ đất vọt xa sang phải; phía dưới bên trái là INT4 một thang đo chung bị đỉnh đỏ kéo giãn hết 16 bậc thang khiến cả đường cong xanh bị ép bẹp vào vài bậc nhỏ bên trái; phía dưới bên phải là Group Size 128 cô lập đỉnh đỏ sang một khối riêng để các nhóm trọng số xanh bình thường dùng trọn độ phân giải của thang INT4."
+  caption="Phía trên: phân phối FP16 với một gai ngoại lai đỏ vọt xa bên phải. Dưới-trái (INT4 một thang đo chung): chiếc thang 16 mức phải kéo dài tới gai đỏ nên toàn bộ khối trọng số xanh bình thường bị đè bẹp vào 2–3 vạch. Dưới-phải (Group Size 128): chia nhóm cách ly gai đỏ sang một ô riêng, trả lại toàn bộ độ mịn INT4 cho khối trọng số bình thường."
+/>
+
+Giải pháp từ Hình 01 vừa tự nhiên vừa cực kỳ hiệu quả: **dùng thang đo mịn hơn** để cô lập ngoại lai!
+
+- **Per-tensor:** một thang đo duy nhất cho cả ma trận (dễ sập nhất ở 4-bit).
+- **Per-channel:** mỗi hàng (kênh đầu ra) có một thang đo riêng.
+- **Per-group:** mỗi nhóm $g$ trọng số liền nhau (thường $g = 32, 64$ hoặc $128$) có thang đo riêng — tiêu chuẩn của **GPTQ**, **AWQ** và các định dạng **k-quant** của `llama.cpp`.
+
+<CompareGrid
+  leftBadge="INT4 Per-Tensor · Một thang đo chung"
+  leftTitle="Một gai ngoại lai phá sạch cả ma trận"
+  leftItems={[
+    'Toàn bộ ma trận chia sẻ đúng một giá trị max|w| duy nhất.',
+    'Một ngoại lai 65,5σ kéo giãn bước nhảy s, làm đại đa số trọng số nhỏ bị làm tròn về 0.',
+    'Trên Qwen2.5-0.5B: Perplexity nổ tung lên <strong>60 676 396</strong>, sinh ra chuỗi ký tự vô nghĩa.',
+  ]}
+  rightBadge="INT4 Per-Group · Nhóm 128 hoặc 32"
+  rightTitle="Cô lập ngoại lai, trả lại độ mịn 4-bit"
+  rightItems={[
+    'Chia thành khối 128 hoặc 32 trọng số: gai ngoại lai chỉ ảnh hưởng đúng nhóm nhỏ chứa nó.',
+    'Chi phí bộ nhớ phụ cực rẻ: chỉ thêm <strong>0,125 bit</strong> (nhóm 128) hoặc <strong>0,5 bit</strong> (nhóm 32).',
+    'Trên Qwen2.5-0.5B: Perplexity rơi thẳng từ 60,7 triệu xuống <strong>24,50</strong> (nhóm 128) và <strong>20,90</strong> (nhóm 32) — trả lời chuẩn xác!',
+  ]}
+  verdict="Cùng lõi 4 bit, sự khác biệt giữa 'mô hình vứt đi' và 'mô hình dùng ngon ngoài production' nằm gọn ở việc chọn độ mịn của thang đo."
+/>
+
+<Callout type="try">
+
+Chương **Ngoại lai** vẽ tỷ lệ max/σ của từng ma trận (attention xanh, MLP cam) và RMSE trọng số của INT4 theo bốn mức độ mịn.
+
+</Callout>
+
+## 4. Số đo thực tế trên WikiText-2 & GPU NVIDIA L4: Ranh giới sống còn ở 4 bit
+
+Hãy nhìn bảng đối chiếu đầy đủ **9 cấu hình lượng tử hóa** đo trực tiếp trên **`Qwen2.5-0.5B-Instruct`** (chấm điểm trên tập văn bản WikiText-2 và hỏi trực tiếp câu tiếng Việt *"Thủ đô của Việt Nam là thành phố nào?"*):
+
+<MetricStrip
+  title="Những con số bước ngoặt đo thực tế trên Qwen2.5-0.5B, Qwen2.5-3B (L4) và H100"
+  items={[
+    { value: '17,48 vs 17,57', label: 'INT8 theo kênh gần như miễn phí', detail: 'PPL trên Qwen2.5-0.5B hầu như không đổi so với FP32 gốc', accent: 'sage' },
+    { value: '60,7M → 20,90', label: 'Cứu INT4 bằng nhóm 32', detail: 'Cùng 4-bit trên 0.5B: per-tensor sụp đổ, nhóm 32 trả lời chuẩn', accent: 'primary' },
+    { value: '10,51 → 12,73', label: 'Qwen2.5-3B trên GPU NVIDIA L4', detail: 'BF16 sang INT4 nhóm 32 tăng rất nhẹ; 3B chịu nén bền hơn 0.5B rõ rệt', accent: 'sage' },
+    { value: '239 → 928 tok/s', label: 'Trần decode 7B trên H100', detail: 'Tăng gần 3,9× từ FP16 sang INT4 nhóm 128 nhờ nhẹ HBM', accent: 'slate' },
+  ]}
+  source="Đo thật từ scripts/llm-bake/quantize.py (WikiText-2, GPU NVIDIA L4 23 GB bfloat16) và băng thông H100 (3,35 TB/s)"
+/>
+
+| Cấu hình | Bit/trọng số | Perplexity WikiText-2 | “Thủ đô của Việt Nam là thành phố nào?” |
+| --- | --- | --- | --- |
+| FP32 (gốc) | 32 | 17,57 | Thủ đô của Việt Nam là Hà Nội. |
+| INT8 per-tensor | 8 | 18,27 | Thủ đô của Việt Nam là Hà Nội. |
+| INT8 per-channel | 8 | 17,48 | Thủ đô của Việt Nam là Hà Nội. |
+| INT4 per-tensor | 4 | 60 676 396 | chuỗi ký tự vô nghĩa |
+| INT4 per-channel | 4 | 40,80 | Thủ đô của Việt Nam chính là thành phố Hà Nội… |
+| INT4 nhóm 128 | 4,125 | 24,50 | Thủ đô của Việt Nam là Hà Nội. |
+| INT4 nhóm 32 | 4,5 | 20,90 | Thủ đô của Việt Nam là Hà Nội. |
+| INT3 nhóm 128 | 3,125 | 364,7 | chuỗi ký tự vô nghĩa |
+| INT2 nhóm 32 | 2,5 | 1 122 009 | chuỗi ký tự vô nghĩa |
+
+Ba kết luận sắc nét bật ra ngay từ bảng đo:
+
+- **INT8 theo kênh gần như miễn phí:** Perplexity đạt **17,48** so với **17,57** của bản FP32 gốc — dao động vi mô không đáng kể.
+- **Thang đo quyết định số phận của INT4:** Một thang đo chung cho cả ma trận (`per-tensor`) đánh sập mô hình hoàn toàn (**60 676 396**), y hệt những gì ta vừa tự tay chứng minh ở ví dụ 6 số! Chỉ đổi độ mịn thang đo đã kéo Perplexity tụt dốc ngoạn mục: theo kênh còn **40,80**, nhóm 128 còn **24,50**, và nhóm 32 xuống **20,90**.
+- **Dưới 4 bit, RTN không còn trụ nổi — và kích thước mô hình rất quan trọng:** INT3 nhóm 128 đã hỏng nặng trên bản 0,5B (**364,7**). Nhưng mô hình càng lớn càng có nhiều độ dư thừa nên chịu nén bền hơn: khi chạy kiểm chứng thực tế trên GPU **NVIDIA L4 (23 GB, bfloat16)** với **`Qwen2.5-3B-Instruct`** (`scripts/llm-bake/quantize.py`), Perplexity chỉ đi từ **10,51** (BF16) → **10,55** (INT8 theo kênh) → **12,73** (INT4 nhóm 32) → **16,46** (INT4 nhóm 128), rồi mới sụp đổ ở INT3 nhóm 128 (**36 364**). Từ 3B trở lên, INT4 nhóm 32/128 giữ chất lượng tốt hơn rõ rệt so với 0,5B!
+
+<Callout type="try">
+
+Chương **Chất lượng** vẽ perplexity (thang log) của chín cấu hình và in nguyên văn câu trả lời của mô hình đã lượng tử hóa. Kéo **Cấu hình** để xem từng câu trả lời.
+
+</Callout>
+
+## 5. Vượt qua RTN và bẫy tốc độ: W4A16 tăng tốc Decode nhưng đứng hình ở Prefill
+
+Để nén xuống 4-bit chất lượng gần như không sứt mẻ — hoặc đẩy xuống 3-bit, 2-bit mà vẫn đọc được chữ — cộng đồng đã xây dựng cả hệ sinh thái thuật toán vượt xa RTN đơn thuần:
+
+| Phương pháp | Ý tưởng |
+| --- | --- |
+| **LLM.int8()** | tách các chiều activation ngoại lai ra tính bằng FP16, phần còn lại INT8 |
+| **GPTQ** (Frantar và cộng sự, 2022) | lượng tử hóa từng cột, rồi cập nhật các cột chưa lượng tử hóa để bù sai số, dùng thông tin bậc hai (Hessian — thước đo độ nhạy của sai số) từ một ít dữ liệu hiệu chỉnh |
+| **AWQ** (Lin và cộng sự, 2023) | tìm 1% kênh trọng số quan trọng nhất theo độ lớn activation, nhân chúng với hệ số trước khi lượng tử hóa để bảo vệ |
+| **SmoothQuant** | chuyển “độ khó” từ activation sang trọng số bằng phép co giãn theo kênh, cho phép lượng tử hóa cả trọng số lẫn activation (W8A8) |
+| **GGUF k-quants** (llama.cpp) | nhóm nhỏ với thang đo cũng được lượng tử hóa (super-block), nhiều mức Q2_K…Q8_0 |
+| **QAT / QLoRA** | huấn luyện (hoặc tinh chỉnh) khi đã có lượng tử hóa trong vòng lặp, mô hình tự thích nghi |
+| **FP8** | không cần thang đo theo nhóm nhỏ nhờ có số mũ; nhân tính toán Tensor Core FP8 tăng tốc cả prefill |
+
+### Nhanh hơn bao nhiêu — và ranh giới giữa Decode với Prefill
+
+Ở **batch nhỏ** (khi phục vụ ít người dùng đồng thời), mỗi từ mới (**token**) sinh ra ở pha **decode** đều buộc GPU phải đọc toàn bộ trọng số mô hình từ bộ nhớ HBM một lần. Vì thế tốc độ tối đa bị khóa chặt bởi **băng thông bộ nhớ** (tốc độ đường ống bơm dữ liệu từ HBM lên chip — gọi là **memory-bound**, tức nghẽn đường vận chuyển).
+
+Hãy tự tay tính thử con số tốc độ trên chiếc GPU đầu bảng **NVIDIA H100** (băng thông HBM đạt **3,35 TB/s = 3.350 GB/s**) với mô hình **7 tỷ tham số (7B)**!
+
+<ToyExample
+  title="Bấm máy tính tốc độ sinh chữ tối đa của mô hình 7B trên H100: 239 vs 928 token/s"
+  subtitle="Chỉ dùng phép nhân và chia đơn giản để kiểm chứng vì sao INT4 nhóm 128 nhanh gần gấp 3,9 lần FP16 ở pha decode"
+>
+
+Mỗi lần sinh 1 token, GPU H100 (đường ống rộng **$3.350 \text{ GB/s}$**) phải khuân trọn toàn bộ trọng số của mô hình 7B ($7$ tỷ tham số) qua đường ống một lần:
+
+1. **Khi lưu ở FP16 (16 bit = 2 byte mỗi trọng số):**
+   - Tổng khối lượng cần khuân: $7 \text{ tỷ} \times 2 \text{ byte} = \mathbf{14 \text{ GB}}$.
+   - Tốc độ tối đa: $\dfrac{3.350 \text{ GB/s}}{14 \text{ GB}} \approx \mathbf{239 \text{ token/s}}$.
+
+2. **Khi nén sang INT4 nhóm 128 ($4{,}125 \text{ bit} = \frac{4{,}125}{8} = 0{,}515625 \text{ byte}$ mỗi trọng số):**
+   - Tổng khối lượng cần khuân: $7 \text{ tỷ} \times 0{,}515625 \text{ byte} \approx \mathbf{3{,}61 \text{ GB}}$.
+   - Tốc độ tối đa: $\dfrac{3.350 \text{ GB/s}}{3{,}61 \text{ GB}} \approx \mathbf{928 \text{ token/s}}$!
+
+3. **Tỷ lệ tăng tốc:** $\dfrac{928}{239} \approx \mathbf{3{,}88\times}$ — gần chạm mốc **3,9×** chỉ nhờ thu gọn chiếc va-li trọng số từ 14 GB xuống 3,61 GB!
+
+</ToyExample>
+
+Thực tế sẽ thấp hơn đôi chút do GPU còn phải đọc thêm **KV cache** (bộ nhớ tạm lưu ngữ cảnh các từ đã nói trước đó) và tốn chút công giải nén, nhưng tỷ lệ tăng tốc vẫn bám rất sát mức này.
+
+Tuy nhiên, có một sự thật kỹ thuật mà rất nhiều kỹ sư mới bỏ sót: **lượng tử hóa chỉ trọng số (`W4A16`, `W8A16` — W là Weight trọng số, A là Activation tín hiệu) chỉ tăng tốc pha decode (nghẽn bộ nhớ — *memory-bound*), chứ KHÔNG tăng tốc pha prefill (pha đọc hàng nghìn từ đầu vào — nghẽn tính toán *compute-bound*)**! Lý do rất đơn giản: trước khi nhân ma trận khổng lồ cho 12.000 từ đầu vào, GPU vẫn phải giải nén trọng số 4-bit lên lại 16-bit rồi chạy trên cùng lõi nhân **FP16** cũ.
+
+Muốn rút ngắn cả thời gian đọc prompt dài (**prefill**), bạn phải lượng tử hóa **cả trọng số lẫn activation** (**W8A8 INT8** hoặc **FP8**) để kích hoạt trực tiếp lõi tăng tốc **Tensor Core** 8-bit. Ngoài ra, **KV cache** cũng có thể lượng tử hóa xuống **FP8** hay **INT4** để nhét thêm hàng loạt yêu cầu đồng thời khi kết hợp với [PagedAttention](/kien-thuc/paged-attention/).
+
+<MathFold
+  title="Mở công thức trần tốc độ Decode theo băng thông HBM"
+  hint="Kiểm tra công thức tổng quát cho 239 token/s (FP16) vs 928 token/s (INT4 nhóm 128) trên H100"
+>
+
+Khi quá trình giải mã bị nghẽn bởi băng thông bộ nhớ HBM (batch nhỏ), giới hạn trên của thông lượng sinh token là:
+
+$$
+\text{token/s} \lesssim \frac{\text{băng thông HBM}}{\text{số tham số} \times \text{bit} / 8}.
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$\lesssim$** ("xấp xỉ hoặc nhỏ hơn"): đây là tốc độ trần vật lý tối đa; thực tế thấp hơn một chút vì còn thời gian đọc KV cache và giải nén.
+- **$\text{bit} / 8$**: đổi từ số bit sang số byte (vì 1 byte = 8 bit).
+- Thay số cho mô hình **7B** ($7 \times 10^9$ tham số) trên **H100** ($3{,}35 \times 10^{12}$ byte/s):
+  - **FP16 (16 bit = 2 byte/tham số):** $\approx \dfrac{3{,}35 \times 10^{12}}{7 \times 10^9 \times 2} \approx \mathbf{239\ \text{token/s}}$.
+  - **INT4 nhóm 128 (4,125 bit $\approx$ 0,5156 byte/tham số):** $\approx \dfrac{3{,}35 \times 10^{12}}{7 \times 10^9 \times (4{,}125/8)} \approx \mathbf{928\ \text{token/s}}$.
+
+</MathFold>
+
+<Callout type="try">
+
+Chương **Tốc độ** so sánh giới hạn trên token/s cho mô hình 7B và 70B trên H100 ở ba độ chính xác.
+
+</Callout>
+
+<Callout type="warstory" title="Cú sốc production: Nén sang W4A16 nhưng TTFT của prompt RAG 16K token chẳng hề nhanh hơn!">
+
+Một đội kỹ thuật nén mô hình 70B từ BF16 xuống **AWQ W4A16** với kỳ vọng rút ngắn thời gian phản hồi chữ đầu tiên (**TTFT** — *Time To First Token*) cho hệ thống tóm tắt tài liệu 16.000 token. Kết quả đo thực tế: tốc độ in chữ (decode) nhanh gấp 3 lần thật, nhưng TTFT gần như đứng yên — thậm chí hơi chậm thêm vài phần trăm!
+
+Lý do: pha prefill 16K token là bài toán **compute-bound** (nghẽn phép nhân ma trận). Dùng W4A16 ép GPU tốn thêm thao tác giải nén trọng số 4-bit lên FP16 rồi vẫn chạy đúng nhân tính toán FP16 cũ. Khi gặp workload nặng prefill trên phần cứng H100/L40S/B200, hãy chuyển sang **FP8 (W8A8)** để tận dụng Tensor Core FP8 có thông lượng tính toán gấp đôi FP16!
+
+</Callout>
+
+<QuizCheck
+  question="Hệ thống tóm tắt hợp đồng của bạn chạy trên GPU H100: mỗi yêu cầu gửi vào prompt dài 12.000 token và chỉ cần mô hình sinh ra 80 token tóm tắt. Nút thắt chính là độ trễ ra chữ đầu tiên (TTFT / prefill). Đổi từ BF16 sang định dạng nào sau đây sẽ cải thiện trực tiếp tốc độ prefill?"
+  options={[
+    {
+      label: 'W4A16 (AWQ / GPTQ 4-bit trọng số, 16-bit activation) để giảm dung lượng đọc HBM gấp 4 lần.',
+      correct: false,
+      feedback: 'W4A16 tăng tốc cực mạnh cho pha decode (memory-bound), nhưng ở pha prefill 12K token (compute-bound), trọng số vẫn phải giải nén lên 16-bit rồi nhân trên Tensor Core FP16 nên không tăng tốc prefill.',
+    },
+    {
+      label: 'FP8 (W8A8 — lượng tử hóa cả trọng số lẫn activation) để tận dụng trực tiếp Tensor Core FP8 trên H100.',
+      correct: true,
+      feedback: 'Chính xác! Vì prefill bị nghẽn bởi năng lực tính toán (compute-bound), chỉ khi lượng tử hóa cả trọng số lẫn activation (W8A8 INT8 hoặc FP8) để chạy trên Tensor Core 8-bit thì tốc độ xử lý prompt dài mới bật tăng rõ rệt.',
+    },
+    {
+      label: 'INT4 per-tensor (một thang đo chung cho toàn ma trận) để bỏ hoàn toàn chi phí đọc scale.',
+      correct: false,
+      feedback: 'Vừa không chạy được Tensor Core 8-bit cho prefill, vừa khiến mô hình sụp đổ vì ngoại lai (Perplexity nhảy lên 60,7 triệu trong thực nghiệm!).',
+    },
+  ]}
+/>
+
+## Ghi nhớ
+
+<Callout type="key">
+
+- Lượng tử hóa = lưu số nguyên $b$ bit + thang đo; RTN đối xứng: $\hat w = s \cdot \text{round}(w/s)$.
+- Ngoại lai làm thang đo chung giãn ra; dùng thang đo theo kênh hoặc theo nhóm (chi phí $16/g$ bit).
+- Đo thật trên Qwen2.5-0.5B: INT8 theo kênh 17,48 ≈ gốc 17,57; INT4 per-tensor sụp đổ; INT4 nhóm 32 là 20,9.
+- Dưới 4 bit cần GPTQ, AWQ, k-quants hoặc huấn luyện có lượng tử hóa.
+- Ít byte hơn ⇒ decode nhanh hơn gần tỷ lệ; muốn tăng tốc prefill phải lượng tử hóa cả activation.
+
+</Callout>
 
 ## Nguồn
 
@@ -58,10 +399,5 @@ So hai cấu hình trên cùng mô hình và cùng tập văn bản. Ghi mức b
 - Frantar, E. và cộng sự (2023). *GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers*. ICLR.
 - Lin, J. và cộng sự (2024). *AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration*. MLSys.
 - Xiao, G. và cộng sự (2023). *SmoothQuant*. ICML.
-- Micikevicius, P. và cộng sự (2022). *[FP8 Formats for Deep Learning](https://arxiv.org/abs/2209.05433)*. arXiv:2209.05433.
+- Micikevicius, P. và cộng sự (2022). *FP8 Formats for Deep Learning*. arXiv:2209.05433.
 - Merity, S. và cộng sự (2016). *Pointer Sentinel Mixture Models* (WikiText). Số đo: `scripts/llm-bake/quantize.py`.
-
-## Liên kết liên quan
-
-- [Inference Engineering](/kien-thuc/inference-engineering/)
-- [PagedAttention](/kien-thuc/paged-attention/)

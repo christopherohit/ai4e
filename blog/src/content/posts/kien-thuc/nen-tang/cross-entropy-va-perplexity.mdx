@@ -1,56 +1,485 @@
 ---
 title: "Cross-entropy và perplexity: chấm xác suất đoán từ tiếp theo"
-description: "Tính cross-entropy và perplexity từ hai token; kiểm tra vì sao perplexity chỉ nên so khi cùng văn bản, tokenizer và quy trình chấm."
+description: "Hiểu bản chất lý thuyết thông tin đằng sau hàm mất mát của mọi LLM: tính tay Cross-Entropy và Perplexity từ logits, LogSumExp trick chống NaN và lỗi kinh điển khi so sánh PPL khác tokenizer."
 category: kien-thuc
 topic: nen-tang
-tags: ["Cross-entropy","Perplexity","Mô hình ngôn ngữ"]
-cover: ../../../../assets/covers/foundation-cross-entropy-va-perplexity.svg
-order: 106
-date: 2026-12-17
+tags: ["cross-entropy", "perplexity", "loss-function", "information-theory", "llm"]
+order: 5
+date: 2026-12-18
+cover: ../../../../assets/covers/cross-entropy-va-perplexity.webp
 ---
 
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
 import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-**Cross-entropy chấm xác suất mà mô hình gán cho token thực sự xuất hiện. Perplexity quy đổi điểm đó sang mức khó dễ hình dung hơn.** Cả hai giảm khi mô hình gán xác suất cao hơn cho văn bản kiểm tra. Chúng không cần bạn cho mô hình tự sinh một câu rồi đi đếm số từ đúng.
+<StoryHook
+  question="Hai mô hình ngôn ngữ cùng đoán sai từ tiếp theo khi chọn argmax, nhưng tại sao một mô hình đang học rất tốt còn mô hình kia lại đang sụp đổ? Và khi một paper khoe Perplexity bằng 6.2, con số đó thực sự đo cái gì bằng trực giác con người?"
+  analogy="Hãy tưởng tượng hai MC dự báo thời tiết trước một cơn mưa lớn: người thứ nhất báo khả năng mưa 49% (vẫn nghiêng nhẹ về nắng nhưng sát nút thực tế), còn người thứ hai quả quyết khả năng mưa chỉ 0.1%. Nếu chỉ chấm Đúng/Sai theo lựa chọn cao nhất, cả hai đều nhận 0 điểm. Nhưng nếu bạn phải quyết định có mang áo mưa hay không, bạn biết rõ ai đáng tin hơn — và Cross-Entropy chính là thước đo độ 'bất ngờ' phạt nặng sự tự tin đặt nhầm chỗ."
+  level="Cơ bản"
+  takeaways={[
+    "Cross-Entropy đo độ bất ngờ trung bình (surprisal) bằng hàm -ln(p) đặt lên đúng token thật, còn Perplexity = exp(CE) quy đổi con số đó thành số nhánh phân vân trung bình ở mỗi bước sinh từ.",
+    "Kết hợp Softmax với Cross-Entropy khử sạch hiện tượng bão hòa đạo hàm của MSE, cho ra vector gradient tối giản và sắc bén: p - y.",
+    "Trong code huấn luyện LLM thực tế, bạn bắt buộc dùng LogSumExp trick để chặn NaN, dịch lệch vị trí logits[:, :-1] khớp với targets[:, 1:], mask prompt bằng -100 và đổi sang Bits-per-Byte khi so sánh hai mô hình khác tokenizer."
+  ]}
+/>
 
-## Chấm hai token
+<MetricStrip
+  items={[
+    {
+      value: "-ln(p_y)",
+      label: "Surprisal 1 token",
+      detail: "Bằng 0 nats khi đoán chắc 100%, vọt lên vô cực khi tự tin sai (p → 0)",
+      accent: "primary"
+    },
+    {
+      value: "exp(CE)",
+      label: "Perplexity (PPL)",
+      detail: "Số mặt xúc xắc đều tương đương mà mô hình đang phân vân ở mỗi vị trí",
+      accent: "secondary"
+    },
+    {
+      value: "p_i - y_i",
+      label: "Gradient theo logit",
+      detail: "Sai lệch xác suất tuyến tính giúp cập nhật trọng số nhanh khi đoán trật",
+      accent: "emerald"
+    },
+    {
+      value: "-100",
+      label: "ignore_index chuẩn",
+      detail: "Giá trị mặc định trong PyTorch để loại pad và prompt khỏi trung bình loss",
+      accent: "amber"
+    }
+  ]}
+/>
 
-Lấy hai vị trí trong một văn bản. Ở vị trí thứ nhất, mô hình gán xác suất $1/2$ cho token đúng; ở vị trí thứ hai là $1/4$. Đây là xác suất đọc từ phân bố tại từng vị trí, không phải xác suất mô hình đã chọn token đó trong một lần lấy mẫu.
+## Tại sao chấm điểm kiểu Đúng/Sai làm mô hình ngôn ngữ "mù đường"?
 
-| Xác suất token đúng | Điểm phạt $-\ln p$ |
-| --- | ---: |
-| $1/2$ | Khoảng $0.693$ |
-| $1/4$ | Khoảng $1.386$ |
+Mọi mô hình ngôn ngữ tự hồi quy (autoregressive LLM) từ GPT-2, Llama đến Qwen hay DeepSeek, bất kể sở hữu hàng trăm tỷ tham số hay kiến trúc MoE phức tạp đến đâu, đều xoay quanh một bài toán duy nhất ở lúc huấn luyện: nhìn chuỗi các token đi trước $x_{1}, x_{2}, \dots, x_{t-1}$ và phân bổ một bảng xác suất $Q(\cdot \mid x_{<t})$ phủ lên toàn bộ từ điển kích thước $V$ cho vị trí tiếp theo $x_t$.
 
-Lấy trung bình: **cross-entropy khoảng $1.040$ nat trên mỗi token**. Lấy hàm mũ số đó: **perplexity khoảng $2.83$**. Nếu mô hình thứ hai gán $1/2$ ở cả hai vị trí, perplexity sẽ là $2$. Mô hình thứ hai bớt bất ngờ trước hai token này.
+Giả sử bạn đưa cho mô hình vế câu `"Con mèo đang nằm ngủ trên tấm ___"` và đáp án thật trong tập dữ liệu là `"thảm"`. Nếu chúng ta chấm điểm mô hình bằng độ chính xác (Accuracy) dựa trên phép lấy vị trí lớn nhất `argmax`, hàm điểm số này là một hàm bậc thang phẳng lì: chừng nào xác suất của `"thảm"` tăng từ $0.01$ lên $0.35$ nhưng từ `"giường"` vẫn giữ mức $0.36$, kết quả `argmax` không hề đổi và đạo hàm bằng $0$ ở hầu hết mọi nơi. Thuật toán Gradient Descent hoàn toàn mất phương hướng vì không biết nhích trọng số sang trái hay sang phải có giúp ích gì hay không.
 
-Một mốc để đọc con số: nếu mô hình luôn chia đều xác suất cho đúng bốn lựa chọn và token đúng luôn nằm trong số đó, perplexity bằng $4$. Trong ví dụ trên, $2.83$ là mức tương đương, **không** phải số lựa chọn thực tế mà mô hình nhìn thấy.
+Để dạy mạng nơ-ron học mượt mà qua từng bước cập nhật nhỏ, ta không chấm lựa chọn cuối cùng mà chấm **chất lượng của cả phân phối xác suất** mô hình đặt cược vào đáp án thật. Công cụ đo lường chuẩn xác nhất cho việc này đến từ Lý thuyết Thông tin của Claude Shannon (1948): **Surprisal** (độ bất ngờ), **Cross-Entropy** và **Perplexity**.
 
-## So hai điểm cho công bằng
+<Callout type="eli10" title="Giải thích như cho học sinh 10 tuổi: Độ bất ngờ và chiếc xúc xắc Perplexity">
+Hãy nghĩ về cảm giác **bất ngờ** của bạn khi nghe phần kết của một câu chuyện. Nếu ai đó nói *"Mặt trời mọc ở đằng..."* rồi kết thúc bằng chữ *"Đông"*, bạn đã đoán chắc $100\%$ ($p = 1.0$) nên độ bất ngờ của bạn bằng $0$. Nếu bạn tung đồng xu $50/50$ ($p = 0.5$) và đoán trúng mặt ngửa, bạn hơi bất ngờ một chút. Nhưng nếu bạn đinh ninh $99.9\%$ đáp án là *"Đông"* mà câu thật lại viết *"Tây"* ($p = 0.001$), bạn sẽ choáng váng tột độ! Toán học gói trọn cảm giác này vào công thức **Surprisal** $= -\log(p_{\text{đúng}})$: xác suất bạn dành cho đáp án thật càng bé, cú phạt bất ngờ càng phình to theo cấp số nhân.
 
-- Dùng **cùng văn bản** và cách chia văn bản thành token. Một từ có thể thành một token ở mô hình này nhưng là ba token ở mô hình kia; trung bình mỗi token khi đó không còn chung đơn vị so sánh.
-- Giữ nguyên phần ngữ cảnh, cách cắt đoạn và những vị trí có tính điểm. Nếu mỗi đoạn dài khác nhau, gộp tổng loss rồi chia cho tổng số token được chấm; đừng lấy trung bình điểm từng đoạn như thể chúng cùng dài.
-- Đọc kèm một phép đánh giá đúng mục tiêu. Perplexity thấp hơn trên văn bản kiểm tra chưa chứng minh mô hình trả lời câu hỏi đúng hơn.
+Thế còn **Perplexity (PPL)** là gì? Vì điểm bất ngờ trung bình tính bằng đơn vị logarit rất khó hình dung, người ta lấy hàm mũ ngược lại để đổi nó ra **số nhánh phân vân trung bình** ở mỗi từ:
+- Nếu lúc nào mô hình cũng biết chắc chắn $100\%$ từ tiếp theo là từ nào ($p = 1$), nó chỉ có đúng **1 lối đi duy nhất** không hề do dự, nên $\text{PPL} = 1$.
+- Nếu từ điển có $4$ từ và mô hình mù tịt phải **đoán mò chia đều** $25\%$ cho mỗi từ ($p = 1/4$), độ hoang mang của nó tương đương việc gieo một viên xúc xắc $4$ mặt công bằng ở mỗi bước, nên $\text{PPL} = 4$.
+- Khi bạn đọc thấy một mô hình có $\text{PPL} = 8.5$ trên bộ từ điển $128{,}000$ token, điều đó có nghĩa là thay vì lạc lối giữa $128{,}000$ lựa chọn, trung bình ở mỗi bước mô hình đã thu hẹp sự phân vân xuống tương đương khoảng $8$ đến $9$ ứng viên ngang sức nhau.
+</Callout>
 
-Khi chấm ở một vị trí, ngữ cảnh là phần văn bản thật đứng trước token đó. Nếu lấy token do mô hình tự sinh làm ngữ cảnh tiếp theo, bạn đã đổi phép đo.
-
-<MathFold title="Từ cross-entropy sang perplexity">
-
-Gọi $p_t$ là xác suất mô hình gán cho token đúng ở vị trí $t$. Với log tự nhiên:
+Tại sao công thức độ bất ngờ phải là $-\log(p)$ mà không phải $1 - p$ hay $\frac{1}{p}$? Shannon đặt ra một yêu cầu tự nhiên: nếu hai sự kiện độc lập xảy ra liên tiếp với xác suất $p_1$ và $p_2$, xác suất chung là tích $p_1 \cdot p_2$, nhưng **lượng thông tin (hay tổng độ bất ngờ) ta nhận được phải cộng dồn tuyến tính** chứ không nhân lên. Hàm toán học duy nhất biến phép nhân thành phép cộng, đồng thời giảm đơn điệu từ $+\infty$ về $0$ khi xác suất tăng từ $0$ lên $1$, chính là hàm logarit âm:
 
 $$
-H=-\frac{1}{N}\sum_{t=1}^N \ln p_t,\qquad
-\mathrm{PPL}=\exp(H)=\left(\prod_{t=1}^{N}p_t\right)^{-1/N}.
+I(y) = -\log p(y)
 $$
 
-Nếu chọn $\log_2$ thay $\ln$, điểm $H$ có đơn vị bit trên mỗi token và phép đổi đúng là $2^H$. Cả hai quy ước cho cùng perplexity. Tính tổng log cũng tránh nhân rất nhiều số nhỏ với nhau.
+Nếu dùng logarit cơ số $2$ ($\log_2$), đơn vị thông tin là **bits** (số câu hỏi Có/Không tối thiểu để tìm ra đáp án). Trong học sâu và PyTorch, ta luôn dùng logarit tự nhiên cơ số $e$ ($\ln$) để đạo hàm không vướng hằng số phụ, khi đó đơn vị được gọi là **nats** ($1 \text{ nat} = \frac{1}{\ln 2} \approx 1.4427 \text{ bits}$).
 
+<Callout type="analogy" title="Góc nhìn nén dữ liệu: Train LLM chính là xây bộ nén văn bản tối ưu">
+Theo định lý mã hóa nguồn của Shannon, nếu một từ xuất hiện với xác suất dự đoán $q(y)$, bộ mã hóa số học (arithmetic coder) tối ưu sẽ tốn xấp xỉ $-\log_2 q(y)$ bits để lưu trữ từ đó: từ dễ đoán tốn cực ít bit, từ hiếm gặp tốn nhiều bit hơn. Do đó, tối thiểu hóa Cross-Entropy trên hàng nghìn tỷ token văn bản thực chất là ép mạng Transformer trở thành **thuật toán nén không mất dữ liệu tốt nhất thế giới**: mô hình nào hiểu ngữ pháp, kiến thức vật lý và mạch logic của con người sâu hơn thì dự đoán xác suất sát hơn, từ đó tốn ít bit hơn để nén văn bản thật.
+</Callout>
+
+## Giải phẫu toán học: Từ Entropy, KL Divergence đến NLL
+
+Để hiểu vì sao hàm mất mát huấn luyện LLM lại mang tên **Cross-Entropy** (Entropy chéo) trong khi lúc code nhiều tài liệu lại gọi nó là **Negative Log-Likelihood (NLL)**, ta cần đặt hai phân phối xác suất cạnh nhau trên cùng tập từ điển $\mathcal{V} = \{1, 2, \dots, V\}$ tại một bước thời gian cố định:
+
+1. **Phân phối thật $P$**: phân phối sinh ra dữ liệu thực tế ngoài đời (hoặc nhãn mục tiêu trong tập huấn luyện).
+2. **Phân phối mô hình $Q_\theta$**: phân phối dự đoán do mạng nơ-ron có bộ trọng số $\theta$ xuất ra sau tầng Softmax.
+
+Nếu bản thân ngôn ngữ tự nhiên vốn có độ ngẫu nhiên nội tại (ví dụ sau cụm `"Hôm nay trời khá"` có thể là `"đẹp"`, `"nóng"`, `"lạnh"` đều hợp lý), ngay cả một vị thần biết chính xác phân phối thật $P$ cũng vẫn chịu một mức bất ngờ trung bình tối thiểu không thể triệt tiêu gọi là **Shannon Entropy**:
+
+$$
+H(P) = -\sum_{v=1}^{V} P(v) \ln P(v)
+$$
+
+Khi ta chưa biết $P$ mà phải dùng bảng xác suất $Q_\theta$ của mô hình để mã hóa (hoặc đặt cược) cho các từ thực sự xuất hiện theo quy luật $P$, độ bất ngờ trung bình ta phải gánh chịu chính là **Cross-Entropy** giữa $P$ và $Q_\theta$:
+
+$$
+H(P, Q_\theta) = -\sum_{v=1}^{V} P(v) \ln Q_\theta(v)
+$$
+
+<MathFold title="Chứng minh H(P, Q) = H(P) + D_KL(P || Q) và sự quy về Negative Log-Likelihood" hint="Bấm để mở biến đổi đại số từng bước từ định nghĩa lý thuyết thông tin sang công thức loss 1 dòng">
+Xuất phát từ định nghĩa Cross-Entropy $H(P, Q)$ trên không gian từ điển rời rạc kích thước $V$ (quy ước $0 \ln 0 = 0$ theo giới hạn liên tục $\lim_{x \to 0^+} x \ln x = 0$):
+
+$$
+H(P, Q) = -\sum_{v=1}^{V} P(v) \ln Q(v)
+$$
+
+Cộng và trừ cùng một đại lượng $\sum_{v=1}^{V} P(v) \ln P(v)$ vào vế phải:
+
+$$
+H(P, Q) = -\sum_{v=1}^{V} P(v) \ln P(v) + \sum_{v=1}^{V} P(v) \ln P(v) - \sum_{v=1}^{V} P(v) \ln Q(v)
+$$
+
+Nhóm hai số hạng sau bằng tính chất hiệu hai logarit $\ln P(v) - \ln Q(v) = \ln \frac{P(v)}{Q(v)}$:
+
+$$
+H(P, Q) = \underbrace{-\sum_{v=1}^{V} P(v) \ln P(v)}_{H(P)} + \underbrace{\sum_{v=1}^{V} P(v) \ln \frac{P(v)}{Q(v)}}_{D_{\text{KL}}(P \| Q)}
+$$
+
+Theo bất đẳng thức Gibbs, độ phân kỳ Kullback-Leibler luôn không âm: $D_{\text{KL}}(P \| Q) \ge 0$, và dấu bằng chỉ xảy ra khi $Q(v) = P(v)$ với mọi $v$. Vì phân phối dữ liệu thật $P$ không phụ thuộc vào tham số mô hình $\theta$, đạo hàm $\nabla_\theta H(P) = 0$. Do đó:
+
+$$
+\arg\min_\theta H(P, Q_\theta) = \arg\min_\theta D_{\text{KL}}(P \| Q_\theta)
+$$
+
+Trong bài toán huấn luyện tự giám sát trên văn bản có sẵn, tại mỗi vị trí $t$, ta chỉ quan sát thấy đúng một token mục tiêu $y_t \in \{1, \dots, V\}$. Phân phối thực nghiệm tại vị trí đó được biểu diễn dưới dạng vector **one-hot**: $P(y_t) = 1$ và $P(v) = 0$ với mọi $v \neq y_t$. Khi đó $H(P) = -(1 \ln 1 + 0) = 0$, và tổng $V$ phần tử của Cross-Entropy sụp gọn xuống chỉ còn đúng **1 phần tử duy nhất** tại chỉ số đáp án thật $y_t$:
+
+$$
+\mathcal{L}_t = H(P_t, Q_\theta) = -\ln Q_\theta(y_t \mid x_{<t})
+$$
+
+Tính trung bình qua chuỗi gồm $T$ token dự đoán, hàm Cross-Entropy trung bình trên mỗi token trùng khớp hoàn toàn với trung bình **Negative Log-Likelihood (NLL)**:
+
+$$
+\mathcal{L}_{\text{CE}} = -\frac{1}{T} \sum_{t=1}^{T} \ln Q_\theta(y_t \mid x_{<t})
+$$
 </MathFold>
 
-## Tự kiểm tra
+Một câu hỏi rất hay từ những người mới chuyển từ bài toán hồi quy sang phân loại token: *"Sao không lấy vector xác suất Softmax $p$ trừ đi vector nhãn one-hot $y$ rồi bình phương lên tính MSE $\frac{1}{2}\sum_i (p_i - y_i)^2$ cho quen thuộc?"* Câu trả lời nằm ở hình dáng bề mặt đạo hàm khi mô hình đoán sai nặng.
 
-Mô hình cho token đúng xác suất $0.9$ ở một vị trí nhưng chỉ $0.01$ ở vị trí khác. Có thể nhìn riêng con số $0.9$ để kết luận điểm tốt không? **Không.** Log phạt mạnh vị trí mà mô hình gần như loại bỏ đáp án đúng.
+<CompareGrid
+  leftTitle="MSE trên xác suất Softmax"
+  rightTitle="Cross-Entropy trên xác suất Softmax"
+  leftItems={[
+    "Hàm mất mát bị chặn trên (tối đa bằng 1 với vector one-hot), không phân biệt rõ giữa sai 99% và sai 99.9999%.",
+    "Đạo hàm theo logit chứa nhân tử p_i(1 - p_i): khi mô hình tự tin sai (p_y tiến sát 0), gradient bị bóp nghẹt về 0 (vanishing gradient).",
+    "Mặt phẳng tối ưu hóa không lồi đối với logits, làm mô hình kẹt lâu ở vùng dự đoán sai ban đầu khi V lên tới hơn 100,000 từ."
+  ]}
+  rightItems={[
+    "Hàm mất mát -ln(p_y) tiến tới vô cực khi p_y tiến về 0, tạo áp lực sửa lỗi cực mạnh trước mọi dự đoán tự tin mù quáng.",
+    "Hàm ln khử hoàn toàn hàm exp ở tử số Softmax, triệt tiêu hiện tượng bão hòa đạo hàm ở vùng xác suất thấp.",
+    "Đạo hàm theo logit rút gọn thành hiệu tuyến tính tuyệt đẹp (p_i - y_i): đoán càng xa nhãn thật, lực kéo cập nhật càng lớn."
+  ]}
+  verdict="Luôn dùng Cross-Entropy cho phân phối rời rạc trên từ điển; MSE trên đầu ra Softmax làm tê liệt tốc độ thoát khỏi lỗi tự tin sai."
+/>
 
-Đọc tiếp: [Temperature và lấy mẫu](../temperature-va-lay-mau/) để tách việc chấm xác suất khỏi việc chọn token khi sinh câu.
+Sự kỳ diệu của cặp bài trùng **Softmax + Cross-Entropy** nằm ở chỗ hàm $\ln$ của Cross-Entropy sinh ra như thể để "hóa giải" hàm $\exp$ của Softmax, để lại một công thức gradient thanh thoát bậc nhất trong toàn bộ ngành học sâu.
 
-**Nguồn:** Jurafsky và Martin, [Speech and Language Processing, bản thảo lần 3](https://web.stanford.edu/~jurafsky/slp3/) (2026), chương 3 và 7.
+<MathFold title="Chứng minh đạo hàm ∂L/∂z_i = p_i - y_i (tổng quát cho cả one-hot và Label Smoothing)" hint="Bấm để xem cách hàm ln triệt tiêu hàm exp và rút gọn quy tắc chuỗi chỉ còn 3 dòng">
+Gọi vector logits đầu ra từ tầng tuyến tính cuối cùng của Transformer là $\mathbf{z} = [z_1, z_2, \dots, z_V]^\top \in \mathbb{R}^V$, và phân phối nhãn mục tiêu tổng quát là $\mathbf{y} = [y_1, \dots, y_V]^\top$ thỏa mãn $\sum_{k=1}^{V} y_k = 1$ (với nhãn cứng one-hot thì $y_{\text{target}} = 1$, các vị trí khác bằng $0$; với Label Smoothing hoặc Knowledge Distillation thì $y_k$ là phân phối mềm).
+
+Xác suất dự đoán sau tầng Softmax là:
+
+$$
+p_k = \frac{e^{z_k}}{Z}, \quad \text{với tổng chuẩn hóa } Z = \sum_{j=1}^{V} e^{z_j}
+$$
+
+Thay trực tiếp biểu thức $p_k$ vào hàm mất mát Cross-Entropy $\mathcal{L} = -\sum_{k=1}^{V} y_k \ln p_k$:
+
+$$
+\mathcal{L} = -\sum_{k=1}^{V} y_k \ln \left(\frac{e^{z_k}}{Z}\right) = -\sum_{k=1}^{V} y_k (z_k - \ln Z) = -\sum_{k=1}^{V} y_k z_k + \left(\sum_{k=1}^{V} y_k\right) \ln Z
+$$
+
+Vì tổng các xác suất mục tiêu luôn bằng $1$ ($\sum_{k=1}^{V} y_k = 1$), biểu thức rút gọn thành dạng cực dễ lấy đạo hàm:
+
+$$
+\mathcal{L}(\mathbf{z}) = -\sum_{k=1}^{V} y_k z_k + \ln \left(\sum_{j=1}^{V} e^{z_j}\right)
+$$
+
+Lấy đạo hàm riêng của $\mathcal{L}$ theo thành phần logit bất kỳ $z_i$:
+
+$$
+\frac{\partial \mathcal{L}}{\partial z_i} = -y_i + \frac{1}{\sum_{j=1}^{V} e^{z_j}} \cdot \frac{\partial}{\partial z_i}\left(\sum_{j=1}^{V} e^{z_j}\right) = -y_i + \frac{e^{z_i}}{Z} = p_i - y_i
+$$
+
+Nhìn vào kết quả $\frac{\partial \mathcal{L}}{\partial z_i} = p_i - y_i$:
+- Tại đúng từ mục tiêu ($y_{\text{target}} = 1$): gradient bằng $p_{\text{target}} - 1 < 0$. Khi cập nhật ngược hướng gradient $z_{\text{target}} \leftarrow z_{\text{target}} - \eta (p_{\text{target}} - 1)$, logit của từ đúng được **đẩy tăng lên** một lượng tỉ lệ thuận với phần xác suất còn thiếu $(1 - p_{\text{target}})$.
+- Tại mọi từ sai ($y_i = 0$): gradient bằng $p_i > 0$. Logit của các từ sai bị **kéo hạ xuống**, và từ sai nào đang chiếm xác suất $p_i$ càng cao (kẻ mạo danh nguy hiểm nhất) sẽ bị đè xuống mạnh nhất!
+</MathFold>
+
+Khi đã có Cross-Entropy trung bình $\mathcal{L}_{\text{CE}}$ trên chuỗi $T$ token (tính theo cơ số tự nhiên $e$, đơn vị nats), **Perplexity** đơn giản là phép lấy hàm mũ cơ số $e$ của nó (nếu $\mathcal{L}_{\text{CE}}$ tính theo cơ số 2 bằng đơn vị bits thì thay bằng $2^{\mathcal{L}_{\text{CE}}}$ — kết quả Perplexity cuối cùng hoàn toàn không phụ thuộc cơ số logarit bạn chọn!):
+
+$$
+\text{PPL} = \exp(\mathcal{L}_{\text{CE}}) = \exp\left(-\frac{1}{T} \sum_{t=1}^{T} \ln p(y_t \mid x_{<t})\right) = \left(\prod_{t=1}^{T} p(y_t \mid x_{<t})\right)^{-\frac{1}{T}}
+$$
+
+Vế phải cùng cho ta một góc nhìn đại số tuyệt đẹp: Perplexity chính là **nghịch đảo của trung bình nhân (geometric mean)** các xác suất mà mô hình gán cho chuỗi đáp án thật.
+
+## Tính tay từng con số: Một câu 3 token trên từ điển 4 từ
+
+Không có cách nào nắm chắc hàm mất mát tốt hơn là tự tay bấm máy từng bước từ vector logits thô đến con số Perplexity cuối cùng. Hãy xét một bài toán thu nhỏ với bộ từ điển chỉ gồm $V = 4$ token:
+
+- Chỉ số `0`: `"mèo"`
+- Chỉ số `1`: `"ngồi"`
+- Chỉ số `2`: `"thảm"`
+- Chỉ số `3`: `"<eos>"`
+
+Giả sử sau token mở đầu câu, mô hình cần dự đoán lần lượt chuỗi $T = 3$ token mục tiêu là **`"mèo"` $\to$ `"ngồi"` $\to$ `"thảm"`**, tương ứng với chuỗi chỉ số nhãn thật $y = [0, 1, 2]$. Ta sẽ đối chiếu hai mô hình: **Mô hình A** (dự đoán hợp lý, tự tin đúng chỗ) và **Mô hình B** (giống hệt A ở bước 1 và 3, nhưng ở bước 2 lại **tự tin đặt cược sai** vào từ `"thảm"` thay vì `"ngồi"`).
+
+### Lượt chấm 1: Mô hình A (Tự tin đúng chỗ)
+
+**Bước $t = 1$ (Nhãn thật $y_1 = 0 \rightarrow$ `"mèo"`):**
+Giả sử vector logits đầu ra của Mô hình A là $\mathbf{z}^{(1)} = [2.0, 0.0, 0.0, 0.0]$.
+- Lấy hàm mũ từng phần tử: $e^{2.0} = 7.3891$, và ba phần tử còn lại $e^{0.0} = 1.0000$.
+- Tổng mẫu số Softmax: $Z_1 = 7.3891 + 1.0000 + 1.0000 + 1.0000 = 10.3891$.
+- Vector xác suất Softmax: $\mathbf{p}^{(1)} = [0.7112, 0.0963, 0.0963, 0.0963]$.
+- Xác suất gán cho đáp án thật `"mèo"` ($y_1 = 0$): $p_{1, y_1} = 0.7112$ ($71.12\%$).
+- Mất mát NLL bước 1: $\mathcal{L}_1 = -\ln(0.711235) = 0.3408 \text{ nats}$.
+
+**Bước $t = 2$ (Nhãn thật $y_2 = 1 \rightarrow$ `"ngồi"`):**
+Nhìn thấy `"mèo"`, Mô hình A xuất vector logits $\mathbf{z}^{(2)}_A = [0.0, 3.0, 1.0, 0.0]$.
+- Lấy hàm mũ: $[1.0000, 20.0855, 2.7183, 1.0000]$.
+- Tổng mẫu số Softmax: $Z_{2A} = 1.0000 + 20.0855 + 2.7183 + 1.0000 = 24.8038$.
+- Vector xác suất Softmax: $\mathbf{p}^{(2)}_A = [0.0403, 0.8098, 0.1096, 0.0403]$.
+- Xác suất gán cho đáp án thật `"ngồi"` ($y_2 = 1$): $p_{2, y_2} = 0.8098$ ($80.98\%$).
+- Mất mát NLL bước 2: $\mathcal{L}_{2A} = -\ln(0.809776) = 0.2110 \text{ nats}$.
+
+**Bước $t = 3$ (Nhãn thật $y_3 = 2 \rightarrow$ `"thảm"`):**
+Sau `"mèo ngồi"`, Mô hình A phân vân ngang nhau giữa `"ngồi"` và `"thảm"`, xuất logits $\mathbf{z}^{(3)} = [0.0, 1.0, 1.0, 0.0]$.
+- Lấy hàm mũ: $[1.0000, 2.7183, 2.7183, 1.0000]$, tổng $Z_3 = 7.4366$.
+- Vector xác suất Softmax: $\mathbf{p}^{(3)} = [0.1345, 0.3655, 0.3655, 0.1345]$.
+- Xác suất gán cho đáp án thật `"thảm"` ($y_3 = 2$): $p_{3, y_3} = 0.3655$ ($36.55\%$).
+- Mất mát NLL bước 3: $\mathcal{L}_3 = -\ln(0.365529) = 1.0064 \text{ nats}$.
+
+**Tổng kết Mô hình A:**
+
+$$
+\text{CE}_A = \frac{0.3408 + 0.2110 + 1.0064}{3} = \frac{1.5582}{3} = 0.5194 \text{ nats}
+$$
+
+$$
+\text{PPL}_A = \exp(0.519387) \approx 1.6810
+$$
+
+Con số $\text{PPL}_A \approx 1.68$ rất giàu ý nghĩa: dù từ điển có $4$ từ, trung bình ở mỗi bước Mô hình A đã khoanh vùng tốt đến mức chỉ còn phân vân giữa chưa đầy $2$ lựa chọn!
+
+### Lượt chấm 2: Mô hình B (Tự tin đặt cược sai 1 bước)
+
+Bây giờ hãy giữ nguyên bước 1 ($\mathcal{L}_1 = 0.3408$) và bước 3 ($\mathcal{L}_3 = 1.0064$), nhưng tại **bước $t = 2$** (nhãn thật vẫn là $y_2 = 1 \rightarrow$ `"ngồi"`), Mô hình B lại vội vàng đoán chữ `"thảm"` và dìm chữ `"ngồi"` xuống âm với logits $\mathbf{z}^{(2)}_B = [0.0, -1.0, 3.0, 0.0]$:
+- Lấy hàm mũ: $[1.0000, 0.3679, 20.0855, 1.0000]$.
+- Tổng mẫu số Softmax: $Z_{2B} = 1.0000 + 0.3679 + 20.0855 + 1.0000 = 22.4534$.
+- Vector xác suất Softmax: $\mathbf{p}^{(2)}_B = [0.0445, 0.0164, 0.8945, 0.0445]$.
+- Mô hình B dồn tới $89.45\%$ niềm tin vào từ sai `"thảm"`, khiến xác suất còn lại cho từ đúng `"ngồi"` tụt xuống chỉ còn $p_{2, y_2} = 0.016384$ ($1.64\%$).
+- Mất mát NLL bước 2 vọt lên: $\mathcal{L}_{2B} = -\ln(0.016384) = 4.1114 \text{ nats}$ (gấp gần $20$ lần bước 2 của Mô hình A!).
+
+**Tổng kết Mô hình B:**
+
+$$
+\text{CE}_B = \frac{0.3408 + 4.1114 + 1.0064}{3} = \frac{5.4586}{3} = 1.8195 \text{ nats}
+$$
+
+$$
+\text{PPL}_B = \exp(1.819535) \approx 6.1690
+$$
+
+| Tiêu chí so sánh | Đoán mò đều ($p = 0.25$) | Mô hình A (Tự tin đúng) | Mô hình B (Tự tin sai bước 2) |
+| :--- | :--- | :--- | :--- |
+| Xác suất gán cho 3 từ thật | $0.25, 0.25, 0.25$ | $0.7112, 0.8098, 0.3655$ | $0.7112, 0.0164, 0.3655$ |
+| NLL từng bước (nats) | $1.3863, 1.3863, 1.3863$ | $0.3408, 0.2110, 1.0064$ | $0.3408, 4.1114, 1.0064$ |
+| Cross-Entropy trung bình | $1.3863 \text{ nats}$ | **$0.5194 \text{ nats}$** | $1.8195 \text{ nats}$ |
+| Perplexity ($\exp(\text{CE})$) | $4.0000$ | **$1.6810$** | $6.1690$ |
+
+<Callout type="key" title="Nghịch lý mở mắt: Tại sao từ điển có 4 từ mà Perplexity lại lên tới 6.17?">
+Hãy nhìn thật kỹ cột cuối cùng trong bảng trên! Nhiều kỹ sư lầm tưởng rằng trên bộ từ điển kích thước $V$, Perplexity tệ nhất có thể chỉ là $V$ (ở đây là $4.00$). Không phải vậy: $\text{PPL} = V$ là điểm của một kẻ **khiêm tốn thừa nhận mình không biết gì** và chia đều $1/V$ cho mọi từ ($\text{CE} = \ln 4 = 1.3863$). Còn Mô hình B tuy đoán rất tốt ở từ 1 và từ 3, nhưng chỉ vì **quá kiêu ngạo đoán sai** ở từ 2 ($p = 1.64\%$), Perplexity của nó phình lên tới **$6.17 > 4.00$** — tệ hơn cả tung xúc xắc mù! Trong đánh giá xác suất, khiêm tốn khi chưa chắc chắn luôn tốt hơn tự tin khẳng định điều sai trái; đó cũng chính là cơ chế toán học đứng sau kỹ thuật Label Smoothing.
+</Callout>
+
+## Bẫy tràn số học và LogSumExp Trick đến Causal LM bằng PyTorch
+
+Nếu bạn đem công thức sách giáo khoa `p = torch.exp(z) / torch.exp(z).sum(-1)` rồi tính `-torch.log(p)` gõ thẳng vào vòng lặp huấn luyện LLM, mô hình của bạn sẽ nổ tung thành `NaN` chỉ sau vài bước khi bật mixed-precision (`float16` hoặc `bfloat16`).
+
+Lý do nằm ở giới hạn biểu diễn số dấu phẩy động của phần cứng GPU:
+1. **Overflow (Tràn trên ra `inf`)**: Trong chuẩn `float16` (FP16), giá trị lớn nhất biểu diễn được là $65{,}504$. Chỉ cần một logit nhích lên $z_i = 12.0$ thì $e^{12} \approx 162{,}754 > 65{,}504$, lập tức biến thành `inf`. Ngay cả ở chuẩn `float32` (FP32) hay `bfloat16`, giá trị $z_i = 90.0$ cũng làm $e^{90} \approx 1.22 \times 10^{39} > 3.4 \times 10^{38}$ tràn thành `inf`. Khi tử số và mẫu số cùng là `inf`, phép chia `inf / inf` sinh ra **`NaN`** hủy diệt toàn bộ gradient của mạng!
+2. **Underflow (Tràn dưới về `0`)**: Ngược lại, nếu toàn bộ logits âm sâu (ví dụ $z_i = -120$ trong FP32), $e^{z_i}$ bị làm tròn cứng về `0.0`, kéo theo phép lấy `log(0.0)` trả về `-inf`.
+
+May mắn thay, hàm Softmax sở hữu tính **bất biến với phép tịnh tiến hằng số**: nếu ta trừ mọi phần tử của vector logits đi cùng một hằng số $m = \max_j z_j$, phân phối xác suất hoàn toàn không đổi. Đặc biệt hơn, ta thậm chí **không bao giờ cần tính xác suất $p$ trung gian**, mà gộp thẳng phép lấy logarit vào công thức **LogSumExp Trick**:
+
+$$
+-\ln p_y = -\ln \left(\frac{e^{z_y - m}}{\sum_{j=1}^{V} e^{z_j - m}}\right) = -z_y + m + \ln \sum_{j=1}^{V} e^{z_j - m}, \quad \text{với } m = \max_{1 \le j \le V} z_j
+$$
+
+Hãy kiểm tra độ an toàn tuyệt đối của công thức này: vì $m$ là giá trị lớn nhất trong vector $\mathbf{z}$, mọi số mũ $z_j - m$ đều thỏa mãn $z_j - m \le 0$, nghĩa là $e^{z_j - m} \in (0, 1]$ — **không bao giờ có thể tràn lên `inf`** dù logit lớn tới $10^6$! Đồng thời, tại đúng vị trí đạt cực đại $j^* = \arg\max_j z_j$, ta luôn có ít nhất một số hạng $e^{m - m} = e^0 = 1$, nên tổng bên trong hàm $\ln$ luôn lớn hơn hoặc bằng $1$ — **không bao giờ rơi xuống `0` để gây lỗi `log(0)`**!
+
+Khi đưa công thức này vào bài toán **Causal Language Modeling** (huấn luyện LLM tự hồi quy), còn hai chi tiết kỹ thuật sống còn mà bạn phải xử lý đúng:
+- **Dịch lệch vị trí (Shift-by-one)**: Nếu chuỗi đầu vào đưa vào Transformer có độ dài $L$ là `[x_0, x_1, x_2, ..., x_{L-1}]`, vector logits tại vị trí `0` là dự đoán cho `x_1`, vị trí `1` dự đoán cho `x_2`, ..., vị trí `L-2` dự đoán cho `x_{L-1}`. Còn vector logits cuối cùng tại vị trí `L-1` dự đoán cho token thứ `L` chưa tồn tại trong cửa sổ nhãn. Vì vậy, ta luôn cắt `shift_logits = logits[:, :-1, :]` để khớp đôi một với `shift_targets = targets[:, 1:]`.
+- **Loại bỏ token rác bằng `ignore_index=-100`**: Trong một batch gồm nhiều câu dài ngắn khác nhau, các vị trí đệm (`<pad>`) hoặc phần câu hỏi hướng dẫn (prompt trong Supervised Fine-Tuning) sẽ được gán nhãn `-100`. Ta chỉ cộng tổng và **chia trung bình trên đúng số lượng token hợp lệ** (`targets != -100`), tuyệt đối không chia cho tổng kích thước tensor `B * (L - 1)`.
+
+Đoạn code PyTorch hoàn chỉnh dưới đây cài đặt từ gốc LogSumExp Cross-Entropy, kiểm chứng lại đúng từng con số tính tay của Mô hình A và Mô hình B ở phần trước, đồng thời xây dựng hàm `causal_lm_ce_and_ppl` đối chiếu sai số dưới `1e-6` so với hàm C++/CUDA `F.cross_entropy` của PyTorch:
+
+```python
+import math
+import torch
+import torch.nn.functional as F
+
+def stable_cross_entropy_from_logits(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    ignore_index: int = -100,
+) -> torch.Tensor:
+    """
+    Tính Cross-Entropy (đơn vị nats) trực tiếp từ logits bằng LogSumExp trick.
+    - logits: Tensor hình dạng (N, V) chứa điểm số chưa chuẩn hóa.
+    - targets: Tensor hình dạng (N,) chứa chỉ số token thật hoặc ignore_index.
+    """
+    valid_mask = targets != ignore_index
+    if not valid_mask.any():
+        # Giữ kết nối đồ thị autograd bằng 0.0 nhân tổng giả nếu cả batch bị mask
+        return logits.sum() * 0.0
+
+    valid_logits = logits[valid_mask]    # (N_valid, V)
+    valid_targets = targets[valid_mask]  # (N_valid,)
+
+    # Bước 1: Tìm m = max_j(z_j) trên từng hàng để neo mũ về miền (-inf, 0]
+    m = valid_logits.max(dim=-1, keepdim=True).values  # (N_valid, 1)
+
+    # Bước 2: Tính ln(Z) = m + ln(sum(exp(z - m))) an toàn tuyệt đối trước NaN
+    log_sum_exp = m.squeeze(-1) + torch.log(
+        torch.exp(valid_logits - m).sum(dim=-1)
+    )  # (N_valid,)
+
+    # Bước 3: Rút logit tại đúng cột nhãn thật z_{y_t}
+    target_logits = valid_logits.gather(
+        dim=-1, index=valid_targets.unsqueeze(-1)
+    ).squeeze(-1)
+
+    # Bước 4: NLL_t = -z_{y_t} + ln(Z), lấy trung bình trên đúng số token hợp lệ
+    nll_per_token = log_sum_exp - target_logits
+    return nll_per_token.mean()
+
+def causal_lm_ce_and_ppl(
+    logits: torch.Tensor,
+    input_ids: torch.Tensor,
+    pad_token_id: int | None = None,
+    prompt_lengths: list[int] | None = None,
+    ignore_index: int = -100,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    Tính Cross-Entropy và Perplexity chuẩn cho mô hình ngôn ngữ tự hồi quy (Causal LM).
+    - logits: (B, L, V) đầu ra thô từ lm_head của Transformer
+    - input_ids: (B, L) chuỗi token đầu vào
+    """
+    targets = input_ids.clone()
+
+    # Mask các vị trí padding nếu có
+    if pad_token_id is not None:
+        targets[targets == pad_token_id] = ignore_index
+
+    # Mask các vị trí thuộc về user prompt khi SFT (chỉ chấm điểm phần câu trả lời)
+    if prompt_lengths is not None:
+        for b, p_len in enumerate(prompt_lengths):
+            targets[b, :p_len] = ignore_index
+
+    # Dịch lệch 1 bước: vị trí t dự đoán token ở vị trí t + 1
+    shift_logits = logits[:, :-1, :].contiguous()   # (B, L - 1, V)
+    shift_targets = targets[:, 1:].contiguous()     # (B, L - 1)
+
+    vocab_size = shift_logits.size(-1)
+    ce_loss = stable_cross_entropy_from_logits(
+        shift_logits.view(-1, vocab_size),
+        shift_targets.view(-1),
+        ignore_index=ignore_index,
+    )
+    perplexity = torch.exp(ce_loss)
+    return ce_loss, perplexity
+
+if __name__ == "__main__":
+    torch.manual_seed(42)
+
+    # 1. Kiểm chứng khớp 100% với ví dụ tính tay 3 token trên từ điển 4 từ
+    targets_hand = torch.tensor([0, 1, 2])  # ["mèo", "ngồi", "thảm"]
+    logits_model_a = torch.tensor([
+        [2.0, 0.0, 0.0, 0.0],
+        [0.0, 3.0, 1.0, 0.0],
+        [0.0, 1.0, 1.0, 0.0],
+    ])
+    logits_model_b = torch.tensor([
+        [2.0,  0.0, 0.0, 0.0],
+        [0.0, -1.0, 3.0, 0.0],  # Tự tin đoán nhầm sang "thảm"
+        [0.0,  1.0, 1.0, 0.0],
+    ])
+
+    ce_a = stable_cross_entropy_from_logits(logits_model_a, targets_hand)
+    ce_b = stable_cross_entropy_from_logits(logits_model_b, targets_hand)
+    print(f"Mô hình A -> CE: {ce_a.item():.4f} nats | PPL: {math.exp(ce_a.item()):.4f}")
+    print(f"Mô hình B -> CE: {ce_b.item():.4f} nats | PPL: {math.exp(ce_b.item()):.4f}")
+
+    # 2. Thử nghiệm chống tràn số cực đoan (logits lên tới 10,000 làm Softmax ngây thơ ra NaN)
+    extreme_logits = torch.tensor([[10000.0, 9998.0, 9995.0, -5000.0]])
+    extreme_target = torch.tensor([1])
+    naive_probs = torch.exp(extreme_logits) / torch.exp(extreme_logits).sum(dim=-1)
+    stable_loss = stable_cross_entropy_from_logits(extreme_logits, extreme_target)
+    print(f"Softmax ngây thơ khi logit=10000: {naive_probs.tolist()} (tràn NaN!)")
+    print(f"LogSumExp Cross-Entropy an toàn : {stable_loss.item():.6f} nats")
+
+    # 3. Đối chiếu hàm Causal LM (có shift + pad + mask prompt -100) với F.cross_entropy
+    B, L, V = 4, 16, 128
+    pad_id = 0
+    raw_logits = torch.randn(B, L, V, dtype=torch.float32, requires_grad=True)
+    batch_ids = torch.randint(1, V, (B, L))
+    batch_ids[0, 12:] = pad_id  # Câu 0 ngắn hơn, có 4 token pad ở cuối
+    batch_ids[2, 10:] = pad_id  # Câu 2 có 6 token pad ở cuối
+    prompts = [4, 5, 3, 6]      # Độ dài prompt riêng của từng mẫu trong batch
+
+    ce_custom, ppl_custom = causal_lm_ce_and_ppl(
+        raw_logits, batch_ids, pad_token_id=pad_id, prompt_lengths=prompts
+    )
+
+    # Đối chiếu với F.cross_entropy gốc của PyTorch trên cùng targets đã dịch và mask
+    ref_targets = batch_ids.clone()
+    ref_targets[ref_targets == pad_id] = -100
+    for idx, plen in enumerate(prompts):
+        ref_targets[idx, :plen] = -100
+
+    ce_pytorch = F.cross_entropy(
+        raw_logits[:, :-1, :].reshape(-1, V),
+        ref_targets[:, 1:].reshape(-1),
+        ignore_index=-100,
+    )
+
+    diff = abs(ce_custom.item() - ce_pytorch.item())
+    print(f"Sai lệch so với F.cross_entropy : {diff:.2e}")
+    assert diff < 1e-6, f"Sai số vượt ngưỡng cho phép: {diff}"
+    print(f"Kiểm định thành công (< 1e-6)! Causal CE = {ce_custom.item():.6f}, PPL = {ppl_custom.item():.4f}")
+```
+
+<Callout type="try" title="Thử thách 2 phút: Kiểm chứng công thức gradient p - y bằng Autograd">
+Ngay cuối hàm `main` ở đoạn code trên, bạn hãy thêm 3 dòng sau và chạy thử:
+`ce_custom.backward()` rồi so sánh `raw_logits.grad[:, :-1, :]` với hiệu `(torch.softmax(raw_logits[:, :-1, :], dim=-1) - one_hot_valid) / num_valid_tokens` (nhớ gán gradient bằng `0` ở những vị trí có `ref_targets[:, 1:] == -100`). Bạn sẽ thấy PyTorch Autograd trả về con số trùng khít tới chữ số thập phân thứ 7 với đạo hàm $\frac{1}{N_{\text{valid}}}(p_i - y_i)$ mà ta đã chứng minh bằng tay!
+</Callout>
+
+## Khi nào dùng Cross-Entropy, khi nào báo cáo Perplexity (và cái bẫy Tokenizer)?
+
+Vì $\text{PPL} = \exp(\text{CE})$ chỉ là một phép biến đổi hàm mũ đơn điệu tăng, tối thiểu hóa Cross-Entropy cũng đồng nghĩa với tối thiểu hóa Perplexity. Vậy tại sao cộng đồng nghiên cứu LLM vẫn giữ song song cả hai con số này? Và tại sao dùng Perplexity sai cách lại dẫn đến những kết luận so sánh mô hình vô nghĩa nhất trên mạng xã hội?
+
+<CompareGrid
+  leftTitle="Cross-Entropy Loss (CE / NLL)"
+  rightTitle="Perplexity (PPL = exp(CE))"
+  leftItems={[
+    "Đơn vị: nat (log tự nhiên) hoặc bit (log cơ số 2).",
+    "Cộng tuyến tính trên từng token nên tối ưu trực tiếp bằng SGD/AdamW rất mượt.",
+    "Dễ theo dõi tốc độ hội tụ trên biểu đồ loss log-scale khi huấn luyện LLM."
+  ]}
+  rightItems={[
+    "Đơn vị: số nhánh phân vân tương đương (Effective Branching Factor).",
+    "Trực quan cho con người: PPL = 10 nghĩa là mô hình phân vân như giữa 10 từ đồng xác suất.",
+    "TUYỆT ĐỐI không so sánh trực tiếp PPL giữa 2 mô hình dùng bộ tokenizer khác nhau — hãy quy đổi về Bits-per-Byte (BPB)!"
+  ]}
+  verdict="Dùng Cross-Entropy để tối ưu gradient, dùng Perplexity để diễn giải độ phân vân trên cùng 1 tokenizer, và dùng Bits-per-Byte (BPB) để so sánh công bằng các LLM khác tokenizer."
+/>
+
+<Callout type="warstory" title="Hai cái bẫy thực chiến khi huấn luyện LLM bằng Cross-Entropy">
+**Bẫy 1 — Quên đặt `ignore_index=-100` trên phần prompt khi SFT:** Nếu bạn tính Cross-Entropy lên cả câu hỏi của người dùng thay vì chỉ phần câu trả lời assistant, mô hình sẽ lãng phí dung lượng học thuộc lòng prompt và trả lời rập khuôn. Luôn gán nhãn `-100` cho toàn bộ token thuộc prompt và padding.
+
+**Bẫy 2 — Logit Drift & Z-loss (PaLM / Chameleon):** Hàm Softmax bất biến khi cộng cùng một hằng số $c$ vào mọi logit, nên trong huấn luyện BF16 dài hàng trăm tỷ token, giá trị $\log Z = \log \sum_j e^{z_j}$ có thể trôi dần ra vô cực và gây `NaN`. Thêm thành phần phạt nhỏ $\mathcal{L}_z = 10^{-4} (\log Z)^2$ ghim $\log Z \approx 0$ và ổn định quá trình train.
+</Callout>
+
+
+## Tài liệu tham khảo gốc
+
+- [Speech and Language Processing, bản thảo lần 3](https://web.stanford.edu/~jurafsky/slp3/)
+
+<QuizCheck
+  question="Mô hình A (vocab 32,000 token) đạt Perplexity = 8.2 và Mô hình B (vocab 151,936 token) đạt Perplexity = 11.5 trên cùng tập văn bản tiếng Việt. Kết luận nào đúng nhất?"
+  options={[
+    { label: "Mô hình A chắc chắn tốt hơn Mô hình B vì Perplexity thấp hơn.", correct: false, feedback: "Chưa đúng: vocab lớn hơn cắt cùng 1 câu thành ít token hơn, nên mỗi token gánh nhiều thông tin hơn và PPL/token thường cao hơn tự nhiên." },
+    { label: "Không thể so sánh trực tiếp PPL vì hai mô hình khác tokenizer; cần quy đổi tổng NLL chia cho tổng số byte UTF-8 (Bits-per-Byte, BPB).", correct: true, feedback: "Chính xác! BPB chuẩn hóa trên cùng đơn vị byte văn bản gốc nên so sánh hoàn toàn công bằng giữa mọi bộ tokenizer." },
+    { label: "Mô hình B chắc chắn tốt hơn vì có từ điển lớn hơn gần 5 lần.", correct: false, feedback: "Chưa đúng: kích thước vocab lớn không tự động chứng minh mô hình nén văn bản tốt hơn." },
+    { label: "Cần lấy PPL chia cho kích thước từ điển V để so sánh công bằng.", correct: false, feedback: "Chưa đúng: công thức chuẩn lý thuyết thông tin là tổng NLL chia cho tổng số byte (BPB = total_nll / (total_bytes * ln(2)))." }
+  ]}
+/>

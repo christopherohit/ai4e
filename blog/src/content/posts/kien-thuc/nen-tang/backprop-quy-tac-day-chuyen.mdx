@@ -1,54 +1,427 @@
 ---
 title: "Backpropagation: lần ngược từ sai số về từng trọng số"
-description: "Tính tay gradient cho hai trọng số, rồi phân biệt việc tính gradient bằng backpropagation với việc cập nhật trọng số bằng gradient descent."
+description: "Mổ xẻ thuật toán lan truyền ngược từ đồ thị tính toán: tính tay từng đạo hàm qua mạng 2 tầng, lý do Reverse-mode AD đánh bại Forward-mode AD hàng triệu lần và tự viết Mini-Autograd 40 dòng."
 category: kien-thuc
 topic: nen-tang
-tags: ["Backpropagation","Gradient","Huấn luyện"]
-cover: ../../../../assets/covers/foundation-backprop-quy-tac-day-chuyen.svg
-order: 105
-date: 2026-12-17
+tags: ["backpropagation", "autograd", "chain-rule", "deep-learning", "pytorch"]
+order: 3
+date: 2026-12-18
+cover: ../../../../assets/covers/backprop-quy-tac-day-chuyen.webp
 ---
 
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
 import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-**Backpropagation (lan truyền ngược) tính xem nếu nhích từng trọng số một chút, sai số sẽ tăng hay giảm.** Nó bắt đầu ở sai số cuối cùng và lần ngược qua những phép tính đã tạo ra kết quả. Sau khi có các độ dốc đó, thuật toán tối ưu mới quyết định sửa trọng số bao nhiêu.
+<StoryHook
+  question="Làm sao một mạng nơ-ron 70 tỷ tham số biết chính xác cần vặn mỗi trọng số lên hay xuống bao nhiêu chỉ sau đúng một lần tính sai số?"
+  analogy="Như một nghệ nhân kiểm tra chiếc đồng hồ chạy chậm 2 giây rồi lần ngược từ kim giây qua từng cặp bánh răng ăn khớp để biết bánh răng nào cần chỉnh bao nhiêu độ."
+  level="Cơ bản"
+  takeaways={[
+    "Backpropagation thực chất là Reverse-mode Automatic Differentiation áp dụng quy tắc dây chuyền (Chain Rule) lên đồ thị tính toán.",
+    "Chỉ cần đúng 1 lượt đi xuôi (forward) và 1 lượt đi ngược (backward) để tính toàn bộ đạo hàm cho hàng tỷ tham số, thay vì phải chạy hàng tỷ lượt.",
+    "Hiểu cơ chế lưu tensor trung gian (saved tensors) giúp bạn tránh lỗi in-place, lỗi quên zero_grad và tối ưu VRAM bằng Activation Checkpointing."
+  ]}
+/>
 
-## Một dự đoán, hai núm chỉnh
+<MetricStrip
+  items={[
+    { value: "O(1)", label: "Số lượt Backward", detail: "Cho mọi số lượng tham số N với 1 hàm mất mát vô hướng", accent: "primary" },
+    { value: "~2x–3x", label: "Chi phí tính toán", detail: "1 lượt Backward tốn xấp xỉ gấp 2 lần FLOPs của 1 lượt Forward", accent: "secondary" },
+    { value: "~45 dòng", label: "Mini-Autograd", detail: "Đủ để tái hiện lõi động cơ vi phân tự động khớp PyTorch tới 1e-6", accent: "primary" },
+    { value: "O(√L)", label: "VRAM Checkpointing", detail: "Giảm bộ nhớ lưu activation từ O(L) xuống O(√L) khi train LLM", accent: "secondary" }
+  ]}
+/>
 
-Dùng một mạng tí hon: nhân đầu vào $x=2$ với trọng số $w_1=0.5$ để được $h=1$, rồi nhân $h$ với $w_2=3$ để dự đoán $\hat y=3$. Kết quả đúng là $4$. Ta dùng sai số bình phương chia đôi, được $L=(3-4)^2/2=0.5$.
+Khi bạn gọi `loss.backward()` trong PyTorch, một dòng code dài đúng 15 ký tự ấy kích hoạt cỗ máy quan trọng nhất của toàn bộ kỷ nguyên Deep Learning hiện đại. Đằng sau nó không có phép màu nào cả: chỉ có **quy tắc dây chuyền (Chain Rule)** từ giải tích lớp 12 được tổ chức khéo léo trên một **đồ thị có hướng không chu trình (DAG)**.
 
-Giờ đi ngược, mỗi lần chỉ xét một phép tính:
+Nhưng nếu chỉ dừng ở câu "backprop là chain rule", bạn sẽ rất khó trả lời những câu hỏi thực chiến: tại sao phải lưu gần hết kết quả trung gian của lượt forward trong VRAM? Tại sao phép toán `x += 1` lại làm PyTorch ném ra lỗi `RuntimeError: one of the variables needed for gradient computation has been modified by an inplace operation`? Và vì sao với mô hình 70 tỷ tham số, ta không bao giờ dùng cách tính đạo hàm xuôi?
 
-1. **Từ sai số về dự đoán:** độ dốc là $3-4=-1$. Nhích dự đoán lên một ít làm sai số nhỏ đi.
-2. **Từ dự đoán về $w_2$:** tăng $w_2$ một chút làm dự đoán tăng theo hệ số $h=1$. Độ dốc của sai số theo $w_2$ là $-1\times1=-1$.
-3. **Từ dự đoán về $w_1$:** tác động đi vòng qua $h$. Nhích $w_1$ làm $h$ đổi theo hệ số $2$, rồi dự đoán đổi theo hệ số $3$. Độ dốc cuối cùng là $-1\times3\times2=-6$.
+Bài viết này sẽ đưa bạn đi trọn hành trình từ trực giác đời thường, tính tay từng con số trên mạng 2 nút, chứng minh toán học cho độ phức tạp $\mathcal{O}(1)$, tự tay viết một Mini-Autograd chạy khớp PyTorch đến $10^{-6}$, rồi khép lại bằng những bài học xương máu khi huấn luyện mô hình lớn trong production.
 
-Với tốc độ học $0.01$, gradient descent nâng $w_1$ lên $0.56$ và $w_2$ lên $3.01$. Dự đoán mới khoảng $3.37$, gần $4$ hơn, và sai số còn khoảng $0.198$. Con số $0.01$ do ta chọn; backpropagation chỉ vừa tính $-6$ và $-1$.
+---
 
-## Khi mạng có nhiều nhánh
+## 1. Trực giác cốt lõi: Quy trách nhiệm ngược trên dây chuyền
 
-Một nút có thể góp vào nhiều phép tính. Nếu $h$ vừa đi vào một nhánh nhân $3$, vừa đi vào một nhánh nhân $2$, rồi hai kết quả được cộng lại, tăng $h$ sẽ tác động lên cả hai. Gradient trả về nút $h$ là **tổng** các đóng góp từ hai đường. Đây là lý do thư viện tự tính đạo hàm lưu quan hệ giữa các phép tính, thay vì chỉ theo danh sách lớp.
+Trước khi chạm vào ma trận Jacobian hay đồ thị tính toán, hãy hình dung bài toán gán trách nhiệm (credit assignment problem) theo cách đơn giản nhất.
 
-<MathFold title="Nhân các đạo hàm cục bộ">
+<Callout type="eli10" title="Nhà máy đồng hồ cơ và nghệ thuật lần ngược sai số">
+Hãy tưởng tượng bạn quản lý một dây chuyền lắp ráp đồng hồ cơ gồm 5 trạm nối tiếp nhau: Trạm 1 cắt lò xo, Trạm 2 mài bánh răng chính, Trạm 3 lắp bộ thoát, Trạm 4 cân kim, Trạm 5 đóng vỏ và kiểm định.
 
-Với $h=w_1x$ và $\hat y=w_2h$, quy tắc dây chuyền cho ta:
+Cuối dây chuyền, đồng hồ thành phẩm chạy **chậm 2.65 giây mỗi ngày**. Thay vì đoán mò rồi thử tháo tung từng trạm một (mất 5 lần lắp lại từ đầu để xem trạm nào làm lệch bao nhiêu), bạn đi **ngược từ Trạm 5 về Trạm 1**:
 
-$$
-\frac{\partial L}{\partial w_1}
-=\frac{\partial L}{\partial \hat y}
- \frac{\partial \hat y}{\partial h}
- \frac{\partial h}{\partial w_1}
-=(\hat y-y)w_2x.
-$$
+- Tại Trạm 5, bạn biết sai số tổng nhạy cỡ nào với đầu vào từ Trạm 4.
+- Bước lùi sang Trạm 4, bạn chỉ cần nhân "mức độ nghiêm trọng nhận từ Trạm 5" với "tỷ số truyền bánh răng nội bộ của Trạm 4".
+- Cứ thế lùi về Trạm 3, Trạm 2, Trạm 1: mỗi trạm chỉ cần nhìn đúng **tỷ số truyền tại chỗ của mình** (local gradient) và **tín hiệu sai số truyền từ trạm sau về** (upstream gradient).
 
-Một cách kiểm tra khi tự viết phép tính là tăng và giảm $w_1$ một lượng nhỏ như nhau, giữ $w_2$ cố định, rồi lấy chênh lệch hai giá trị loss chia cho khoảng cách giữa hai trọng số thử. Kết quả nên gần $-6$ trong ví dụ này.
+Chỉ trong **một chuyến đi ngược duy nhất**, mọi công nhân ở mọi trạm đều biết chính xác: "Nếu tôi vặn con ốc của mình thêm 1 milimet, đồng hồ cuối cùng sẽ nhanh hay chậm đi bao nhiêu giây." Đó chính là Backpropagation.
+</Callout>
 
+Trong Deep Learning, chiếc đồng hồ là dự đoán $\hat{y}$, độ lệch so với giờ chuẩn là hàm mất mát vô hướng $L(\hat{y}, y) \in \mathbb{R}$, các trạm lắp ráp là những phép toán sơ cấp (`+`, `*`, `ReLU`, `matmul`, `softmax`), và các con ốc có thể vặn là tập trọng số $\theta = \{w_1, b_1, w_2, \dots\}$.
+
+Mục tiêu của quá trình huấn luyện bằng Gradient Descent là tìm vector gradient:
+
+$$\nabla_{\theta} L = \left( \frac{\partial L}{\partial w_1}, \frac{\partial L}{\partial b_1}, \frac{\partial L}{\partial w_2}, \dots, \frac{\partial L}{\partial w_N} \right)$$
+
+Nếu dùng phương pháp sai phân hữu hạn (finite differences):
+
+$$\frac{\partial L}{\partial w_i} \approx \frac{L(w_i + \epsilon) - L(w_i - \epsilon)}{2\epsilon}$$
+
+thì với một mô hình nhỏ cỡ 100 triệu tham số, bạn sẽ phải chạy lượt forward **200 triệu lần** chỉ để thực hiện **1 bước cập nhật trọng số**. Backpropagation giải quyết triệt để nút thắt này bằng cách biến toàn bộ phép tính thành một **Đồ thị tính toán (Computational Graph)** và tái sử dụng các đạo hàm trung gian theo chiều ngược lại.
+
+---
+
+## 2. Tính tay từng con số: Forward & Backward trên mạng 2 nút
+
+Đừng tin bất kỳ thuật toán nào cho đến khi bạn tự tính tay được nó trên giấy. Hãy xét một mạng nơ-ron 2 nút tối giản có hàm kích hoạt **ReLU** và hàm mất mát **MSE** ($L = (\hat{y} - y)^2$):
+
+- Đầu vào và nhãn: $x = 2.0$, $y = 1.0$
+- Tham số cần học: $w_1 = 0.5$, $b_1 = 0.1$, $w_2 = -1.5$
+
+Ta tách toàn bộ biểu thức $L = \big(w_2 \cdot \text{ReLU}(w_1 x + b_1) - y\big)^2$ thành 6 nút phép toán sơ cấp nối tiếp nhau:
+
+1. $u = w_1 \cdot x$
+2. $z_1 = u + b_1$
+3. $a_1 = \text{ReLU}(z_1) = \max(0, z_1)$
+4. $\hat{y} = w_2 \cdot a_1$
+5. $e = \hat{y} - y$
+6. $L = e^2$
+
+### Bước 1: Lượt đi xuôi (Forward Pass)
+
+Ở lượt đi xuôi, ta tính giá trị đầu ra của từng nút từ trái sang phải và **lưu lại các giá trị trung gian** vì lát nữa lượt đi ngược sẽ cần chúng để tính đạo hàm cục bộ.
+
+| Nút | Phép toán | Thay số cụ thể | Giá trị đầu ra | Giá trị cần lưu cho Backward |
+| :--- | :--- | :--- | :---: | :--- |
+| Nút 1 | $u = w_1 \cdot x$ | $0.5 \times 2.0$ | $1.00$ | $w_1 = 0.5,\; x = 2.0$ |
+| Nút 2 | $z_1 = u + b_1$ | $1.00 + 0.1$ | $1.10$ | Không cần (đạo hàm là hằng số 1) |
+| Nút 3 | $a_1 = \text{ReLU}(z_1)$ | $\max(0, 1.10)$ | $1.10$ | Mặt nạ kích hoạt $\mathbb{1}[z_1 > 0] = 1$ |
+| Nút 4 | $\hat{y} = w_2 \cdot a_1$ | $(-1.5) \times 1.10$ | $-1.65$ | $w_2 = -1.5,\; a_1 = 1.10$ |
+| Nút 5 | $e = \hat{y} - y$ | $-1.65 - 1.0$ | $-2.65$ | Không cần |
+| Nút 6 | $L = e^2$ | $(-2.65)^2$ | $7.0225$ | $e = -2.65$ |
+
+Kết thúc Forward Pass, mạng dự đoán $\hat{y} = -1.65$ trong khi nhãn thật là $y = 1.0$, tạo ra sai số bình phương $L = 7.0225$.
+
+### Bước 2: Lượt đi ngược (Backward Pass)
+
+Tại mọi nút $v$ nhận đầu vào $p$, quy tắc dây chuyền phát biểu một công thức duy nhất:
+
+$$\underbrace{\frac{\partial L}{\partial p}}_{\text{Gradient truyền xuống}} = \underbrace{\frac{\partial L}{\partial v}}_{\text{Upstream gradient}} \times \underbrace{\frac{\partial v}{\partial p}}_{\text{Local gradient}}$$
+
+Ta khởi tạo đạo hàm tại nút cuối cùng: $\frac{\partial L}{\partial L} = 1.0$, rồi lần ngược từ Nút 6 về Nút 1:
+
+1. **Qua Nút 6 ($L = e^2$):**
+   - Upstream gradient: $\frac{\partial L}{\partial L} = 1.0$
+   - Local gradient: $\frac{\partial L}{\partial e} = 2e = 2 \times (-2.65) = -5.30$
+   - Kết quả: $\frac{\partial L}{\partial e} = 1.0 \times (-5.30) = -5.30$
+
+2. **Qua Nút 5 ($e = \hat{y} - y$):**
+   - Upstream gradient: $\frac{\partial L}{\partial e} = -5.30$
+   - Local gradient theo $\hat{y}$: $\frac{\partial e}{\partial \hat{y}} = 1.0$
+   - Kết quả: $\frac{\partial L}{\partial \hat{y}} = (-5.30) \times 1.0 = -5.30$
+
+3. **Qua Nút 4 ($\hat{y} = w_2 \cdot a_1$):**
+   - Upstream gradient: $\frac{\partial L}{\partial \hat{y}} = -5.30$
+   - Nhánh về $w_2$: Local gradient $\frac{\partial \hat{y}}{\partial w_2} = a_1 = 1.10 \implies \frac{\partial L}{\partial w_2} = (-5.30) \times 1.10 = \mathbf{-5.83}$
+   - Nhánh về $a_1$: Local gradient $\frac{\partial \hat{y}}{\partial a_1} = w_2 = -1.50 \implies \frac{\partial L}{\partial a_1} = (-5.30) \times (-1.50) = \mathbf{+7.95}$
+
+4. **Qua Nút 3 ($a_1 = \text{ReLU}(z_1)$):**
+   - Upstream gradient: $\frac{\partial L}{\partial a_1} = 7.95$
+   - Local gradient: vì $z_1 = 1.10 > 0$, cổng ReLU đang mở nên $\frac{\partial a_1}{\partial z_1} = 1.0$ (nếu $z_1 \le 0$, cổng đóng và gradient bị cắt về $0$).
+   - Kết quả: $\frac{\partial L}{\partial z_1} = 7.95 \times 1.0 = 7.95$
+
+5. **Qua Nút 2 ($z_1 = u + b_1$):**
+   - Upstream gradient: $\frac{\partial L}{\partial z_1} = 7.95$
+   - Phép cộng phân phối nguyên vẹn upstream gradient về cả hai nhánh:
+     $$\frac{\partial L}{\partial u} = 7.95 \times 1.0 = 7.95, \qquad \frac{\partial L}{\partial b_1} = 7.95 \times 1.0 = \mathbf{7.95}$$
+
+6. **Qua Nút 1 ($u = w_1 \cdot x$):**
+   - Upstream gradient: $\frac{\partial L}{\partial u} = 7.95$
+   - Nhánh về $w_1$: Local gradient $\frac{\partial u}{\partial w_1} = x = 2.0 \implies \frac{\partial L}{\partial w_1} = 7.95 \times 2.0 = \mathbf{15.90}$
+   - Nhánh về $x$: Local gradient $\frac{\partial u}{\partial x} = w_1 = 0.5 \implies \frac{\partial L}{\partial x} = 7.95 \times 0.5 = 3.975$
+
+Tổng hợp kết quả sau đúng 1 lượt Backward:
+
+| Biến | Giá trị Forward | Upstream Gradient | Local Gradient | Gradient cuối $\frac{\partial L}{\partial (\cdot)}$ |
+| :--- | :---: | :---: | :---: | :---: |
+| $w_2$ | $-1.50$ | $-5.30$ | $a_1 = 1.10$ | **$-5.83$** |
+| $b_1$ | $0.10$ | $7.95$ | $1.00$ | **$+7.95$** |
+| $w_1$ | $0.50$ | $7.95$ | $x = 2.00$ | **$+15.90$** |
+| $x$ | $2.00$ | $7.95$ | $w_1 = 0.50$ | $+3.975$ |
+
+Hãy kiểm chứng trực giác dấu của hai trọng số:
+- $\frac{\partial L}{\partial w_2} = -5.83 < 0$: tăng $w_2$ sẽ làm giảm $L$. Hợp lý! Hiện tại $w_2 = -1.5$ đang kéo $\hat{y} = -1.65$ xuống quá âm so với $y = +1.0$, nên ta cần **tăng** $w_2$ về phía dương ($w_2 \leftarrow w_2 - \eta(-5.83)$).
+- $\frac{\partial L}{\partial w_1} = +15.90 > 0$: tăng $w_1$ sẽ làm $a_1$ lớn hơn, mà $a_1$ lại nhân với $w_2$ âm nên càng đẩy $\hat{y}$ âm sâu hơn và tăng $L$. Vì vậy Gradient Descent sẽ **giảm** $w_1$ ($w_1 \leftarrow w_1 - \eta \cdot 15.90$).
+
+<Callout type="key" title="4 vai trò kinh điển của các cổng định tuyến gradient">
+Khi nhìn đồ thị tính toán đủ lâu, bạn sẽ nhận ra mọi phép toán cơ bản trong mạng nơ-ron đều hành xử như một bộ định tuyến dòng chảy gradient:
+- **Cổng cộng (`+`) — Bộ phân phối (Distributor):** chia nguyên bản upstream gradient cho mọi nhánh đầu vào mà không đổi giá trị.
+- **Cổng nhân (`*`) — Bộ hoán đổi (Switcher):** gradient đi về nhánh trái bằng upstream nhân giá trị nhánh phải, và ngược lại. Đây là lý do phép nhân buộc phải lưu giá trị đầu vào ở lượt forward.
+- **Cổng ReLU (`max(0, z)`) — Công tắc van (Valve):** cho dòng gradient chảy nguyên vẹn qua khi $z > 0$, và khóa chặt về $0$ khi $z \le 0$ (nguồn gốc của hiện tượng *Dead ReLU*).
+- **Nút rẽ nhánh (Fan-out) — Bộ cộng dồn (Accumulator):** nếu một biến $w$ được dùng ở $k$ nơi khác nhau trong đồ thị (ví dụ chia sẻ trọng số trong RNN hoặc skip connection trong ResNet), tổng gradient của nó là **tổng** gradient từ cả $k$ nhánh: $\frac{\partial L}{\partial w} = \sum_{j=1}^{k} \frac{\partial L}{\partial v_j} \frac{\partial v_j}{\partial w}$.
+</Callout>
+
+---
+
+## 3. Tại sao Reverse-mode AD đánh bại Forward-mode AD hàng tỷ lần?
+
+Nhiều người lầm tưởng Backpropagation là một phát minh riêng biệt chỉ tồn tại trong AI. Thực ra, trong toán học tính toán, nó là trường hợp đặc biệt của **Vi phân tự động chế độ ngược (Reverse-mode Automatic Differentiation — AD)**.
+
+Để hiểu tại sao mọi framework từ PyTorch, JAX đến TensorFlow đều đặt cược vào Reverse-mode AD cho việc huấn luyện mạng nơ-ron, ta cần nhìn vào hình dạng của các ma trận Jacobian trong quy tắc dây chuyền.
+
+<MathFold
+  title="Chứng minh độ phức tạp: Reverse-mode AD O(1) vs Forward-mode AD O(N) và Vector-Jacobian Product (VJP)"
+  hint="Mở để xem phép kết hợp ma trận Jacobian giải thích sự chênh lệch tốc độ hàng tỷ lần"
+>
+Xét một mạng nơ-ron là hàm hợp của $K$ tầng từ vector tham số đầu vào $\mathbf{x} \in \mathbb{R}^N$ sang hàm mất mát vô hướng $L \in \mathbb{R}^1$:
+
+$$L = f_K \circ f_{K-1} \circ \dots \circ f_1(\mathbf{x})$$
+
+Theo quy tắc dây chuyền đa biến, ma trận Jacobian tổng thể $J \in \mathbb{R}^{1 \times N}$ (chính là hàng chứa toàn bộ $N$ đạo hàm riêng $\nabla_{\mathbf{x}} L^\top$) là tích của các ma trận Jacobian cục bộ:
+
+$$J = \underbrace{J_K}_{1 \times d_{K-1}} \cdot \underbrace{J_{K-1}}_{d_{K-1} \times d_{K-2}} \cdots \underbrace{J_2}_{d_2 \times d_1} \cdot \underbrace{J_1}_{d_1 \times N}$$
+
+Vì phép nhân ma trận có tính kết hợp, ta có đúng 2 thứ tự tính tích này:
+
+**1. Forward-mode AD (nhân từ phải sang trái — Jacobian-Vector Product, JVP):**
+Ta khởi đầu bằng vector cơ sở chuẩn $\mathbf{e}_i \in \mathbb{R}^N$ (chỉ có phần tử thứ $i$ bằng 1) và nhân dần từ trong ra ngoài:
+
+$$J \mathbf{e}_i = J_K \Big( J_{K-1} \big( \dots (J_1 \mathbf{e}_i) \dots \big) \Big)$$
+
+Mỗi lượt chạy chỉ tính được **1 cột** của $J$, tức đúng đạo hàm theo **1 tham số** $x_i$. Để có đủ $N$ đạo hàm riêng cho toàn bộ vector $\mathbf{x} \in \mathbb{R}^N$, Forward-mode AD phải chạy **$N$ lượt độc lập**, tốn độ phức tạp $\mathcal{O}(N \cdot C_{\text{fwd}})$ với $C_{\text{fwd}}$ là chi phí 1 lượt forward.
+
+**2. Reverse-mode AD (nhân từ trái sang phải — Vector-Jacobian Product, VJP):**
+Ta khởi đầu từ phía đầu ra với vector đơn vị $\mathbf{v}^\top = [1] \in \mathbb{R}^{1 \times 1}$ và nhân dần từ ngoài vào trong:
+
+$$\mathbf{v}^\top J = \Big( \big( (\mathbf{v}^\top J_K) J_{K-1} \big) \dots \Big) J_1$$
+
+Ở mỗi bước, ta chỉ nhân một **vector hàng** (upstream gradient $\bar{\mathbf{h}}_k^\top \in \mathbb{R}^{1 \times d_k}$) với ma trận Jacobian cục bộ $J_k$:
+
+$$\bar{\mathbf{h}}_{k-1}^\top = \bar{\mathbf{h}}_k^\top J_k$$
+
+Thậm chí trong thực tế, PyTorch không bao giờ dựng tường minh ma trận $J_k$ khổng lồ trong bộ nhớ; thay vào đó mỗi phép toán định nghĩa trực tiếp hàm `vjp` tính thẳng tích $\bar{\mathbf{h}}_k^\top J_k$. Kết quả sau **đúng 1 lượt đi ngược** là toàn bộ vector hàng $1 \times N$ chứa đầy đủ cả $N$ đạo hàm riêng!
+
+Theo định lý Baur–Strassen (1983), tổng số phép toán số học của Reverse-mode AD bị chặn trên bởi hằng số nhỏ nhân với chi phí lượt forward:
+
+$$\text{Cost}(\nabla_{\mathbf{x}} L) \le c \cdot \text{Cost}(L), \quad \text{với } c \approx 2 \text{ đến } 3 \implies \mathcal{O}(1) \text{ lượt}$$
+
+Tổng quát cho hàm $f: \mathbb{R}^N \to \mathbb{R}^M$:
+- Forward-mode AD tốn $\mathcal{O}(N)$ lượt (tối ưu khi $N \ll M$, ít đầu vào, nhiều đầu ra).
+- Reverse-mode AD tốn $\mathcal{O}(M)$ lượt (tối ưu khi $N \gg M$, hàng tỷ tham số, 1 hàm loss $M = 1$).
 </MathFold>
 
-## Tự kiểm tra
+Bảng so sánh dưới đây tóm gọn sự đánh đổi giữa hai chế độ vi phân tự động:
 
-Tại cùng $x$ và $w_1$, nếu $w_2=0$, gradient theo $w_1$ còn không? **Đáp án: bằng $0$.** Nhích $w_1$ có đổi $h$ nhưng đầu ra vẫn bị nhân với $0$. Điều đó không có nghĩa gradient của $w_2$ cũng bằng $0$: ở đây nó là $-4$.
+<CompareGrid
+  leftTitle="Forward-mode AD (JVP)"
+  rightTitle="Reverse-mode AD (Backprop / VJP)"
+  leftItems={[
+    "Chiều truyền đạo hàm: đi song song cùng lượt Forward từ đầu vào sang đầu ra.",
+    "Số lượt cần chạy cho hàm R^N → R^M: tỷ lệ với số đầu vào O(N).",
+    "Bộ nhớ RAM/VRAM: rất thấp O(1), không cần lưu giữ activation trung gian.",
+    "Ứng dụng mạnh nhất: mô phỏng vật lý, tính đạo hàm có hướng (JVP), Hessian-vector products."
+  ]}
+  rightItems={[
+    "Chiều truyền đạo hàm: đi xuôi trước rồi lần ngược từ đầu ra về đầu vào.",
+    "Số lượt cần chạy cho hàm R^N → R^M: tỷ lệ với số đầu ra O(M) = O(1) khi M = 1.",
+    "Bộ nhớ RAM/VRAM: cao O(L), bắt buộc lưu activation trung gian (saved tensors).",
+    "Ứng dụng mạnh nhất: huấn luyện mọi mạng Deep Learning và LLM (N hàng tỷ, M = 1)."
+  ]}
+  verdict="Deep Learning có cấu trúc cực lệch (hàng tỷ đầu vào tham số, duy nhất 1 đầu ra là scalar loss), nên Reverse-mode AD là lựa chọn áp đảo tuyệt đối — đánh đổi VRAM để đổi lấy tốc độ nhanh hơn hàng tỷ lần."
+/>
 
-Đọc tiếp: [Gradient Descent](../gradient-descent/) để xem cách chọn bước cập nhật.
+---
 
-**Nguồn gốc:** Rumelhart, Hinton và Williams, [Learning representations by back-propagating errors](https://doi.org/10.1038/323533a0) (Nature, 1986); [bản bài báo trên trang của tác giả](https://www.cs.toronto.edu/~hinton/absps/naturebp.pdf).
+## 4. Tự viết Mini-Autograd 45 dòng và đối chiếu với PyTorch
+
+Cách nhanh nhất để biến Backpropagation từ khái niệm mơ hồ thành phản xạ kỹ sư là tự xây dựng lại động cơ `autograd` từ con số 0 (lấy cảm hứng từ thư viện `micrograd` kinh điển của Andrej Karpathy).
+
+Đoạn code dưới đây gồm một lớp `Value` gọn gàng khoảng 45 dòng Python thuần (không cần bất kỳ thư viện toán nào), tự xây dựng đồ thị tính toán động khi bạn viết biểu thức đại số, rồi chạy lại **đúng ví dụ tính tay ở Mục 2** và kiểm chứng sai số tuyệt đối nhỏ hơn $10^{-6}$ so với PyTorch:
+
+```python
+import torch
+
+class Value:
+    def __init__(self, data, _children=(), _op=""):
+        self.data = float(data)
+        self.grad = 0.0
+        self._backward = lambda: None
+        self._prev = set(_children)
+        self._op = _op
+
+    def __add__(self, other):
+        other = other if isinstance(other, Value) else Value(other)
+        out = Value(self.data + other.data, (self, other), "+")
+        def _backward():
+            self.grad += 1.0 * out.grad
+            other.grad += 1.0 * out.grad
+        out._backward = _backward
+        return out
+
+    def __mul__(self, other):
+        other = other if isinstance(other, Value) else Value(other)
+        out = Value(self.data * other.data, (self, other), "*")
+        def _backward():
+            self.grad += other.data * out.grad
+            other.grad += self.data * out.grad
+        out._backward = _backward
+        return out
+
+    def __pow__(self, power):
+        out = Value(self.data ** power, (self,), f"**{power}")
+        def _backward():
+            self.grad += (power * (self.data ** (power - 1))) * out.grad
+        out._backward = _backward
+        return out
+
+    def relu(self):
+        out = Value(max(0.0, self.data), (self,), "ReLU")
+        def _backward():
+            self.grad += (1.0 if self.data > 0 else 0.0) * out.grad
+        out._backward = _backward
+        return out
+
+    def __sub__(self, other):
+        return self + (other * -1.0 if isinstance(other, Value) else Value(-other))
+
+    def backward(self):
+        topo, visited = [], set()
+        def build_topo(node):
+            if node not in visited:
+                visited.add(node)
+                for child in node._prev:
+                    build_topo(child)
+                topo.append(node)
+        build_topo(self)
+        self.grad = 1.0
+        for node in reversed(topo):
+            node._backward()
+
+# 1) Chạy Mini-Autograd trên đúng ví dụ tính tay ở Mục 2
+x, w1, b1, w2, y = Value(2.0), Value(0.5), Value(0.1), Value(-1.5), Value(1.0)
+z1 = w1 * x + b1
+a1 = z1.relu()
+y_hat = w2 * a1
+loss = (y_hat - y) ** 2
+loss.backward()
+
+# 2) Đối chiếu trực tiếp với PyTorch Autograd
+tx = torch.tensor(2.0, requires_grad=True)
+tw1 = torch.tensor(0.5, requires_grad=True)
+tb1 = torch.tensor(0.1, requires_grad=True)
+tw2 = torch.tensor(-1.5, requires_grad=True)
+ty = torch.tensor(1.0)
+
+tz1 = tw1 * tx + tb1
+ta1 = torch.relu(tz1)
+ty_hat = tw2 * ta1
+tloss = (ty_hat - ty) ** 2
+tloss.backward()
+
+print(f"Forward Loss -> Mini-Autograd: {loss.data:.4f} | PyTorch: {tloss.item():.4f}")
+for name, v, t in [("w1", w1, tw1), ("b1", b1, tb1), ("w2", w2, tw2), ("x", x, tx)]:
+    assert abs(v.grad - t.grad.item()) < 1e-6, f"Sai lệch gradient tại {name}!"
+    print(f"dL/d{name:<2} -> Mini-Autograd: {v.grad:8.4f} | PyTorch: {t.grad.item():8.4f} [KHỚP]")
+```
+
+Khi chạy đoạn script trên, bạn sẽ nhận được đầu ra chính xác đến từng chữ số thập phân:
+
+```text
+Forward Loss -> Mini-Autograd: 7.0225 | PyTorch: 7.0225
+dL/dw1 -> Mini-Autograd:  15.9000 | PyTorch:  15.9000 [KHỚP]
+dL/db1 -> Mini-Autograd:   7.9500 | PyTorch:   7.9500 [KHỚP]
+dL/dw2 -> Mini-Autograd:  -5.8300 | PyTorch:  -5.8300 [KHỚP]
+dL/dx  -> Mini-Autograd:   3.9750 | PyTorch:   3.9750 [KHỚP]
+```
+
+Đừng lướt qua 45 dòng code này quá nhanh — bên trong nó ẩn chứa đúng **3 trụ cột kiến trúc** của mọi engine Autograd hiện đại (PyTorch `torch.autograd`, JAX, TensorFlow `GradientTape`):
+
+1. **Sắp xếp tô-pô (`build_topo`):** Trước khi truyền gradient ngược, engine phải đảm bảo mọi nút con đứng sau nút cha trong thứ tự duyệt ngược. Nếu bạn gọi `_backward()` của nút $u$ trước khi nút $z_1$ truyền xong `out.grad`, kết quả sẽ sai hoàn toàn.
+2. **Toán tử cộng dồn `+=` thay vì gán `=`:** Hãy để ý mọi hàm `_backward()` đều viết `self.grad += ...`. Nếu một biến tham gia vào 2 nhánh khác nhau (ví dụ `c = a + a`), phép `=` sẽ ghi đè nhánh trước và làm mất một nửa gradient. Chính cơ chế `+=` này cũng là lý do PyTorch cộng dồn `.grad` qua nhiều vòng lặp huấn luyện nếu bạn không xóa đi!
+3. **Closure giữ trạng thái Forward:** Hàm `_backward` bên trong `__mul__` tham chiếu tới `self.data` và `other.data`. Trong PyTorch, điều này tương đương với việc mỗi `grad_fn` (như `MulBackward0`) giữ các **saved tensors** trên GPU VRAM cho đến khi `loss.backward()` chạy xong và giải phóng đồ thị.
+
+<Callout type="try" title="Thử nghiệm nhanh trong 60 giây">
+Hãy đổi `w1 = Value(-0.5)` trong đoạn code trên (giữ nguyên `x = 2.0, b1 = 0.1`) rồi chạy lại. Lúc này $z_1 = -0.9 \le 0$, cổng ReLU đóng sập và `w1.grad`, `b1.grad`, `w2.grad` sẽ đồng loạt rơi về `0.0000`! Đây chính là thí nghiệm trực quan nhất cho hiện tượng **Dead ReLU** khiến nơ-ron ngừng học vĩnh viễn.
+</Callout>
+
+---
+
+## 5. Từ lý thuyết lên Production: VRAM, Checkpointing và 3 lỗi chết người
+
+Trong bài toán đồ chơi 2 nút ở trên, việc lưu lại `a1 = 1.1` tốn đúng 8 byte bộ nhớ. Nhưng khi bạn huấn luyện một mô hình Transformer 70 tỷ tham số với độ dài ngữ cảnh 32K token và batch size lớn, **tổng dung lượng activation (saved tensors) cần giữ lại cho Backward thậm chí còn lớn gấp nhiều lần dung lượng chính trọng số mô hình**.
+
+Đó là lý do kỹ sư AI thực chiến phải nắm vững kỹ thuật **Activation Checkpointing** (còn gọi là *Gradient Checkpointing* trong PyTorch qua `torch.utils.checkpoint.checkpoint`). Ý tưởng cực kỳ sắc sảo: thay vì lưu toàn bộ activation của mọi tầng $L$ trong lượt forward, ta chỉ lưu tại các điểm mốc (checkpoints) cách nhau mỗi $\sqrt{L}$ tầng; đến lượt backward, khi cần activation của một tầng bị bỏ qua, ta **tính lại (recompute) đoạn forward ngắn** từ điểm mốc gần nhất.
+
+<CompareGrid
+  leftTitle="Standard Backpropagation"
+  rightTitle="Activation Checkpointing (Rematerialization)"
+  leftItems={[
+    "Lưu toàn bộ activation trung gian của mọi tầng L trong lượt Forward.",
+    "Chi phí bộ nhớ activation: O(L) — dễ gây tràn VRAM (OOM) khi tăng sequence length hoặc batch size.",
+    "Chi phí tính toán: 1 lượt Forward + 1 lượt Backward (~3x chi phí 1 Forward).",
+    "Phù hợp khi: mô hình nhỏ/vừa, VRAM dư dả và ưu tiên throughput tối đa."
+  ]}
+  rightItems={[
+    "Chỉ lưu activation tại các mốc chiến lược (thường ở ranh giới mỗi Transformer block).",
+    "Chi phí bộ nhớ activation: giảm mạnh xuống O(√L) — tiết kiệm 60%–80% VRAM activation.",
+    "Chi phí tính toán: tăng thêm ~1 lượt Forward cục bộ (~4x chi phí 1 Forward, chậm hơn ~25%–33%).",
+    "Phù hợp khi: pre-training/fine-tuning LLM, context dài, buộc phải đánh đổi compute để vừa GPU."
+  ]}
+  verdict="Trong huấn luyện LLM thực tế, Activation Checkpointing gần như là mặc định: chấp nhận tăng ~30% compute nhưng đổi lại bạn có thể tăng batch size gấp đôi hoặc chạy được mô hình vốn dĩ báo CUDA Out of Memory."
+/>
+
+Bên cạnh bài toán VRAM, phần lớn thời gian debug của kỹ sư Deep Learning khi làm việc với `autograd` thường rơi vào đúng 3 cái bẫy kinh điển dưới đây:
+
+<Callout type="warstory" title="3 lỗi thực chiến kinh điển phá hỏng Backpropagation">
+**1. Quên gọi `optimizer.zero_grad(set_to_none=True)`:**
+Vì mọi phép backward đều dùng cơ chế cộng dồn `grad += ...` (như bạn đã thấy trong `class Value`), PyTorch **không tự xóa** `.grad` sau `optimizer.step()`. Nếu quên `zero_grad()`, gradient của batch 2 sẽ cộng dồn vào batch 1, batch 3 cộng tiếp vào batch 1+2... Đường loss lúc đầu trông vẫn có vẻ giảm, rồi bất ngờ nổ tung hoặc hội tụ vào nghiệm rác cực kỳ khó phát hiện. *(Mẹo production: luôn dùng `set_to_none=True` thay vì gán về tensor toàn 0 để tiết kiệm băng thông ghi VRAM).*
+
+**2. Phép toán In-place phá hỏng Saved Tensors:**
+Viết `x += 1` hoặc `torch.relu_(x)` sửa trực tiếp vùng nhớ của tensor `x` ngay sau lượt forward. Nếu một nút phía sau (ví dụ `y = x * w` hoặc `sigmoid`) đã đăng ký dùng giá trị cũ của `x` để tính local gradient, PyTorch theo dõi bộ đếm `_version` của tensor sẽ lập tức báo lỗi `RuntimeError: one of the variables needed for gradient computation has been modified by an inplace operation`. Quy tắc vàng: trong đường dẫn có `requires_grad=True`, ưu tiên phép toán tạo tensor mới (`x = x + 1`, `F.relu(x)`) trừ khi bạn chắc chắn nút đó không cần giá trị gốc.
+
+**3. Vanishing & Exploding Gradients trong mạng sâu:**
+Vì Backpropagation là tích liên tiếp của $L$ ma trận Jacobian $J_L J_{L-1} \dots J_1$:
+- Nếu chuẩn phổ (spectral norm) của mỗi $J_k$ nhỏ hơn 1 (như dùng Sigmoid có đạo hàm tối đa $0.25$, nên $0.25^{20} \approx 9 \times 10^{-13}$), gradient tắt lịm trước khi về tới các tầng đầu (**Vanishing Gradient**).
+- Ngược lại, nếu chuẩn lớn hơn 1, gradient phình to thành `NaN`/`Inf` chỉ sau vài bước (**Exploding Gradient**).
+
+Giải pháp tiêu chuẩn trong production luôn là bộ tứ: **Residual Connections** (tạo đường cao tốc cộng `+` giúp gradient chảy thẳng với hệ số 1), **LayerNorm / RMSNorm**, khởi tạo trọng số chuẩn (**Kaiming / Xavier**), và **Gradient Clipping** (`torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)`).
+</Callout>
+
+---
+
+## Kiểm tra nhanh mức độ nắm vững
+
+
+## Tài liệu tham khảo gốc
+
+- [Learning representations by back-propagating errors](https://doi.org/10.1038/323533a0)
+- [bản bài báo trên trang của tác giả](https://www.cs.toronto.edu/~hinton/absps/naturebp.pdf)
+
+<QuizCheck
+  question="Trong một mạng nơ-ron có 10 triệu tham số và 1 hàm mất mát vô hướng L, một nút phép nhân z = w * x ở tầng giữa nhận upstream gradient dL/dz = -4.0. Biết ở lượt forward ta có w = 0.5 và x = 3.0. Hỏi phát biểu nào sau đây đúng nhất về Reverse-mode AD tại nút này?"
+  options={[
+    {
+      label: "dL/dw = -2.0 và cần chạy 10 triệu lượt backward để cập nhật đủ toàn bộ mạng.",
+      correct: false,
+      feedback: "Chưa đúng ở cả hai vế: local gradient theo w là x = 3.0 (không phải w = 0.5), nên dL/dw = (-4.0) * 3.0 = -12.0. Ngoài ra Reverse-mode AD chỉ cần đúng 1 lượt backward cho cả 10 triệu tham số."
+    },
+    {
+      label: "dL/dw = -12.0, dL/dx = -2.0, và Reverse-mode AD chỉ cần đúng 1 lượt backward cho toàn bộ 10 triệu tham số nhờ tính VJP.",
+      correct: true,
+      feedback: "Chính xác! Cổng nhân hoán đổi giá trị hai nhánh: dL/dw = (-4.0) * x = -12.0 và dL/dx = (-4.0) * w = -2.0. Nhờ nhân vector-Jacobian từ đầu ra vô hướng (M=1) về đầu vào, toàn bộ 10 triệu đạo hàm hoàn tất trong đúng O(1) lượt."
+    },
+    {
+      label: "dL/dw = -12.0 nhưng PyTorch không cần lưu giá trị x = 3.0 ở lượt forward vì chỉ cần giá trị đầu ra z = 1.5.",
+      correct: false,
+      feedback: "Sai! Với phép nhân z = w * x, local gradient dz/dw = x, nên engine bắt buộc phải lưu tensor x (saved tensor) từ lượt forward; chỉ biết z = 1.5 không đủ nếu không chia lại cho w (và sẽ hỏng khi w = 0)."
+    },
+    {
+      label: "Nếu w được dùng lại ở hai nhánh khác nhau trong đồ thị, PyTorch sẽ lấy giá trị trung bình của hai gradient truyền về.",
+      correct: false,
+      feedback: "Không phải trung bình! Theo quy tắc dây chuyền đa biến, khi một biến rẽ nhánh (fan-out), tổng gradient của nó là TỔNG (cộng dồn +=) các gradient truyền về từ tất cả các nhánh."
+    }
+  ]}
+/>

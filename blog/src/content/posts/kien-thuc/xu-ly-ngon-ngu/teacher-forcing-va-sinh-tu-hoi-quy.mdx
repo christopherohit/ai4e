@@ -1,65 +1,387 @@
 ---
-title: 'Teacher forcing: Học với chữ đúng, dùng với chữ tự sinh'
-description: 'So sánh tiền tố lúc huấn luyện và lúc sinh văn bản, tính loss cho một câu nhỏ, rồi kiểm tra lỗi lan qua nhiều token.'
+title: "Teacher forcing: Học với chữ đúng, dùng với chữ tự sinh"
+description: "Bóc tách Teacher Forcing và Exposure Bias: vì sao huấn luyện song song O(1) bước trên GPU lại khác hoàn toàn suy luận tự hồi quy O(T) bước và cách khắc phục."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ['Teacher forcing', 'Sinh văn bản', 'Tự hồi quy']
-cover: ../../../../assets/covers/foundation-concepts.svg
-order: 116
-date: 2026-12-17
+tags: ["teacher-forcing", "exposure-bias", "autoregressive", "llm", "pytorch"]
+order: 23
+date: 2026-12-18
+cover: ../../../../assets/covers/teacher-forcing-va-sinh-tu-hoi-quy.webp
 ---
 
 import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
 import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
 import QuizCheck from '../../../../components/QuizCheck.astro';
 
 <StoryHook
-  level="Cơ bản"
-  question="Nếu mô hình viết sai token đầu, vì sao câu sau có thể khác xa bài mẫu dù loss lúc học thấp?"
+  question="Tại sao một mô hình ngôn ngữ đạt loss huấn luyện cực thấp vẫn có thể nói nhảm hoặc lặp từ vô tận ngay khi đưa vào thực tế?"
+  analogy="Giống như tập lái xe trên đường ray có thanh chắn tự nắn bánh sau mỗi khúc cua: lúc tập bạn không bao giờ lao xuống ruộng, nhưng khi ra đường thật không còn thanh chắn, chỉ một cú đánh lái lệch 2 độ cũng đẩy xe sang làn ngược chiều — nơi bạn chưa từng học cách xử lý."
+  level="Trung cấp"
   takeaways={[
-    'Lúc học, mô hình thường dự đoán token sau khi đã thấy tiền tố chuẩn.',
-    'Lúc tự sinh, nó phải lấy token vừa chọn làm một phần tiền tố mới.',
-    'Tách phép đo loss từng token khỏi phép thử chất lượng cả đoạn tự sinh.'
+    "Hiểu cơ chế Teacher Forcing giúp biến bài toán chuỗi tuần tự thành phép nhân ma trận song song O(1) lượt forward trên GPU.",
+    "Nắm vững bản chất toán học của Exposure Bias và định lý tích lũy lỗi bậc hai O(εT²) khi suy luận tự hồi quy.",
+    "Tự tay cài đặt PyTorch từ Causal Mask, giải mã tự hồi quy đến Scheduled Sampling và On-Policy RL (GRPO) để thu hẹp khoảng cách Train–Test."
   ]}
 />
 
-## Hai cách đi tiếp cùng một câu
+<MetricStrip
+  items={[
+    {
+      value: "O(1) vs O(T)",
+      label: "Số lượt Forward trên chuỗi dài T",
+      detail: "Teacher Forcing tính toàn bộ T vị trí trong 1 lượt nhờ Causal Mask; suy luận tự hồi quy phải chạy tuần tự T bước.",
+      accent: "primary"
+    },
+    {
+      value: "O(εT²)",
+      label: "Tốc độ phình to sai số",
+      detail: "Sai số một bước ε khi lệch khỏi phân phối dữ liệu thật có thể tích lũy bậc hai theo chiều dài chuỗi sinh T.",
+      accent: "warning"
+    },
+    {
+      value: "100% → On-Policy",
+      label: "Xu hướng hậu huấn luyện LLM",
+      detail: "SFT dùng 100% chữ đúng để dạy kiến thức nền, sau đó RL (PPO/GRPO) buộc mô hình tự sửa lỗi trên chính chữ tự sinh.",
+      accent: "success"
+    }
+  ]}
+/>
 
-Bản chuẩn có dãy token **Mèo → ăn → cá**. Khi huấn luyện, mô hình thấy “Mèo” để dự đoán “ăn”. Sang bước sau, nó vẫn thấy “Mèo ăn” dù ở bước trước chính mô hình có thể đã muốn chọn “ngủ”. Dùng token chuẩn làm đầu vào của bước sau là teacher forcing.
+## 1. Nghịch lý giữa phòng tập và đường đua: Trực giác ELI10
 
-Khi sinh thật, nếu bước đầu chọn “ngủ”, ngữ cảnh mới là “Mèo ngủ”. Từ tiếp theo có thể là “trên”, không phải “cá”. Hai ngữ cảnh đều có thể dẫn đến câu hợp lý, nhưng mô hình đang làm việc trên tiền tố khác với dữ liệu chuẩn. Mismatch quan trọng khi đầu ra phải theo đúng cấu trúc hoặc thông tin, không phải bất cứ lời khác mẫu nào cũng sai.
+Mọi mô hình ngôn ngữ lớn (LLM) hiện đại từ họ GPT, Llama đến Qwen đều sống hai cuộc đời đối lập nhau hoàn toàn. Trong giai đoạn tiền huấn luyện (Pre-training) và tinh chỉnh có giám sát (Supervised Fine-Tuning — SFT), mô hình được nuôi bằng **Teacher Forcing**: ở mọi bước thời gian $t$, bất kể mô hình vừa đoán chữ trước đó đúng hay sai, ta lập tức vứt bỏ chữ mô hình đoán và ép nó nhận **chữ chuẩn xác (ground-truth)** từ tập dữ liệu để đoán chữ kế tiếp.
 
-## Tính loss ở hai vị trí
+Ngược lại, ngay giây phút bạn mở khung chat và gõ prompt, người thầy biến mất. Ở chế độ **suy luận tự hồi quy (Autoregressive Inference)**, không có đáp án mẫu nào chờ sẵn ở bước $t$. Mô hình buộc phải lấy chính token $\hat{y}_{t-1}$ mà nó vừa tự nhả ra ở bước trước, nối vào cuối ngữ cảnh rồi nuốt ngược lại làm đầu vào để đoán $\hat{y}_t$.
 
-Giả sử với “Mèo” nó cho “ăn” xác suất 0,8, và với “Mèo ăn” nó cho “cá” xác suất 0,5. Xác suất hai bước chuẩn khi xét nối tiếp là $0{,}8\times 0{,}5=0{,}4$. Tổng log-loss là khoảng **0,916**, hay **0,458** mỗi token nếu lấy trung bình hai vị trí. Ta chưa hề đo xem mô hình sẽ viết gì nếu đầu vào trở thành “Mèo ngủ”.
+<Callout type="eli10" title="Tập lái xe trên đường ray vs tự lái ngoài quốc lộ">
+Hãy tưởng tượng bạn đang học lái ô tô qua một cung đường đèo dài $T = 100$ khúc cua.
 
-<MathFold title="Hai tiền tố đi vào cùng một mô hình">
+Với **Teacher Forcing**, chiếc xe chạy trên một đường ray có gắn cánh tay robot của thầy dạy lái. Ở khúc cua thứ 1, bạn đánh vô-lăng lệch sang trái 15 độ (đoán sai). Thầy ghi vào sổ điểm phạt của bạn ở khúc cua số 1, nhưng ngay lập tức cánh tay robot **nhấc bổng chiếc xe đặt lại đúng tâm làn đường** trước khi bước vào khúc cua số 2. Nhờ vậy, ở toàn bộ 100 khúc cua, bạn luôn bắt đầu từ vị trí chuẩn xác giữa làn đường.
 
-Huấn luyện dùng chuỗi chuẩn $y$. Tại bước $t$, dự đoán $p_\theta(y_t\mid y_{<t},x)$, trong đó $x$ là đầu vào nếu có. Khi sinh, ta lấy mẫu hoặc chọn điểm cao từ $p_\theta(\,\cdot\mid\hat y_{<t},x)$, rồi nối $\hat y_t$ vào $\hat y_{<t}$. Mục tiêu theo teacher forcing là:
+Với **Autoregressive Inference**, đường ray và cánh tay robot bị tháo bỏ. Ở khúc cua số 1, bạn đánh lái lệch 5 độ khiến đầu xe chớm sang vạch kẻ đường. Không ai nhấc xe lại cho bạn cả! Bước vào khúc cua số 2, bạn phải đánh lái tiếp từ tư thế xe đang lệch vạch — một góc nhìn mà suốt quá trình tập trên ray bạn **chưa từng nhìn thấy**. Lệch chồng lên lệch, đến khúc cua thứ 10 chiếc xe đã lao hẳn xuống vệ cỏ và quay vòng tròn.
+</Callout>
 
-$$
-L=-\sum_t\log p_\theta(y_t\mid y_{<t},x).
-$$
+Nếu Teacher Forcing tạo ra sự lệch pha nguy hiểm như vậy giữa lúc học và lúc dùng, tại sao cả ngành công nghiệp AI không bỏ nó ngay từ đầu mà bắt mô hình tự ăn chữ tự sinh ngay trong lúc huấn luyện? Có hai lý do sống còn về mặt tối ưu hóa và phần cứng:
 
-Một Transformer nhân quả có thể chấm nhiều vị trí trong cùng lần chạy huấn luyện vì biết toàn bộ tiền tố chuẩn và dùng mặt nạ. Điều đó không mở quyền nhìn token tương lai ở mỗi vị trí.
+1. **Ổn định đạo hàm ở giai đoạn đầu**: Khi trọng số $\theta$ vừa khởi tạo ngẫu nhiên, chữ đầu tiên mô hình tự sinh $\hat{y}_1$ gần như chắc chắn là rác vô nghĩa. Nếu dùng $\hat{y}_1$ làm đầu vào để đoán $\hat{y}_2, \hat{y}_3, \dots$, toàn bộ ngữ cảnh phía sau biến thành chuỗi nhiễu hoàn toàn lệch khỏi câu mục tiêu $y$. Khi đó, việc phạt mô hình vì không đoán ra chữ đúng $y_5$ từ một ngữ cảnh rác $\hat{y}_{1:4}$ sẽ tạo ra gradient nhiễu loạn và khiến quá trình hội tụ sụp đổ.
+2. **Đặc quyền song song hóa $\mathcal{O}(1)$ bước trên GPU**: Trong kiến trúc Transformer, vì toàn bộ chuỗi đáp án thật $y_1, y_2, \dots, y_T$ đã biết trước từ dữ liệu huấn luyện, ta có thể đưa cả câu vào mạng chỉ trong **một lượt lan truyền tiến (forward pass) duy nhất**. Một ma trận mặt nạ nhân quả (**Causal Attention Mask**) dạng tam giác dưới sẽ khóa không cho vị trí $t$ nhìn trộm các chữ tương lai $y_{\gt t}$. Nhờ đó, hàng nghìn nhân Tensor Core trên GPU tính toán đồng thời dự đoán cho cả $T = 8192$ token bằng các phép nhân ma trận lớn (GEMM), thay vì phải chạy vòng lặp `for` tuần tự $8192$ lần như RNN thời kỳ đầu.
 
+## 2. Tính tay từng con số: "Con mèo ăn cá" dưới kính hiển vi
+
+Để thấy rõ sự khác biệt cơ học giữa một lượt forward song song của Teacher Forcing và chuỗi bước tuần tự của suy luận tự hồi quy, hãy giải phẫu từng con số trên câu mục tiêu gồm 4 từ tiếng Việt: **`Con mèo ăn cá`**.
+
+Giả sử từ điển $\mathcal{V}$ của mô hình thu gọn còn 7 token:
+`0: <bos>` (ký hiệu bắt đầu câu), `1: Con`, `2: mèo`, `3: bò`, `4: ăn`, `5: cá`, `6: cỏ`.
+
+Chuỗi đầy đủ có thêm `<bos>` ở đầu là `[<bos>, Con, mèo, ăn, cá]`. Khi huấn luyện ngôn ngữ tự hồi quy, ta dùng kỹ thuật **dịch phải một vị trí (shifted-right)**:
+- Vector đầu vào $x = [\texttt{<bos>}, \texttt{Con}, \texttt{mèo}, \texttt{ăn}]$ (độ dài $T = 4$).
+- Vector nhãn mục tiêu $y = [\texttt{Con}, \texttt{mèo}, \texttt{ăn}, \texttt{cá}]$ (độ dài $T = 4$).
+
+### Pha 1: Huấn luyện bằng Teacher Forcing (1 lượt forward song song)
+
+Khi đưa toàn bộ vector $x$ vào Transformer, tầng Self-Attention cộng thêm ma trận mặt nạ nhân quả $M \in \{0, -\infty\}^{4 \times 4}$ trước hàm Softmax để đảm bảo hàng thứ $t$ chỉ nhìn thấy các cột $j \le t$:
+
+$$M = \begin{bmatrix} 0 & -\infty & -\infty & -\infty \\ 0 & 0 & -\infty & -\infty \\ 0 & 0 & 0 & -\infty \\ 0 & 0 & 0 & 0 \end{bmatrix}$$
+
+Chỉ sau **1 lượt forward**, đầu ra của mạng trả về cùng lúc 4 phân phối xác suất $P_\theta(\cdot \mid x_{\le t})$. Giả sử tại một epoch giữa chừng, mô hình vẫn đang phân vân giữa `"Con mèo"` và `"Con bò"` (thậm chí gán xác suất cho `"bò"` nhỉnh hơn `"mèo"` một chút ở $t=2$). Bảng dưới đây ghi lại con số cụ thể tại cả 4 vị trí thời gian:
+
+| Bước $t$ | Ngữ cảnh đầu vào thật $x_{\le t}$ | Xác suất mô hình dự đoán lớn nhất | Xác suất gán cho nhãn đúng $P_\theta(y_t \mid x_{\le t})$ | Nhãn đúng $y_t$ | Loss bước $\ell_t = -\ln P_\theta(y_t \mid x_{\le t})$ |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| $t = 1$ | `[<bos>]` | `Con` ($0.80$) | $P(\texttt{Con}) = 0.80$ | `Con` | $-\ln(0.80) = 0.2231$ |
+| $t = 2$ | `[<bos>, Con]` | **`bò` ($0.52$)** vs `mèo` ($0.45$) | $P(\texttt{mèo}) = 0.45$ | `mèo` | $-\ln(0.45) = 0.7985$ |
+| $t = 3$ | `[<bos>, Con, mèo]` | `ăn` ($0.78$) | $P(\texttt{ăn}) = 0.78$ | `ăn` | $-\ln(0.78) = 0.2485$ |
+| $t = 4$ | `[<bos>, Con, mèo, ăn]` | `cá` ($0.85$) vs `cỏ` ($0.05$) | $P(\texttt{cá}) = 0.85$ | `cá` | $-\ln(0.85) = 0.1625$ |
+
+Hãy chú ý điều kỳ diệu — và cũng đầy mầm họa — xảy ra ở dòng $t = 2$ và $t = 3$:
+Tại $t = 2$, nếu để mô hình tự quyết định theo Greedy Decoding ($\arg\max$), nó đã chọn từ **`bò`** ($0.52 \gt 0.45$). Thế nhưng nhờ Teacher Forcing, ta chỉ ghi nhận mức phạt $\ell_2 = 0.7985$, rồi ở bước $t = 3$ (vốn được tính song song ngay từ đầu!), ngữ cảnh đầu vào **vẫn là `[<bos>, Con, mèo]` chuẩn xác 100%**. Nhờ chữ `mèo` thật đó, ở $t = 4$ mô hình dễ dàng gán $P(\texttt{cá}) = 0.85$.
+
+Tổng hàm mất mát Cross-Entropy trung bình trên câu này là:
+
+$$\mathcal{L}_{\text{TF}} = \frac{1}{4}(0.2231 + 0.7985 + 0.2485 + 0.1625) = \frac{1.4326}{4} \approx 0.3582$$
+
+Một con số loss trung bình $0.3582$ (tương đương Perplexity $\text{PPL} = e^{0.3582} \approx 1.43$) trông cực kỳ đẹp trên bảng theo dõi TensorBoard!
+
+### Pha 2: Suy luận tự hồi quy (4 lượt forward nối đuôi nhau)
+
+Bây giờ đóng băng bộ trọng số $\theta$ vừa xét ở trên và đem mô hình ra chạy thực tế với đầu vào khởi tạo chỉ có duy nhất `[<bos>]`, dùng Greedy Decoding (hoặc lấy mẫu rơi vào ứng viên xác suất cao nhất):
+
+| Bước $t$ | Ngữ cảnh tự sinh $\hat{y}_{\lt t}$ | Phân phối dự đoán $P_\theta(\cdot \mid \hat{y}_{\lt t})$ | Token được chọn $\hat{y}_t$ | Chuyện gì vừa xảy ra đối với mục tiêu `"Con mèo ăn cá"`? |
+| :--- | :--- | :--- | :--- | :--- |
+| $t = 1$ | `[<bos>]` | `Con`: $0.80$, `mèo`: $0.10$, ... | **`Con`** | Đúng hướng, khớp ngữ cảnh huấn luyện. |
+| $t = 2$ | `[<bos>, Con]` | **`bò`: $0.52$**, `mèo`: $0.45$, `cá`: $0.03$ | **`bò`** | Cú trượt đầu tiên ($\epsilon$): lệch khỏi tiền tố mục tiêu. |
+| $t = 3$ | `[<bos>, Con, bò]` | **`cá`: $0.40$**, `ăn`: $0.35$, `cỏ`: $0.25$ | **`cá`** | Tiền tố `[Con, bò]` ít gặp trong tập mẫu nhỏ, phân phối bị nhiễu! |
+| $t = 4$ | `[<bos>, Con, bò, cá]` | **`cá`: $0.62$**, `ăn`: $0.20$, `cỏ`: $0.18$ | **`cá`** | Rơi hẳn vào vùng Out-of-Distribution (OOD), bắt đầu lặp chữ `cá`! |
+
+Kết quả đầu ra thực tế là **`"Con bò cá cá"`** — hỏng toàn tập dù Perplexity trên tập kiểm định dưới chế độ Teacher Forcing chỉ là $1.43$!
+
+Phép đối chiếu từng bước trên bóc trần cơ chế cốt lõi: ở $t = 2$, sai lệch ban đầu giữa $0.52$ và $0.45$ chỉ là một biên độ rất nhỏ $0.07$. Nhưng một khi token `bò` lọt vào danh sách tiền tố, bước $t = 3$ phải chạy trên ngữ cảnh `[<bos>, Con, bò]`. Nếu tập huấn luyện chủ yếu chứa câu về loài mèo mà hiếm khi xuất hiện `"Con bò"`, vector ẩn (hidden state) ở $t = 3$ rơi vào vùng không gian biểu diễn thưa thớt chưa từng được rèn giũa. Cú trượt thứ hai sinh ra `"Con bò cá"` — một tiền tố **xác suất bằng không** trong dữ liệu tiếng Việt chuẩn ($P_{\text{data}}(\texttt{Con bò cá}) = 0$). Từ thời điểm này, mô hình hoàn toàn mù phương hướng.
+
+## 3. Toán học của Exposure Bias và định lý tích lũy lỗi bậc hai
+
+Trong văn liệu học sâu, hiện tượng lệch pha phân phối ngữ cảnh giữa lúc học và lúc suy luận được Marc'Aurelio Ranzato và cộng sự (ICLR 2016) đặt tên là **Exposure Bias** (Thiên kiến tiếp xúc): mô hình chỉ từng được *tiếp xúc* với các tiền tố lấy từ phân phối dữ liệu thật, chưa bao giờ được tiếp xúc với các tiền tố do chính nó sinh ra.
+
+Viết dưới dạng công thức xác suất, hàm mục tiêu hợp lý cực đại (Maximum Likelihood Estimation — MLE) của Teacher Forcing cực tiểu hóa:
+
+$$\mathcal{L}_{\text{MLE}}(\theta) = -\mathbb{E}_{y_{1:T} \sim P_{\text{data}}} \left[ \sum_{t=1}^{T} \log P_\theta(y_t \mid y_{\lt t}) \right]$$
+
+Trong khi đó, chất lượng sinh văn bản thực tế lại phụ thuộc vào phân phối đồng thời khi tiền tố $\hat{y}_{\lt t}$ được rút mẫu đệ quy từ chính $P_\theta$:
+
+$$P_\theta(\hat{y}_{1:T}) = \prod_{t=1}^{T} P_\theta(\hat{y}_t \mid \hat{y}_{\lt t}), \quad \text{với } \hat{y}_{\lt t} \sim P_\theta$$
+
+Khi $P_\theta$ chưa khớp hoàn hảo 100% với $P_{\text{data}}$ (điều luôn xảy ra trên thực tế do giới hạn dung lượng mô hình và nhiễu dữ liệu), khoảng cách giữa hai phân phối tiền tố $P_{\text{data}}(y_{\lt t})$ và $P_\theta(\hat{y}_{\lt t})$ không tăng tuyến tính mà có thể phình to theo **bậc hai của chiều dài chuỗi $T$**.
+
+<MathFold
+  title="Chứng minh chặt chẽ cận trên sai số tích lũy O(εT²) (Định lý Ross & Bagnell)"
+  hint="Xem sinh văn bản tự hồi quy như bài toán Học bắt chước (Behavior Cloning) trên MDP hữu hạn bước T"
+>
+Ta mô hình hóa quá trình sinh chuỗi độ dài $T$ như một Quá trình Quyết định Markov (MDP) xác định:
+- **Trạng thái** ở bước $t$ là toàn bộ tiền tố trước đó: $s_t = y_{\lt t} = (y_1, \dots, y_{t-1})$.
+- **Hành động** ở bước $t$ là việc chọn token tiếp theo $a_t = y_t \in \mathcal{V}$.
+- **Chính sách chuyên gia** $\pi^*(s_t)$ sinh ra phân phối trạng thái chuẩn $d_{\text{data}}^t$ ở bước $t$.
+- **Chính sách học được** $\pi_\theta(s_t)$ (huấn luyện bằng Teacher Forcing / Behavior Cloning) sinh ra phân phối trạng thái thực tế $d_\theta^t$ khi chạy tự hồi quy.
+
+**Giả thiết sai số 1 bước trên phân phối dữ liệu thật:** Giả sử mô hình đã học rất tốt bằng Teacher Forcing, sao cho tại mọi bước $t \in \{1, \dots, T\}$, xác suất mô hình phạm sai lầm (chọn hành động khác chuyên gia, tức hàm chi phí $c(s_t, a_t) = \mathbb{I}[a_t \neq \pi^*(s_t)] \in \{0, 1\}$) khi được đặt trên trạng thái thật $s_t \sim d_{\text{data}}^t$ bị chặn trên bởi $\epsilon$:
+
+$$\mathbb{E}_{s_t \sim d_{\text{data}}^t}\big[ c(s_t, \pi_\theta(s_t)) \big] \le \epsilon$$
+
+**Bước 1 — Chặn khoảng cách Total Variation giữa $d_\theta^t$ và $d_{\text{data}}^t$:**
+Gọi $p_t$ là xác suất quỹ đạo tự sinh $\hat{y}_{1:t-1}$ vẫn khớp hoàn toàn với quỹ đạo chuyên gia từ bước $1$ đến bước $t-1$. Ở mỗi bước $k \lt t$, khi đang ở trên quỹ đạo đúng (tuân theo $d_{\text{data}}^k$), xác suất chệch hướng tối đa là $\epsilon$. Theo bất đẳng thức hợp (Union Bound), xác suất từng chệch hướng ít nhất một lần trước bước $t$ không vượt quá $(t - 1)\epsilon$. Do đó, phân phối trạng thái $d_\theta^t$ có thể phân rã thành tổ hợp lồi:
+
+$$d_\theta^t = p_t \, d_{\text{data}}^t + (1 - p_t) \, q^t, \quad \text{với } 1 - p_t \le (t - 1)\epsilon$$
+
+trong đó $q^t$ là phân phối trạng thái nào đó sau khi đã đi chệch khỏi dữ liệu chuẩn. Khoảng cách biến thiên toàn phần (Total Variation distance) giữa hai phân phối bị chặn bởi:
+
+$$\| d_\theta^t - d_{\text{data}}^t \|_{\text{TV}} = (1 - p_t) \| q^t - d_{\text{data}}^t \|_{\text{TV}} \le 1 - p_t \le (t - 1)\epsilon$$
+
+**Bước 2 — Cộng dồn sai số trên toàn bộ chuỗi dài $T$:**
+Vì hàm chi phí $c(s, a) \in [0, 1]$ bị chặn bởi $1$, trong trường hợp xấu nhất khi rơi vào phân phối lệch $q^t$ (vùng OOD chưa từng học), mô hình có thể sai với xác suất lên tới $1$. Khi đó kỳ vọng sai số ở bước $t$ khi chạy tự hồi quy là:
+
+$$\mathbb{E}_{s_t \sim d_\theta^t}\big[ c(s_t, \pi_\theta(s_t)) \big] \le p_t \underbrace{\mathbb{E}_{s_t \sim d_{\text{data}}^t}\big[ c(s_t, \pi_\theta(s_t)) \big]}_{\le \epsilon} + (1 - p_t) \cdot 1 \le \epsilon + (t - 1)\epsilon = t\epsilon$$
+
+Lấy tổng chi phí kỳ vọng $J(\pi_\theta)$ trên toàn chuỗi $t = 1, \dots, T$:
+
+$$J(\pi_\theta) = \sum_{t=1}^{T} \mathbb{E}_{s_t \sim d_\theta^t}\big[ c(s_t, \pi_\theta(s_t)) \big] \le \sum_{t=1}^{T} t\epsilon = \frac{T(T + 1)}{2}\epsilon = \mathcal{O}(\epsilon T^2)$$
+
+So sánh với trường hợp các bước độc lập cùng phân phối (i.i.d.) có tổng lỗi chỉ là $\sum_{t=1}^T \epsilon = \epsilon T$: chỉ cần $\epsilon = 0.005$ (độ chính xác từng token đạt $99.5\%$) trên một chuỗi suy luận CoT dài $T = 200$ token, tổng lỗi i.i.d. chỉ là $200 \times 0.005 = 1.0$, nhưng cận trên sai số tự hồi quy đã vọt lên $\frac{200 \times 201}{2} \times 0.005 = 100.5$ bước lỗi!
 </MathFold>
 
-## Kiểm cả bài sinh, không chỉ bài chấm token
+<Callout type="key" title="Khi nào cận bậc hai O(εT²) thực sự bùng nổ trên LLM?">
+Cận $\mathcal{O}(\epsilon T^2)$ là cận trường hợp xấu nhất (worst-case) khi mô hình không biết cách tự quay về quỹ đạo đúng ($c \approx 1$ trên vùng $q^t$). Các mô hình tiền huấn luyện trên hàng nghìn tỷ token có khả năng phục hồi tự nhiên khá tốt với lỗi chính tả nhỏ vì bản thân dữ liệu web đã chứa sẵn văn bản lộn xộn. Tuy nhiên, cận $\mathcal{O}(\epsilon T^2)$ **sẽ bùng nổ đúng nghĩa đen** trong 3 bài toán thực tế: (1) sinh mã nguồn hoặc biểu thức toán học chuỗi dài (sai một dấu ngoặc hay một biến làm gãy toàn bộ suy luận phía sau), (2) SFT trên tập dữ liệu hẹp và quá sạch khiến mô hình chưa từng thấy cách sửa sai, và (3) hiện tượng sụp đổ lặp từ khi giải mã Greedy.
+</Callout>
 
-Hãy kiểm một lượt với tiền tố sạch, một lượt thêm lỗi đầu câu được kiểm soát, rồi so khả năng phục hồi. Ví dụ trợ lý phải xuất JSON: đếm tỷ lệ đoạn hoàn chỉnh đọc được, không chỉ perplexity. Đừng dùng cùng mẫu để vừa điều chỉnh giải mã vừa báo điểm kiểm tra cuối.
+## 4. Hiện thực hóa bằng PyTorch: Từ Causal Mask đến Scheduled Sampling và On-Policy RL
 
-Scheduled Sampling là một đề xuất trộn token chuẩn và token mô hình sinh trong quá trình huấn luyện. Nó có thể hữu ích trong một số thiết lập, nhưng không phải cách bắt buộc hoặc luôn sửa được sai lệch. Với Transformer sinh văn bản, teacher forcing vẫn là một cách chuẩn để học xác suất có điều kiện.
+Lý thuyết chỉ thực sự biến thành kỹ năng khi bạn nhìn thấy từng tensor chuyển động trong code. Đoạn mã PyTorch độc lập dưới đây chạy được ngay trên CPU hoặc GPU đơn, minh họa trọn vẹn 4 mảnh ghép trên bài toán chuỗi có quy luật phụ thuộc ngữ cảnh:
+1. `train_step_teacher_forcing`: 1 lượt forward song song với `is_causal=True` và dịch phải chuỗi.
+2. `generate_autoregressive`: vòng lặp tuần tự $T$ bước tự ăn chữ vừa sinh.
+3. `train_step_scheduled_sampling` (Bengio et al., 2015): pha trộn chữ tự sinh vào đầu vào huấn luyện theo lịch giảm dần xác suất nhắc bài $p_{\text{tf}}$.
+4. `train_step_on_policy_grpo`: tinh thần cốt lõi của hậu huấn luyện LLM hiện đại (DeepSeek-R1 / GRPO) — để mô hình tự sinh hoàn toàn $G$ chuỗi rollout $\hat{y}^{(g)} \sim P_\theta$, chấm điểm thưởng toàn cục rồi cập nhật policy trực tiếp trên quỹ đạo tự sinh!
 
-<QuizCheck
-  question="Khi đo teacher-forced loss, bước dự đoán “cá” nhìn thấy gì nếu mẫu chuẩn là “Mèo ăn cá”?"
-  options={[
-    { label: 'Tiền tố chuẩn “Mèo ăn”', correct: true, feedback: 'Token chuẩn được đưa vào dù ở bước trước mô hình có thể đã chọn khác.' },
-    { label: 'Chắc chắn nhìn thấy lựa chọn của mô hình ở bước trước', feedback: 'Đó là vòng tự sinh, không phải teacher forcing.' }
+```python
+import math
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+torch.manual_seed(42)
+
+# Từ điển minh họa: 0:<bos>, 1:Con, 2:mèo, 3:bò, 4:ăn, 5:cá, 6:cỏ
+VOCAB = ["<bos>", "Con", "mèo", "bò", "ăn", "cá", "cỏ"]
+VOCAB_SIZE = len(VOCAB)
+
+class TinyCausalLM(nn.Module):
+    """Transformer Decoder tối giản với Causal Self-Attention."""
+
+    def __init__(self, vocab_size: int, d_model: int = 32, nhead: int = 4, max_len: int = 16):
+        super().__init__()
+        self.tok_emb = nn.Embedding(vocab_size, d_model)
+        self.pos_emb = nn.Embedding(max_len, d_model)
+        layer = nn.TransformerEncoderLayer(
+            d_model=d_model, nhead=nhead, dim_feedforward=64, batch_first=True, dropout=0.0
+        )
+        self.blocks = nn.TransformerEncoder(layer, num_layers=2)
+        self.lm_head = nn.Linear(d_model, vocab_size, bias=False)
+
+    def forward(self, idx: torch.Tensor) -> torch.Tensor:
+        # idx: (B, T) -> logits: (B, T, V)
+        B, T = idx.shape
+        pos = torch.arange(T, device=idx.device).unsqueeze(0)
+        x = self.tok_emb(idx) + self.pos_emb(pos)
+        # Mặt nạ tam giác trên chứa -inf chặn vị trí t nhìn sang j > t
+        causal_mask = nn.Transformer.generate_square_subsequent_mask(T, device=idx.device)
+        h = self.blocks(x, mask=causal_mask, is_causal=True)
+        return self.lm_head(h)
+
+def train_step_teacher_forcing(
+    model: nn.Module, optimizer: torch.optim.Optimizer, seqs: torch.Tensor
+) -> float:
+    """1. Teacher Forcing chuẩn: chỉ TÍNH 1 LƯỢT FORWARD cho cả chuỗi dài T."""
+    model.train()
+    inputs = seqs[:, :-1]   # [<bos>, Con, mèo, ăn] -> (B, T)
+    targets = seqs[:, 1:]   # [Con,   mèo, ăn,  cá] -> (B, T)
+
+    logits = model(inputs)  # Song song toàn bộ T bước!
+    loss = F.cross_entropy(logits.reshape(-1, VOCAB_SIZE), targets.reshape(-1))
+
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+    return loss.item()
+
+@torch.no_grad()
+def generate_autoregressive(
+    model: nn.Module, prefix: torch.Tensor, max_new_tokens: int, temperature: float = 0.0
+) -> torch.Tensor:
+    """2. Suy luận tự hồi quy: PHẢI LẶP TUẦN TỰ T bước, bước sau ăn chữ bước trước."""
+    model.eval()
+    generated = prefix.clone()
+    for _ in range(max_new_tokens):
+        logits = model(generated)[:, -1, :]  # Chỉ lấy logit của vị trí cuối cùng
+        if temperature <= 0.0:
+            next_tok = logits.argmax(dim=-1, keepdim=True)
+        else:
+            probs = F.softmax(logits / temperature, dim=-1)
+            next_tok = torch.multinomial(probs, num_samples=1)
+        generated = torch.cat([generated, next_tok], dim=1)
+    return generated
+
+def train_step_scheduled_sampling(
+    model: nn.Module, optimizer: torch.optim.Optimizer, seqs: torch.Tensor, p_tf: float = 0.7
+) -> float:
+    """3. Scheduled Sampling (hai lượt forward trên Transformer):
+    Trộn token thật với xác suất p_tf và token mô hình tự đoán với xác suất (1 - p_tf)."""
+    model.train()
+    inputs, targets = seqs[:, :-1], seqs[:, 1:]
+
+    with torch.no_grad():
+        pred_tokens = model(inputs).argmax(dim=-1)  # (B, T) chữ tự đoán ở lượt 1
+
+    # Giữ nguyên cột 0 là <bos>, các vị trí t >= 1 bốc đồng xu Bernoulli(p_tf)
+    keep_gt = torch.bernoulli(torch.full_like(inputs, p_tf, dtype=torch.float)).bool()
+    keep_gt[:, 0] = True
+    mixed_inputs = torch.where(keep_gt, inputs, pred_tokens)
+
+    logits = model(mixed_inputs)  # Lượt 2: học cách kéo về nhãn đúng dù ngữ cảnh có lỗi
+    loss = F.cross_entropy(logits.reshape(-1, VOCAB_SIZE), targets.reshape(-1))
+
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+    return loss.item()
+
+def reward_valid_sentence(seqs: torch.Tensor) -> torch.Tensor:
+    """Hàm thưởng kiểm tra logic câu tự sinh: 'Con mèo ăn cá' hoặc 'Con bò ăn cỏ' -> +1.0."""
+    valid_1 = torch.tensor([0, 1, 2, 4, 5], device=seqs.device)  # <bos> Con mèo ăn cá
+    valid_2 = torch.tensor([0, 1, 3, 4, 6], device=seqs.device)  # <bos> Con bò ăn cỏ
+    match_1 = (seqs == valid_1).all(dim=-1)
+    match_2 = (seqs == valid_2).all(dim=-1)
+    return torch.where(match_1 | match_2, 1.0, -0.5)
+
+def train_step_on_policy_grpo(
+    model: nn.Module, optimizer: torch.optim.Optimizer, group_size: int = 8
+) -> float:
+    """4. On-Policy RL (GRPO thu gọn): Mô hình tự sinh G quỹ đạo, học trực tiếp từ chữ tự sinh."""
+    model.train()
+    prefix = torch.zeros((group_size, 1), dtype=torch.long)  # G câu bắt đầu từ <bos>
+
+    # Tự sinh hoàn toàn on-policy (rút mẫu nhiệt độ 1.0)
+    with torch.no_grad():
+        rollouts = generate_autoregressive(model, prefix, max_new_tokens=4, temperature=1.0)
+        rewards = reward_valid_sentence(rollouts)  # (G,)
+        # Chuẩn hóa lợi thế tương đối trong nhóm (Group Relative Advantage)
+        advantages = (rewards - rewards.mean()) / (rewards.std() + 1e-6)
+
+    # Tính log-prob của chính các chữ mô hình vừa tự sinh trong 1 lượt forward song song!
+    logits = model(rollouts[:, :-1])
+    log_probs = F.log_softmax(logits, dim=-1)
+    picked_log_probs = log_probs.gather(-1, rollouts[:, 1:].unsqueeze(-1)).squeeze(-1)  # (G, T)
+    seq_log_prob = picked_log_probs.sum(dim=-1)  # (G,)
+
+    policy_loss = -(advantages * seq_log_prob).mean()
+    optimizer.zero_grad()
+    policy_loss.backward()
+    optimizer.step()
+    return rewards.mean().item()
+
+if __name__ == "__main__":
+    model = TinyCausalLM(VOCAB_SIZE)
+    opt = torch.optim.AdamW(model.parameters(), lr=3e-3)
+
+    # Tập dữ liệu có cả 2 câu hợp lệ: "Con mèo ăn cá" và "Con bò ăn cỏ"
+    dataset = torch.tensor([[0, 1, 2, 4, 5], [0, 1, 3, 4, 6]])
+
+    for step in range(60):
+        tf_loss = train_step_teacher_forcing(model, opt, dataset)
+    for step in range(30):
+        ss_loss = train_step_scheduled_sampling(model, opt, dataset, p_tf=0.75)
+    for step in range(40):
+        avg_rew = train_step_on_policy_grpo(model, opt, group_size=16)
+
+    out = generate_autoregressive(model, torch.tensor([[0]]), max_new_tokens=4, temperature=0.8)
+    print(f"TF Loss: {tf_loss:.4f} | GRPO Mean Reward: {avg_rew:.2f}")
+    print("Câu tự sinh:", " ".join(VOCAB[i] for i in out[0].tolist()))
+```
+
+Hãy quan sát điểm tinh tế bậc nhất trong hàm `train_step_on_policy_grpo`: quá trình lấy mẫu rollout diễn ra tuần tự $\mathcal{O}(T)$ ở chế độ `torch.no_grad()`, nhưng ngay khi đã có chuỗi tự sinh `rollouts`, bước tính đạo hàm `logits = model(rollouts[:, :-1])` lại tận dụng lại đúng kỹ thuật mặt nạ nhân quả để tính log-xác suất cho toàn bộ $T$ token **song song trong 1 lượt forward**! Đó chính là bí quyết kiến trúc giúp các hệ thống RL cho LLM như PPO và GRPO vừa loại bỏ được Exposure Bias (vì đầu vào chính là $\hat{y} \sim P_\theta$), vừa giữ được hiệu suất nhân ma trận trên GPU ở pha lan truyền ngược.
+
+<Callout type="try" title="Tại sao Scheduled Sampling từng nổi tiếng thời RNN nhưng thất sủng trên LLM lớn?">
+Khi chạy thử hàm `train_step_scheduled_sampling` ở trên, bạn sẽ nhận ra hai điểm nghẽn chí mạng:
+1. **Nhân đôi chi phí forward hoặc phá vỡ tính song song**: Để lấy được chữ tự sinh thật sự ở bước $t$, đáng lẽ bước $t$ phải phụ thuộc vào chữ tự sinh ở bước $t-1$ (tức phải chạy tuần tự $T$ lần). Bản xấp xỉ 2 lượt trên Transformer chỉ thay thế lỗi đơn lẻ từng vị trí chứ không mô phỏng được lỗi dây chuyền.
+2. **Ước lượng không nhất quán (Inconsistent Estimator)**: Ferenc Huszár (2015) đã chứng minh toán học rằng việc ép mô hình vẫn phải đoán đúng chữ $y_t$ ở vị trí $t$ sau khi ngữ cảnh phía trước đã bị tráo thành chữ sai $\hat{y}_{t-1}$ vô tình dạy một phân phối lệch! Ví dụ: nếu ở $t=2$ chữ `"mèo"` đã bị tráo nhầm thành `"bò"`, việc vẫn ép nhãn ở $t=4$ phải là `"cá"` sẽ dạy mô hình câu vô lý `"Con bò ăn cá"`. Chỉ có hàm thưởng cấp chuỗi (Sequence-level RL / On-Policy Distillation) mới đánh giá đúng tính mạch lạc của cả câu hoàn chỉnh.
+</Callout>
+
+## 5. Đặt lên bàn cân: Teacher Forcing và Sinh tự hồi quy
+
+Bảng đối chiếu dưới đây tổng hợp toàn bộ sự đánh đổi về thuật toán, phần cứng và hành vi thống kê giữa hai chế độ vận hành của cùng một mô hình ngôn ngữ:
+
+<CompareGrid
+  leftTitle="Teacher Forcing (Huấn luyện MLE / SFT)"
+  rightTitle="Autoregressive Decoding (Suy luận thực tế)"
+  leftItems={[
+    "Nguồn ngữ cảnh đầu vào: 100% token chuẩn y_{<t} trích từ phân phối dữ liệu thật P_data.",
+    "Độ phức tạp tuần tự: O(1) lượt forward cho toàn chuỗi dài T nhờ Causal Attention Mask.",
+    "Đặc tính phần cứng GPU: Compute-bound — tận dụng tối đa Tensor Cores qua phép nhân ma trận GEMM lớn.",
+    "Sai số không lan truyền qua thời gian: đoán sai ở bước t không làm bẩn ngữ cảnh của bước t + 1.",
+    "Điểm mù: không dạy mô hình cách nhận diện hay tự sửa chữa khi rơi vào trạng thái Out-of-Distribution."
   ]}
+  rightItems={[
+    "Nguồn ngữ cảnh đầu vào: 100% token tự sinh ŷ_{<t} rút đệ quy từ phân phối mô hình P_θ.",
+    "Độ phức tạp tuần tự: O(T) lượt forward nối tiếp nhau (lưu trạng thái trước qua KV Cache).",
+    "Đặc tính phần cứng GPU: Memory-bandwidth-bound — phải nạp toàn bộ trọng số mô hình từ VRAM cho mỗi 1 token mới.",
+    "Sai số tích lũy dây chuyền: một cú trượt xác suất ε có thể kéo chệch quỹ đạo với cận trên O(εT²).",
+    "Phơi bày trọn vẹn Exposure Bias: dễ nảy sinh lặp câu, gãy cấu trúc JSON hoặc ảo giác dây chuyền."
+  ]}
+  verdict="Teacher Forcing là động cơ không thể thay thế để nạp kiến thức quy mô hàng nghìn tỷ token với tốc độ GPU tối đa, nhưng bắt buộc phải kết hợp với hậu huấn luyện On-Policy (RL / On-Policy Distillation) và chiến lược giải mã hợp lý để mô hình vững vàng khi tự lái ngoài đời thực."
 />
 
-## Đọc tiếp
+<Callout type="warstory" title="Chuyện thực chiến: Bí ẩn vòng lặp chữ vô tận trên mô hình chỉ chạy SFT">
+Bất kỳ kỹ sư nào từng tự fine-tune một checkpoint Base LLM (như Llama-3-8B-Base) bằng SFT thuần túy trên dữ liệu hội thoại tiếng Việt mà bỏ qua bước RLHF/GRPO đều từng chạm trán cơn ác mộng **"Repetition Loop"** (lặp câu vô tận): mô hình trả lời rất mượt 3 câu đầu, rồi bỗng nhiên kẹt cứng ở cụm *"Vì vậy chúng ta cần lưu ý rằng. Vì vậy chúng ta cần lưu ý rằng. Vì vậy chúng ta cần lưu ý rằng..."* kéo dài cho đến hết `max_tokens`.
 
-- [Bengio và cộng sự, Scheduled Sampling for Sequence Prediction with Recurrent Neural Networks](https://arxiv.org/abs/1506.03099).
-- [Cross-attention trên AI4E](../cross-attention-nguon-va-dich/), [Transformer Explainer trên AI4E](../transformer-explainer/).
+Thủ phạm sâu xa nằm ở sự cộng hưởng giữa **Induction Heads** trong cơ chế Self-Attention và **Exposure Bias** của Teacher Forcing (Holtzman et al., ICLR 2020 — *The Curious Case of Neural Text Degeneration*). Trong Transformer, các Induction Head có nhiệm vụ tìm quy luật `[A][B] ... [A] -> đoán tiếp [B]`. Trong dữ liệu văn bản thật của con người, rất hiếm khi cùng một câu văn lặp lại nguyên xi 2 lần liên tiếp. Do đó, suốt quá trình học bằng Teacher Forcing, mô hình **chưa bao giờ bị đặt vào ngữ cảnh có một câu lặp 2 lần để bị phạt và học cách chèn token `<eos>` dừng lại**.
+
+Khi chạy tự hồi quy với Greedy Decoding hoặc Temperature thấp, chỉ cần mô hình vô tình lặp lại mở đầu của câu trước một lần, các Induction Head lập tức thấy mẫu lặp khớp hoàn hảo và đẩy xác suất lặp lần thứ 3 cao hơn lần thứ 2 (ví dụ $0.65 \to 0.88 \to 0.97$). Một vòng phản hồi dương (positive feedback loop) khóa chặt mô hình!
+
+Giải pháp chữa triệu chứng ở tầng inference là `repetition_penalty` hoặc **Nucleus Sampling (Top-$p$)**. Nhưng giải pháp trị tận gốc ở tầng huấn luyện chính là **On-Policy RL (PPO, GRPO) hoặc On-Policy DPO**: khi mô hình tự sinh rollout trong lúc train, hễ nó rơi vào vòng lặp vô tận, toàn bộ chuỗi rollout đó lập tức nhận điểm thưởng âm nặng nề (do vượt độ dài hoặc trượt bộ chấm điểm). Chỉ vài trăm bước cập nhật On-Policy, mô hình tự học được phản xạ phanh gấp và ngắt `<eos>` ngay khi cảm nhận ngữ cảnh bắt đầu lặp — điều mà một triệu bước Teacher Forcing thuần túy không bao giờ dạy được.
+</Callout>
+
+## 6. Kiểm tra nhanh kiến thức
+
+Trước khi khép lại bài viết, hãy thử sức với một câu hỏi chẩn đoán lỗi thực tế thường xuất hiện trong các buổi phỏng vấn kỹ sư LLM Hệ thống & Huấn luyện:
+
+
+## Tài liệu tham khảo gốc
+
+- [Bengio và cộng sự, Scheduled Sampling for Sequence Prediction with Recurrent Neural Networks](https://arxiv.org/abs/1506.03099)
+
+<QuizCheck
+  question="Vì sao một mô hình ngôn ngữ được huấn luyện bằng Teacher Forcing (SFT thuần túy) có thể đạt Cross-Entropy rất thấp trên tập validation, nhưng khi tự sinh chuỗi dài lại dễ bị trôi ngữ cảnh hoặc lặp chữ (repetition loop)?"
+  options={[
+    { label: "Vì Teacher Forcing không sử dụng Causal Mask khi huấn luyện.", correct: false, feedback: "Chưa đúng: Decoder LLM vẫn dùng Causal Mask song song với Teacher Forcing." },
+    { label: "Do Exposure Bias: lúc train mô hình luôn nhận lịch sử ground-truth y*_{<t}, còn lúc inference phải điều kiện hóa trên chính token tự sinh ŷ_{<t} khiến sai số tích lũy O(εT²).", correct: true, feedback: "Chính xác! Lệch phân phối đầu vào giữa train và inference khiến mô hình chưa từng học cách tự sửa sai sau khi lỡ chọn một token lệch quỹ đạo — On-Policy RL (GRPO/PPO) giải quyết tận gốc vấn đề này." },
+    { label: "Vì hàm Softmax chỉ hoạt động chính xác với chuỗi dưới 32 token.", correct: false, feedback: "Chưa đúng: Softmax tính độc lập theo từng vị trí token, không giới hạn độ dài 32." },
+    { label: "Vì KV-Cache làm thay đổi giá trị toán học của Attention so với Teacher Forcing.", correct: false, feedback: "Chưa đúng: KV-Cache chỉ tái sử dụng phép tính K, V cũ và cho kết quả tương đương toán học." }
+  ]}
+/>

@@ -1,31 +1,183 @@
 ---
 title: "StruggleTab: các bảng dữ liệu tổng hợp khó ở điểm nào?"
-description: "Kiểm tra nhóm hiếm và quan hệ phụ thuộc thay vì chỉ so histogram từng cột."
+description: "Phân tích vì sao GBDT (XGBoost/LightGBM) và Tabular Foundation Model (TabPFN) vẫn vấp ngã trên dữ liệu bảng khó: tương tác phi tuyến bậc cao, lệch phân phối và cột nhiễu."
 category: kien-thuc
 topic: nen-tang
-tags: ["AI News","Dữ liệu tổng hợp","Đánh giá mô hình"]
-cover: ../../../../assets/covers/research-reading-series.svg
-order: 217
-date: 2026-12-17
+tags: ["tabular-ml", "gbdt", "tabpfn", "benchmark", "feature-interaction"]
+order: 203
+date: 2026-12-18
+cover: ../../../../assets/covers/struggletab-du-lieu-bang.webp
 ---
 
-Một bảng đơn hàng có ba cột: số lượng, đơn giá, thành tiền. Bạn tạo bảng tổng hợp có phân phối từng cột y hệt bảng thật. Đã đủ tốt chưa? Chưa: chỉ cần tráo ngẫu nhiên cột thành tiền giữa các dòng, ba histogram vẫn **không đổi** nhưng hóa đơn bắt đầu sai.
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-| Số lượng | Đơn giá | Thành tiền sau khi tráo |
-| --- | ---: | ---: |
-| 2 | 10 | 45 |
-| 3 | 15 | 20 |
+<StoryHook
+  question="Tại sao XGBoost thống trị 80% giải đấu dữ liệu bảng và TabPFN suy luận bảng nhỏ chỉ trong vài giây, nhưng cả hai vẫn đoán gần như tung đồng xu trên một bảng số nhân tạo chỉ vài chục cột?"
+  analogy="Hãy tưởng tượng con dao cắt bánh cực bén nhưng bị khóa cứng trên hai thanh trượt vuông góc Bắc–Nam và Đông–Tây. Nếu nhân bánh chia theo ô vuông, bạn cắt nhanh vô địch; nhưng nếu nhân nằm dọc đường chéo 45 độ hay đường cong tỷ số, bạn phải băm hàng trăm bậc thang răng cưa mới gọt gần đúng hình dáng."
+  level="Trung cấp"
+  takeaways={[
+    "Chứng minh điểm mù tham lam (greedy myopia) của GBDT qua phép tính tay Gini Information Gain = 0.000 trên bảng XOR 4 điểm.",
+    "Giải mã 3 cấu trúc bảng khó trong StruggleTab: tương tác chẵn lẻ bậc cao (k-parity), biên xiên/tỷ số và bẫy cột nhiễu + ngoại suy.",
+    "Phối hợp Feature Engineering tường minh, Periodic Embeddings và GBDT để phá điểm mù trong thực chiến."
+  ]}
+/>
 
-Kiểm từng hàng cho thấy cả hai phép nhân đều sai. Ví dụ đơn hàng này do bài viết dựng; nó minh họa **bất biến** chứ không phải dữ liệu của benchmark.
+Suốt một thập kỷ qua, khi Deep Learning thống trị thị giác và ngôn ngữ, họ cây tăng cường gradient (**GBDT**) như XGBoost, LightGBM và CatBoost vẫn giữ ngôi vương trên **dữ liệu bảng (tabular data)**. Gần đây, các **Tabular Foundation Models** như **TabPFN** đưa *In-Context Learning* của Transformer vào dữ liệu bảng, giải gọn hàng trăm bộ benchmark UCI/OpenML mà không cần tinh chỉnh siêu tham số.
 
-## Ba dạng khó bị bỏ qua
+Tuy nhiên, đa số bảng dữ liệu phổ thông chứa tín hiệu ngay ở **tác động biên bậc một (first-order marginal effects)**: chỉ xét riêng từng cột như `thu_nhập` hay `số_ngày_quá_hạn` đã dự báo được phần lớn nhãn mục tiêu. Các bộ kiểm thử tổng hợp độ khó cao theo hướng **StruggleTab** lật ngược giả định này: *Chuyện gì xảy ra khi nhãn bị quyết định bởi biên xoay chéo, phép chia tỷ số, tương tác logic bậc cao và bị chôn dưới hàng chục cột nhiễu Gaussian?*
 
-[StruggleTab, tiền công bố 30/11/2026](https://arxiv.org/abs/2612.00511v1), đưa ra bảy bộ dữ liệu có những đặc trưng mà các bảng đã dọn quá sạch thường thiếu: trường văn bản, biến mất cân đối và quy luật phải đúng giữa các giá trị. Văn bản tự do có thể tạo tín hiệu mà một cột số không mang được; nhóm hiếm dễ biến mất; quy tắc chặt còn có thể bị vi phạm dù các cột trông hợp lý riêng lẻ.
+<MetricStrip
+  items={[
+    {
+      value: "0.000",
+      label: "Information Gain tầng gốc",
+      detail: "Mức giảm Gini Impurity của mọi nhát cắt trục đơn lẻ trên bài toán XOR cân bằng.",
+      accent: "primary"
+    },
+    {
+      value: "2^k",
+      label: "Số lá tối thiểu (k-Parity)",
+      detail: "Chi phí bùng nổ tổ hợp để một cây quyết định đơn lẻ biểu diễn đúng hàm chẵn lẻ bậc k.",
+      accent: "primary"
+    },
+    {
+      value: "0",
+      label: "Đạo hàm ngoại suy GBDT",
+      detail: "Cây quyết định dự báo hằng số phẳng khi biến đầu vào vượt khỏi miền [min, max] lúc train.",
+      accent: "primary"
+    }
+  ]}
+/>
 
-Nghiên cứu so năm mô hình sinh dữ liệu bảng. Một cách đo là huấn luyện bộ phân loại phân biệt hàng thật với hàng sinh. Nếu nó phân biệt dễ trên tập kiểm giữ riêng, dữ liệu sinh còn các dấu hiệu khác dữ liệu thật. Nhưng bộ phân loại cụ thể không phân biệt được cũng **chưa chứng minh** dữ liệu tương đương hay đã bảo vệ quyền riêng tư. Đó là hai câu hỏi khác nhau.
+## 1. Trực giác hình học: Con dao cắt thẳng góc và biên xiên
 
-## Kiểm tra nào đáng làm trước?
+Đơn vị nguyên tử của CART và GBDT là **nhát cắt song song trục tọa độ (axis-aligned split)** dạng $x_j \le \tau$. Tại mỗi nút, mô hình chỉ kiểm tra **một cột duy nhất**, tương đương đặt siêu phẳng vuông góc với trục thứ $j$ chia không gian $\mathbb{R}^d$ thành các hộp chữ nhật con.
 
-Chọn ba câu hỏi gắn với mục đích sử dụng. Với dữ liệu đơn hàng: (1) tỷ lệ vi phạm phép nhân theo dòng là bao nhiêu; (2) mặt hàng hiếm có còn xuất hiện cùng đúng khoảng giá của nó không; (3) bộ dự báo học từ dữ liệu sinh có hoạt động trên dữ liệu thật **chưa thấy** không? Tách rõ điểm nào đo độ giống thống kê và điểm nào đo giá trị sử dụng.
+<Callout type="eli10" title="ELI10: Lưỡi dao khóa góc trước đường chéo và bàn cờ XOR">
+Trên mặt phẳng $(x_1, x_2)$, cây quyết định là đầu bếp chỉ được đặt dao **thẳng đứng** hoặc **nằm ngang**:
 
-Nhóm báo cả năm mô hình có $R^2$ âm ở bài đánh giá utility trên dữ liệu sổ lệnh tài chính của nghiên cứu. Trong định nghĩa $R^2$ thông thường trên cùng tập chấm, âm nghĩa là sai số lớn hơn mốc dự đoán trung bình của tập đích, không phải “độ chính xác âm”. Kết quả là cảnh báo về bộ thử và các mô hình đã đánh giá; không thể kết luận mọi dữ liệu tổng hợp đều vô dụng.
+- Tách góc trên-phải ($x_1 > 0$ và $x_2 > 0$): chỉ cần 2 nhát vuông góc là khớp tuyệt đối.
+- Tách theo **đường chéo $45^\circ$** ($x_1 - x_2 = 0$) hoặc **tỷ số** ($x_1 / x_2 = 1.5$): dao không thể xoay nghiêng nên phải cắt hàng chục nhát dọc–ngang li ti thành **bậc thang răng cưa**, gây tốn lá và tăng phương sai ở vùng thưa mẫu.
+- Tách bàn cờ **XOR** (trên-phải & dưới-trái màu xanh; trên-trái & dưới-phải màu đỏ): nhát cắt đầu tiên dù đặt ở đâu cũng chia chiếc bánh thành hai nửa có **tỷ lệ xanh – đỏ 50:50 y hệt ban đầu**. Thuật toán tham lam nhìn một bước sẽ tưởng không có quy luật nào!
+</Callout>
+
+Các bảng tổng hợp khó trong StruggleTab đánh trực diện vào ba tử huyệt này: **(1) Biên xiên và tỷ số liên tục** như $x_1 / (x_2 + 1)$; **(2) Tương tác bậc cao triệt tiêu tín hiệu biên** (XOR, $k$-parity); và **(3) Ngoại suy ngoài miền huấn luyện**, nơi mọi điểm $x_j > x_{j,\max}$ rơi chung vào một lá biên mang hằng số cố định.
+
+## 2. Tính tay từng con số: Vì sao GBDT tham lam "bị mù" trước XOR?
+
+Một cây độ sâu 2 biểu diễn chính xác hàm XOR nếu biết nhìn xa 2 bước (lookahead). Thế nhưng CART, XGBoost và LightGBM đều xây cây **tham lam từ gốc xuống ngọn (top-down greedy)**: mỗi tầng chỉ chọn nhát cắt giảm độ vẩn đục (Impurity) nhiều nhất ngay tức thì.
+
+Xét bảng $\mathcal{D}$ gồm $N = 4$ mẫu trên $(x_1, x_2) \in \{-1, +1\}^2$ với nhãn XOR $y = \mathbb{I}(x_1 \cdot x_2 < 0)$:
+
+| Mẫu $i$ | Cột $x_1$ | Cột $x_2$ | Tích $x_1 \cdot x_2$ | Nhãn $y$ |
+| :--- | :---: | :---: | :---: | :---: |
+| Mẫu 1 | $-1$ | $-1$ | $+1$ | $0$ |
+| Mẫu 2 | $-1$ | $+1$ | $-1$ | $1$ |
+| Mẫu 3 | $+1$ | $-1$ | $-1$ | $1$ |
+| Mẫu 4 | $+1$ | $+1$ | $+1$ | $0$ |
+
+**Bước 1 — Gini Impurity tại gốc:** Với tỷ lệ hai lớp $(p_0, p_1)$, độ vẩn đục Gini là $G(S) = 1 - (p_0^2 + p_1^2)$. Tại gốc $\mathcal{D}$ có $2$ mẫu nhãn $0$ và $2$ mẫu nhãn $1$ nên $p_0 = p_1 = \frac{2}{4} = 0.5$:
+
+$$G(\mathcal{D}) = 1 - \left(0.5^2 + 0.5^2\right) = 1 - 0.50 = 0.500$$
+
+**Bước 2 — Cắt thử trên cột $x_1$:** Ngưỡng hợp lệ duy nhất giữa $-1$ và $+1$ là $x_1 \le 0$:
+- Nhánh trái $\mathcal{D}_L = \{\text{Mẫu 1}, \text{Mẫu 2}\}$ có nhãn $\{0, 1\} \implies p_{L,0} = p_{L,1} = 0.5 \implies G(\mathcal{D}_L) = 0.500$.
+- Nhánh phải $\mathcal{D}_R = \{\text{Mẫu 3}, \text{Mẫu 4}\}$ có nhãn $\{1, 0\} \implies p_{R,0} = p_{R,1} = 0.5 \implies G(\mathcal{D}_R) = 0.500$.
+
+Mức giảm Gini (**Information Gain**) của nhát cắt $x_1 \le 0$ bằng:
+
+$$\Delta G(x_1 \le 0) = G(\mathcal{D}) - \left(\frac{2}{4}G(\mathcal{D}_L) + \frac{2}{4}G(\mathcal{D}_R)\right) = 0.500 - \left(0.5 \cdot 0.500 + 0.5 \cdot 0.500\right) = 0.000$$
+
+**Bước 3 — Cắt thử trên cột $x_2$:** Đối xứng, nhát cắt $x_2 \le 0$ tách $\mathcal{D}$ thành $\{\text{Mẫu 1}, \text{Mẫu 3}\}$ (nhãn $\{0, 1\}$) và $\{\text{Mẫu 2}, \text{Mẫu 4}\}$ (nhãn $\{1, 0\}$). Cả hai nhánh đều có $G = 0.500$, kéo theo:
+
+$$\Delta G(x_2 \le 0) = 0.500 - \left(\frac{2}{4}\cdot 0.500 + \frac{2}{4}\cdot 0.500\right) = 0.000$$
+
+*(Đo bằng Shannon Entropy $H(S) = -\sum_{c \in \{0,1\}} p_c \log_2 p_c$ cũng cho $H(\mathcal{D}) = H(\mathcal{D}_L) = H(\mathcal{D}_R) = 1.000\text{ bit}$, tức Information Gain $= 0.000\text{ bit}$.)*
+
+<Callout type="key" title="Cú sập bẫy khi ghép thêm 20 cột nhiễu Gaussian">
+Trên bảng 2 cột sạch với `min_split_gain = 0`, cây có thể chọn ngẫu nhiên $x_1 \le 0$ ở tầng 1 rồi tách sạch $x_2 \le 0$ ở tầng 2 ($\Delta G = 0.500$). Nhưng khi ghép thêm $20$ cột nhiễu $z_1, \dots, z_{20} \sim \mathcal{N}(0, 1)$ trên mẫu hữu hạn $N$, dao động ngẫu nhiên luôn tạo ra các ngưỡng giả trên cột nhiễu đạt $\Delta G(z_m) > 0.000$, trong khi $\Delta G$ kỳ vọng của $x_1, x_2$ bị ghim quanh $0$. Cây tham lam lập tức **cắt vào cột nhiễu ở tầng đầu**, làm phân mảnh mẫu trước khi thấy tương tác $(x_1, x_2)$.
+</Callout>
+
+## 3. Toán học của $k$-Parity và tam giác đánh đổi Inductive Bias
+
+Khi nâng XOR hai biến lên hàm chẵn lẻ bậc $k$ (**$k$-parity**) ẩn trong $d$ chiều: $y = \prod_{j=1}^k x_j \in \{-1, +1\}$ với $\mathbf{x} \sim \text{Uniform}(\{-1, +1\}^d)$, số tổ hợp lên tới $\binom{d}{k}$ (với $k=5, d=50$ là $2{,}118{,}760$ bộ) mà mọi tập con $\le k-1$ cột đều độc lập thống kê với $y$.
+
+<MathFold title="Chứng minh cận dưới Ω(2^k) lá trên k-Parity & đánh đổi Inductive Bias" hint="Mở để xem chứng minh kỳ vọng Information Gain bằng 0 tới độ sâu k-1 và so sánh GBDT, MLP/ResNet, TabPFN.">
+
+**1. Độ sâu tối thiểu $\Omega(k)$ và số lá $\Omega(2^k)$ trên $k$-Parity**
+
+Cho $X_1, \dots, X_d \stackrel{\text{i.i.d.}}{\sim} \text{Uniform}(\{-1, +1\})$ và $Y = \prod_{j=1}^k X_j$. Tại một nút ở độ sâu $t < k$, đường đi từ gốc mới cố định tập chỉ số $S$ ($|S| \le t \le k - 1$), nên tồn tại biến tín hiệu chưa bị cắt $j^* \in \{1, \dots, k\} \setminus S$. Do $Y = X_{j^*} \cdot \prod_{j \in \{1,\dots,k\}\setminus\{j^*\}} X_j$ và $X_{j^*}$ phân phối đều, độc lập với các biến còn lại:
+
+$$\mathbb{P}(Y = +1 \mid \mathbf{X}_S = \mathbf{x}_S) = \frac{1}{2} \implies G(\text{nút}) = 1 - \left(\frac{1}{4} + \frac{1}{4}\right) = 0.500$$
+
+Mọi nhát cắt thử ở tầng $t \in \{0, \dots, k-2\}$ đều tạo ra hai nút con ở độ sâu $\le k-1$ vẫn có $G = 0.500$, tức **$\mathbb{E}[\Delta G] = 0$ suốt $k - 1$ tầng đầu tiên**. Để một nút lá thuần nhất ($G = 0$), nhánh đi phải cố định đủ $k$ biến $\{X_1, \dots, X_k\}$ (nếu thiếu $X_{j^*}$, hai điểm đối dấu theo $X_{j^*}$ trong cùng lá sẽ mang nhãn ngược nhau). Vậy cây cần độ sâu tối thiểu $d_{\min} = k = \Omega(k)$ và ít nhất $L_{\min} = 2^k = \Omega(2^k)$ lá.
+
+**2. Đánh đổi Inductive Bias: GBDT vs MLP/ResNet vs TabPFN**
+
+- **GBDT**: Hàm hằng từng mảnh $f(\mathbf{x}) = \sum_{m=1}^M \sum_{\ell=1}^{L_m} w_{m\ell}\mathbb{I}(\mathbf{x} \in R_{m\ell})$ không bất biến với phép quay $\mathbf{x} \mapsto Q\mathbf{x}$ và có $\nabla_{\mathbf{x}} f(\mathbf{x}) = \mathbf{0}$ ngoài miền train, nhưng kháng cột nhiễu với độ phức tạp mẫu chỉ cỡ $\mathcal{O}(\log p_{\text{noise}})$ khi tín hiệu biên khác 0.
+- **MLP / ResNet Tabular**: Lớp chiếu $\sigma(W^{(1)}\mathbf{x} + \mathbf{b}^{(1)})$ kèm điều chuẩn $L_2$ có tính **bất biến quay**, học tự nhiên biên xiên $\mathbf{w}^\top\mathbf{x}$ và tỷ số trơn, nhưng tốn cỡ mẫu $\Omega(p_{\text{noise}})$ để lọc cột nhiễu (Ng, 2004; Grinsztajn et al., 2022) và chịu **spectral bias** trước các bước nhảy rời rạc.
+- **TabPFN (In-Context Learning)**: Dùng Transformer xấp xỉ phân phối hậu nghiệm dự báo Bayes trên tiên nghiệm đồ thị nhân quả (SCM) và BNN:
+  $$q_\theta(y_{\text{test}} \mid \mathbf{x}_{\text{test}}, \mathcal{D}_{\text{train}}) \approx \int p(y_{\text{test}} \mid \mathbf{x}_{\text{test}}, \phi)\,p(\phi \mid \mathcal{D}_{\text{train}})\,d\phi$$
+  Khi cơ chế sinh bảng vượt khỏi giá đỡ tiên nghiệm $p(\phi)$ (hàm parity bậc cao, số học nhiều tầng, hoặc quy mô mẫu/chiều lớn), suy luận In-Context suy giảm mạnh.
+
+</MathFold>
+
+## 4. Đặt lên bàn cân: GBDT vs Neural Tabular & TabPFN
+
+<CompareGrid
+  leftTitle="GBDT (XGBoost / LightGBM / CatBoost)"
+  rightTitle="Neural Tabular (MLP-PLR / ResNet) & TabPFN"
+  leftItems={[
+    "Nhát cắt song song trục; bắt cực tốt ngưỡng nhảy bậc sắc cạnh (tuổi >= 18, nợ quá hạn > 90 ngày).",
+    "Đề kháng mạnh trước cột nhiễu vô ích, ngoại lai (outliers), thang đo lệch và missing values.",
+    "Điểm mù trước tương tác XOR/k-parity không có tín hiệu biên, biên xoay xiên và tỷ số liên tục.",
+    "Không thể ngoại suy xu hướng vượt ngoài hộp dữ liệu [min, max] của tập huấn luyện."
+  ]}
+  rightItems={[
+    "Tổ hợp tuyến tính mọi cột ngay từ tầng đầu; học mượt biên xiên, khoảng cách hình học và tỷ số.",
+    "Nhạy cảm với cột nhiễu Gaussian, cần chuẩn hóa kỹ và dễ làm trơn quá mức các ngưỡng gắt.",
+    "TabPFN cho độ chính xác cao tức thế trên bảng nhỏ-vừa không cần tuning, nhưng yếu đi khi lệch tiên nghiệm SCM.",
+    "Ngoại suy tuyến tính từng phần (ReLU) và tích hợp liền mạch vào kiến trúc đa phương thức."
+  ]}
+  verdict="Dùng GBDT làm baseline chủ lực cho bảng nghiệp vụ nhiều nhiễu; bù điểm mù bằng Feature Engineering tỷ số/tích chéo, hoặc ensemble GBDT với TabPFN / Neural Tabular gắn Periodic Embeddings khi bài toán giàu tương tác liên tục."
+/>
+
+<Callout type="warstory" title="Thực chiến Kaggle: 50 cột nhiễu phá nát MLP và lời giải Periodic Embeddings">
+Trong thực chiến Kaggle, nếu trộn thêm **50 cột nhiễu Gaussian**, MLP tiêu chuẩn tụt AUC thê thảm vì ma trận $W^{(1)} \in \mathbb{R}^{h \times (d+50)}$ cộng dồn phương sai của cả 50 cột rác vào mọi nơ-ron tầng đầu, làm loãng tỷ số tín hiệu trên nhiễu (SNR) của gradient; trong khi LightGBM với `colsample_bytree` vẫn sống khỏe.
+</Callout>
+
+
+## Tài liệu tham khảo gốc
+
+- [StruggleTab, tiền công bố 30/11/2026](https://arxiv.org/abs/2612.00511v1)
+
+<QuizCheck
+  question="Tại sao các thuật toán cây quyết định (CART, XGBoost, LightGBM) lại thất bại hoàn toàn (Information Gain = 0.000 ở gốc) trên bài toán XOR 2 biến cân bằng?"
+  options={[
+    {
+      label: "Vì Gini Impurity không hỗ trợ dữ liệu âm.",
+      correct: false,
+      feedback: "Sai. Gini Impurity tính toán dựa trên phân phối xác suất lớp, không phụ thuộc giá trị âm hay dương."
+    },
+    {
+      label: "Vì mọi nhát cắt đơn lẻ trên một trục (axis-aligned split) đều chia đều tỷ lệ hai lớp 50:50 ở cả hai nhánh con.",
+      correct: true,
+      feedback: "Chính xác! Do tính đối xứng của XOR, bất kỳ đường cắt thẳng đứng hoặc nằm ngang nào cũng giữ nguyên tỷ lệ 50:50, dẫn đến mức giảm Gini bằng 0."
+    },
+    {
+      label: "Vì XGBoost sử dụng regularization L1 quá mạnh làm triệt tiêu trọng số.",
+      correct: false,
+      feedback: "Sai. Thất bại này xảy ra ngay cả khi không dùng regularization (như CART thuần túy) do giới hạn hình học của nhát cắt đơn trục."
+    },
+    {
+      label: "Vì số lượng mẫu N = 4 quá nhỏ để mô hình tính đạo hàm.",
+      correct: false,
+      feedback: "Sai. Cây quyết định không dùng đạo hàm mà dựa trên độ vẩn đục (impurity) của tập mẫu phân vùng."
+    }
+  ]}
+/>

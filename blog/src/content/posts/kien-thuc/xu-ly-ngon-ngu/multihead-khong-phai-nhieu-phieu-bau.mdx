@@ -1,54 +1,336 @@
 ---
 title: "Multi-head attention: các head ghép thông tin như thế nào?"
-description: "Tính tay đầu ra hai attention head trên ba token, rồi ghép kết quả để thấy mô hình trộn thông tin thay vì đếm phiếu."
+description: "Phá bỏ hiểu lầm Multi-Head là bỏ phiếu đa số: bóc tách không gian con d_k = d/H, phép nối Concat + trộn W_O, ví dụ tính tay 2 head và tiến hóa MHA -> MQA -> GQA."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ["Attention","Transformer","Multi-head attention"]
-cover: ../../../../assets/covers/foundation-multihead-khong-phai-nhieu-phieu-bau.svg
-order: 108
-date: 2026-12-17
+tags: ["multi-head-attention", "gqa", "transformer", "llm", "pytorch"]
+order: 22
+date: 2026-12-18
+cover: ../../../../assets/covers/multihead-khong-phai-nhieu-phieu-bau.webp
 ---
 
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
 import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-**Các head trong multi-head attention tạo ra những bản tóm tắt khác nhau cho cùng một vị trí.** Mô hình ghép chúng lại và trộn các chiều bằng một phép nhân ma trận. Không có bước chọn head thắng hay đếm head nào thích một từ hơn.
+<StoryHook
+  question="Nếu 8 attention head cùng đọc một câu, có phải chúng chấm điểm độc lập rồi lấy trung bình cộng như một hội đồng bỏ phiếu không?"
+  analogy="Không phải 8 giám khảo cùng chấm một thang điểm. Đó là 8 chuyên viên điều tra soi 8 lát cắt khác nhau của hồ sơ, dán kết quả cạnh nhau (Concat), rồi đưa cho Tổng biên tập W_O tổng hợp."
+  level="Trung cấp"
+  takeaways={[
+    "Mỗi head chỉ hoạt động trên không gian con d_k = d_model / H — tổng FLOPs gần như bất biến theo số head H.",
+    "Các head KHÔNG cộng hay lấy trung bình mà ghép nối (Concat) rồi trộn chéo qua ma trận chiếu W_O.",
+    "Tiến hóa MHA → MQA → GQA chia sẻ K/V giữa các nhóm Q head để cắt giảm 4×–8× KV-Cache khi suy luận LLM."
+  ]}
+/>
 
-## Cùng nhìn ba token
+<MetricStrip
+  items={[
+    { value: "d_k = d / H", label: "Chiều mỗi head", detail: "Chia nhỏ vector gốc thay vì nhân bản", accent: "primary" },
+    { value: "4Td² + 2T²d", label: "Tổng MACs bất biến", detail: "Số head H tự triệt tiêu khỏi công thức", accent: "secondary" },
+    { value: "4×", label: "Giảm KV-Cache (Llama 3 8B)", detail: "32 Q heads dùng chung 8 KV heads (GQA)", accent: "primary" },
+    { value: "W_O", label: "Cầu nối liên head", detail: "Ma trận trộn thông tin giữa các không gian con", accent: "secondary" }
+  ]}
+/>
 
-Xét câu “An gửi thư”. Tập trung vào vị trí cuối, “thư”. Để tính được bằng tay, giả sử mỗi head chỉ mang **một số** ở mỗi token. Bảng đã cho sẵn trọng số attention và số cần lấy từ token, hay *value*.
+## 1. Hiểu lầm kinh điển: Multi-Head không phải "bỏ phiếu đa số"
 
-| Head | Trọng số ở An, gửi, thư | Value ở An, gửi, thư | Tổng có trọng số |
-| --- | --- | --- | --- |
-| 1 | $0.75,\ 0.05,\ 0.20$ | $2,\ 0,\ 1$ | $0.75\times2+0.05\times0+0.20\times1=1.70$ |
-| 2 | $0.10,\ 0.20,\ 0.70$ | $0,\ 0,\ 2$ | $0.10\times0+0.20\times0+0.70\times2=1.40$ |
+Khi mới đọc bài báo *Attention Is All You Need*, trực giác phổ biến nhất là hình dung Multi-Head Attention (MHA) như một kỹ thuật **ensemble** (học kết hợp): ta chạy 8 mạng attention song song trên toàn bộ vector $d_{\text{model}}$, mỗi head đưa ra một dự đoán rồi lấy trung bình cộng để giảm nhiễu.
 
-Cả hai kết quả đều được giữ: sau khi ghép ta có $[1.70,\ 1.40]$. Nếu phép trộn đầu ra lấy tổng và hiệu, nó cho $[3.10,\ 0.30]$. Trong mô hình thật, trọng số trộn được học; lấy tổng và hiệu chỉ là ví dụ.
+Hình dung này **sai ở hai điểm cốt lõi** — và nếu giữ nó trong đầu, bạn sẽ không bao giờ hiểu tại sao tăng từ 1 head lên 32 head lại không làm mô hình chậm đi 32 lần, hay tại sao các head có thể hợp tác thành mạch logic phức tạp trong LLM.
 
-Điểm đáng chú ý là cùng một token có thể cung cấp *value* khác nhau cho hai head. Chỉ nhìn chỗ sáng nhất trên bản đồ attention sẽ bỏ qua thông tin mà từng head mang và cách lớp sau dùng nó.
+Thứ nhất, trong một head duy nhất (Single-Head Attention), mỗi token chỉ có **một** phân phối Softmax duy nhất để phân bổ 100% sự chú ý. Nếu câu là *"Con mèo đen đuổi con chuột vì nó chạy quá chậm"*, một head duy nhất bị giằng xé: vừa phải nhìn sang `"mèo"` để bắt chủ ngữ, vừa phải nhìn sang `"đuổi"` để hiểu hành động, vừa phải nhìn sang `"chuột"` để giải đại từ `"nó"`. Khi ép tất cả vào một phân phối Softmax, các trọng số bị pha loãng thành một bát súp mờ nhạt.
 
-## Trọng số trong bảng từ đâu ra?
+Thứ hai, Multi-Head Attention **không nhân bản** kích thước tính toán lên $H$ lần. Thay vào đó, nó **chẻ** không gian $d_{\text{model}}$ thành $H$ không gian con trực giao về mặt cấu trúc, mỗi không gian con chỉ rộng $d_k = d_{\text{model}} / H$.
 
-Mỗi vị trí được chiếu thành các vectơ *query* (điều đang tìm), *key* (dùng để so khớp) và *value* (thông tin được lấy). Các head có những phép chiếu học được riêng trong cách trình bày Transformer gốc. Với head 1, query của “thư” so với các key của head 1, rồi softmax biến điểm thành trọng số. Head 2 làm phép tính tương ứng với bộ chiếu của nó. Trong sinh văn bản, mặt nạ ngăn vị trí hiện tại nhìn token tương lai.
+<Callout type="eli10" title="Giải thích kiểu ELI10: Tòa soạn báo thay vì phòng bỏ phiếu">
+Hãy tưởng tượng bạn cần phân tích một vụ án dài 10 trang.
+- **Bỏ phiếu đa số (hiểu lầm):** Thuê 8 người cùng đọc toàn bộ 10 trang, mỗi người chấm 1 điểm tổng từ 1 đến 10, rồi lấy trung bình. Kết quả vẫn chỉ là một con số mờ nhạt.
+- **Multi-Head Attention (thực tế):** Chia hồ sơ thành 8 chuyên mục. Chuyên gia 1 chỉ soi *ai là thủ phạm* (danh từ), Chuyên gia 2 chỉ soi *hành động xảy ra* (động từ), Chuyên gia 3 soi *mốc thời gian*, Chuyên gia 4 soi *đại từ nhân xưng*. Mỗi người viết báo cáo ngắn gọn (độ dài $d_k$). Sau đó, ta **ghép nối** 8 báo cáo thành một bản hồ sơ đầy đủ (`Concat`), rồi chuyển cho **Tổng biên tập $W_O$** đọc chéo tất cả để viết ra một bản kết luận thống nhất.
+</Callout>
 
-Đừng gán nhãn cố định như “head 1 luôn tìm chủ ngữ”: các phép chiếu được học theo bài toán, và bảng này là số giả lập để thấy cơ chế, không phải kết quả đo một head thật.
+## 2. Giải phẫu toán học và ví dụ tính tay với 2 head
 
-<MathFold title="Hai phép tính cần nhớ">
+Để thấy rõ từng con số dịch chuyển ra sao, ta xét công thức chuẩn của Multi-Head Attention cho chuỗi đầu vào $X \in \mathbb{R}^{T \times d_{\text{model}}}$ với $H$ head ($d_k = d_v = d_{\text{model}} / H$):
 
-Với từng head $i$, dùng các ma trận query, key và value đã chiếu của riêng head:
+$$\text{head}_h = \text{Softmax}\!\left(\frac{Q^{(h)} (K^{(h)})^\top}{\sqrt{d_k}}\right) V^{(h)}, \quad Q^{(h)} = X W_Q^{(h)},\; K^{(h)} = X W_K^{(h)},\; V^{(h)} = X W_V^{(h)}$$
 
-$$
-H_i=\operatorname{softmax}\left(\frac{Q_iK_i^\top}{\sqrt{d_k}}\right)V_i,\qquad
-Y=\operatorname{Concat}(H_1,\ldots,H_h)W^O.
-$$
+$$\text{MHA}(X) = \text{Concat}(\text{head}_1, \dots, \text{head}_H)\, W_O, \quad W_O \in \mathbb{R}^{d_{\text{model}} \times d_{\text{model}}}$$
 
-$d_k$ là số chiều của key. Trong Transformer gốc, nhiều head thường chia chiều mô hình thành những phần nhỏ hơn; nối $h$ head không có nghĩa đầu ra lớn gấp $h$ lần chiều mô hình.
+Bây giờ, hãy **tính tay từng con số** trên một mô hình mini có $d_{\text{model}} = 4$, $H = 2$ head, suy ra mỗi head chỉ có $d_k = d_v = 4 / 2 = 2$.
 
+Xét câu gồm $T = 3$ token: `["Mèo", "đuổi", "chuột"]`. Ta muốn tính vector biểu diễn ngữ cảnh mới cho token **`"chuột"`**. Giả sử sau phép chiếu $W_Q^{(h)}, W_K^{(h)}, W_V^{(h)}$, ta thu được các vector 2 chiều cho từng head như sau:
+
+### Bước 1: Head 1 — Chuyên gia Danh từ / Chủ ngữ ($d_k = 2$)
+
+- Query của `"chuột"`: $q^{(1)} = [1,\; 0]$
+- Keys của 3 token: $k^{(1)}_{\text{Mèo}} = [2,\; 0]$, $k^{(1)}_{\text{đuổi}} = [0,\; 1]$, $k^{(1)}_{\text{chuột}} = [1,\; 0]$
+- Điểm tương đồng $q^{(1)} \cdot k^{(1)}_j$: lần lượt là $[2,\; 0,\; 1]$.
+- Chia cho $\sqrt{d_k} = \sqrt{2} \approx 1.414$: ta được $[1.414,\; 0.000,\; 0.707]$.
+- Tính Softmax ($e^{1.414} \approx 4.113$, $e^{0} = 1.000$, $e^{0.707} \approx 2.028$, tổng $Z_1 = 7.141$):
+
+$$\alpha^{(1)} = \left[\frac{4.113}{7.141},\; \frac{1.000}{7.141},\; \frac{2.028}{7.141}\right] \approx [0.58,\; 0.14,\; 0.28]$$
+
+Head 1 dồn **58%** sự chú ý vào danh từ chủ ngữ `"Mèo"`. Với các vector Value $v^{(1)}_{\text{Mèo}} = [1.0, 0.0]$, $v^{(1)}_{\text{đuổi}} = [0.0, 1.0]$, $v^{(1)}_{\text{chuột}} = [0.5, 0.5]$, đầu ra của Head 1 là:
+
+$$\text{head}_1 = 0.58\,[1.0,\; 0.0] + 0.14\,[0.0,\; 1.0] + 0.28\,[0.5,\; 0.5] = [0.72,\; 0.28]$$
+
+### Bước 2: Head 2 — Chuyên gia Động từ / Hành động ($d_k = 2$)
+
+- Query của `"chuột"`: $q^{(2)} = [0,\; 1]$
+- Keys của 3 token: $k^{(2)}_{\text{Mèo}} = [0,\; 0]$, $k^{(2)}_{\text{đuổi}} = [0,\; 3]$, $k^{(2)}_{\text{chuột}} = [0,\; 1]$
+- Điểm tương đồng $q^{(2)} \cdot k^{(2)}_j$: lần lượt là $[0,\; 3,\; 1]$.
+- Chia cho $\sqrt{2} \approx 1.414$: ta được $[0.000,\; 2.121,\; 0.707]$.
+- Tính Softmax ($e^{0} = 1.000$, $e^{2.121} \approx 8.342$, $e^{0.707} \approx 2.028$, tổng $Z_2 = 11.370$):
+
+$$\alpha^{(2)} = \left[\frac{1.000}{11.370},\; \frac{8.342}{11.370},\; \frac{2.028}{11.370}\right] \approx [0.09,\; 0.73,\; 0.18]$$
+
+Head 2 dồn **73%** sự chú ý vào động từ `"đuổi"`. Với $v^{(2)}_{\text{Mèo}} = [0.0, 0.0]$, $v^{(2)}_{\text{đuổi}} = [0.0, 1.0]$, $v^{(2)}_{\text{chuột}} = [1.0, 0.0]$, đầu ra của Head 2 là:
+
+$$\text{head}_2 = 0.09\,[0.0,\; 0.0] + 0.73\,[0.0,\; 1.0] + 0.18\,[1.0,\; 0.0] = [0.18,\; 0.73]$$
+
+### Bước 3: Phép nối `Concat` — Đặt 2 báo cáo cạnh nhau
+
+Thay vì lấy trung bình $[0.72, 0.28]$ và $[0.18, 0.73]$ (vốn sẽ phá hỏng toàn bộ ngữ nghĩa vì chiều 1 của Head 1 và chiều 1 của Head 2 sống ở **hai hệ tọa độ hoàn toàn khác nhau**), ta nối chúng lại thành vector 4 chiều:
+
+$$z = \text{Concat}(\text{head}_1, \text{head}_2) = [\underbrace{0.72,\; 0.28}_{\text{Head 1 (Danh từ)}},\; \underbrace{0.18,\; 0.73}_{\text{Head 2 (Động từ)}}] \in \mathbb{R}^4$$
+
+Tại thời điểm này, thông tin từ Head 1 và Head 2 chỉ nằm cạnh nhau trong bộ nhớ chứ **chưa hề tương tác**.
+
+### Bước 4: Phép trộn $W_O$ — Khi hai không gian con giao tiếp
+
+Giả sử tổng biên tập $W_O \in \mathbb{R}^{4 \times 4}$ đã học được trọng số pha trộn giữa hai khối head như sau:
+
+$$W_O = \begin{bmatrix} 1.0 & 0.0 & 0.5 & 0.0 \\ 0.0 & 1.0 & 0.0 & 0.5 \\ 0.5 & 0.0 & 1.0 & 0.0 \\ 0.0 & 0.5 & 0.0 & 1.0 \end{bmatrix}$$
+
+Nhân $y = z W_O$:
+- $y_1 = 0.72(1.0) + 0.18(0.5) = 0.81$
+- $y_2 = 0.28(1.0) + 0.73(0.5) = 0.645$
+- $y_3 = 0.72(0.5) + 0.18(1.0) = 0.54$
+- $y_4 = 0.28(0.5) + 0.73(1.0) = 0.87$
+
+Kết quả cuối cùng là $y = [0.81,\; 0.645,\; 0.54,\; 0.87]$.
+
+<Callout type="key" title="Góc nhìn đại số tuyến tính: Concat + W_O thực chất là tổng các phép chiếu">
+Nếu chẻ ma trận $W_O \in \mathbb{R}^{d \times d}$ theo chiều ngang thành $H$ khối $W_O^{(h)} \in \mathbb{R}^{d_k \times d}$, ta có đẳng thức cực kỳ quan trọng:
+
+$$\text{Concat}(\text{head}_1, \dots, \text{head}_H)\, W_O = \sum_{h=1}^{H} \text{head}_h\, W_O^{(h)}$$
+
+Mỗi head thực hiện một phép biến đổi hạng thấp (low-rank) $W_V^{(h)} W_O^{(h)}$ để **đọc** từ không gian con $d_k$ chiều rồi **ghi cộng dồn** kết quả vào không gian chung $d_{\text{model}}$ chiều (residual stream). Không có phép trung bình ngây thơ nào cả — mỗi head ghi đè tín hiệu của riêng nó lên một hướng khác nhau trong không gian biểu diễn chung.
+</Callout>
+
+<CompareGrid
+  leftTitle="Single-Head Attention (H = 1)"
+  rightTitle="Multi-Head Attention (H > 1)"
+  leftItems={[
+    "Chỉ có 1 phân phối Softmax cho mỗi token: buộc phải dung hòa mọi quan hệ vào một bộ trọng số.",
+    "Một phép chiếu Q, K, V toàn phần kích thước d × d.",
+    "Khó biểu diễn đồng thời cả cú pháp gần lẫn đồng tham chiếu (coreference) ở xa."
+  ]}
+  rightItems={[
+    "H phân phối Softmax song song: mỗi head chuyên biệt hóa một lát cắt quan hệ độc lập.",
+    "H phép chiếu không gian con d_k = d / H, tổng số tham số bằng hệt Single-Head.",
+    "Concat + W_O cho phép tổng hợp thông tin đa góc nhìn vào cùng một residual stream."
+  ]}
+  verdict="Với cùng ngân sách tham số và FLOPs, Multi-Head mở khóa khả năng chú ý đồng thời vào nhiều vị trí khác nhau mà không làm loãng trọng số Softmax."
+/>
+
+## 3. Nghịch lý chi phí: Tại sao chia thành 32 head mà FLOPs vẫn giữ nguyên?
+
+Một trong những thiết kế tinh tế nhất của Transformer là **chi phí tính toán nhân ma trận hoàn toàn không phụ thuộc vào số head $H$**. Cho dù bạn dùng $H = 1$ ($d_k = 4096$) hay $H = 32$ ($d_k = 128$), tổng số phép nhân-cộng (MACs) của các phép chiếu và phép nhân $QK^\top$, $AV$ đều **bằng nhau tuyệt đối**.
+
+Thứ duy nhất tăng theo $H$ là chi phí tính hàm Softmax ($O(H T^2)$) và áp lực băng thông bộ nhớ (memory bandwidth) khi đọc/ghi ma trận attention kích thước $H \times T \times T$. Tuy nhiên, trong giai đoạn **decode** (sinh từng token một) của LLM, nút thắt cổ chai thực sự không phải là FLOPs mà là **dung lượng KV-Cache** phải nạp từ VRAM (HBM) lên SRAM ở mỗi bước sinh token.
+
+<MathFold title="Kế toán FLOPs (bất biến theo H) và dung lượng KV-Cache của MHA vs GQA" hint="Bấm để xem chứng minh chi tiết từng hạng tử 4Td² + 2T²d và bài toán bộ nhớ của Llama 3 8B">
+Xét 1 tầng Transformer với độ dài chuỗi $T$, chiều mô hình $d = d_{\text{model}}$, số head $H$, và chiều mỗi head $d_k = d / H$. Ta đếm số phép nhân-cộng **MACs** (Multiply-Accumulate; nếu quy đổi sang FLOPs tách riêng phép nhân và phép cộng thì nhân 2):
+
+**1. Chi phí 4 phép chiếu tuyến tính ($W_Q, W_K, W_V, W_O$):**
+- Chiếu $Q, K, V$ cho 1 head: $3 \times (T \cdot d \cdot d_k)$ MACs.
+- Tổng qua $H$ head: $H \cdot 3 T d d_k = 3 T d (H d_k) = 3 T d^2$ MACs.
+- Chiếu đầu ra $W_O$ cho vector đã `Concat` $(T \times d) \times (d \times d)$: $T d^2$ MACs.
+- Tổng phép chiếu: $4 T d^2$ MACs.
+
+**2. Chi phí lõi Attention ($QK^\top$ và $AV$):**
+- Tính $QK^\top$ cho 1 head: $(T \times d_k) \times (d_k \times T) \implies T^2 d_k$ MACs.
+- Tính $A V$ cho 1 head: $(T \times T) \times (T \times d_k) \implies T^2 d_k$ MACs.
+- Tổng qua $H$ head: $H \cdot (2 T^2 d_k) = 2 T^2 (H d_k) = 2 T^2 d$ MACs.
+
+**Tổng chi phí 1 tầng MHA:**
+$$\text{Cost}_{\text{MHA}} = 4 T d^2 + 2 T^2 d \quad (\text{MACs, tương đương } 8 T d^2 + 4 T^2 d \text{ FLOPs})$$
+
+Chú ý rằng biến $H$ đã **tự triệt tiêu hoàn toàn** nhờ đẳng thức $H \cdot d_k = d$.
+
+**3. Bài toán KV-Cache: Tại sao Llama 3 8B giảm 4× bộ nhớ nhờ GQA?**
+Với $L$ tầng, độ chính xác BF16 (2 bytes/số), số lượng KV head là $H_{kv}$, dung lượng KV-Cache cho **mỗi token** là:
+
+$$\text{KV-Cache/token} = 2\text{ (K và V)} \times L \times H_{kv} \times d_k \times 2\text{ bytes}$$
+
+Áp dụng cho **Llama 3 8B** ($L = 32$, $d = 4096$, $H_q = 32$, $d_k = 128$):
+- Nếu dùng **MHA** ($H_{kv} = 32$): $2 \times 32 \times 32 \times 128 \times 2 = 524{,}288\text{ bytes} = \mathbf{512\text{ KB/token}}$. Với ngữ cảnh $T = 8{,}192$ token, chỉ riêng KV-Cache đã ngốn **4.0 GB VRAM** cho 1 người dùng.
+- Dùng **GQA** của Llama 3 8B ($H_{kv} = 8$, mỗi nhóm 4 Q head dùng chung 1 cặp K/V): $2 \times 32 \times 8 \times 128 \times 2 = 131{,}072\text{ bytes} = \mathbf{128\text{ KB/token}}$. Ở ngữ cảnh $8{,}192$ token, KV-Cache giảm xuống chỉ còn **1.0 GB** — tiết kiệm đúng **4×** dung lượng VRAM và băng thông đọc bộ nhớ khi decode!
 </MathFold>
 
-## Tự kiểm tra
+## 4. Tiến hóa thực chiến: Từ MHA đến MQA và GQA
 
-Giả sử đúng một hàng trọng số của hai head giống hệt nhau. Đầu ra hai head bắt buộc bằng nhau không? **Không:** chỉ cần các value khác nhau thì tổng có trọng số có thể khác.
+Khi LLM bước vào giai đoạn phục vụ hàng triệu người dùng (inference serving), người ta phát hiện GPU thường xuyên bị "đói dữ liệu" (memory-bandwidth bound) ở bước decode: GPU tính xong phép nhân ma trận trong nháy mắt nhưng phải chờ đọc hàng gigabyte KV-Cache từ HBM.
 
-Đọc tiếp: [FFN và SwiGLU](../ffn-va-swiglu/) để xem Transformer xử lý tiếp từng vị trí sau khi attention đã gom thông tin.
+Đó là lý do lịch sử kiến trúc Attention chứng kiến ba bước tiến hóa liên tiếp:
 
-**Nguồn:** Vaswani và cộng sự, [Attention Is All You Need](https://arxiv.org/abs/1706.03762) (2017), mục 3.2.
+1. **MHA (Multi-Head Attention, 2017):** Mỗi Query head có riêng một cặp Key/Value head ($H_{kv} = H_q$). Biểu đạt giàu nhất nhưng KV-Cache phình to nhất.
+2. **MQA (Multi-Query Attention, Shazeer 2019):** Mọi Query head dùng chung **duy nhất 1** cặp Key/Value ($H_{kv} = 1$). Tốc độ decode tăng vọt và KV-Cache giảm $H_q$ lần, nhưng đánh đổi bằng sụt giảm chất lượng và độ ổn định huấn luyện trên các mô hình lớn.
+3. **GQA (Grouped-Query Attention, Ainslie et al. 2023):** Điểm cân bằng vàng được chuẩn hóa trong Llama 2 70B, Llama 3, Mistral và Qwen. Chia $H_q$ Query head thành $G = H_{kv}$ nhóm; các Query head trong cùng một nhóm chia sẻ chung 1 cặp Key/Value. Khi $H_{kv} = H_q$, GQA trở về MHA; khi $H_{kv} = 1$, GQA trở về MQA.
+
+<CompareGrid
+  leftTitle="MHA (H_kv = H_q)"
+  rightTitle="GQA (1 < H_kv < H_q)"
+  leftItems={[
+    "Mỗi Query head giữ một cặp Key và Value riêng biệt trong KV-Cache.",
+    "Tốn băng thông HBM lớn khi decode batch size cao hoặc ngữ cảnh dài (long-context).",
+    "Phù hợp với mô hình nhỏ hoặc giai đoạn nghiên cứu thuần túy chưa bị nghẽn VRAM."
+  ]}
+  rightItems={[
+    "Chia sẻ 1 cặp K/V cho mỗi nhóm G = H_q / H_kv Query head (ví dụ 4 hoặc 8 head/nhóm).",
+    "Giảm 4× đến 8× dung lượng KV-Cache, cho phép tăng batch size phục vụ gấp nhiều lần.",
+    "Chất lượng gần như tương đương MHA — trở thành tiêu chuẩn mặc định của LLM hiện đại."
+  ]}
+  verdict="GQA là một khái quát hóa sạch đẹp: chỉ cần thay đổi một siêu tham số num_kv_heads, bạn chuyển đổi mượt mà giữa MHA, GQA và MQA mà không đổi cấu trúc W_O."
+/>
+
+## 5. Cài đặt PyTorch chuẩn Production: `GroupedQueryAttention`
+
+Đoạn mã dưới đây cài đặt một module `GroupedQueryAttention` duy nhất bao quát cả **MHA**, **GQA** và **MQA**, tận dụng `F.scaled_dot_product_attention` (tự động kích hoạt FlashAttention / Memory-Efficient Attention trên GPU).
+
+Hãy chú ý đúng 3 dòng định hình bản chất Multi-Head:
+1. `view(B, T, num_heads, head_dim).transpose(1, 2)`: chẻ vector $d_{\text{model}}$ thành $H$ không gian con song song.
+2. `repeat_interleave(group_size, dim=1)`: ánh xạ mỗi cặp K/V dùng chung tới nhóm Q head tương ứng.
+3. `transpose(1, 2).contiguous().view(B, T, d_model)` rồi qua `self.w_o`: chính là phép **`Concat` + trộn $W_O$**!
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class GroupedQueryAttention(nn.Module):
+    """Module Attention thống nhất: hỗ trợ MHA, GQA và MQA."""
+
+    def __init__(
+        self,
+        d_model: int,
+        num_heads: int,
+        num_kv_heads: int | None = None,
+        dropout: float = 0.0,
+        bias: bool = False,
+    ) -> None:
+        super().__init__()
+        num_kv_heads = num_kv_heads or num_heads
+        assert d_model % num_heads == 0, "d_model phải chia hết cho num_heads"
+        assert num_heads % num_kv_heads == 0, "num_heads phải chia hết cho num_kv_heads"
+
+        self.d_model = d_model
+        self.num_heads = num_heads
+        self.num_kv_heads = num_kv_heads
+        self.head_dim = d_model // num_heads
+        self.group_size = num_heads // num_kv_heads
+        self.dropout = dropout
+
+        # Q giữ đủ num_heads; K và V chỉ chiếu xuống num_kv_heads * head_dim
+        self.w_q = nn.Linear(d_model, num_heads * self.head_dim, bias=bias)
+        self.w_k = nn.Linear(d_model, num_kv_heads * self.head_dim, bias=bias)
+        self.w_v = nn.Linear(d_model, num_kv_heads * self.head_dim, bias=bias)
+        self.w_o = nn.Linear(d_model, d_model, bias=bias)
+
+    def forward(self, x: torch.Tensor, is_causal: bool = True) -> torch.Tensor:
+        B, T, C = x.shape
+
+        # 1. Chiếu và chẻ thành các không gian con: (B, H, T, d_k)
+        q = self.w_q(x).view(B, T, self.num_heads, self.head_dim).transpose(1, 2)
+        k = self.w_k(x).view(B, T, self.num_kv_heads, self.head_dim).transpose(1, 2)
+        v = self.w_v(x).view(B, T, self.num_kv_heads, self.head_dim).transpose(1, 2)
+
+        # 2. Chia sẻ K, V cho từng nhóm Q head (GQA / MQA)
+        # Lưu ý: Từ PyTorch 2.5+, có thể truyền thẳng enable_gqa=True vào SDPA
+        # để tránh nhân bản bộ nhớ trung gian.
+        if self.group_size > 1:
+            k = k.repeat_interleave(self.group_size, dim=1)
+            v = v.repeat_interleave(self.group_size, dim=1)
+
+        # 3. Scaled Dot-Product Attention song song trên tất cả các head
+        drop_p = self.dropout if self.training else 0.0
+        attn_out = F.scaled_dot_product_attention(
+            q, k, v, dropout_p=drop_p, is_causal=is_causal
+        )  # (B, num_heads, T, head_dim)
+
+        # 4. Concat các head lại thành (B, T, d_model) và trộn chéo qua W_O
+        concat_out = attn_out.transpose(1, 2).contiguous().view(B, T, C)
+        return self.w_o(concat_out)
+
+if __name__ == "__main__":
+    torch.manual_seed(42)
+    x = torch.randn(2, 16, 512)  # (batch=2, seq_len=16, d_model=512)
+
+    mha = GroupedQueryAttention(d_model=512, num_heads=8, num_kv_heads=8)
+    gqa = GroupedQueryAttention(d_model=512, num_heads=8, num_kv_heads=2)
+    mqa = GroupedQueryAttention(d_model=512, num_heads=8, num_kv_heads=1)
+
+    for name, mod in [("MHA (8/8)", mha), ("GQA (8/2)", gqa), ("MQA (8/1)", mqa)]:
+        y = mod(x, is_causal=True)
+        params = sum(p.numel() for p in mod.parameters())
+        kv_ratio = mod.num_kv_heads / mod.num_heads
+        print(f"{name:10s} | out={tuple(y.shape)} | params={params:,} | KV-Cache={kv_ratio:.2%}")
+```
+
+<Callout type="try" title="Thực nghiệm nhanh tại máy bạn">
+Chạy đoạn script trên và quan sát cột `KV-Cache`: cùng một đầu vào `(2, 16, 512)` và cùng đầu ra `(2, 16, 512)`, nhưng `GQA (8/2)` cắt ngay **75% KV-Cache** và giảm số tham số của `w_k`, `w_v` đi 4 lần. Hãy thử thay `d_model=4, num_heads=2, num_kv_heads=2` và gán trọng số thủ công để đối chiếu lại ví dụ tính tay ở mục 2!
+</Callout>
+
+## 6. Chuyện hậu trường LLM: Khi các head hợp tác (và "đổ rác")
+
+Nhờ việc mỗi head đọc từ một không gian con riêng rồi ghi vào residual stream qua $W_O$, trong các mô hình ngôn ngữ lớn nảy sinh hai hiện tượng thực nghiệm cực kỳ nổi tiếng mà cách hiểu "bỏ phiếu đa số" hoàn toàn bất lực trong việc giải thích.
+
+<Callout type="warstory" title="Induction Heads (Anthropic) và Attention Sinks (StreamingLLM)">
+**1. Induction Heads — Mạch 2 head tạo ra In-Context Learning:**
+Nghiên cứu cơ giới diễn giải (*mechanistic interpretability*) của Olsson và cộng sự (Anthropic, 2022) phát hiện rằng năng lực học theo ngữ cảnh (In-Context Learning) của LLM xuất hiện đột ngột đúng lúc một cặp head đặc biệt hình thành xuyên suốt 2 tầng:
+- Ở **Tầng 1**, một *Previous-Token Head* sao chép thông tin của token `[A]` ghi vào biểu diễn của token đứng ngay sau nó là `[B]` (thông qua $W_O$ vào residual stream).
+- Ở **Tầng 2**, khi chuỗi gặp lại token `[A]` lần thứ hai (`[A][B] ... [A]`), *Induction Head* dùng Query của `[A]` để tìm vị trí có chứa dấu vết của `[A]` trong Key — tức là chính vị trí `[B]` — rồi sao chép `[B]` làm dự đoán tiếp theo! Hai head này không hề bỏ phiếu độc lập; chúng vận hành như **hai cổng logic nối tiếp** truyền tin qua residual stream.
+
+**2. Attention Sinks — Khi head buộc phải "đổ rác" vào `<bos>`:**
+Nghiên cứu *StreamingLLM* (Xiao et al., 2023) phát hiện một sự thật gây sốc: rất nhiều attention head trong LLM đổ từ 40% đến hơn 80% trọng số Softmax vào token đầu tiên (`<bos>`), dù token đó không mang ngữ nghĩa gì cho câu trả lời. Lý do nằm ở ràng buộc toán học $\sum_j \alpha_j = 1$ của Softmax: khi một head chuyên trách không tìm thấy tín hiệu nào đáng chú ý ở bước hiện tại, nó **không thể** xuất ra toàn số $0$. Thay vào đó, nó mượn `<bos>` làm "bồn chứa" (attention sink) để xả trọng số thừa. Vì vậy, nếu bạn triển khai trượt cửa sổ ngữ cảnh (sliding window) mà lỡ cắt bỏ mất token `<bos>` đầu tiên, chất lượng sinh văn bản (perplexity) sẽ sụp đổ tức thì!
+</Callout>
+
+<Callout type="note" title="Chốt lại trước khi qua phần thực hành">
+Mỗi khi nhìn thấy sơ đồ Multi-Head Attention, hãy nhớ bộ ba bất biến: **Chẻ** ($d_k = d_{\text{model}} / H$ để giữ nguyên FLOPs và mở khóa nhiều phân phối Softmax độc lập) → **Nối** (`Concat` để giữ nguyên ranh giới giữa các không gian con) → **Trộn** ($W_O$ để ghi tổng hợp kết quả từ mọi head vào không gian biểu diễn chung).
+</Callout>
+
+
+## Tài liệu tham khảo gốc
+
+- [Attention Is All You Need](https://arxiv.org/abs/1706.03762)
+
+<QuizCheck
+  question="Trong Multi-Head Attention với d_model = 4096, khi tăng số head từ H = 1 lên H = 32 (giữ nguyên d_k = d_model / H), nhận định nào sau đây là ĐÚNG?"
+  options={[
+    {
+      label: "Tổng số phép nhân-cộng (MACs) của các phép chiếu và lõi Attention tăng gấp 32 lần vì chạy 32 head song song.",
+      correct: false,
+      feedback: "Sai. Vì mỗi head chỉ dùng d_k = d_model / H, biến H tự triệt tiêu hoàn toàn trong công thức 4Td² + 2T²d. Tổng MACs nhân ma trận gần như không đổi."
+    },
+    {
+      label: "Các head tính trung bình cộng vector đầu ra của nhau để giảm phương sai trước khi đưa qua tầng FFN.",
+      correct: false,
+      feedback: "Sai. Mỗi head hoạt động trên một không gian con khác nhau nên không thể lấy trung bình trực tiếp; chúng được nối lại (Concat) rồi trộn tuyến tính qua ma trận W_O."
+    },
+    {
+      label: "Mỗi head hoạt động trên không gian con 128 chiều, đầu ra được Concat lại thành 4096 chiều rồi trộn chéo qua ma trận W_O, với tổng MACs nhân ma trận không đổi.",
+      correct: true,
+      feedback: "Chính xác! d_k = 4096 / 32 = 128. Phép Concat + W_O tương đương tổng các phép chiếu hạng thấp ghi vào residual stream, còn tổng MACs vẫn là 4Td² + 2T²d."
+    },
+    {
+      label: "Chuyển từ MHA (32/32) sang GQA (32 Q heads / 8 KV heads) sẽ cắt giảm 4× số lượng Query head để tiết kiệm VRAM.",
+      correct: false,
+      feedback: "Sai. GQA giữ nguyên toàn bộ 32 Query head và chỉ giảm số cặp Key/Value head xuống 8 (mỗi nhóm 4 Q head dùng chung 1 cặp K/V), qua đó giảm 4× KV-Cache."
+    }
+  ]}
+/>

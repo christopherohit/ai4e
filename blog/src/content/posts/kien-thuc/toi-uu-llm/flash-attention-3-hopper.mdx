@@ -20,37 +20,396 @@ import Callout from '../../../../components/Callout.astro';
 import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/flash-attention-3-hopper.jpg';
 
-<StoryHook level="Chuyên sâu" label="Câu hỏi của bài" question="Vì sao cùng phép attention có thể chạy nhanh hơn trên H100 mà không cắt ngắn chuỗi?" takeaways={["FlashAttention-3 chia dữ liệu thành các khối vừa bộ nhớ gần bộ tính toán, rồi chồng thời gian nạp một khối lên thời gian xử lý khối khác. Nó thay lịch thực hiện chứ không chọn bỏ phần lớn token."]} />
+<StoryHook
+  level="Chuyên sâu"
+  question="Bỏ hàng chục nghìn USD nâng cấp cụm máy chủ lên NVIDIA H100, vì sao FlashAttention-2 vẫn để tới 65% sức mạnh Tensor Core ngồi chơi?"
+  takeaways={[
+    '<strong>Lệch nhịp phần cứng trên Hopper:</strong> Tensor Core H100 nhanh gấp 3 lần A100, nhưng khối tính mũ <code>exp2</code> (SFU) tăng chậm hơn — khiến kernel đồng bộ kiểu cũ cứ nhân xong một khối lại đứng chờ softmax.',
+    '<strong>Bất đồng bộ TMA + WGMMA và lịch Ping-Pong:</strong> FlashAttention-3 tách riêng nhóm warp nạp dữ liệu và cho hai nhóm tính toán đánh bóng bàn lệch pha giữa Tensor Core và SFU để xóa thời gian chết.',
+    '<strong>Xoay Hadamard cứu FP8 khỏi bẫy outlier:</strong> Dàn phẳng các gai biên độ lớn gấp 10–20 lần trước khi lượng tử hóa giúp giảm sai số FP8 thấp hơn 2,6× và chạm ngưỡng ~1,2 PFLOP/s.'
+  ]}
+  analogy="Thay vì để một đầu bếp hạng sao vừa chạy ra kho bê nguyên liệu vừa đứng chờ nước sôi, FlashAttention-3 lắp băng chuyền tự động (TMA) và cho hai đầu bếp đổi ca nhịp nhàng giữa chảo lửa (WGMMA) và nồi súp (SFU)."
+/>
 
-## Bảng điểm quá lớn, không nhất thiết phải ghi cả bảng
+## 1. Cú sốc trên màn hình Nsight Compute khi lên đời H100
 
-Attention so truy vấn với các key rồi lấy trung bình có trọng số của value. Nếu ghi ra và đọc lại toàn bộ bảng điểm giữa các token, trao đổi dữ liệu với bộ nhớ chính có thể chiếm nhiều thời gian. FlashAttention xử lý từng mảng, giữ các thống kê cần cho softmax để ghép kết quả mà không phải lưu nguyên bảng trung gian.
+Hãy tưởng tượng lúc 2 giờ sáng, bạn vừa chuyển xong cụm huấn luyện mô hình ngôn ngữ lớn (LLM) từ card đồ họa NVIDIA A100 sang dàn **H100 SXM5** mới tinh (thuộc thế hệ phần cứng mang tên mã **Hopper**). Bạn mở `ncu` (Nsight Compute — công cụ soi hiệu năng chi tiết trên GPU của NVIDIA) để ngắm lớp **FlashAttention-2** chạy ở định dạng số thực 16 bit **BF16** (*Brain Float 16* — chuẩn số thực phổ biến trong huấn luyện AI), thứ vốn đạt tới **70% hiệu suất đỉnh** trên thế hệ Ampere cũ (A100).
 
-<ToyExample title="Nếu phải mất 2 nhịp nạp và 3 nhịp tính">
+Con số hiện lên màn hình khiến nhiều kỹ sư hạ tầng chững lại: tốc độ chỉ loanh quanh **~350 TFLOP/s** (nghìn tỷ phép tính số thực mỗi giây). Đặt cạnh mức đỉnh lý thuyết **989 TFLOP/s** của H100, gần hai phần ba sức mạnh tính toán đắt giá nhất trong trung tâm dữ liệu đang bị bỏ không!
 
-Ba khối làm tuần tự mất 15 nhịp. Trong ví dụ lý tưởng, nạp khối hai trong lúc tính khối một rồi tiếp tục, ta chỉ cần 2 nhịp nạp ban đầu và ba đợt tính 3 nhịp: tổng 11. Không phép nhân nào trong bài toán bị xóa. Trên GPU thật, mức chồng lấp phụ thuộc kích thước khối và tài nguyên, không phải cứ bật chế độ là đạt 11/15 thời gian.
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
 
-</ToyExample>
+Hãy tưởng tượng một quán ăn vừa bỏ cả gia tài mua một **chiếc chảo lửa siêu tốc** chiên thịt nhanh gấp **3 lần** chảo cũ. Chủ quán hí hửng tưởng khách sẽ được ăn nhanh gấp ba.
 
-<CompareGrid leftTitle="Bản số học độ chính xác cao hơn" leftItems={["Điều phối nạp và nhân ma trận bất đồng bộ để giảm thời gian chờ. Sai khác khi đổi thứ tự tích lũy có thể tồn tại do làm tròn."]} rightTitle="Nhánh FP8" rightItems={["Dùng số có ít bit hơn có thể tăng thông lượng, nhưng lỗi làm tròn và giá trị ngoại lai đáng quan tâm. Cần đối chiếu sai số và chất lượng, không chỉ token mỗi giây."]} />
+Nhưng khi vào bếp xem, cả quán lại ngã ngửa vì đầu bếp đứng khoanh tay suốt hơn nửa buổi! Lý do cực kỳ dễ hiểu:
 
-<MathFold title="Softmax theo khối cần giữ gì?" hint="Mở phần chi tiết nếu muốn kiểm tra cơ chế hoặc phép tính.">
+- Chiếc chảo lửa chiên thịt xong chỉ trong chớp mắt, nhưng **chiếc nồi nấu nước dùng** bên cạnh vẫn sôi chậm rì như cũ — đầu bếp chiên xong cứ phải đứng nhìn chằm chằm đợi nồi nước dùng sôi.
+- Đã thế, cứ làm xong một đĩa, chính người đầu bếp giỏi nhất lại phải tự chạy tít ra kho sau nhà khuân từng thùng rau thịt về bếp.
 
-Để gộp các phần có điểm rất khác nhau mà không tràn số, theo dõi cực đại $m$ và tổng $\sum_j\exp(s_j-m)$ cùng tổng value có trọng số. Khi có cực đại mới, đổi thang các tổng cũ trước khi cộng tiếp. TMA và các lệnh nhân ma trận bất đồng bộ của Hopper giúp chồng lấp việc chuyển dữ liệu với tính toán; đó là vấn đề lịch chạy, khác với công thức softmax.
+Cách giải quyết của **FlashAttention-3** không cần mua thêm chảo mới mà chỉ sắp xếp lại công việc trong bếp:
 
-</MathFold>
-
-<Figure src={figHero} label="Nhìn vào hình" alt="Dữ liệu và phép nhân ma trận được chia thành công đoạn có thể chồng lên nhau khi xử lý các khối attention." caption="Sự chồng lấp hoạt động tạo cơ hội tăng thông lượng; các dải trên hình minh họa lịch tính, không thay cho phép đo trên GPU cụ thể." />
-
-<MetricStrip title="Hai mốc để đối chiếu" items={[{"value":"Tới 740 TFLOP/s","label":"FP16 trên H100 trong bài báo","detail":"Mốc tối đa tác giả báo cho cấu hình thử, không phải của GPU bất kỳ."},{"value":"1,5–2×","label":"Nhanh hơn FlashAttention-2 trong phép so sánh công bố","detail":"Kết quả phụ thuộc chiều đầu, độ dài chuỗi và kiểu số."}]} />
-
-<Callout type="try" title="Thử đọc kết quả">
-
-Xem hoạt cảnh theo dải thời gian. Tìm lúc khối sau đang nạp trong khi khối trước còn được tính. Đừng đọc phần khoảng trống còn lại như số phép nhân bị bỏ qua.
+1. **Lắp một băng chuyền tự động** chạy từ kho thẳng lên mặt bàn để rau thịt lúc nào cũng chờ sẵn, đầu bếp không phải bước chân ra khỏi bếp.
+2. **Đặt hai đầu bếp thay ca kiểu đánh bóng bàn:** khi người A dùng chảo lửa chiên thịt thì người B đứng bên nồi nước dùng nêm nếm; vừa xong lượt là hai người lập tức đổi chỗ cho nhau — chiếc chảo lửa đắt tiền nhất trong quán hầu như không nghỉ lấy một giây!
 
 </Callout>
 
-<QuizCheck question="FlashAttention-3 tự động biến dense attention thành sparse attention đúng không?" options={[{"label":"Không. Ở đường dense, nó tổ chức lại việc tính attention.","correct":true,"feedback":"Tối ưu lưu chuyển dữ liệu không đồng nghĩa bỏ token."},{"label":"Có, nhanh hơn luôn do đọc ít token hơn.","correct":false,"feedback":"Có thể tăng tốc bằng cách di chuyển ít dữ liệu trung gian dù giữ các cặp token."}]} />
+Quay lại ngôn ngữ phần cứng của GPU: thủ phạm không nằm ở công thức toán học, mà ở sự lệch nhịp giữa cách viết **kernel** (chương trình nhỏ chạy trực tiếp trên lõi GPU) kiểu **đồng bộ** (*synchronous* — làm xong bước 1 mới mở bước 2) của đời Ampere với phần cứng **bất đồng bộ** (*asynchronous* — nhiều bộ phận tự chạy song song không cần chờ nhau) của đời Hopper.
+
+Trên H100, **Tensor Core** (bộ máy nhân ma trận siêu tốc — "chiếc chảo lửa") nhanh hơn gấp **3 lần** so với A100, trong khi khối hàm đặc biệt **SFU** (*Special Function Unit* — "chiếc nồi nước dùng" chuyên tính hàm mũ `exp2` cho phép chuẩn hóa xác suất **softmax**) lại tăng tốc chậm hơn rất nhiều.
+
+Kết quả là một cảnh tượng tréo ngoe: Tensor Core nghiền xong khối tích ma trận $Q_i K_j^T$ chỉ trong chớp mắt, rồi buộc phải khoanh tay đứng chờ SFU xử lý xong softmax và chờ chính các **warp** tính toán (nhóm 32 luồng chạy song song trên GPU) tự đi tính địa chỉ nạp khối dữ liệu $K_{j+1}, V_{j+1}$ kế tiếp từ bộ nhớ chính **HBM** (*High Bandwidth Memory* — kho chứa dung lượng lớn nhưng chậm hơn bộ nhớ trên chip).
+
+Trong bài báo [FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision (arXiv:2407.08608)](https://arxiv.org/abs/2407.08608), Jay Shah và Tri Dao viết lại hoàn toàn kernel attention xoay quanh ba trụ cột sinh ra cho Hopper: phần cứng bất đồng bộ (**TMA** và **WGMMA**), lập lịch **warp-specialization dạng ping-pong**, và kỹ thuật xử lý mất tương quan (*incoherent processing*) bằng biến đổi **Hadamard** cho định dạng số 8 bit **FP8**.
+
+<Callout type="try">
+
+Ở **chương 1** của mô phỏng phía trên, hãy kéo thanh **Độ dài chuỗi $N$** và **Kích thước khối $B$** để quan sát lưu lượng đọc/ghi HBM co lại theo hệ số bậc hai. Sau đó chuyển sang **chương 2** để bật/tắt so sánh trực tiếp giữa lịch tuần tự của FlashAttention-2 và lịch Ping-Pong bất đồng bộ của FlashAttention-3.
+
+</Callout>
+
+---
+
+## 2. Nền tảng Tiling và Online Softmax: Giữ sạch ma trận ở lại SRAM
+
+Trước khi bước vào phép màu của Hopper, hãy ôn thật rõ lý do dòng họ FlashAttention ra đời. Ở cơ chế **Attention** (chú ý) tiêu chuẩn, mỗi token (mảnh chữ) biến thành ba vector: **Query ($Q$)** (câu hỏi đi tìm thông tin), **Key ($K$)** (nhãn dán trên từng từ quá khứ) và **Value ($V$)** (nội dung thật sự của từ đó).
+
+Nếu chạy rời rạc từng phép toán, GPU phải ghi nguyên bảng điểm tương đồng $S$ kích thước $N \times N$ ra kho **HBM** (băng thông **3,35 TB/s** trên H100), đọc lại vào chip để tính **softmax** (biến điểm số thành xác suất cộng lại bằng 1), ghi tiếp bảng xác suất $P$ ra HBM, rồi lại đọc vào để nhân với $V$.
+
+Khi chuỗi dài tới $N = 16\,384$ token, bảng $N \times N$ chứa hơn 268 triệu con số! Lưu lượng đọc/ghi HBM phình to theo $\Theta(N^2 + Nd)$ và nuốt trọn thời gian thực thi — Tensor Core hầu như chỉ ngồi đợi dữ liệu chạy qua đường ống bộ nhớ chậm chạp.
+
+**Tiling (chia gạch lát sàn)** giải quyết vấn đề bằng cách cắt $Q$ thành các khối hàng nhỏ kích thước $B_r \times d$ và $K, V$ thành các khối cột $B_c \times d$ sao cho nằm gọn trong **228 KB SRAM** (*Static RAM* — "mặt bàn bếp" siêu tốc nằm ngay trên mỗi lõi xử lý đa luồng **SM** của H100, có băng thông nội bộ tới **~19 TB/s**). Nhờ không bao giờ hiện thực hóa ma trận $N \times N$ khổng lồ ra HBM, lưu lượng bộ nhớ ngoài tụt mạnh về $\Theta(N^2 d^2 / M_{\text{SRAM}})$.
+
+Nhưng chia gạch đẻ ra một bài toán hóc búa: phép **softmax** cần biết giá trị lớn nhất của *cả hàng dài $N$ token* trước khi tính mẫu số — làm sao tính được khi ta chỉ mới nhìn thấy từng khối nhỏ một?
+
+Lời giải tuyệt đẹp là **Online Softmax** (softmax cuốn chiếu một lượt): thay vì chờ xem hết cả hàng, ta đi từng khối và mang theo đúng **hai cuốn sổ nháp chạy**:
+
+- **Đỉnh lớn nhất tạm thời** $m^{(j)}$: số điểm cao nhất gặp được tính đến khối thứ $j$.
+- **Tổng mẫu số tích lũy** $\ell^{(j)}$ và **đầu ra chưa chia mẫu** $\tilde{O}^{(j)}$.
+
+Mỗi khi gặp một khối mới có đỉnh lớn hơn kỷ lục cũ, ta chỉ cần nhân toàn bộ cuốn sổ nháp cũ với **hệ số thu phóng** $\alpha^{(j)} = e^{m^{(j-1)} - m^{(j)}}$ (một số nhỏ hơn 1 giúp "hạ tỷ lệ" quá khứ xuống đúng mặt bằng kỷ lục mới) rồi cộng tiếp khối mới vào! Hãy tự tay bấm thử trên 4 con số tí hon để thấy kết quả khớp chính xác tới từng chữ số thập phân!
+
+<ToyExample
+  title="Bấm tay Online Softmax trên 1 hàng gồm 4 điểm số chia làm 2 khối"
+  subtitle="Chứng minh cuốn chiếu từng khối cho ra kết quả y hệt việc nhìn cùng lúc cả hàng — kể cả khi khối sau bất ngờ có điểm số tăng vọt!"
+>
+
+Giả sử 1 từ truy vấn đang chấm điểm 4 từ trong câu với bảng điểm thô $S = [0,\; 1,\; 3,\; 1]$ và giá trị tương ứng $V = [10,\; 20,\; 40,\; 20]$. Bộ nhớ SRAM tí hon của ta chỉ chứa được **2 từ mỗi khối**:
+
+**Bước 1 — Đọc Khối 1 ($S_1 = [0,\; 1]$, $V_1 = [10,\; 20]$):**
+
+- Đỉnh tạm thời: $m^{(1)} = \max(0, 1) = \mathbf{1}$.
+- Lấy hàm mũ sau khi trừ đỉnh $1$: $e^{0-1} = e^{-1} \approx 0{,}3679$ và $e^{1-1} = e^0 = 1{,}0000$.
+- Tổng mẫu số tích lũy: $\ell^{(1)} = 0{,}3679 + 1{,}0000 = \mathbf{1{,}3679}$.
+- Đầu ra nháp chưa chia mẫu: $\tilde{O}^{(1)} = 0{,}3679 \times 10 + 1{,}0000 \times 20 = 3{,}6788 + 20 = \mathbf{23{,}6788}$.
+
+**Bước 2 — Đọc Khối 2 ($S_2 = [3,\; 1]$, $V_2 = [40,\; 20]$) — xuất hiện gai điểm `3` phá kỷ lục cũ!**
+
+- Đỉnh riêng khối 2 là $\tilde{m}^{(2)} = \max(3, 1) = 3 \implies$ đỉnh mới toàn cục là $m^{(2)} = \max(1, 3) = \mathbf{3}$.
+- Hệ số thu phóng để chỉnh lại sổ nháp Khối 1 về mặt bằng đỉnh `3`: $\alpha^{(2)} = e^{m^{(1)} - m^{(2)}} = e^{1 - 3} = e^{-2} \approx \mathbf{0{,}1353}$.
+- Hàm mũ của riêng Khối 2 (trừ đỉnh mới `3`): $e^{3-3} = 1{,}0000$ và $e^{1-3} = 0{,}1353$.
+- Cập nhật tổng mẫu số (nhân sổ cũ với $\alpha^{(2)}$ rồi cộng khối mới): $\ell^{(2)} = 0{,}1353 \times 1{,}3679 + (1{,}0000 + 0{,}1353) = 0{,}1851 + 1{,}1353 = \mathbf{1{,}3205}$.
+- Cập nhật đầu ra nháp: $\tilde{O}^{(2)} = 0{,}1353 \times 23{,}6788 + (1{,}0000 \times 40 + 0{,}1353 \times 20) = 3{,}2046 + 42{,}7067 = \mathbf{45{,}9113}$.
+
+**Bước 3 — Chia mẫu đúng 1 lần duy nhất ở cuối cùng:**
+
+$$
+O = \frac{\tilde{O}^{(2)}}{\ell^{(2)}} = \frac{45{,}9113}{1{,}3205} \approx \mathbf{34{,}77}
+$$
+
+**Đối chiếu với Softmax chuẩn (nhìn cả 4 số $[0, 1, 3, 1]$ cùng lúc, đỉnh là 3):**
+$e^{-3} + e^{-2} + e^0 + e^{-2} = 0{,}0498 + 0{,}1353 + 1{,}0000 + 0{,}1353 = \mathbf{1{,}3205}$.
+Tử số $= 0{,}0498(10) + 0{,}1353(20) + 1(40) + 0{,}1353(20) = \mathbf{45{,}9113} \implies O = 45{,}9113 / 1{,}3205 \approx \mathbf{34{,}77}$ — **trùng khớp tuyệt đối đến từng chữ số** mà không bao giờ phải giữ cả hàng trong HBM!
+
+</ToyExample>
+
+<MathFold
+  title="Công thức chuẩn: Chuỗi phương trình Tiling và Online Softmax + Từ điển ký hiệu"
+  hint="Xem công thức gốc và quy tắc cập nhật m^(j), α^(j), l^(j) khớp từng bước với ví dụ tí hon"
+  open
+>
+
+Với đầu vào $Q, K, V \in \mathbb{R}^{N \times d}$ (mỗi ma trận gồm $N$ từ, mỗi từ biểu diễn bằng $d$ con số), attention tiêu chuẩn tính tuần tự ba ma trận:
+
+$$
+S = \frac{Q K^T}{\sqrt{d}}, \qquad P = \text{softmax}(S), \qquad O = P V
+$$
+
+Khi duyệt lần lượt qua từng khối cột $K_j, V_j$ trong SRAM mà không lưu ma trận $S$ ra HBM, **Online Softmax** cập nhật trạng thái chạy tại bước $j$:
+
+$$
+m^{(j)} = \max\left(m^{(j-1)},\, \tilde{m}^{(j)}\right), \qquad \alpha^{(j)} = e^{m^{(j-1)} - m^{(j)}}
+$$
+
+$$
+\ell^{(j)} = \alpha^{(j)} \ell^{(j-1)} + \sum_k e^{S_{ij, k} - m^{(j)}}, \qquad \tilde{O}^{(j)} = \text{diag}\left(\alpha^{(j)}\right)\tilde{O}^{(j-1)} + e^{S_{ij} - m^{(j)}} V_j
+$$
+
+Chỉ sau khi quét xong toàn bộ $T_c$ khối của $K$ và $V$, đầu ra mới được chuẩn hóa đúng một lần duy nhất rồi ghi ngược về HBM:
+
+$$
+O_i = \text{diag}\left(\ell^{(T_c)}\right)^{-1} \tilde{O}^{(T_c)}
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $Q, K, V \in \mathbb{R}^{N \times d}$: Ba bảng số kích thước $N$ hàng (số token) $\times\; d$ cột (chiều vector mỗi đầu chú ý). Dấu $^T$ là phép xoay chuyển vị bảng $K$ để nhân được với $Q$.
+- $\sqrt{d}$: Căn bậc hai số chiều, dùng để chia nhỏ điểm tích vô hướng cho khỏi quá lớn trước khi đưa vào hàm mũ.
+- $m^{(j-1)}$ và $\tilde{m}^{(j)}$: Kỷ lục điểm cao nhất của các khối trước và kỷ lục riêng của khối $j$ hiện tại (ở ví dụ tí hon là $1$ và $3$).
+- $\alpha^{(j)} = e^{m^{(j-1)} - m^{(j)}}$: **Hệ số co giãn** (trong ví dụ là $e^{1-3} \approx 0{,}1353$). Nếu khối mới không phá kỷ lục ($m^{(j)} = m^{(j-1)}$) thì $\alpha^{(j)} = e^0 = 1$ — sổ nháp cũ giữ nguyên!
+- $\ell^{(j)}$: Tổng mẫu số tích lũy đến hết khối $j$ (trong ví dụ tăng từ $1{,}3679$ sau khi thu phóng + cộng khối 2 thành $1{,}3205$).
+- $\text{diag}(\cdot)$: Viết gọn phép nhân từng hàng của ma trận với đúng hệ số riêng của hàng đó; dấu $^{-1}$ ở bước cuối đơn giản là phép **chia** mỗi hàng $\tilde{O}^{(T_c)}$ cho mẫu số cuối cùng $\ell^{(T_c)}$ (y hệt phép $45{,}9113 / 1{,}3205 = 34{,}77$).
+
+</MathFold>
+
+Bạn có thể kiểm chứng ngay sự lợi hại của $\alpha^{(j)}$ ở **chương 3** của mô phỏng phía trên: thử đẩy **Logit đột biến tại khối 5** lên `8,0`. Ngay khoảnh khắc khối 5 xuất hiện một giá trị vượt trội, hệ số $\alpha^{(5)} = e^{m^{(4)} - m^{(5)}}$ lập tức co lại toàn bộ tích lũy của 4 khối trước, giúp kết quả cuối cùng khớp tuyệt đối với softmax toàn cục.
+
+---
+
+## 3. Dây chuyền bất đồng bộ trên Hopper: TMA, WGMMA và lịch Ping-Pong
+
+Tiling và Online Softmax giải quyết xong nút thắt bộ nhớ HBM, nhưng vẫn chưa đủ để lấp đầy sức mạnh H100. Điểm đột phá thực sự của **FlashAttention-3** nằm ở việc khai thác triệt để hai đơn vị phần cứng hoàn toàn mới trên kiến trúc Hopper:
+
+- **TMA (*Tensor Memory Accelerator* — Bộ gia tốc sao chép bộ nhớ tensor):** "Cỗ máy băng chuyền tự động" chuyên sao chép khối số nhiều chiều một cách bất đồng bộ từ kho HBM vào bộ nhớ dùng chung **SMEM** (*Shared Memory* — phần SRAM dùng chung giữa các luồng). TMA tự lo toàn bộ phép tính địa chỉ biên mà không đốt **thanh ghi** (*register* — ô nhớ siêu nhanh sát lõi tính toán) hay chu kỳ tính địa chỉ của các luồng xử lý chính.
+- **WGMMA (*Warpgroup Matrix Multiply-Accumulate* — Nhân-cộng ma trận cấp nhóm warp):** Lệnh nhân ma trận bất đồng bộ chạy ở cấp **warpgroup** (4 warp gộp lại = 128 luồng). Khi phát lệnh này, Tensor Core chạy âm thầm ở hậu trường trong khi luồng lệnh chính rảnh tay làm việc khác.
+
+<Figure
+  src={figHero}
+  alt="Sơ đồ kiến trúc dây chuyền bất đồng bộ FlashAttention-3 trên Hopper: băng chuyền TMA kéo khối ma trận từ kho HBM vào xưởng SRAM, nơi máy ép WGMMA xanh và trạm SFU đỏ đan xen ping-pong; góc dưới phải là sóng outlier đi qua lăng kính Hadamard xanh lục để làm phẳng trước khi vào FP8."
+  label="HÌNH 01 · Dây chuyền bất đồng bộ trên Hopper"
+  caption="Ba trụ cột của FlashAttention-3 nhìn từ xưởng phần cứng H100: băng chuyền TMA nạp liên tục các khối K, V từ HBM vào hàng đợi SRAM mà không làm phiền thread tính toán; bên trong SRAM, trạm nhân ma trận WGMMA (xanh lam) và trạm hàm mũ SFU (đỏ gạch) chạy đan xen kiểu Ping-Pong để xóa sạch thời gian chờ; ở góc phải dưới, lăng kính Hadamard (xanh lục) dàn phẳng các gai outlier nhọn hoắt thành sóng êm trước khi lượng tử hóa FP8."
+/>
+
+Thay vì bắt mọi warp trong một khối thực thi **CTA** (*Cooperative Thread Array* — một tổ thợ cùng làm trên 1 SM) làm việc y hệt nhau rồi cùng phanh gấp ở rào cản đồng bộ `__syncthreads` (tiếng còi bắt cả xưởng dừng chờ người chậm nhất), FlashAttention-3 chia tổ thợ thành hai vai trò chuyên biệt (**warp-specialization**):
+
+1. **Producer Warpgroup (Tổ tiếp liệu):** Tự giảm hạn mức thanh ghi của mình xuống mức tối thiểu qua lệnh phần cứng `setmaxnreg.dec`, chỉ làm đúng một việc là ra lệnh cho TMA nạp trước các khối $K_j, V_j$ vào hàng đợi vòng 2–4 tầng trong SMEM (*circular SMEM buffer*) rồi gõ chuông báo hiệu qua hàng rào nhẹ `mbarrier`. Toàn bộ thanh ghi dôi dư được nhường sang cho phe tính toán (`setmaxnreg.inc`).
+2. **Hai Consumer Warpgroup đánh Ping-Pong lệch pha (Hai tổ đầu bếp chính):** Trong khi tổ 1 (**WG1**) đang chiếm dụng Tensor Core chạy lệnh nhân ma trận WGMMA ($Q_i K_j^T$ và $P_{ij} V_j$), tổ 2 (**WG2**) đồng thời dùng khối SFU tính `exp2` và cập nhật Online Softmax cho khối $Q$ riêng của mình. Ngay khi WG1 xong nhân ma trận và bước sang softmax, WG2 lập tức vào giữ nóng Tensor Core.
+
+<ToyExample
+  title="Đếm nhịp đồng hồ: Vì sao đổi ca Ping-Pong giúp nhanh gần gấp đôi trên cùng 1 con chip?"
+  subtitle="So sánh tổng số nhịp đồng hồ để xử lý 10 khối dữ liệu khi mỗi bước GEMM (chảo lửa) và Softmax (nồi súp) đều tốn 4 nhịp"
+>
+
+Giả sử trên GPU H100, xử lý 1 khối dữ liệu gồm hai công đoạn: **Nhân ma trận WGMMA** tốn **4 nhịp** và **Softmax SFU** tốn **4 nhịp** (băng chuyền TMA đã nạp sẵn nguyên liệu ở hậu trường nên tốn 0 nhịp chờ!).
+
+- **Cách cũ — FlashAttention-2 (chạy nối đuôi từng khối):**
+  - Khối 1: WGMMA (nhịp 1–4) $\to$ Softmax (nhịp 5–8). Trong nhịp 5–8, **Tensor Core ngồi chơi hoàn toàn!**
+  - Khối 2: WGMMA (nhịp 9–12) $\to$ Softmax (nhịp 13–16).
+  - Làm hết **10 khối** tốn: $10 \times (4 + 4) = \mathbf{80 \text{ nhịp}}$. Tensor Core chỉ chạy đúng $40 / 80 = \mathbf{50\%}$ thời gian!
+
+- **Cách mới — FlashAttention-3 (hai tổ WG1 & WG2 đánh Ping-Pong lệch pha):**
+
+| Khoảng nhịp | Tổ WG1 đang làm gì? | Tổ WG2 đang làm gì? | Trạng thái Tensor Core |
+| --- | --- | --- | --- |
+| Nhịp 1–4 | **WGMMA** (Khối 1) | Đang chờ mở màn | Đang chạy (100%) |
+| Nhịp 5–8 | Softmax SFU (Khối 1) | **WGMMA** (Khối 2) | Đang chạy (100%) |
+| Nhịp 9–12 | **WGMMA** (Khối 3) | Softmax SFU (Khối 2) | Đang chạy (100%) |
+| Nhịp 13–16 | Softmax SFU (Khối 3) | **WGMMA** (Khối 4) | Đang chạy (100%) |
+
+- Nhìn bảng sẽ thấy từ nhịp 5 trở đi, **Tensor Core không bao giờ đứng trống!** Làm hết **10 khối** chỉ tốn: $4 \text{ (khởi động)} + 10 \times 4 = \mathbf{44 \text{ nhịp}}$.
+- **Hệ số tăng tốc:** $80 / 44 \approx \mathbf{1{,}82\times}$ — rơi chuẩn xác vào dải tăng tốc thực nghiệm **1,5–2,0×** đo trên H100!
+
+</ToyExample>
+
+<Callout type="analogy" title="Hình dung dây chuyền xưởng cơ khí bất đồng bộ">
+
+Ở FlashAttention-2, cả xưởng dùng chung một tiếng còi (`__syncthreads`): hễ một công đoạn chậm lại, cả dây chuyền đứng im. FlashAttention-3 thuê riêng một nhân viên kho chạy băng chuyền TMA đẩy nguyên liệu tới sẵn, còn hai tổ thợ chính thay phiên nhau giữ cho cỗ máy đắt tiền nhất trong xưởng (Tensor Core) chạy gần như không một giây ngơi nghỉ.
+
+Thậm chí ở chế độ *intra-warpgroup pipelining* (gối đầu ngay trong nội bộ một nhóm), ngay bên trong **một warpgroup duy nhất**, vòng lặp cũng tách khéo để phép nhân $P_{i, j-1} V_{j-1}$ chạy song song ngay trong lúc SFU đang xử lý softmax của khối kế tiếp $S_{i, j}$.
+
+</Callout>
+
+<CompareGrid
+  leftTitle="FlashAttention-2 (Kiểu Ampere đồng bộ)"
+  rightTitle="FlashAttention-3 (Kiểu Hopper bất đồng bộ)"
+  leftBadge="Cách cũ · Kẹt nhịp trên H100"
+  rightBadge="Đột phá · Tận dụng phần cứng Hopper"
+  leftItems={[
+    '<strong>Nạp dữ liệu thủ công:</strong> Các thread tính toán phải tự tính địa chỉ biên và kéo khối từ HBM, tốn cả chu kỳ ALU lẫn thanh ghi.',
+    '<strong>Thực thi tuần tự theo rào cản:</strong> Tensor Core nhân xong phải đứng chờ SFU tính xong hàm mũ <code>exp2</code> của softmax.',
+    '<strong>Khai thác ~35–42% H100:</strong> Chỉ đạt ~350–420 TFLOP/s BF16 dù bộ nhớ HBM đã được giải phóng.'
+  ]}
+  rightItems={[
+    '<strong>Producer TMA chuyên trách:</strong> Nạp trước vào hàng đợi vòng SMEM 2–4 tầng bằng <code>mbarrier</code>, nhường thanh ghi qua <code>setmaxnreg</code>.',
+    '<strong>Ping-Pong WGMMA ⇄ SFU:</strong> Hai Consumer Warpgroup chạy lệch pha giấu gần như hoàn toàn độ trễ HBM và SFU sau lưng Tensor Core.',
+    '<strong>Khai thác 75–85% H100:</strong> Chạm <strong>740–840 TFLOP/s</strong> BF16 (nhanh hơn 1,5–2,0×) và <strong>~1.200 TFLOP/s</strong> ở FP8.'
+  ]}
+  verdict="Cùng một công thức Online Softmax, nhưng đổi từ đồng bộ sang bất đồng bộ TMA + WGMMA giúp nhân đôi thông lượng thực tế trên chính chiếc GPU H100 đó."
+/>
+
+---
+
+## 4. Vượt qua bẫy Outlier của FP8 bằng lăng kính Hadamard
+
+Trên H100, sức mạnh đỉnh lý thuyết của **FP8** (số thực siêu gọn chỉ dùng 8 bit thay vì 16 bit — định dạng `E4M3` gồm 1 bit dấu âm/dương, 4 bit số mũ xác định độ lớn, và chỉ **3 bit phần định trị / mantissa** tức $2^3 = 8$ vạch chia độ mịn) lên tới **1.979 TFLOP/s** — đúng gấp đôi BF16! Nhưng nếu kỹ sư ngây thơ ép kiểu (**lượng tử hóa / quantization**) toàn bộ mảng số $Q, K, V$ xuống FP8, chất lượng câu trả lời của mô hình lập tức lao dốc.
+
+Thủ phạm quen mặt trong các LLM thực tế là **activation outlier** (gai giá trị dị biệt): một vài chiều cố định trong vector $Q$ và $K$ luôn có giá trị lớn bất thường gấp **10–20 lần** những chiều còn lại.
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Cái bẫy thước đo 8 vạch và phép san đều nước">
+
+Hãy tưởng tượng em có **4 cái cốc nước**: cốc thứ nhất đầy tới **14 lít**, hai cốc tiếp theo chỉ có **1 lít**, còn cốc cuối cùng là **0 lít**.
+
+Em chỉ được phát một chiếc thước đo thô đúng **8 vạch chia** để ghi lại lượng nước của cả 4 cốc. Để đo vừa cái cốc khổng lồ 14 lít, mỗi vạch trên thước buộc phải nhảy tới $14 \div 8 = 1{,}75$ lít! Kết quả là thước quá thô để đo những cốc nhỏ 1 lít (đo bị lệch hẳn đi, còn những cốc nhỏ hơn 0,8 lít thậm chí bị làm tròn thẳng về **0** — coi như đổ đi mất sạch!).
+
+Vậy có mẹo nào không mất một giọt nước nào mà thước 8 vạch vẫn đo chuẩn từng cốc không?
+
+Có! Trước khi đo, em dùng một **phép trộn đều đặc biệt (phép xoay Hadamard)** để san bớt nước từ chiếc cốc khổng lồ 14 lít sang 3 cốc kia, sao cho 4 cốc trở nên đều tăm tắp: **8 lít, 7 lít, 7 lít và 6 lít**! Giờ đỉnh cao nhất chỉ còn 8 lít, nên thước 8 vạch có khoảng chia đẹp như mơ: **đúng 1 lít mỗi vạch** — đo phát nào trúng phóc phát đấy, sai số bằng 0! Và điều kỳ diệu nhất là khi đem so sánh hai bộ cốc cùng được trộn theo đúng quy tắc đó, **tỷ lệ khớp giữa chúng giữ nguyên 100%** như chưa từng xáo trộn!
+
+</Callout>
+
+Hãy nhìn xuống góc phải dưới của **Hình 01**: FlashAttention-3 giải bài toán FP8 bằng đúng hai đòn phối hợp, kéo sai số số học FP8 xuống thấp hơn **2,6 lần** so với lượng tử hóa FP8 cơ bản:
+
+- **Block Quantization (Lượng tử hóa theo từng khối):** Thay vì dùng một thước chia (*scale*) chung cho cả ma trận khổng lồ, mỗi khối gạch $B_r \times d$ hoặc $B_c \times d$ giữ một thước chia riêng. Những token mang gai dị biệt bị cô lập ngay trong ô gạch của nó mà không làm hỏng độ mịn của phần còn lại trong chuỗi.
+- **Incoherent Processing bằng Biến đổi Hadamard ngẫu nhiên:** Trước khi ép xuống FP8, cả $Q$ và $K$ đều đi qua cùng một "lăng kính xoay" **ma trận trực giao** (*orthogonal matrix* — phép xoay giữ nguyên độ dài và góc giữa mọi cặp vector) $M = DH$. Phép xoay này dàn trải năng lượng tập trung ở vài chiều outlier ra đều khắp toàn bộ $d$ chiều của head, biến đường sóng gai góc thành phân bố êm dịu với giá trị lớn nhất $|x|_{\max}$ nhỏ hơn nhiều lần.
+
+Điều đẹp nhất về mặt kỹ thuật là phép biến đổi Walsh-Hadamard nhanh chỉ tốn $O(d \log d)$ phép cộng và trừ (không cần nhân phức tạp!), nên kernel gộp thẳng nó vào công đoạn cuối (*epilogue*) ngay trước khi ghi vào SRAM mà gần như không tạo gánh nặng đáng kể.
+
+Hãy tự tay nhân ma trận Hadamard $4 \times 4$ với đúng bốn chiếc cốc `[14, 1, 1, 0]` để tận mắt kiểm chứng cả hai phép màu: **dàn phẳng gai nhọn** và **bảo toàn 100% điểm attention**!
+
+<ToyExample
+  title="Tự tay xoay Hadamard 4 chiều: Xóa sổ gai Outlier 14× và đưa sai số lượng tử về 0!"
+  subtitle="So sánh tích vô hướng q · k trước và sau khi xoay bằng ma trận Hadamard chuẩn hóa H_4 trên thước chia 8 vạch (mô phỏng 3 bit mantissa của FP8)"
+>
+
+Cho hai vector 4 chiều: truy vấn $q = [\mathbf{14},\; 1,\; 1,\; 0]$ (chiều đầu là gai outlier gấp **14 lần** hai chiều kế tiếp!) và khóa $k = [2,\; 2,\; 2,\; 0]$.
+
+- **Điểm attention chuẩn (chính xác tuyệt đối):** $q \cdot k = 14(2) + 1(2) + 1(2) + 0(0) = 28 + 2 + 2 + 0 = \mathbf{32}$.
+
+**Cách 1 — Lượng tử hóa thẳng sang thước 8 vạch (không xoay Hadamard):**
+
+- Vì $|q|_{\max} = 14$, mỗi vạch chia phải giãn rộng thành $\text{step} = 14 / 8 = \mathbf{1{,}75}$.
+- Làm tròn từng phần tử của $q$ theo bội gần nhất của $1{,}75$: $14 \to 14$; còn số $1$ chia $1{,}75$ bằng $0{,}57$ nên bị kéo lệch lên $1{,}75$ (sai tới 75%! Nếu gặp số nhỏ như $0{,}8$ thì $0{,}8 / 1{,}75 = 0{,}46$ bị **xóa thẳng về 0**!).
+- Vector lượng tử trở thành $\hat{q} = [14,\; 1{,}75,\; 1{,}75,\; 0]$.
+- Điểm attention bị méo thành: $\hat{q} \cdot k = 14(2) + 1{,}75(2) + 1{,}75(2) + 0 = 28 + 3{,}5 + 3{,}5 = \mathbf{35{,}0}$ $\implies$ **Sai số = 3,0**!
+
+**Cách 2 — Xoay cả $q$ và $k$ qua ma trận Hadamard $H_4$ trước khi lượng tử hóa:**
+
+Ma trận Walsh-Hadamard 4 chiều chỉ gồm các số $+1$ và $-1$ nhân với $\frac{1}{\sqrt{4}} = \frac{1}{2}$:
+
+$$
+H_4 = \frac{1}{2} \begin{bmatrix} 1 & 1 & 1 & 1 \\ 1 & -1 & 1 & -1 \\ 1 & 1 & -1 & -1 \\ 1 & -1 & -1 & 1 \end{bmatrix}
+$$
+
+- Xoay $q$: $q' = q H_4 = \frac{1}{2}\bigl[14+1+1+0,\; 14-1+1-0,\; 14+1-1-0,\; 14-1-1+0\bigr] = \frac{1}{2}[16, 14, 14, 12] = \mathbf{[8,\; 7,\; 7,\; 6]}$.
+  *(Gai nhọn 14 đã hạ xuống còn 8 và trải đều tăm tắp sang cả 4 chiều!)*
+- Xoay $k$: $k' = k H_4 = \frac{1}{2}\bigl[2+2+2+0,\; 2-2+2-0,\; 2+2-2-0,\; 2-2-2+0\bigr] = \frac{1}{2}[6, 2, 2, -2] = \mathbf{[3,\; 1,\; 1,\; -1]}$.
+- **Kiểm tra điểm attention sau xoay:** $q' \cdot k' = 8(3) + 7(1) + 7(1) + 6(-1) = 24 + 7 + 7 - 6 = \mathbf{32}$ — **giữ nguyên 100% không lệch một ly!**
+- **Giờ mới lượng tử hóa $q' = [8, 7, 7, 6]$ bằng đúng thước 8 vạch:**
+  Đỉnh mới chỉ là $|q'|_{\max} = 8 \implies \text{step} = 8 / 8 = \mathbf{1{,}0}$! Mọi phần tử `[8, 7, 7, 6]` rơi khít từng vạch nguyên $\implies \hat{q}' = [8, 7, 7, 6]$, điểm attention $= \mathbf{32{,}0}$, **sai số giảm từ 3,0 xuống thẳng 0,0**!
+
+</ToyExample>
+
+<MathFold
+  title="Công thức chuẩn: Vì sao xoay Hadamard hoàn toàn bất biến với điểm Attention?"
+  hint="Xem tính chất trực giao M M^T = I của ma trận Walsh-Hadamard ngẫu nhiên và giải thích từng ký hiệu"
+  open
+>
+
+Gọi $H$ là ma trận Walsh-Hadamard chuẩn hóa và $D$ là ma trận đường chéo gồm các dấu $\pm 1$ chọn ngẫu nhiên. Ma trận biến đổi $M = DH$ là một **ma trận trực giao**, tức $M M^T = I$ (ma trận đơn vị có đường chéo bằng 1, ngoài đường chéo bằng 0).
+
+Khi nhân phải cả $Q$ lẫn $K$ với cùng một ma trận xoay $M$ trước khi lượng tử hóa sang FP8, tích vô hướng attention giữa chúng được bảo toàn tuyệt đối:
+
+$$
+(Q M)(K M)^T = Q (M M^T) K^T = Q I K^T = Q K^T
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $H$: Ma trận Walsh-Hadamard chuẩn hóa (chính là bảng cộng-trừ $\frac{1}{2}[\pm 1]$ ở ví dụ 4 chiều trên, mở rộng lên $d = 64$ hoặc $128$ chiều).
+- $D$: Ma trận đường chéo chỉ làm nhiệm vụ đảo dấu ngẫu nhiên ($+1$ hoặc $-1$) từng chiều trước khi xoay, ngăn chặn trường hợp cực hiếm khi bản thân vector dữ liệu tình cờ trùng khớp ngược pha với một cột của $H$.
+- $M = DH$: Phép "lăng kính xoay" hoàn chỉnh. Vì đảo dấu cũng giữ nguyên độ dài và vuông góc, nên $M M^T = I$ luôn đúng tuyệt đối!
+- $(K M)^T = M^T K^T$: Quy tắc đảo ngược thứ tự khi chuyển vị tích hai ma trận, đẩy $M$ và $M^T$ đứng kề sát nhau ở chính giữa để triệt tiêu nhau thành ma trận đơn vị $I$.
+
+Thay đúng $Q = [14, 1, 1, 0]$, $K = [2, 2, 2, 0]$ và $M = H_4$ từ ví dụ tí hon ở trên: $(Q M)(K M)^T = [8, 7, 7, 6] \cdot [3, 1, 1, -1]^T = 32 = Q K^T$. Phép xoay làm phẳng hoàn toàn biên độ các chiều riêng lẻ để 3 bit mantissa của `E4M3` ghi lại chính xác hơn gấp nhiều lần, nhưng lại không hề làm sai lệch hình học góc giữa mọi cặp truy vấn và khóa.
+
+</MathFold>
+
+<Callout type="note" title="Chi tiết phần cứng: Xoay chuyển vị ma trận V ngay trong thanh ghi ở FP8">
+
+Lệnh `wgmma` ở chế độ FP8 trên Hopper yêu cầu toán hạng thứ hai có bố cục bộ nhớ **K-major** (sắp xếp dữ liệu liên tiếp dọc theo chiều nhân chung), buộc ma trận $V$ trong phép nhân $P V$ phải được chuyển vị trước khi nhân. Để tránh phát sinh thêm một kernel transpose riêng tốn băng thông HBM bên ngoài, FlashAttention-3 dùng lệnh phần cứng `LDSM` kết hợp chuyển vị thanh ghi trực tiếp ngay trong vòng lặp nạp dữ liệu vào SRAM.
+
+</Callout>
+
+---
+
+## 5. Số liệu thực nghiệm trên NVIDIA H100 SXM5
+
+Khi đặt tất cả các mảnh ghép trên lại với nhau trên GPU **H100 SXM5 (80 GB)** với cấu hình chuẩn `head_dim = 128` và độ dài chuỗi $4\text{K}$–$16\text{K}$, khoảng cách hiệu năng ở chiều xuôi (*forward pass*) hiện ra rõ ràng:
+
+<MetricStrip
+  title="Mốc thông lượng đo thực tế trên NVIDIA H100 SXM5 (80 GB)"
+  items={[
+    {
+      value: '740–840',
+      label: 'TFLOP/s ở BF16 / FP16',
+      detail: 'Đạt 75–85% hiệu suất đỉnh lý thuyết H100',
+      accent: 'primary'
+    },
+    {
+      value: '1,5–2,0×',
+      label: 'Nhanh hơn FlashAttention-2',
+      detail: 'Đo trên cả causal và non-causal attention',
+      accent: 'sage'
+    },
+    {
+      value: '~1.200',
+      label: 'TFLOP/s ở FP8 (E4M3)',
+      detail: 'Chạm ~61% đỉnh FP8, lý tưởng cho prefill',
+      accent: 'slate'
+    },
+    {
+      value: '2,6×',
+      label: 'Giảm sai số lượng tử FP8',
+      detail: 'Nhờ Block Quantization + xoay Hadamard',
+      accent: 'sage'
+    }
+  ]}
+  source="Shah et al., FlashAttention-3 (NeurIPS 2024, arXiv:2407.08608), head_dim = 128, chuỗi 4K–16K"
+/>
+
+| Triển khai | Độ chính xác | Thông lượng H100 | Mức khai thác đỉnh | Ghi chú kỹ thuật |
+| --- | --- | --- | --- | --- |
+| PyTorch SDPA (không fuse) | BF16 / FP16 | ~115–130 TFLOP/s | ~12% | Nghẽn băng thông HBM do lưu $S, P$ |
+| FlashAttention-2 | BF16 / FP16 | ~350–420 TFLOP/s | ~35–42% | Đồng bộ warp, Tensor Core chờ SFU |
+| **FlashAttention-3** | **BF16 / FP16** | **740–840 TFLOP/s** | **75–85%** | Nhanh hơn FA-2 từ **1,5–2,0×** (causal & non-causal) |
+| **FlashAttention-3** | **FP8 (E4M3)** | **~1.200 TFLOP/s** | **~61%** | Block quant + Hadamard, sai số thấp hơn **2,6×** |
+
+<QuizCheck
+  question="Bạn vừa nâng cấp hệ thống chat LLM trên H100 từ FlashAttention-2 lên FlashAttention-3. Thời gian đọc prompt dài (Prefill / TTFT) giảm gần một nửa, nhưng tốc độ nhả từng chữ (Decode / TPOT với q_len = 1) lại gần như không đổi. Nguyên nhân cốt lõi là gì?"
+  options={[
+    {
+      label: 'TMA trên Hopper chỉ hỗ trợ đọc ma trận vuông nên tự động tắt khi q_len = 1.',
+      feedback: 'Chưa đúng. TMA hỗ trợ sao chép tensor nhiều kích thước linh hoạt; lý do không nằm ở giới hạn phần cứng của TMA.'
+    },
+    {
+      label: 'Ở pha Decode (q_len = 1), cường độ tính toán rất thấp nên nút thắt chuyển sang băng thông đọc toàn bộ KV Cache từ HBM, không còn nằm ở việc lấp đầy Tensor Core.',
+      correct: true,
+      feedback: 'Chuẩn xác! Ping-Pong WGMMA/SFU giúp cứu những pha compute-bound như Prefill hay huấn luyện ngữ cảnh dài. Khi Decode từng token, GPU chỉ đọc KV Cache khổng lồ để nhân với đúng 1 hàng Query — lúc này bạn cần kỹ thuật nén KV ở tầng kiến trúc như MLA hoặc song song hóa theo chiều seqlen_k như FlashDecoding.'
+    },
+    {
+      label: 'Online Softmax buộc phải quay về chế độ đồng bộ khi độ dài chuỗi vượt quá 4.096 token.',
+      feedback: 'Không phải vậy — Online Softmax chạy độc lập theo từng khối và giữ lịch bất đồng bộ mượt mà ở cả chuỗi 16K–128K.'
+    }
+  ]}
+/>
+
+---
+
+## 6. Bốn đánh đổi kỹ sư phải tính trước khi đưa vào vận hành
+
+FlashAttention-3 là cú hích khổng lồ cho pha **prefill** (đọc song song toàn bộ prompt đầu vào — quyết định thời gian chờ chữ đầu tiên **TTFT**) và huấn luyện ngữ cảnh dài, nhưng mang nó ra cụm máy chủ thực tế không bao giờ chỉ là chuyện đổi một dòng `import`.
+
+<Callout type="warstory" title="Chuyện thực chiến: Khi head_dim lệch chuẩn làm mất trắng lịch Ping-Pong">
+
+Một bẫy rất dễ gặp khi thử nghiệm kiến trúc mới (chẳng hạn các biến thể MLA có `head_dim = 192` trước khi gộp ma trận) là **tràn ngân sách thanh ghi trên SM**. Lịch Ping-Pong chỉ phát huy hết uy lực khi thanh ghi vừa vặn cho hai Consumer Warpgroup cùng lúc. Khi `head_dim` không phải lũy thừa của 2 chuẩn, trình biên dịch buộc phải cắt bớt số tầng hàng đợi vòng SMEM hoặc đổ tràn thanh ghi ra bộ nhớ cục bộ (**register spilling** — giống đầu bếp hết chỗ đặt gia vị trên bàn phải chạy đi cất xuống gầm tủ), khiến tốc độ tụt nhanh đến bất ngờ.
+
+</Callout>
+
+Dưới đây là bốn giới hạn thực tế bạn cần đưa thẳng vào tài liệu thiết kế hệ thống:
+
+1. **Khóa chặt theo kiến trúc Hopper (`sm_90a`):** Toàn bộ bộ lệnh TMA, `wgmma` và `setmaxnreg` không tồn tại trên A100 (`sm_80`) hay L4 / RTX 4090 (`sm_89`). Với các cụm GPU hỗn hợp nhiều thế hệ, tầng serving bắt buộc vẫn phải duy trì đường nhánh dự phòng về FlashAttention-2 cho dàn máy cũ.
+2. **Độ chính xác chiều ngược (*backward pass*) ở FP8:** Con số **~1,2 PFLOP/s** đo ở chiều xuôi (*forward*) — cực kỳ lý tưởng cho phục vụ pha prefill. Khi huấn luyện trọn vòng bằng FP8, chiều đi ngược sửa trọng số nhạy cảm hơn nhiều và thường cần giữ cộng dồn đạo hàm (*gradient*) ở FP32/BF16 để tránh trượt đường loss sau hàng chục nghìn bước.
+3. **Áp lực thanh ghi với `head_dim` khác chuẩn:** Những cấu hình lệch khỏi bội số kinh điển (như 64 hay 128) rất dễ gây tràn thanh ghi và làm hụt số tầng đệm trong SMEM, triệt tiêu lợi thế đan xen của Producer/Consumer.
+4. **Không giải quyết bài toán băng thông KV Cache ở pha Decode:** Ở giai đoạn sinh tự hồi quy từng chữ một (`q_len = 1`, quyết định nhịp chữ chạy **TPOT**), nút thắt nằm ở dung lượng KV Cache phải kéo qua HBM ở mỗi bước sinh. Đó chính là mảnh đất để FlashAttention-3 bắt tay cùng **FlashDecoding** và kiến trúc nén KV như **Multi-Head Latent Attention (MLA)**.
 
 ## Tài liệu tham khảo
 

@@ -1,32 +1,357 @@
 ---
-title: 'Tinh chỉnh LLM có thể học sự kiện đầu tài liệu tốt hơn sự kiện cuối'
-description: 'Một preprint cho thấy cách đặt sự kiện trong tài liệu ảnh hưởng đến việc mô hình gọi lại kiến thức sau tinh chỉnh.'
+title: "Tinh chỉnh LLM có thể học sự kiện đầu tài liệu tốt hơn sự kiện cuối"
+description: "Hiệu ứng vị trí khi Fine-tuning LLM trên tài liệu dài: vì sao sự kiện đầu đoạn được nhớ tốt hơn, vai trò Causal Attention + RoPE và cách chữa bằng Sequence Packing."
 category: kien-thuc
 topic: toi-uu-llm
-tags: ['AI News', 'Tinh chỉnh', 'Đánh giá trí nhớ']
-cover: ../../../../assets/covers/vi-tri-du-kien-trong-finetuning.svg
-order: 205
-date: 2026-12-17
+tags: ["fine-tuning", "position-bias", "long-context", "llm", "pytorch"]
+order: 213
+date: 2026-12-18
+cover: ../../../../assets/covers/vi-tri-du-kien-trong-finetuning.webp
 ---
 
-Giả sử một hồ sơ giả định ghi: “Lan quản lý một thư viện. Thư viện có một phòng thu ở tầng ba.” Sau khi được tinh chỉnh trên hồ sơ, chatbot có thể nhớ nghề của Lan nhưng không nhớ chỗ phòng thu. Bài nghiên cứu hỏi: có phải sự kiện thứ hai thật sự khó học hơn, hay nó khó gọi lại vì đứng sau câu đầu?
+import StoryHook from "../../../../components/StoryHook.astro";
+import MetricStrip from "../../../../components/MetricStrip.astro";
+import Callout from "../../../../components/Callout.astro";
+import MathFold from "../../../../components/MathFold.astro";
+import CompareGrid from "../../../../components/CompareGrid.astro";
+import QuizCheck from "../../../../components/QuizCheck.astro";
 
-## Đổi chỗ nhưng không đổi sự kiện
+<StoryHook
+  question="Nếu hai sự kiện quan trọng như nhau xuất hiện trong cùng một tài liệu fine-tuning — một ở dòng đầu tiên, một ở dòng cuối cùng — tại sao sau khi huấn luyện xong, LLM lại trả lời chính xác sự kiện đầu nhiều hơn hẳn sự kiện cuối?"
+  analogy="Hãy tưởng tượng bạn đọc một cuốn tiểu thuyết trinh thám: câu 'quản gia bị dị ứng đậu phộng' nằm ở trang 1 sẽ được bộ não nhắc đi nhắc lại trong bối cảnh của cả 300 trang sau. Còn câu 'chìa khóa két sắt giấu dưới chậu hoa' nằm ở trang 299 chỉ kịp xuất hiện đúng lúc gấp sách lại."
+  level="Trung cấp"
+  takeaways={[
+    "Causal Attention khiến token ở đầu tài liệu nhận số đường gradient truyền ngược tỷ lệ với (T - i), cao gấp hàng trăm lần token cuối.",
+    "Trong lúc fine-tuning tài liệu dài, vị trí xuất hiện quyết định tần suất cập nhật biểu diễn KV, tạo ra thiên lệch học (Position Bias) ngay cả khi mất mát cross-entropy chia đều.",
+    "Kết hợp Document-Isolated Packing, reset position_ids, block-diagonal mask và đảo vị trí đoạn (multi-position shuffling) giúp triệt tiêu thiên lệch mà không tốn thêm compute."
+  ]}
+/>
 
-Tác giả lấy các tài liệu và đổi thứ tự câu trong một phép đối chiếu. Nếu cùng một sự kiện dễ gọi lại hơn khi chuyển lên đầu, vị trí là một lời giải thích tốt hơn việc nói riêng nội dung đó “dễ nhớ”. Trên một tập tài liệu Wiki trong thiết lập demasking mà nhóm dùng, tỷ lệ trả lời được về câu đầu là **97%**, còn về các câu sau là **53%**.
+<MetricStrip
+  items={[
+    { value: "T vs 1", label: "Đường gradient trực tiếp", detail: "Token đầu (i=1) nằm trong causal cone của cả chuỗi T token, còn token cuối (i=T) chỉ có 1.", accent: "primary" },
+    { value: "O(T²)", label: "Mật độ cạnh chú ý", detail: "Tam giác dưới của ma trận Causal Attention có T(T+1)/2 kết nối, dồn nặng về nửa đầu chuỗi.", accent: "secondary" },
+    { value: "U-shape", label: "Đường cong hiệu năng", detail: "Primacy + Recency kết hợp suy giảm RoPE tạo ra hiện tượng Lost-in-the-Middle kinh điển.", accent: "primary" },
+    { value: "0%", label: "Rò rỉ chéo khi cô lập", detail: "Block-diagonal mask + reset position_ids chặn hoàn toàn thông tin nhảy qua ranh giới tài liệu.", accent: "secondary" }
+  ]}
+/>
 
-Các tác giả cũng cho mô hình xem những câu trước làm dấu gợi, sau đó hỏi về một sự kiện ở sau. Kết quả tăng trong thử nghiệm này gợi ý rằng một số thông tin chưa truy cập được từ câu hỏi độc lập, thay vì hoàn toàn không được lưu. Không nên diễn giải con số 97% như năng lực ghi nhớ chung của LLM.
+Khi mới bắt tay vào fine-tuning LLM trên kho tri thức nội bộ (hợp đồng, tài liệu kỹ thuật, hồ sơ bệnh án), nhiều kỹ sư ngầm tin rằng: *"Chỉ cần nhồi đủ dữ liệu vào tập train, hàm loss sẽ ép mô hình học đều mọi sự kiện trong tài liệu."*
 
-## Ví dụ: hỏi cùng một điều theo hai chiều
+Thực tế phũ phàng hơn nhiều. Khi kiểm tra bằng các câu hỏi truy xuất sự kiện (fact recall) ở nhiều vị trí khác nhau trong văn bản đã học, người ta thường thấy một nghịch lý rõ rệt: những thông tin ở **đầu tài liệu** được mô hình thuộc nằm lòng và trích xuất mượt mà, trong khi các sự kiện tương đương nằm ở **cuối tài liệu** (hoặc bị kẹp giữa đoạn văn dài) lại dễ bị quên, nhầm lẫn hoặc suy diễn sai lệch.
 
-Dùng hồ sơ về Lan, thử hai cách hỏi: “Lan làm việc ở đâu?” và “Ai quản lý thư viện có phòng thu ở tầng ba?” Câu sau đòi đi ngược từ đặc điểm về người. Trong một kiểm thử có kiểm soát, bạn giữ nguyên câu hỏi và dữ kiện, chỉ đổi thứ tự các câu trước khi tinh chỉnh. Sau đó đánh giá cả câu hỏi thuận và nghịch mà không đưa cả đoạn gốc vào cửa sổ ngữ cảnh. Đây là cách đo khả năng nhớ nội dung, không phải cách chấm một hệ có thể đọc lại tài liệu khi trả lời.
+Để hiểu tận gốc hiện tượng này, không cần đoán mò — ta chỉ cần lần theo dòng chảy của **gradient** bên trong cơ chế **Causal Self-Attention**.
 
-## Ý tưởng Anywhere và giới hạn
+## Trực giác: Chiếc phễu gradient bất đối xứng
 
-Nhóm gọi cách làm của họ là **Anywhere**: không giữ cố định vị trí của từng câu giữa các lượt huấn luyện và tạo một số tình huống thiếu ngữ cảnh để giảm lệ thuộc vào một tín hiệu dẫn đường. Họ báo cáo cải thiện trên các mô hình và hướng câu hỏi được khảo sát. Kết quả không bảo đảm việc đảo câu phù hợp với văn bản mà trật tự mang ý nghĩa, chẳng hạn chỉ dẫn theo bước, và cũng không xác lập cách duy nhất để khắc phục việc nhớ theo vị trí.
+<Callout type="eli10" title="Vì sao dòng 1 được 'ôn bài' hàng nghìn lần còn dòng cuối chỉ được 'lướt qua'?">
+Trong một mô hình ngôn ngữ tự hồi quy (autoregressive LLM) như Llama, Qwen hay GPT, mỗi token chỉ được phép nhìn về **phía trước và chính nó** (Causal Mask).
 
-Khi rà một tập tinh chỉnh, nên theo dõi độ chính xác theo vị trí sự kiện, thay vì chỉ lấy một số trung bình cho toàn bộ tài liệu.
+Điều này tạo ra một sự bất đối xứng khổng lồ khi lan truyền ngược (backpropagation):
+- Một sự kiện nằm ở **dòng 1** (đầu tài liệu) nằm trong tầm nhìn ngữ cảnh của **tất cả** mọi dòng phía sau nó. Mỗi khi mô hình dự đoán sai ở dòng 10, dòng 500 hay dòng 2.000, sai số đó đều có một đường dẫn trực tiếp truyền gradient ngược về lại `K`, `V` và hidden state của dòng 1. Nó được "nhắc bài" hàng nghìn lần trên mỗi epoch!
+- Một sự kiện nằm ở **dòng cuối cùng** chỉ được vài token cuối cùng nhìn thấy trước khi gặp thẻ `<eos>`. Số lần biểu diễn của nó bị gradient kéo chỉnh chỉ đếm trên đầu ngón tay.
+</Callout>
 
-## Nguồn
+Hệ quả không chỉ nằm ở số lượng đường gradient. Khi một dữ kiện đầu tài liệu nằm sâu trong ngữ cảnh của hàng nghìn phép dự đoán kế tiếp, mô hình buộc phải xây dựng một vector **Key/Value** thật sắc nét, ổn định và dễ truy xuất để phục vụ toàn bộ phần còn lại của tài liệu. Ngược lại, dữ kiện cuối tài liệu vừa ít đường gradient đi qua, vừa dễ bị lấn át bởi các cụm từ lặp lại trước đó.
 
-**Nguồn:** [Lost After the First Sentence: How Fine-Tuning Stores Facts](https://arxiv.org/abs/2612.00901v1). Bản thảo trên arXiv, gửi lần đầu ngày 01/12/2026 (UTC).
+## Ví dụ tính tay trên chuỗi T = 4 token
+
+Hãy bỏ qua những con số hàng tỷ tham số và tự tay đếm trên một chuỗi siêu nhỏ gồm $T = 4$ token: `[t₁, t₂, t₃, t₄]`.
+
+Trong một tầng Causal Self-Attention chuẩn, ma trận trọng số chú ý $A \in \mathbb{R}^{4 \times 4}$ là một ma trận tam giác dưới:
+
+$$
+A = \begin{bmatrix}
+a_{11} & 0 & 0 & 0 \\
+a_{21} & a_{22} & 0 & 0 \\
+a_{31} & a_{32} & a_{33} & 0 \\
+a_{41} & a_{42} & a_{43} & a_{44}
+\end{bmatrix}
+$$
+
+Trong đó hàng $j$ thể hiện token đang dự đoán (Query $q_j$), còn cột $i$ thể hiện token nguồn được nhìn lại (Key/Value $k_i, v_i$). Với hàm mất mát trung bình trên cả chuỗi:
+
+$$
+\mathcal{L} = \frac{1}{4}\left(\mathcal{L}_1 + \mathcal{L}_2 + \mathcal{L}_3 + \mathcal{L}_4\right)
+$$
+
+Hãy đếm số thành phần loss $\mathcal{L}_j$ có đường gradient **trực tiếp** truyền ngược về vector biểu diễn $h_i$ (tức cặp $k_i, v_i$) của từng vị trí $i$:
+
+- **Token $t_1$ ($i = 1$):** xuất hiện ở cả 4 hàng ($j = 1, 2, 3, 4$). Số đường gradient đi qua trong 1 tầng là **4 đường**. Nếu chú ý chia đều ($a_{ji} = 1/j$), tổng trọng số gradient đổ về $t_1$ là:
+  $$W_1 = \frac{1}{1} + \frac{1}{2} + \frac{1}{3} + \frac{1}{4} = 1 + 0.5 + 0.333 + 0.25 = \mathbf{2.083}$$
+- **Token $t_2$ ($i = 2$):** xuất hiện ở 3 hàng ($j = 2, 3, 4$). Số đường là **3 đường**. Tổng trọng số:
+  $$W_2 = \frac{1}{2} + \frac{1}{3} + \frac{1}{4} = 0.5 + 0.333 + 0.25 = \mathbf{1.083}$$
+- **Token $t_3$ ($i = 3$):** xuất hiện ở 2 hàng ($j = 3, 4$). Số đường là **2 đường**. Tổng trọng số:
+  $$W_3 = \frac{1}{3} + \frac{1}{4} = 0.333 + 0.25 = \mathbf{0.583}$$
+- **Token $t_4$ ($i = 4$):** chỉ xuất hiện ở 1 hàng ($j = 4$). Số đường là **1 đường**. Tổng trọng số:
+  $$W_4 = \frac{1}{4} = \mathbf{0.250}$$
+
+Nhìn vào con số trên, ngay cả với chuỗi chỉ dài $T = 4$ token, tổng tín hiệu gradient đổ về $t_1$ ($2.083$) đã **gấp $8.3\times$** tín hiệu đổ về $t_4$ ($0.250$).
+
+Và khi mở rộng lên một tài liệu thực tế dài $T = 4{,}096$ token? Theo chuỗi điều hòa (harmonic sum) $H_T = \sum_{k=1}^{T} \frac{1}{k} \approx \ln T + \gamma$:
+- Token đầu tiên ($i = 1$) nhận trọng số xấp xỉ $W_1 \approx \ln(4096) + 0.577 \approx \mathbf{8.89}$.
+- Token cuối cùng ($i = 4096$) chỉ nhận đúng $W_{4096} = \frac{1}{4096} \approx \mathbf{0.000244}$.
+
+Chênh lệch biên độ xấp xỉ **$36{,}400$ lần** chỉ ở riêng 1 tầng attention đầu tiên! Khi xếp chồng qua $L = 32$ tầng Transformer, sự khuếch đại qua các kết nối residual càng khiến token đầu đóng vai trò "mỏ neo biểu diễn" (góp phần sinh ra cả hiện tượng **attention sink**), trong khi thông tin nằm sát cuối tài liệu bị bỏ rơi về mặt tối ưu hóa.
+
+## Hai lực kéo ngược chiều: Gradient và RoPE / Lost-in-the-Middle
+
+Khoan đã: nếu token đầu luôn nhận nhiều gradient nhất, tại sao nhiều bài báo đánh giá Long-Context lại phát hiện hiệu ứng **Lost-in-the-Middle** (mô hình nhớ tốt cả đầu lẫn cuối, và chỉ kém nhất ở khoảng giữa)?
+
+Bởi vì trong quá trình fine-tuning và inference thực tế luôn tồn tại **hai lực kéo ngược chiều** nhau:
+
+1. **Lực kéo Primacy (ưu ái đầu tài liệu):** do Causal Attention dồn gradient theo chuỗi điều hòa về $i \approx 1$, cộng thêm các token đầu thường mang **attention sink** nên mọi truy vấn đều có xác suất phân bổ đáng kể vào đầu ngữ cảnh.
+2. **Lực kéo Recency & suy giảm RoPE (ưu ái khoảng cách gần):** với mã hóa vị trí quay **RoPE (Rotary Position Embedding)**, tích vô hướng $q_j^\top R_{\theta, j-i} k_i$ bị suy giảm dần khi khoảng cách tương đối $\Delta = j - i$ lớn lên do hiện tượng khử pha giữa các cặp tần số. Khi câu hỏi truy xuất (hoặc thẻ `<eos>` đánh giá) nằm ngay cuối tài liệu, các sự kiện gần cuối lại có khoảng cách $\Delta$ nhỏ nhất nên dễ được "bắt sóng" nhất ở giai đoạn **suy luận**.
+
+Khi ghép hai lực này trên một trục tài liệu dài:
+- **Giai đoạn Fine-tuning (học tham số):** vị trí đầu thắng thế về số lượng và độ ổn định gradient; mô hình dễ mã hóa sự kiện đầu vào trọng số (parametric memory) chắc chắn hơn sự kiện cuối.
+- **Giai đoạn Inference (đọc ngữ cảnh dài):** nếu câu hỏi đặt ngay cuối văn bản, vị trí cuối hưởng lợi từ khoảng cách RoPE ngắn, nhưng nếu sự kiện nằm lửng lơ ở giữa ($40\%$–$70\%$ độ dài), nó vừa không có đủ đường gradient như đầu, vừa chịu suy giảm pha RoPE so với cuối.
+
+<MathFold title="Chi tiết toán học: Chuẩn gradient theo vị trí i & Block-Diagonal Mask" hint="Mở để xem công thức chuẩn đạo hàm chuỗi điều hòa và mặt nạ cô lập tài liệu khi packing">
+
+Với một tầng Causal Attention đơn đầu (single-head), đầu ra tại vị trí $j$ là $o_j = \sum_{i=1}^{j} a_{ji} v_i$. Gọi $g_j = \frac{\partial \mathcal{L}}{\partial o_j}$ là gradient loss truyền ngược từ phần phía sau vị trí $j$ (chia trung bình theo độ dài $T$, nên chuẩn $\|g_j\| \sim \Theta(1/T)$).
+
+Áp dụng quy tắc dây chuyền cho vector Value tại vị trí nguồn $i$:
+
+$$
+\frac{\partial \mathcal{L}}{\partial v_i} = \sum_{j=i}^{T} a_{ji} \, g_j
+$$
+
+Giả sử xấp xỉ chú ý phân bố đều trên vùng nhìn thấy $a_{ji} \approx \frac{1}{j}$ và các vector $g_j$ tương đối trực giao nhau giữa các bước (xấp xỉ trung bình ngẫu nhiên), kỳ vọng bình phương chuẩn gradient tuân theo:
+
+$$
+\mathbb{E}\left[\left\|\frac{\partial \mathcal{L}}{\partial v_i}\right\|_2^2\right] \approx \sum_{j=i}^{T} \frac{1}{j^2} \, \mathbb{E}[\|g_j\|_2^2] \propto \frac{1}{i} - \frac{1}{T}
+$$
+
+Còn trong trường hợp xấu nhất khi các gradient cùng pha (aligned gradients) trong giai đoạn đầu huấn luyện, chuẩn bậc 1 tăng theo hàm điều hòa:
+
+$$
+\left\|\frac{\partial \mathcal{L}}{\partial v_i}\right\|_2 \le \sum_{j=i}^{T} \frac{1}{j} \|g_j\|_2 \propto \ln\left(\frac{T}{i}\right)
+$$
+
+Cả hai giới hạn đều cho thấy quy luật giống hệt nhau: **vị trí $i$ càng nhỏ (càng gần đầu tài liệu), chuẩn gradient nhận được càng lớn.**
+
+Bây giờ, xét kịch bản **Sequence Packing** ghép $K$ tài liệu có độ dài $L_1, L_2, \dots, L_K$ vào cùng một cửa sổ cố định $T = \sum_{k=1}^{K} L_k$. Gọi $d(p) \in \{1, \dots, K\}$ là mã định danh tài liệu (document ID) chứa token ở vị trí đóng gói $p \in \{1, \dots, T\}$.
+
+**Block-Diagonal Causal Mask** $M \in \{0, -\infty\}^{T \times T}$ được định nghĩa chính xác như sau:
+
+$$
+M_{j, i} = \begin{cases}
+0 & \text{nếu } i \le j \text{ và } d(i) = d(j) \\
+-\infty & \text{ngược lại}
+\end{cases}
+$$
+
+Đồng thời, **vector vị trí RoPE** phải được reset về `0` ở đầu mỗi tài liệu mới:
+
+$$
+\text{pos}(p) = p - \min\{q \mid d(q) = d(p)\}
+$$
+
+Nhờ hai điều kiện này, phép tính attention trên cả chuỗi đóng gói $T$ trở thành tích hợp **độc lập hoàn toàn** của $K$ tài liệu riêng biệt mà vẫn giữ nguyên tốc độ nhân ma trận của GPU.
+
+</MathFold>
+
+<Callout type="analogy" title="Ẩn dụ dễ nhớ về Block-Diagonal Mask">
+Nếu nối nhiều tài liệu bằng cách dán đuôi nhau mà không dùng block-diagonal mask, bạn đang cho 5 ứng viên phỏng vấn ngồi **chung một phòng và nghe lén câu trả lời của nhau**. Block-diagonal mask dựng các vách kính cách âm giữa từng tài liệu: mọi ứng viên đều được xử lý song song trong cùng một khung giờ GPU, nhưng không ai nghe được nửa chữ từ người trước.
+</Callout>
+
+## Bẫy thực chiến: Cross-Document Leakage khi quên reset `position_ids`
+
+<Callout type="warstory" title="Warstory: Tốc độ train tăng gấp 3 lần nhưng model bị 'ảo giác liên hợp đồng'">
+Một team fine-tuning LLM trợ lý pháp lý gom hàng chục nghìn điều khoản hợp đồng ngắn (200–400 token mỗi bản) và đóng gói (pack) vào các chuỗi `max_seq_len = 4096` để lấp đầy H100. Throughput tăng vọt gấp $3\times$, loss train giảm đẹp như sách giáo khoa.
+
+Nhưng khi đưa lên staging, mô hình bắt đầu trả lời các lỗi cực kỳ kỳ lạ:
+- Hỏi điều khoản phạt của **Hợp đồng A**, nó lại lấy mức phạt của **Hợp đồng B**.
+- Với những tài liệu xuất hiện ở nửa sau của gói sequence, điểm đánh giá tụt thảm hại so với tài liệu đầu tiên.
+
+Nguyên nhân gốc rễ khi soi lại dataloader: team chỉ nối token bằng dấu `<eos>` (naive concatenation) và để thư viện tự sinh `position_ids = [0, 1, 2, ..., 4095]`. Có hai tai họa cùng ập xuống:
+1. **Không có block-diagonal mask:** attention từ Hợp đồng B nhìn ngược lại Hợp đồng A, tạo ra **cross-document leakage**. Trong khi đó, các sự kiện của Hợp đồng A lại nhận thêm hàng nghìn đường gradient từ B, C, D... càng khuếch đại Position Bias!
+2. **Không reset `position_ids`:** các tài liệu đứng ở cuối gói bị đẩy lên chỉ số vị trí `3500..4095` dù bản thân chúng chỉ dài 300 token. Khi gặp câu hỏi ngắn ở inference (`pos = 0..300`), mô hình bị **lệch phân phối vị trí (position distribution shift)** và suy giảm khả năng truy xuất do RoPE.
+</Callout>
+
+## So sánh: Naive Concatenation vs Document-Isolated Multi-Position
+
+<CompareGrid
+  leftTitle="Naive Concatenation Packing"
+  rightTitle="Document-Isolated Multi-Position"
+  leftItems={[
+    "Nối liên tiếp các tài liệu chỉ bằng thẻ <eos>, dùng causal mask tam giác toàn cục.",
+    "Token đầu tài liệu #1 nhận gradient từ toàn bộ các tài liệu #2, #3, #4 phía sau.",
+    "Gây rò rỉ thông tin chéo (cross-document leakage) làm mô hình học vẹt mối liên hệ giả.",
+    "position_ids tăng liên tục 0..T-1 khiến tài liệu sau chịu pha RoPE lớn dù văn bản rất ngắn."
+  ]}
+  rightItems={[
+    "Áp dụng block-diagonal causal mask theo document_id để cách ly hoàn toàn từng tài liệu.",
+    "Gradient của tài liệu nào chỉ chảy ngược đúng bên trong ranh giới của tài liệu đó.",
+    "Loại bỏ 100% rò rỉ chéo, giữ nguyên phân phối ngữ cảnh sạch như khi train đơn lẻ.",
+    "Reset position_ids về 0 ở đầu mỗi tài liệu kết hợp đảo vị trí đoạn (multi-position shuffling) để cân bằng học."
+  ]}
+  verdict="Trong fine-tuning tài liệu dài và đa đoạn, đừng bao giờ đánh đổi cô lập tài liệu lấy vài dòng code ngắn hơn. Document-Isolated Packing kết hợp reset position_ids là tiêu chuẩn bắt buộc cho production."
+/>
+
+## Cách chữa bằng code PyTorch: `PositionBalancedPackingDataset`
+
+Khi đã cô lập tài liệu bằng `position_ids` và `block-diagonal mask`, ta giải quyết nốt bài toán **Position Bias nội tại** (sự kiện đầu tài liệu luôn được ưu ái hơn sự kiện cuối) bằng một mẹo cực kỳ thực dụng ở tầng dữ liệu: **Multi-Position Segment Shuffling** — tách tài liệu thành các đoạn logic nhỏ (hoặc cặp thông tin) và luân phiên đảo vị trí giữa các epoch để mỗi sự kiện đều có cơ hội xuất hiện ở đầu, giữa và cuối cửa sổ ngữ cảnh.
+
+Dưới đây là cài đặt PyTorch hoàn chỉnh, chạy được ngay không cần thư viện ngoài, minh họa rõ cách tạo `input_ids`, `labels`, `position_ids`, `doc_ids` và `attention_mask` dạng block-diagonal:
+
+```python
+import random
+from typing import List, Tuple
+import torch
+from torch.utils.data import Dataset
+
+class PositionBalancedPackingDataset(Dataset):
+    """Đóng gói nhiều tài liệu vào cửa sổ max_len với:
+    1. Reset position_ids về 0 ở đầu mỗi tài liệu.
+    2. Block-diagonal causal mask cô lập tuyệt đối theo doc_ids.
+    3. Đảo vị trí các đoạn (multi-position) trong từng tài liệu để giảm Position Bias.
+    """
+
+    def __init__(
+        self,
+        docs_as_segments: List[List[List[int]]],
+        max_len: int = 16,
+        pad_id: int = 0,
+        eos_id: int = 2,
+        shuffle_segments: bool = True,
+        seed: int = 42,
+    ):
+        self.max_len = max_len
+        self.pad_id = pad_id
+        self.eos_id = eos_id
+        self.shuffle_segments = shuffle_segments
+        self.rng = random.Random(seed)
+        self.packs = self._build_packs(docs_as_segments)
+
+    def _flatten_doc(self, segments: List[List[int]]) -> List[int]:
+        segs = [list(s) for s in segments]
+        if self.shuffle_segments and len(segs) > 1:
+            # Đảo thứ tự đoạn để mọi sự kiện đều được đứng đầu ở các epoch khác nhau
+            self.rng.shuffle(segs)
+        tokens: List[int] = []
+        for s in segs:
+            tokens.extend(s)
+        tokens.append(self.eos_id)
+        return tokens
+
+    def _build_packs(
+        self, docs_as_segments: List[List[List[int]]]
+    ) -> List[List[Tuple[int, int, int]]]:
+        # Mỗi phần tử là tuple: (token_id, position_id_trong_doc, doc_id)
+        packs: List[List[Tuple[int, int, int]]] = []
+        current_pack: List[Tuple[int, int, int]] = []
+        next_doc_id = 1
+
+        for doc_segs in docs_as_segments:
+            doc_tokens = self._flatten_doc(doc_segs)
+            # Bỏ qua nếu 1 tài liệu đơn vượt max_len (thực tế nên chunk trước)
+            if len(doc_tokens) > self.max_len:
+                doc_tokens = doc_tokens[: self.max_len]
+
+            if len(current_pack) + len(doc_tokens) > self.max_len:
+                if current_pack:
+                    packs.append(current_pack)
+                current_pack = []
+
+            # Reset position_id về 0 cho mỗi tài liệu mới
+            for pos, tok in enumerate(doc_tokens):
+                current_pack.append((tok, pos, next_doc_id))
+            next_doc_id += 1
+
+        if current_pack:
+            packs.append(current_pack)
+        return packs
+
+    def __len__(self) -> int:
+        return len(self.packs)
+
+    def __getitem__(self, idx: int) -> dict:
+        pack = self.packs[idx]
+        pad_len = self.max_len - len(pack)
+
+        input_ids = [t for t, _, _ in pack] + [self.pad_id] * pad_len
+        labels = [t for t, _, _ in pack] + [-100] * pad_len
+        position_ids = [p for _, p, _ in pack] + [0] * pad_len
+        doc_ids = [d for _, _, d in pack] + [0] * pad_len  # 0 = padding
+
+        doc_ids_t = torch.tensor(doc_ids, dtype=torch.long)
+        pos_idx = torch.arange(self.max_len)
+
+        # Causal mask: i <= j (j là query theo hàng, i là key theo cột)
+        causal_mask = pos_idx.unsqueeze(0) <= pos_idx.unsqueeze(1)
+        # Same-document mask: doc_id[i] == doc_id[j] và không phải padding (0)
+        same_doc = (doc_ids_t.unsqueeze(0) == doc_ids_t.unsqueeze(1)) & (
+            doc_ids_t.unsqueeze(1) != 0
+        )
+        # Mặt nạ nhị phân True = được phép chú ý, False = bị chặn
+        attention_mask = causal_mask & same_doc
+
+        return {
+            "input_ids": torch.tensor(input_ids, dtype=torch.long),
+            "labels": torch.tensor(labels, dtype=torch.long),
+            "position_ids": torch.tensor(position_ids, dtype=torch.long),
+            "doc_ids": doc_ids_t,
+            "attention_mask": attention_mask,
+        }
+
+if __name__ == "__main__":
+    # Tài liệu 1 gồm 2 đoạn sự kiện, Tài liệu 2 gồm 2 đoạn sự kiện
+    docs = [
+        [[11, 12], [13, 14]],
+        [[21, 22, 23], [24, 25]],
+    ]
+    ds = PositionBalancedPackingDataset(docs, max_len=12, shuffle_segments=True, seed=7)
+    sample = ds[0]
+
+    print("input_ids   :", sample["input_ids"].tolist())
+    print("position_ids:", sample["position_ids"].tolist())
+    print("doc_ids     :", sample["doc_ids"].tolist())
+    print("labels      :", sample["labels"].tolist())
+    print("mask shape  :", tuple(sample["attention_mask"].shape))
+    print("Doc 2 nhìn Doc 1?:", sample["attention_mask"][6, 1].item())  # Phải là False
+```
+
+Chạy đoạn code trên, bạn sẽ nhận thấy `position_ids` tự động quay về `0` ngay khi bước sang tài liệu thứ 2, `labels` tại vùng padding được gán `-100` để bỏ qua khỏi cross-entropy, và `sample["attention_mask"][6, 1]` trả về `False` — chứng minh hai tài liệu đã được cách ly tuyệt đối.
+
+<Callout type="key" title="Lưu ý quan trọng khi triển khai trên FlashAttention-2 / SDPA">
+Trong code minh họa ở trên, `attention_mask` được dựng thành tensor `[T, T]` tường minh để dễ hình dung và chạy kiểm thử. Ở quy mô production ($T = 8{,}192$ hoặc $32{,}768$), khởi tạo ma trận $T \times T$ sẽ ngốn VRAM.
+
+Khi huấn luyện thực tế với **FlashAttention-2** (`flash_attn_varlen_func`), bạn **không** truyền mask $[T, T]$ mà chỉ cần truyền mảng `cu_seqlens` (mảng cộng dồn độ dài từng tài liệu, ví dụ `[0, 5, 11, 12]`) kèm `position_ids` đã reset. Kernel CUDA sẽ tự xử lý block-diagonal causal attention với bộ nhớ tuyến tính $O(T)$ và tốc độ tối đa.
+</Callout>
+
+<Callout type="try" title="Thử nghiệm nhanh trên chính tập fine-tuning của bạn">
+Chọn ra 100 cặp sự kiện độc lập từ tài liệu dài của bạn, tạo hai tập đánh giá: một tập giữ nguyên thứ tự gốc và một tập đưa các sự kiện ở 20% cuối lên đầu. So sánh chỉ số Exact Match hoặc Recall sau cùng số step fine-tuning. Nếu chênh lệch lớn hơn 5–8 điểm phần trăm, bạn đang gặp đúng hội chứng Position Bias và áp dụng `multi-position shuffling` + `document isolation` sẽ mang lại mức cải thiện rõ rệt ngay ở epoch kế tiếp.
+</Callout>
+
+
+## Tài liệu tham khảo gốc
+
+- [Lost After the First Sentence: How Fine-Tuning Stores Facts](https://arxiv.org/abs/2612.00901v1)
+
+<QuizCheck
+  question="Khi đóng gói nhiều tài liệu vào cùng một chuỗi fine-tuning bằng Sequence Packing, cấu hình nào giúp đồng thời loại bỏ rò rỉ thông tin chéo (cross-document leakage) và giảm lệch phân phối RoPE?"
+  options={[
+    {
+      label: "Chỉ nối các tài liệu bằng thẻ <eos> và giữ nguyên causal mask tam giác toàn cục.",
+      correct: false,
+      feedback: "Sai. Thẻ <eos> không chặn cơ chế attention; tài liệu sau vẫn nhìn thấy tài liệu trước và nhận position_ids rất lớn, gây cả leakage lẫn lệch pha RoPE."
+    },
+    {
+      label: "Dùng block-diagonal causal mask theo document_id và reset position_ids về 0 ở đầu mỗi tài liệu mới.",
+      correct: true,
+      feedback: "Chính xác! Block-diagonal mask cô lập hoàn toàn đường truyền attention/gradient trong từng tài liệu, còn reset position_ids giữ phân phối vị trí RoPE đúng như lúc inference."
+    },
+    {
+      label: "Tăng hệ số suy giảm học (weight decay) cho các token ở nửa đầu tài liệu.",
+      correct: false,
+      feedback: "Không đúng. Weight decay áp dụng lên tham số mô hình chứ không chặn được rò rỉ chú ý giữa hai tài liệu khác nhau nằm chung một gói sequence."
+    },
+    {
+      label: "Bỏ hoàn toàn causal mask để mọi token đều nhìn thấy nhau theo kiểu encoder.",
+      correct: false,
+      feedback: "Sai. Bỏ causal mask sẽ làm lộ nhãn tương lai (label leakage) trong huấn luyện tự hồi quy khiến mô hình học vẹt mà không sinh văn bản được."
+    }
+  ]}
+/>

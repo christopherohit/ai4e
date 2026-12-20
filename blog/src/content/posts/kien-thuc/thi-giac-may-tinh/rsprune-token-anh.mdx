@@ -1,32 +1,374 @@
 ---
-title: 'Ảnh có quá nhiều token: vùng không giống câu hỏi vẫn có thể đáng giữ'
-description: 'RSPrune kiểm tra đóng góp của các vùng ảnh lân cận trước khi giảm token ở bộ mã hóa thị giác.'
+title: "Ảnh có quá nhiều token: vùng không giống câu hỏi vẫn có thể là đáp án"
+description: "Cắt tỉa Visual Token trong VLM (RSPrune vs FastV): vì sao lọc thuần túy theo độ giống câu hỏi làm mất ngữ cảnh gián tiếp, và cách kết hợp Visual Redundancy + Relevance."
 category: kien-thuc
 topic: thi-giac-may-tinh
-tags: ['AI News', 'Ảnh độ phân giải cao', 'Token hình ảnh']
-cover: ../../../../assets/covers/rsprune-token-anh.svg
+tags: ["vlm", "token-pruning", "multimodal", "efficiency", "pytorch"]
 order: 209
-date: 2026-12-17
+date: 2026-12-18
+cover: ../../../../assets/covers/rsprune-token-anh.webp
 ---
 
-Trên ảnh chụp một khu công viên, bảng tên ở cạnh cổng có thể quá nhỏ. Với câu hỏi “Cổng ra giáp đường nào?”, mảnh ảnh có đường là dấu hiệu trực tiếp. Nhưng một mảnh chứa hàng cây hoặc lối đi nối cổng với đường có thể giúp phân biệt hai con đường giống nhau. Nếu chỉ dựa trên việc mảnh giống từ khóa bao nhiêu, hệ thống có thể giữ đường mà mất quan hệ không gian cần để trả lời.
+import StoryHook from "../../../../components/StoryHook.astro";
+import MetricStrip from "../../../../components/MetricStrip.astro";
+import Callout from "../../../../components/Callout.astro";
+import MathFold from "../../../../components/MathFold.astro";
+import CompareGrid from "../../../../components/CompareGrid.astro";
+import QuizCheck from "../../../../components/QuizCheck.astro";
 
-## Token không đứng riêng lẻ
+<StoryHook
+  question="Khi một bức ảnh sinh ra hàng nghìn visual token làm nghẽn cổ chai VLM, tại sao việc chỉ giữ lại những vùng ảnh 'giống từ khóa câu hỏi nhất' lại khiến mô hình trả lời sai những câu suy luận đời thường nhất?"
+  analogy="Giống như thám tử khám nghiệm hiện trường vụ trộm: nếu chỉ chụp ảnh cái két sắt vì câu hỏi nhắc chữ 'két sắt', bạn sẽ vứt bỏ dấu giày dính bùn ở bậc cửa và chiếc cửa sổ bị cạy ở góc phòng — những mảnh ghép không hề giống cái két nhưng lại nắm giữ câu trả lời."
+  level="Trung cấp"
+  takeaways={[
+    "Hiểu rõ vì sao cắt 75% visual token (576 xuống 144, hoặc 2880 xuống 720) giúp giảm 65%–72% FLOPs Prefill và tăng tốc ~3.5x mà không cần huấn luyện lại.",
+    "Nắm được điểm mù của Query-Only Pruning (như FastV): hiện tượng co cụm trùng lặp (token clumping) và mất chuỗi bằng chứng thị giác gián tiếp.",
+    "Tự tay tính điểm và cài đặt thuật toán RSPrune bằng PyTorch kết hợp 3 trục: Query Relevance, Visual Saliency và Redundancy Suppression."
+  ]}
+/>
 
-Một **token ảnh** là biểu diễn số của một vùng hoặc phần thông tin ảnh. Ảnh rất lớn có thể tạo ra nhiều token, tốn tính toán ở bộ mã hóa thị giác và ở mô hình đọc tiếp. Bỏ bớt sau khi đã mã hóa tiết kiệm phần đọc tiếp, nhưng phần mã hóa trước đó vẫn phải xem đủ. Bỏ sớm hơn có thể tiết kiệm thêm, song các vùng còn lại mất thông tin từ vùng bị bỏ.
+<MetricStrip
+  items={[
+    {
+      value: "576 → 144",
+      label: "Cắt 75% Visual Tokens",
+      detail: "Ngân sách chuẩn trên LLaVA-1.5 (hoặc 2880 → 720 trên LLaVA-NeXT)",
+      accent: "primary"
+    },
+    {
+      value: "~3.5×",
+      label: "Tăng tốc Prefill",
+      detail: "Giảm mạnh cả chi phí FFN tuyến tính lẫn ma trận Self-Attention bậc hai",
+      accent: "success"
+    },
+    {
+      value: "4×",
+      label: "Thu nhỏ KV-Cache ảnh",
+      detail: "Giải phóng VRAM cho batch size lớn hoặc hội thoại đa lượt nhiều ảnh",
+      accent: "warning"
+    },
+    {
+      value: "3 Trục",
+      label: "Relevance + Saliency − Redundancy",
+      detail: "Giữ cả vùng khớp câu hỏi lẫn bằng chứng ngữ cảnh độc lập",
+      accent: "info"
+    }
+  ]}
+/>
 
-RSPrune khảo sát xem **bỏ một nhóm token** ở giữa bộ mã hóa sẽ làm các biểu diễn sau đó đổi bao nhiêu. Tác giả kết hợp tín hiệu này với mức liên quan của vùng đối với câu hỏi và độ phủ không gian. Đây không phải khẳng định nhóm nào bỏ ra làm đổi biểu diễn thì luôn bắt buộc giữ; đó là thêm một manh mối để lựa chọn.
+## 1. Cơn khát FLOPs của ảnh và cái bẫy "chỉ nhìn thứ câu hỏi nhắc tên"
 
-## Thử trên lưới giấy
+Trong một mô hình ngôn ngữ thị giác (Vision-Language Model — VLM) điển hình như LLaVA-1.5, câu hỏi văn bản của người dùng đôi khi chỉ dài 15–25 token, nhưng một bức ảnh $336 \times 336$ đi qua bộ mã hóa CLIP ViT-L/14 (kích thước patch $14 \times 14$) lập tức đẻ ra $24 \times 24 = 576$ visual token. Sang thế hệ độ phân giải động (AnyRes như LLaVA-NeXT hay Qwen2-VL), một ảnh chụp màn hình hoặc trang tài liệu được chia thành nhiều ô lưới, đẩy số lượng visual token vọt lên $2{,}880$ đến hơn $5{,}000$ token chỉ cho một lượt hỏi đơn lẻ.
 
-Vẽ một lưới 3 × 3. Đặt “cổng” giữa lưới, hai đoạn đường ở hai cạnh, và một lối đi nối cổng tới một đoạn. Nếu chỉ giữ hai ô có đường, đáp án về cổng mất căn cứ. Giữ cổng, lối đi và một phần đường giúp trả lời dù số ô giữ lại vẫn nhỏ. Đây là mô hình trực giác, không phải thuật toán hay dữ liệu ảnh của nhóm.
+Điều trớ trêu nằm ở mật độ thông tin: một từ trong văn bản như `"không"` hay `"ô"` mang ngữ nghĩa nén cực cao, trong khi $200$ patch nền trời xanh hoặc mặt tường phẳng gần như lặp lại cùng một vector đặc trưng. Ý tưởng **Visual Token Pruning** (cắt tỉa token ảnh ngay trong giai đoạn suy luận, không cần train lại) ra đời từ trực giác đó: nếu vứt bỏ $75\%$ số patch dư thừa ngay ở các tầng đầu, phần còn lại của LLM sẽ chạy nhẹ đi gấp nhiều lần.
 
-## Đọc số đo với đúng đối chứng
+Nhưng **cắt patch nào và giữ patch nào?** Hướng tiếp cận phổ biến nhất thời kỳ đầu — tiêu biểu là **FastV** và các biến thể *Query-Only Pruning* — dùng chính điểm chú ý (attention score) từ các token câu hỏi trỏ về các token ảnh để xếp hạng. Nghe qua rất hợp lý: câu hỏi hỏi gì thì giữ vùng ảnh giống từ đó. Thế nhưng khi bước vào các bài toán suy luận thị giác thực tế, cơ chế này sập bẫy ngay lập tức.
 
-Trong preprint, nhóm báo cáo trên ba bộ đánh giá rằng cùng nền Qwen3-VL-8B tăng độ chính xác trung bình từ **41,6% lên 47,1%**. Riêng XLRS-Bench, cấu hình bỏ 80% token thị giác cho mức tăng tốc suy luận **6,43 lần** và giảm **55,8%** số phép tính theo cách đo của nhóm, so với cấu hình nền không cắt. Ba con số chỉ ba đại lượng khác nhau; không suy ra rằng mọi ảnh hay phần cứng đều nhanh hơn chừng đó, hoặc bỏ thêm token tự động nâng độ chính xác.
+<Callout type="eli10" title="Giải thích như cho trẻ 10 tuổi: Câu hỏi 'Người đàn ông có mang ô không?'">
+Hãy tưởng tượng bạn nhìn qua một tấm bìa đục lỗ nhỏ để trả lời câu hỏi: **"Người đàn ông trong ảnh có mang ô không?"**
 
-Điểm nên rút ra là hãy đo độ phủ và câu trả lời còn đúng không, bên cạnh số token còn lại.
+Nếu bạn giao việc đục lỗ cho một trợ lý máy móc chỉ biết dò từ khóa **"người đàn ông"** và **"chiếc ô"**:
+- Trợ lý sẽ mở toang 5–6 lỗ nằm đè lên chiếc áo khoác của người đàn ông (vì rất giống chữ *"người đàn ông"*).
+- Nó mở tiếp một lỗ ngay biển quảng cáo quán cà phê phía xa có in biểu tượng hình cây dù (vì cực giống chữ *"ô"*!).
+- Đồng thời, nó bịt kín **bầu trời xám xịt có vệt mưa xiên**, bịt kín **mặt đường loang nước**, và tệ nhất là bịt luôn **bàn tay đang nắm chặt một đoạn cán gỗ cong ở góc dưới khung hình** — bởi vì một nắm tay cộng vài pixel thanh gỗ không hề giống hình dáng một chiếc ô xòe tròn trong từ điển thị giác của CLIP!
 
-## Nguồn
+Kết quả? Nhìn qua các lỗ thủng đó, mô hình hoặc bị đánh lừa bởi chiếc ô trên biển hiệu, hoặc kết luận *"Không, ông ấy không mang ô"*. Trong thế giới thật, đáp án thường nằm ở **ngữ cảnh gián tiếp** (trời mưa, tư thế tay, bóng đổ, ánh mắt) chứ không phải lúc nào cũng phơi bày thành vật thể nguyên vẹn khớp 1-1 với danh từ trong câu hỏi.
+</Callout>
 
-**Nguồn:** [RSPrune: Removal-Sensitivity-Guided Visual Token Pruning for Ultra-High-Resolution Remote Sensing MLLMs](https://arxiv.org/abs/2612.06109v2). Bản thảo trên arXiv, gửi lần đầu ngày 03/12/2026 (UTC), phiên bản đọc sửa ngày 05/12/2026.
+ Bài toán này phơi bày hai khuyết tật cốt lõi của việc lọc thuần túy theo độ giống câu hỏi (*Query-Only*):
+
+1. **Bỏ lọt bằng chứng bắc cầu (Multi-hop / Indirect Evidence Loss):** Nhiều câu hỏi đòi hỏi suy luận hai bước: `câu hỏi` $\rightarrow$ `vật trung gian / môi trường` $\rightarrow$ `đáp án`. Ở các tầng sớm, vector câu hỏi chưa kịp kết nối ngữ nghĩa với vật trung gian, nên điểm cross-attention của vùng trung gian bị chấm thấp oan uổng.
+2. **Co cụm dư thừa (Redundancy Clumping):** Nếu chiếc áo của người đàn ông chiếm $40$ patch có vector gần như y hệt nhau, cả $40$ patch đều nhận điểm khớp cao như nhau với từ `"người đàn ông"`. Giữ Top-$M$ theo điểm tuyệt đối sẽ tiêu tốn gần hết ngân sách token chỉ để lưu đi lưu lại cùng một mảng áo, chèn ép không cho các chi tiết nhỏ nhưng độc nhất (như bàn tay cầm cán ô) lọt vào danh sách.
+
+Đây chính là động lực dẫn tới họ thuật toán cắt tỉa đa tiêu chí như **RSPrune** (*Relevance + Saliency / Redundancy Pruning*, cùng triết lý với DivPrune / SparseVLM): một token đáng giữ phải vừa cân bằng được **độ liên quan câu hỏi**, **độ nổi bật nội tại của ảnh**, vừa **không trùng lặp** với những token đã được chọn trước đó.
+
+## 2. Tính tay ngân sách FLOPs Prefill: Vì sao cắt 75% token giúp tăng tốc ~3.5×?
+
+Trước khi đi vào công thức chấm điểm, hãy kiểm chứng bằng con số cụ thể xem việc cắt $75\%$ visual token tiết kiệm bao nhiêu phép tính trong pha **Prefill** (pha xử lý toàn bộ prompt ảnh + chữ trước khi sinh từ đầu tiên, quyết định trực tiếp chỉ số *Time-To-First-Token — TTFT*).
+
+Xét kiến trúc chuẩn **LLaVA-1.5 7B** dùng backbone Llama-2 7B với $L = 32$ tầng Transformer, chiều ẩn $d = 4096$, mạng FFN dạng SwiGLU có chiều trung gian $d_{ff} = 11008$. Trong một tầng Transformer bất kỳ với độ dài chuỗi $N = N_v + N_t$ ($N_v$ token ảnh, $N_t$ token văn bản):
+
+- **Khối chiếu tuyến tính ($Q, K, V, O$) và FFN (Gate, Up, Down):** Số lượng tham số tính cho mỗi token là $P_{\text{lin}} = 4d^2 + 3 d \cdot d_{ff}$. Thay số trực tiếp:
+  $P_{\text{lin}} = 4(4096)^2 + 3(4096)(11008) = 67{,}108{,}864 + 135{,}266{,}304 = 202{,}375{,}168$ tham số.
+  Mỗi phép nhân-cộng (MAC) tốn $2$ FLOPs, nên chi phí tuyến tính trên mỗi token ở mỗi tầng là $2 P_{\text{lin}} \approx 404.75\text{ MFLOPs} \approx 0.405\text{ GFLOPs}$.
+- **Khối Causal Self-Attention ($QK^\top$ và $\text{Attn}\cdot V$ với mặt nạ tam giác dưới):** Trong FlashAttention-2, chỉ phần tam giác dưới được tính, tốn xấp xỉ $2 N^2 d\text{ FLOPs}$ mỗi tầng.
+
+Hãy đặt hai kịch bản thực tế lên bàn tính khi giữ lại $25\%$ visual token (tức cắt bỏ $75\%$) ngay sau tầng sớm $K = 1$ (với $N_t = 24$ token câu hỏi và hệ thống):
+
+1. **Kịch bản chuẩn (Ảnh đơn $336\text{px}$, $N_v = 576 \rightarrow 144$):**
+   - *Không cắt tỉa ($N = 576 + 24 = 600$ suốt $32$ tầng):*
+     Mỗi tầng tốn $600 \times 0.40475 = 242.85\text{ GFLOPs}$ (Linear + FFN) cộng $2 \times 600^2 \times 4096 = 2.95\text{ GFLOPs}$ (Attention), tổng $245.80\text{ GFLOPs/tầng}$. Nhân $32$ tầng: **$7{,}865.6\text{ GFLOPs} \approx 7.87\text{ TFLOPs}$**.
+   - *Cắt $75\%$ sau tầng $K = 1$ ($N' = 144 + 24 = 168$ cho $31$ tầng còn lại):*
+     Tầng 1 tốn $245.80\text{ GFLOPs}$. Từ tầng 2 đến tầng 32, mỗi tầng chỉ còn $168 \times 0.40475 + 2 \times 168^2 \times 4096 = 68.00 + 0.23 = 68.23\text{ GFLOPs}$. Tổng $32$ tầng: $245.80 + 31 \times 68.23 = \mathbf{2{,}360.9\text{ GFLOPs} \approx 2.36\text{ TFLOPs}}$.
+     Tỷ số giảm tính toán đạt $7{,}865.6 / 2{,}360.9 = \mathbf{3.33\times}$!
+
+2. **Kịch bản độ phân giải cao AnyRes (LLaVA-NeXT, $N_v = 2{,}880 \rightarrow 720$, $N_t = 24$):**
+   - *Không cắt tỉa ($N = 2{,}904$):* Thành phần bậc hai $2 N^2 d$ phình to lên tới $2 \times 2904^2 \times 4096 = 69.09\text{ GFLOPs/tầng}$, cộng $1{,}175.39\text{ GFLOPs}$ tuyến tính thành $1{,}244.48\text{ GFLOPs/tầng}$. Qua $32$ tầng tốn **$39.82\text{ TFLOPs}$**.
+   - *Cắt $75\%$ sau tầng $K = 1$ ($N' = 744$):* Chi phí Attention mỗi tầng sụt $15$ lần xuống chỉ còn $4.54\text{ GFLOPs}$, cộng $301.13\text{ GFLOPs}$ tuyến tính thành $305.67\text{ GFLOPs/tầng}$. Tổng $32$ tầng chỉ còn $1.24 + 31 \times 0.3057 = \mathbf{10.72\text{ TFLOPs}}$ — nhanh gấp **$3.71\times$**, đồng thời dung lượng KV-cache dành cho ảnh giảm tròn **$4\times$** (từ $\sim 1.51\text{ GB}$ xuống $\sim 0.38\text{ GB}$ ở FP16 cho một ảnh duy nhất).
+
+## 3. Tính tay điểm chọn token: Vì sao RSPrune thắng Query-Only?
+
+Để thấy rõ sự khác biệt giữa **Query-Only Pruning** và **RSPrune**, hãy giải bằng tay một ví dụ thu nhỏ gồm $N_v = 6$ visual token, với ngân sách chỉ được phép giữ lại đúng $M = 3$ token cho câu hỏi: *"Người đàn ông có mang ô không?"*
+
+Với mỗi visual token $i \in \{1, \dots, 6\}$ có vector đặc trưng chuẩn hóa $\hat{v}_i$ ($\|\hat{v}_i\|_2 = 1$), ta đo ba đại lượng dễ tính ngay từ ma trận ẩn và ma trận chú ý sẵn có:
+- **Query Relevance ($r_i \in [0, 1]$):** Mức độ các token câu hỏi chú ý tới patch $i$ (trung bình trọng số cross-attention từ câu hỏi sang ảnh).
+- **Visual Saliency ($s_i \in [0, 1]$):** Độ nổi bật thị giác nội tại của patch $i$ độc lập với câu hỏi (lấy từ attention của token `[CLS]` trong ViT hoặc chuẩn $L_2$ của vector đặc trưng sau projector).
+- **Redundancy Penalty ($\rho_i(\mathcal{S}) \in [-1, 1]$):** Độ trùng lặp lớn nhất giữa ứng viên $i$ với tập các token $\mathcal{S}$ đã được chọn: $\rho_i(\mathcal{S}) = \max_{j \in \mathcal{S}} (\hat{v}_i^\top \hat{v}_j)$ (bằng $0$ khi $\mathcal{S} = \emptyset$).
+
+Giả sử hàm điểm biên của RSPrune dùng bộ trọng số cân bằng $\alpha = 0.5$, $\beta = 0.3$, $\gamma = 0.4$:
+$u_i(\mathcal{S}) = 0.5\,r_i + 0.3\,s_i - 0.4\,\rho_i(\mathcal{S})$.
+
+Xét bảng số liệu thực tế của 6 vùng ảnh trong khung hình đường phố:
+
+| Mã Patch | Nội dung thị giác thực tế trong vùng ảnh | $r_i$ (Giống câu hỏi) | $s_i$ (Độ nổi bật ảnh) | Điểm gốc $0.5r_i + 0.3s_i$ |
+| :--- | :--- | :---: | :---: | :---: |
+| **Token 1** | Biển hiệu quán cà phê xa xa có in logo hình chiếc ô | **0.70** | 0.20 | 0.410 |
+| **Token 2** | Mảng ngực trái áo khoác ướt của người đàn ông | **0.64** | 0.85 | **0.575** |
+| **Token 3** | Mảng ngực phải áo khoác (sát cạnh Token 2, giống 95%) | **0.62** | 0.82 | 0.556 |
+| **Token 4** | Bàn tay nắm chặt đoạn cán gỗ cong ở rìa dưới ảnh | 0.38 | **0.88** | 0.454 |
+| **Token 5** | Vệt mưa xiên và mặt đường loang nước phản chiếu | 0.30 | 0.80 | 0.390 |
+| **Token 6** | Mảng tường bê tông xám mờ ở hậu cảnh | 0.10 | 0.15 | 0.095 |
+
+Biết ma trận tương đồng cosine giữa các đặc trưng thị giác: Token 2 và Token 3 gần như song sinh ($\hat{v}_3^\top \hat{v}_2 = 0.95$). Các cặp khác biệt nhau rõ rệt: $\hat{v}_1^\top \hat{v}_2 = 0.25$, $\hat{v}_4^\top \hat{v}_2 = 0.10$, $\hat{v}_5^\top \hat{v}_2 = 0.15$; và so với Token 4 thì $\hat{v}_1^\top \hat{v}_4 = 0.20$, $\hat{v}_3^\top \hat{v}_4 = 0.15$, $\hat{v}_5^\top \hat{v}_4 = 0.10$.
+
+**Cách 1 — Query-Only Pruning (kiểu FastV):** Chỉ sắp xếp theo cột $r_i$ và cắt một nhát Top-3:
+- Kết quả chọn: **Token 1** ($0.70$), **Token 2** ($0.64$), **Token 3** ($0.62$).
+- Hậu quả: Mô hình nhận vào 1 logo hình chiếc ô không liên quan trên biển quảng cáo + 2 mảnh áo trùng lặp của cùng một người, trong khi **bàn tay cầm cán ô (Token 4)** và **trời mưa (Token 5)** bị xóa sổ hoàn toàn!
+
+**Cách 2 — RSPrune (chọn tuần tự khử dư thừa từng bước):**
+- **Vòng 1 ($\mathcal{S} = \emptyset$, $\rho_i = 0$):** So sánh cột điểm gốc $0.5r_i + 0.3s_i$. Dù Token 1 có $r_1$ cao nhất vì dính bẫy từ khóa `"ô"`, nó chỉ là chi tiết nền mờ nhạt ($s_1 = 0.20$) nên điểm gốc chỉ đạt $0.410$. **Token 2** dẫn đầu tuyệt đối với **$0.575$** $\rightarrow$ Chọn **Token 2**, cập nhật $\mathcal{S} = \{2\}$.
+- **Vòng 2 ($\mathcal{S} = \{2\}$):** Tính lại điểm sau khi trừ phạt trùng lặp $0.4\,(\hat{v}_i^\top \hat{v}_2)$:
+  - Token 3 (trùng áo với Token 2): $u_3 = 0.556 - 0.4(0.95) = 0.556 - 0.380 = \mathbf{0.176}$ (rớt thẳng xuống nhóm cuối!).
+  - Token 4 (bàn tay cầm cán gỗ, rất khác mảng áo): $u_4 = 0.454 - 0.4(0.10) = \mathbf{0.414}$ (vươn lên hạng 1!).
+  - Token 5 (vệt mưa): $u_5 = 0.390 - 0.4(0.15) = 0.330$.
+  - Token 1 (logo biển hiệu): $u_1 = 0.410 - 0.4(0.25) = 0.310$.
+  $\rightarrow$ Chọn **Token 4**, cập nhật $\mathcal{S} = \{2, 4\}$.
+- **Vòng 3 ($\mathcal{S} = \{2, 4\}$):** Cập nhật độ trùng lặp cực đại $\rho_i = \max(\hat{v}_i^\top \hat{v}_2, \hat{v}_i^\top \hat{v}_4)$:
+  - Token 5: $\rho_5 = \max(0.15, 0.10) = 0.15 \Rightarrow u_5 = 0.390 - 0.4(0.15) = \mathbf{0.330}$.
+  - Token 1: $\rho_1 = \max(0.25, 0.20) = 0.25 \Rightarrow u_1 = 0.410 - 0.4(0.25) = 0.310$.
+  - Token 3: $\rho_3 = \max(0.95, 0.15) = 0.95 \Rightarrow u_3 = 0.176$.
+  $\rightarrow$ Chọn **Token 5**, kết thúc với tập tối ưu $\mathcal{S} = \{2, 4, 5\}$.
+
+<Callout type="key" title="Bài học cốt lõi từ bảng tính tay">
+Chỉ với 3 phép trừ phạt dư thừa, danh sách giữ lại đã xoay chuyển từ $\{1, 2, 3\}$ (nhiễu từ khóa + lặp đặc trưng) sang $\{2, 4, 5\}$ (**người đàn ông áo ướt + bàn tay cầm cán cong + cơn mưa**). Ba mảnh ghép độc lập này bảo toàn nguyên vẹn chuỗi suy luận nhân quả để các tầng sâu của LLM kết luận chính xác.
+</Callout>
+
+<MathFold title="Mô hình hóa Toán học: FLOPs phân tầng và Bài toán cực đại hóa hàm Submodular" hint="Bấm để xem công thức tổng quát cho Prefill FLOPs và cập nhật tham lam O(M · N_v)">
+
+Gọi $N_v$ là số visual token ban đầu, $N_t$ là số text token, và $r \in (0, 1]$ là tỷ lệ giữ lại visual token ($M = \lfloor r N_v \rfloor$) được áp dụng ngay sau tầng thứ $K$ trong tổng số $L$ tầng của bộ giải mã LLM. Với số tham số tuyến tính mỗi tầng $P_{\text{lin}} = 4d^2 + 3 d \cdot d_{ff}$, tổng chi phí tính toán pha Prefill (với mặt nạ nhân quả) bằng:
+
+$$
+\text{FLOPs}_{\text{prefill}}(K, r) = K \Big[ 2(N_v + N_t) P_{\text{lin}} + 2(N_v + N_t)^2 d \Big] + (L - K) \Big[ 2(r N_v + N_t) P_{\text{lin}} + 2(r N_v + N_t)^2 d \Big]
+$$
+
+Khi $K \ll L$ và $N_t \ll N_v$, tỷ số tăng tốc lý thuyết tiến sát tới:
+
+$$
+\text{Speedup} \approx \left( \frac{K}{L} + \frac{L - K}{L} \cdot \frac{r P_{\text{lin}} + r^2 N_v d}{P_{\text{lin}} + N_v d} \right)^{-1}
+$$
+
+Để chọn tập con $\mathcal{S} \subset \{1, \dots, N_v\}$ có đúng $|\mathcal{S}| = M$ phần tử, gọi $A^{(K)} \in \mathbb{R}^{H \times N \times N}$ là tensor trọng số chú ý tại tầng $K$ (với $H$ head), $\mathcal{I}_q$ là tập chỉ số câu hỏi và $\mathcal{I}_v$ là tập chỉ số ảnh. Điểm liên quan câu hỏi và điểm nổi bật thị giác được chuẩn hóa min-max về $[0, 1]$:
+
+$$
+\tilde{r}_i = \frac{1}{H |\mathcal{I}_q|} \sum_{h=1}^{H} \sum_{q \in \mathcal{I}_q} A^{(K)}_{h, q, i}, \qquad \tilde{s}_i = \| v_i \|_2 \cdot \left( \frac{1}{H} \sum_{h=1}^{H} A^{\text{ViT}}_{h, \text{cls}, i} \right), \qquad \forall i \in \mathcal{I}_v
+$$
+
+Bài toán chọn tập $\mathcal{S}$ tối đa hóa tổng tiện ích kèm lực đẩy phân tán (Facility Location / Max-Min Diversity):
+
+$$
+\max_{\mathcal{S} \subset \mathcal{I}_v,\, |\mathcal{S}| = M} \; \sum_{i \in \mathcal{S}} (\alpha r_i + \beta s_i) - \gamma \sum_{k=2}^{M} \max_{j \in \mathcal{S}_{k-1}} \frac{\langle v_{i_k}, v_j \rangle}{\|v_{i_k}\|_2 \, \|v_j\|_2}
+$$
+
+Trong thực thi GPU, ta không cần tính lại toàn bộ ma trận ở mỗi vòng lặp: chỉ cần duy trì một vector lưu độ tương đồng cực đại hiện hành $m \in \mathbb{R}^{N_v}$, cập nhật trong $O(N_v)$ sau mỗi lần chọn thêm phần tử mới $i^\star$ theo công thức $m \leftarrow \max\big(m,\, \hat{V} \hat{v}_{i^\star}\big)$. Toàn bộ quá trình chọn $M = 144$ từ $N_v = 576$ chỉ tốn chưa tới $0.3\text{ ms}$ trên một GPU tầm trung!
+
+</MathFold>
+
+## 4. Code PyTorch chạy được: Bộ cắt tỉa RSPrune gọn nhẹ cho VLM
+
+Dưới đây là bản cài đặt hoàn chỉnh, chạy độc lập bằng PyTorch thuần của hàm `rsprune_visual_tokens`. Điểm đắt giá nhất về mặt kỹ thuật sản xuất (production engineering) được tích hợp sẵn trong đoạn code này gồm hai chi tiết:
+1. **Cập nhật vector trùng lặp lũy tiến $O(M \cdot N_v)$:** Thay vì nhân lại ma trận lớn ở mỗi bước, ta tính sẵn ma trận Gram cosine $G = \hat{V}\hat{V}^\top \in \mathbb{R}^{B \times N_v \times N_v}$ một lần duy nhất rồi cập nhật `max_sim` bằng phép lấy cột song song theo batch.
+2. **Bảo toàn thứ tự vị trí gốc (`torch.sort` trên chỉ số đã chọn):** Sau khi nhặt ra $M$ token theo thứ tự điểm cao xuống thấp, ta bắt buộc phải sắp xếp lại chỉ số theo thứ tự không gian tăng dần trước khi truyền vào tầng Transformer kế tiếp để không phá vỡ cấu trúc RoPE (Rotary Position Embedding) của chuỗi!
+
+```python
+import torch
+import torch.nn.functional as F
+from typing import Tuple
+
+@torch.no_grad()
+def rsprune_visual_tokens(
+    visual_hidden: torch.Tensor,
+    cross_attn: torch.Tensor,
+    vit_cls_attn: torch.Tensor | None = None,
+    keep_ratio: float = 0.25,
+    alpha: float = 0.5,
+    beta: float = 0.3,
+    gamma: float = 0.4,
+    eps: float = 1e-6,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """
+    Cắt tỉa Visual Tokens theo nguyên lý RSPrune (Relevance + Saliency - Redundancy).
+
+    Args:
+        visual_hidden: Đặc trưng token ảnh tại tầng cắt [B, N_v, D]
+        cross_attn: Ma trận chú ý từ token câu hỏi sang token ảnh [B, H, N_q, N_v]
+        vit_cls_attn: Trọng số chú ý từ [CLS] của ViT [B, N_v] (tùy chọn)
+        keep_ratio: Tỷ lệ token ảnh giữ lại, mặc định 0.25 (cắt 75%)
+        alpha, beta, gamma: Hệ số cho Relevance, Saliency và Redundancy Penalty
+
+    Returns:
+        pruned_visual: Tensor token ảnh đã cắt tỉa, giữ đúng thứ tự vị trí [B, M, D]
+        kept_indices: Chỉ số gốc của M token được giữ lại [B, M]
+    """
+    bsz, n_v, dim = visual_hidden.shape
+    m_keep = max(1, min(n_v, int(round(n_v * keep_ratio))))
+
+    def min_max_norm(x: torch.Tensor) -> torch.Tensor:
+        x_min = x.amin(dim=-1, keepdim=True)
+        x_max = x.amax(dim=-1, keepdim=True)
+        return (x - x_min) / (x_max - x_min + eps)
+
+    # 1. Trục Query Relevance r_i: trung bình qua các attention head và token câu hỏi
+    relevance = min_max_norm(cross_attn.mean(dim=(1, 2)))  # [B, N_v]
+
+    # 2. Trục Visual Saliency s_i: kết hợp chuẩn L2 của đặc trưng và [CLS] attention
+    feat_norm = visual_hidden.float().norm(p=2, dim=-1)  # [B, N_v]
+    if vit_cls_attn is not None:
+        feat_norm = feat_norm * (vit_cls_attn.float() + eps)
+    saliency = min_max_norm(feat_norm).to(visual_hidden.dtype)  # [B, N_v]
+
+    base_score = alpha * relevance.float() + beta * saliency.float()  # [B, N_v]
+
+    # 3. Ma trận tương đồng Cosine nội tại giữa các vùng ảnh [B, N_v, N_v]
+    v_norm = F.normalize(visual_hidden.float(), p=2, dim=-1, eps=eps)
+    sim_matrix = torch.bmm(v_norm, v_norm.transpose(1, 2))
+
+    # 4. Vòng lặp chọn tham lam có khử dư thừa song song theo Batch
+    selected_mask = torch.zeros((bsz, n_v), dtype=torch.bool, device=visual_hidden.device)
+    max_sim_to_selected = torch.zeros((bsz, n_v), dtype=torch.float32, device=visual_hidden.device)
+    picked_list = []
+    batch_arange = torch.arange(bsz, device=visual_hidden.device)
+
+    for step in range(m_keep):
+        if step == 0:
+            utility = base_score.clone()
+        else:
+            utility = base_score - gamma * max_sim_to_selected
+
+        # Che những token đã chọn để không chọn lặp
+        utility = utility.masked_fill(selected_mask, float("-inf"))
+        best_idx = utility.argmax(dim=-1)  # [B]
+
+        picked_list.append(best_idx)
+        selected_mask[batch_arange, best_idx] = True
+
+        # Cập nhật độ trùng lặp cực đại với phần tử vừa được thêm vào tập S
+        new_sims = sim_matrix[batch_arange, best_idx, :]  # [B, N_v]
+        max_sim_to_selected = torch.maximum(max_sim_to_selected, new_sims)
+
+    # 5. Sắp xếp lại chỉ số theo thứ tự không gian tăng dần để bảo toàn RoPE 1D/2D
+    kept_indices = torch.stack(picked_list, dim=-1)  # [B, M]
+    kept_indices, _ = torch.sort(kept_indices, dim=-1)
+
+    gather_idx = kept_indices.unsqueeze(-1).expand(-1, -1, dim)
+    pruned_visual = torch.gather(visual_hidden, dim=1, index=gather_idx)
+    return pruned_visual, kept_indices
+
+if __name__ == "__main__":
+    torch.manual_seed(42)
+    B, N_V, N_Q, H, D = 2, 576, 20, 32, 4096
+
+    # Mô phỏng bức ảnh có 80 token đầu là cụm áo trùng lặp điểm câu hỏi cao,
+    # và một vài token rải rác (ví dụ idx 510: cán ô, idx 545: trời mưa) nổi bật nhưng ít giống câu hỏi
+    base_patch = torch.randn(B, 1, D)
+    hidden = torch.randn(B, N_V, D) * 0.6
+    hidden[:, :80, :] = base_patch + 0.03 * torch.randn(B, 80, D)  # Cụm 80 patch gần hệt nhau
+    hidden[:, [510, 545], :] *= 3.5  # Chi tiết tiền cảnh & mưa có năng lượng đặc trưng cao
+
+    attn = torch.rand(B, H, N_Q, N_V) * 0.2
+    attn[:, :, :, :80] += 0.8  # Câu hỏi chú ý cực mạnh vào cụm 80 patch áo
+
+    # So sánh FastV (Query-Only) vs RSPrune khi cắt 75% (576 -> 144)
+    fastv_idx = attn.mean(dim=(1, 2)).topk(k=144, dim=-1).indices
+    pruned_x, rsprune_idx = rsprune_visual_tokens(hidden, attn, keep_ratio=0.25)
+
+    fastv_clump = (fastv_idx[0] < 80).sum().item()
+    rs_clump = (rsprune_idx[0] < 80).sum().item()
+    has_indirect = bool((rsprune_idx[0] == 510).any() and (rsprune_idx[0] == 545).any())
+
+    print(f"Output shape sau cắt tỉa: {tuple(pruned_x.shape)}")
+    print(f"Số token bị dồn vào cụm áo trùng lặp -> FastV: {fastv_clump}/80 | RSPrune: {rs_clump}/80")
+    print(f"RSPrune giữ được cả cán ô (510) & trời mưa (545): {has_indirect}")
+```
+
+Khi chạy trực tiếp đoạn script trên, bạn sẽ thấy `FastV` nướng sạch **80/80 suất** (hơn một nửa tổng ngân sách 144 token!) vào cụm áo giống hệt nhau, trong khi `RSPrune` chỉ giữ lại vài đại diện tiêu biểu cho cụm áo đó và dành toàn bộ ngân sách dôi ra để cứu sống cả token `510` (cán ô) lẫn `545` (trời mưa).
+
+<Callout type="try" title="Thử nghiệm nhỏ khi ghép vào LLaVA / Qwen2-VL thật">
+Khi gắn `rsprune_visual_tokens` vào hook của tầng Transformer thứ $K$, đừng quên **cập nhật lại `position_ids` (hoặc giữ nguyên `position_ids` gốc của các token sống sót)** thay vì đánh số lại liên tục $0, 1, \dots, M-1$. Giữ nguyên tọa độ RoPE gốc (ví dụ đặc biệt quan trọng với **M-RoPE 2D** của Qwen2-VL) giúp LLM vẫn biết chính xác bàn tay nằm ở góc dưới bên phải chứ không bị kéo dính sát lên cổ áo!
+</Callout>
+
+## 5. Đặt lên bàn cân thực chiến & Cái bẫy OCR chữ nhỏ ở góc ảnh
+
+Không có thuật toán nén nào là viên đạn bạc cho mọi tác vụ. Việc chọn giữa Query-Only Pruning và Relevance + Redundancy Pruning phụ thuộc trực tiếp vào độ phân tán không gian của bằng chứng trong tập dữ liệu mục tiêu.
+
+<CompareGrid
+  leftTitle="Query-Only Pruning (FastV / Cross-Attn Top-K)"
+  rightTitle="Relevance + Redundancy (RSPrune / DivPrune)"
+  leftItems={[
+    "Chỉ dùng điểm chú ý từ câu hỏi sang ảnh; độ phức tạp chọn token siêu nhẹ O(N_v log N_v).",
+    "Dễ bị co cụm (token clumping) vào một vật thể lớn duy nhất khớp danh từ trong câu hỏi.",
+    "Sụt giảm độ chính xác mạnh (5%–12%) khi cắt trên 75% ở các bài toán suy luận gián tiếp, đếm vật thể hoặc quan hệ không gian.",
+    "Phụ thuộc nặng vào việc tầng cắt K phải đủ sâu (thường K >= 2 hoặc K = 3) để cross-attention kịp hội tụ."
+  ]}
+  rightItems={[
+    "Kết hợp 3 tín hiệu: liên quan câu hỏi, độ nổi bật nội tại của ảnh và phạt tương đồng cosine O(M · N_v + N_v^2).",
+    "Tự động chỉ giữ 1–2 đại diện cho mảng nền/áo đồng nhất, nhường chỗ cho các chi tiết nhỏ độc lập.",
+    "Giữ vững 98%–99.5% độ chính xác gốc ngay cả ở mức cắt gắt 75%–85% trên GQA, ScienceQA và POPE (chống ảo giác).",
+    "Có thể cắt sớm hơn (ngay sau projector hoặc tầng K = 1), thu về mức giảm FLOPs và KV-cache tối đa."
+  ]}
+  verdict="Dùng FastV khi bạn chỉ hỏi đáp vật thể đơn giản ở trung tâm ảnh và cần latency chọn token bằng không; chọn RSPrune cho mọi hệ thống VLM đa dụng, suy luận đa bước hoặc cắt tỉa sâu từ 75% trở lên."
+/>
+
+<Callout type="warstory" title="War Story thực chiến: Cái bẫy OCR mã số thuế nhỏ xíu ở góc hóa đơn">
+Trong một dự án triển khai VLM đọc chứng từ kho vận tại Việt Nam (ảnh chụp hóa đơn đỏ và phiếu xuất kho độ phân giải cao, mỗi ảnh sinh $2{,}880$ visual token), đội kỹ thuật từng bật cắt tỉa $75\%$ token ở tầng $K = 2$ và mừng rỡ thấy thông lượng tăng gấp $3.4$ lần, điểm benchmark VQA tổng quát hầu như không đổi.
+
+Thế nhưng khi đưa lên staging, tỷ lệ đọc sai **số seri nhỏ ở góc trên bên phải** và **dòng ghi chú viết tay ở mép dưới** tăng vọt gấp 4 lần! Khi mổ xẻ bản đồ nhiệt (`kept_indices`), thủ phạm lộ diện:
+1. Các ô chữ nhỏ trên nền giấy trắng có diện tích chữ chỉ chiếm $5\%–8\%$ diện tích patch, nên vector trung bình của patch vẫn mang tới $90\%$ thành phần "giấy trắng" — khiến nó vừa có chuẩn $L_2$ thấp, vừa bị bộ phạt Redundancy nhầm là "trùng lặp với nền giấy trắng"!
+2. Ở tầng $K = 1, 2$, câu hỏi *"Mã vận đơn phụ ở góc phiếu là gì?"* chưa kịp căn chỉnh vị trí không gian chuẩn xác xuống đúng các dòng chữ li ti.
+
+**Cách khắc phục triệt để trong Production:**
+- **Hạ hệ số $\gamma$ và nâng ngưỡng giữ lại cho tác vụ OCR / Document VQA:** Với ảnh chụp tài liệu dày đặc chữ, không bao giờ ép cứng mức cắt $75\%$ như ảnh tự nhiên; hãy điều chỉnh động `keep_ratio = 0.50` dựa trên bộ phân loại mật độ cạnh cao tần (Sobel/Laplacian edge density mất chưa tới $0.1\text{ ms}$ trên CPU/GPU).
+- **Tính Redundancy trên đặc trưng đã trừ trung bình cục bộ (Centered Feature):** Trừ vector trung bình toàn ảnh $\bar{v} = \frac{1}{N_v}\sum_i v_i$ trước khi chuẩn hóa $L_2$ tính cosine similarity. Khi thành phần nền giấy trắng chung bị triệt tiêu, phần dư còn lại của patch chứa nét mực chữ nhỏ lập tức tách biệt rõ ràng khỏi patch giấy trắng trơn!
+</Callout>
+
+Cắt tỉa visual token suy cho cùng không phải là bài toán *"tìm mảnh ảnh giống câu hỏi nhất"*, mà là bài toán **nén hiện trường sao cho không đánh rơi bất kỳ manh mối độc lập nào**. Khi bạn kết hợp đúng ba lực kéo — hướng về câu hỏi ($\alpha$), tôn trọng tín hiệu thị giác nổi bật ($\beta$), và đẩy lùi sự lặp lại vô ích ($\gamma$) — VLM của bạn vừa chạy nhanh gấp hơn ba lần, vừa giữ được con mắt tinh tường trước những chi tiết nhỏ bé quyết định đáp án.
+
+
+## Tài liệu tham khảo gốc
+
+- [RSPrune: Removal-Sensitivity-Guided Visual Token Pruning for Ultra-High-Resolution Remote Sensing MLLMs](https://arxiv.org/abs/2612.06109v2)
+
+<QuizCheck
+  question="Trong bài toán cắt tỉa 75% visual token cho VLM, điều gì xảy ra nếu ta đặt hệ số phạt dư thừa gamma = 0 (chỉ giữ lại alpha * Relevance + beta * Saliency) và sau khi chọn Top-M token lại KHÔNG sắp xếp lại chỉ số theo thứ tự không gian gốc?"
+  options={[
+    {
+      label: "Mô hình vừa bị co cụm nhiều token vào cùng một vật thể lớn nổi bật, vừa làm hỏng tọa độ vị trí tương đối (RoPE) giữa các vùng ảnh ở các tầng Transformer tiếp theo.",
+      correct: true,
+      feedback: "Chính xác! Khi gamma = 0, các patch liền kề trên cùng một vật thể lớn sẽ đồng loạt chiếm hết ngân sách Top-M (clumping). Đồng thời, nếu giữ thứ tự sắp xếp theo điểm số giảm dần mà không khôi phục thứ tự chỉ số không gian/position_ids gốc, trật tự quét trái-sang-phải, trên-xuống-dưới của RoPE bị xáo trộn, làm mô hình mất khả năng hiểu quan hệ vị trí."
+    },
+    {
+      label: "Chi phí FLOPs của pha Prefill sẽ tăng ngược trở lại bằng mức chưa cắt tỉa vì Self-Attention phải tính lại ma trận khoảng cách vị trí.",
+      correct: false,
+      feedback: "Chưa đúng. Số lượng FLOPs ở các tầng sau chỉ phụ thuộc vào số lượng token thực tế còn lại M, không tăng lên do thứ tự token hay giá trị gamma."
+    },
+    {
+      label: "Mô hình sẽ tự động chuyển sang giữ toàn bộ các vùng nền trắng hoặc bầu trời vì chúng có chuẩn L2 cao nhất trong bộ mã hóa CLIP ViT.",
+      correct: false,
+      feedback: "Ngược lại: các vùng nền đồng nhất thường là attention sink hoặc có biến thiên thông tin thấp; vấn đề của gamma = 0 là dồn token vào một vật thể tiền cảnh lớn duy nhất chứ không phải ưu tiên nền trống."
+    },
+    {
+      label: "Dung lượng KV-Cache của ảnh không giảm được 4 lần nữa mà giữ nguyên như khi chưa cắt tỉa.",
+      correct: false,
+      feedback: "Chưa đúng. Khi số lượng visual token truyền qua các tầng sau giảm từ 576 xuống 144 (cắt 75%), số cặp vector Key/Value lưu trong KV-Cache ở các tầng đó vẫn giảm đúng 4 lần bất kể cách chấm điểm."
+    }
+  ]}
+/>

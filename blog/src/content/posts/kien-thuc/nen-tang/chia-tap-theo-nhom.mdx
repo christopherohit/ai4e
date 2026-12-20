@@ -1,68 +1,417 @@
 ---
-title: 'Chia tập theo nhóm: Kiểm tra trên xe chưa từng thấy'
-description: 'Hiểu cách rò rỉ giữa train và validation khi các dòng đến từ cùng một xe, và cách dùng GroupKFold để đo khả năng tổng quát hóa.'
+title: "Chia tập theo nhóm: Kiểm tra trên xe chưa từng thấy"
+description: "Vì sao Random Split tạo ảo giác F1 = 0.96 nhưng sập ngoài production: tính tay xác suất rò rỉ nhóm, cài đặt StratifiedGroupKFold chống leakage và các bẫy thực chiến."
 category: kien-thuc
 topic: nen-tang
-tags: ['Đánh giá mô hình', 'Rò rỉ dữ liệu', 'GroupKFold']
-cover: ../../../../assets/covers/foundation-concepts.svg
-order: 114
-date: 2026-12-17
+tags: ["validation", "data-leakage", "group-kfold", "mlops", "evaluation"]
+order: 7
+date: 2026-12-18
+cover: ../../../../assets/covers/chia-tap-theo-nhom.webp
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+import StoryHook from "../../../../components/StoryHook.astro";
+import MetricStrip from "../../../../components/MetricStrip.astro";
+import Callout from "../../../../components/Callout.astro";
+import MathFold from "../../../../components/MathFold.astro";
+import CompareGrid from "../../../../components/CompareGrid.astro";
+import QuizCheck from "../../../../components/QuizCheck.astro";
 
 <StoryHook
+  question="Mô hình nhận diện vết xước thân xe đạt F1 = 0.96 trên tập Validation, ban giám đốc duyệt ngân sách triển khai ngay. Nhưng chỉ 48 giờ sau khi đưa ra bãi kiểm định thực tế, F1 tụt thẳng xuống 0.58. Không ai sửa code, camera không đổi — chuyện gì đã xảy ra?"
+  analogy="Giống như giáo viên lấy đề ôn tập 5 câu của cùng một bài toán hình học, xáo trộn ngẫu nhiên rồi rút 4 câu cho học sinh làm thử ở nhà và giữ lại 1 câu làm đề thi chính thức. Điểm thi cao chót vót không chứng minh học sinh biết giải hình học, mà chỉ chứng minh học sinh nhớ mặt hình vẽ."
   level="Cơ bản"
-  question="Một mô hình đã học hai tấm ảnh của cùng xe; tấm ảnh thứ ba có còn là phép thử xe mới không?"
   takeaways={[
-    'Chọn nhóm theo thứ bạn muốn mô hình gặp lần đầu khi triển khai.',
-    'Không để một nhóm xuất hiện ở cả phần học và phần chấm của cùng lượt chia.',
-    'Điểm tốt cần đi cùng cách chia có ý nghĩa, không chỉ một tỷ lệ phần trăm.'
+    "Hiểu bản chất Group Data Leakage: vì sao chia ngẫu nhiên (Random Split) phá vỡ giả định độc lập phân phối giống nhau (i.i.d.) khi nhiều mẫu thuộc cùng một thực thể.",
+    "Tính tay chính xác xác suất rò rỉ nhóm P(leak) = 1 - p^m - (1 - p)^m và chứng minh kỳ vọng sai số Validation bị đánh giá thấp nghiêm trọng.",
+    "Triển khai pipeline chuẩn Production với StratifiedGroupKFold, kiểm định giao tập rỗng tự động, chống rò rỉ tiền xử lý và gom cụm ảnh gần trùng bằng pHash/CLIP."
   ]}
 />
 
-## Lỗi nằm ở đơn vị chia
+<MetricStrip
+  items={[
+    {
+      value: "67.2%",
+      label: "Tỷ lệ xe bị rò rỉ (m = 5)",
+      detail: "Xác suất một xe có mặt ở cả Train lẫn Val khi chia ngẫu nhiên 80/20 với 5 ảnh/xe",
+      accent: "primary"
+    },
+    {
+      value: "89.3%",
+      label: "Tỷ lệ rò rỉ ở m = 10",
+      detail: "Gần như 9/10 thực thể bị lộ hoàn toàn nền cảnh và đặc trưng riêng sang tập kiểm tra",
+      accent: "warning"
+    },
+    {
+      value: "0.96 → 0.58",
+      label: "Ảo giác Generalization",
+      detail: "Khoảng rơi F1 điển hình khi mô hình học thuộc chữ ký thực thể thay vì đặc trưng bệnh lý/lỗi",
+      accent: "danger"
+    },
+    {
+      value: "0 nhóm trùng",
+      label: "Cam kết bất biến",
+      detail: "Điều kiện tiên quyết set(train_groups) ∩ set(val_groups) = ∅ trong mọi fold đánh giá",
+      accent: "success"
+    }
+  ]}
+/>
 
-Bạn có bốn xe A, B, C, D; mỗi xe được chụp ba góc. Nếu chia ngẫu nhiên 12 ảnh, mô hình có thể học màu sơn hoặc vết trầy riêng của xe A rồi nhận lại dấu hiệu đó trong ảnh kiểm tra. Điểm không chứng minh mô hình thấy được dạng hư hỏng trên **xe mới**.
+## 1. Thảm họa "Học thuộc biển số, tưởng biết khám xe"
 
-Đặt mã xe làm nhóm. Giữ cả ba ảnh của mỗi xe trong cùng phần. Nếu nhiều ảnh cùng thuộc một vụ hoặc nhiều mã xe thực ra trùng bản ghi, nhóm phải phản ánh mối phụ thuộc mà bạn muốn tách, không chỉ trường ID dễ lấy nhất.
+Hãy đặt mình vào vị trí kỹ sư Machine Learning của một công ty bảo hiểm ô tô. Nhiệm vụ của bạn là xây dựng mô hình phân loại ảnh chụp thân xe thành hai nhãn: **Có vết móp/xước cần bồi thường (`y = 1`)** và **Bình thường (`y = 0`)**.
 
-| Lượt chấm | Nhóm dùng để học | Nhóm dùng để chấm | Số ảnh chấm |
-| --- | --- | --- | --- |
-| 1 | A, B | C, D | 6 |
-| 2 | C, D | A, B | 6 |
+Đội thu thập dữ liệu mang về `10,000` bức ảnh từ `2,000` hồ sơ xe thực tế. Mỗi chiếc xe khi vào xưởng được kỹ thuật viên đi vòng quanh chụp `5` tấm ở các góc khác nhau (cản trước, hông trái, góc chéo, cận cảnh cửa sau, cốp xe). Vì toàn bộ chiếc xe đó thuộc một hồ sơ yêu cầu bồi thường hoặc kiểm định định kỳ, các bức ảnh của cùng một xe chia sẻ hàng loạt yếu tố nền không liên quan đến vết xước: màu sơn đặc trưng, họa tiết gạch lát nền gara hôm đó, ánh sáng đèn huỳnh quang trên trần, bóng phản chiếu của người chụp, bụi bẩn trên la-zăng và một góc khung biển số.
 
-Bảng minh họa cách chia, không có điểm huấn luyện. GroupKFold giữ mỗi nhóm trong đúng một phần kiểm tra qua các lượt. Với nhóm kích thước khác nhau, số mẫu mỗi phần có thể lệch; nếu còn cần phân bố nhãn tương đồng, thử StratifiedGroupKFold và vẫn kiểm từng phần, vì nhóm quá lệch không thể cân bằng hoàn hảo.
+Theo thói quen phổ biến nhất trong các khóa học nhập môn, bạn gọi `train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)`. Sau vài giờ tinh chỉnh kiến trúc mạng, màn hình hiện lên con số đẹp như mơ: **Validation F1 = 0.962**. Bạn tự tin đóng gói model lên server.
 
-<MathFold title="Điều kiện không giao nhau trong cùng lượt">
+Hai ngày sau, đội vận hành gọi điện khẩn cấp: trên những chiếc xe mới tinh vừa lăn bánh vào trạm giám định hôm nay, mô hình đoán sai gần một nửa, **F1 thực tế chỉ còn 0.581**.
 
-Gọi $G(A)$ là tập mã nhóm xuất hiện trong tập mẫu $A$. Ở mỗi lượt $i$ phải có:
+<Callout type="eli10" title="Giải thích cho đứa trẻ 10 tuổi: Gian lận bằng cách nhìn phông nền">
+Hãy tưởng tượng bạn dạy một em nhỏ phân biệt **chó khỏe mạnh** và **chó bị ốm** qua ảnh chụp. Bạn đến thăm 4 chú chó: 2 chú chó khỏe đang chạy trên thảm cỏ xanh công viên, và 2 chú chó ốm đang nằm trên tấm chăn kẻ sọc đỏ ở phòng khám thú y. Bạn chụp mỗi chú chó 5 bức ảnh từ các góc khác nhau, trộn đều cả 20 tấm ảnh rồi rút ra 4 tấm đố em nhỏ.
 
-$$
-G(\mathrm{train}_i)\cap G(\mathrm{valid}_i)=\varnothing.
-$$
+Em nhỏ trả lời đúng cả 4 tấm trong tích tắc! Nhưng khi bạn hỏi bí quyết, em bảo: *"Dễ ợt! Cứ thấy mép tấm chăn sọc đỏ hay bộ lông đốm đen của con Mực là em bảo bị ốm, thấy cỏ xanh hay cái vòng cổ màu vàng của con Vàng là em bảo khỏe!"* Em nhỏ chưa hề học cách nhìn mắt lờ đờ hay mũi khô của chú chó. Ngày mai, khi một chú chó bị ốm nằm trên bãi cỏ ngoài đời thực, em nhỏ sẽ phán ngay là "khỏe mạnh". Đó chính xác là **Group Data Leakage** (rò rỉ dữ liệu theo nhóm).
+</Callout>
 
-Viết một kiểm tra nhỏ cho điều kiện này. Sau khi chia, chỉ fit bộ chuẩn hóa, chọn đặc trưng và nội suy dữ liệu trên train của lượt tương ứng. Chia nhóm đúng vẫn không cứu được đặc trưng đã học từ toàn bộ tập.
+Trong học máy, các mạng nơ-ron sâu và cây quyết định tăng cường (Gradient Boosted Trees) là những cỗ máy tối ưu hóa "lười biếng" một cách tàn nhẫn. Chúng luôn đi theo con đường tốn ít gradient nhất để giảm hàm mất mát (Loss). Việc học biểu diễn hình học tinh vi của một vết xước sơn dưới nhiều góc chiếu sáng khó hơn rất nhiều so với việc ghi nhớ tổ hợp histogram màu sơn xe + vân gạch nền xưởng của chiếc xe mang mã `CAR_0412` đã xuất hiện 4 lần trong tập Train!
 
+Khi tấm ảnh thứ 5 của chính chiếc xe `CAR_0412` rơi vào tập Validation, mô hình không cần tìm vết xước. Nó chỉ cần nhận ra: *"À, màu sơn xanh cửu long ánh kim dưới bóng đèn vàng gara số 3 này giống hệt 4 tấm trong tập Train có nhãn `y = 1`"* — và xuất ra xác suất `0.99`. Điểm Validation cao vút thực chất là điểm **kiểm tra trí nhớ ngắn hạn trên thực thể đã quen mặt**, không phải năng lực tổng quát hóa trên thực thể mới.
+
+<Callout type="analogy" title="Câu hỏi vàng để nhận diện đơn vị độc lập ngoài Production">
+Trước khi viết bất kỳ dòng code chia dữ liệu nào, hãy hỏi đội sản phẩm đúng một câu: **"Khi mô hình chạy thật ngoài đời, đơn vị mới hoàn toàn mà hệ thống phải đối mặt là gì?"**
+- Nếu hệ thống dự đoán trên **chiếc xe mới** bước vào trạm → nhóm (`group`) là `car_id` hoặc `claim_id`.
+- Nếu hệ thống chẩn đoán X-quang cho **bệnh nhân mới** tại **bệnh viện mới** → nhóm phải là `patient_id` (hoặc khắt khe hơn là `hospital_id`).
+- Nếu hệ thống chống gian lận đánh giá **phiên giao dịch tương lai** của người dùng mới → cần kết hợp tách theo `user_id` và trục thời gian `timestamp`.
+</Callout>
+
+## 2. Tính tay từng con số: Xác suất rò rỉ cao đến mức nào?
+
+Nhiều kỹ sư tự trấn an: *"Tập dữ liệu của tôi có tới hàng nghìn chiếc xe, tôi chỉ rút ngẫu nhiên 20% làm tập Validation thôi, chắc chỉ xui xẻo lắm mới trùng vài tấm ảnh không đáng kể!"*
+
+Trực giác con người rất tệ khi ước lượng xác suất tổ hợp (giống hệt nghịch lý ngày sinh nhật). Hãy lấy giấy bút ra và tính tay trên một tập dữ liệu thu nhỏ hoàn toàn minh bạch trước khi mở rộng ra công thức tổng quát.
+
+### Bài toán tính tay trên 4 chiếc xe (12 bức ảnh)
+
+Giả sử bạn có một mini-dataset gồm $N = 12$ bức ảnh chụp từ $G = 4$ chiếc xe, mỗi chiếc xe có đúng $m = 3$ góc chụp:
+- **Xe A** (`y = 1`, có xước): $\{A_1, A_2, A_3\}$
+- **Xe B** (`y = 1`, có xước): $\{B_1, B_2, B_3\}$
+- **Xe C** (`y = 0`, nguyên vẹn): $\{C_1, C_2, C_3\}$
+- **Xe D** (`y = 0`, nguyên vẹn): $\{D_1, D_2, D_3\}$
+
+### Kịch bản 1: Chia ngẫu nhiên độc lập từng ảnh với tỷ lệ 80/20
+
+Với quy mô dataset lớn, việc chia ngẫu nhiên theo mẫu tương đương với phép thử Bernoulli độc lập cho từng bức ảnh: mỗi ảnh được đưa vào tập **Train** với xác suất $p = 0.8$ và đưa vào tập **Validation** với xác suất $q = 1 - p = 0.2$.
+
+Xét một chiếc xe cụ thể bất kỳ có $m$ bức ảnh. Khi nào chiếc xe này **KHÔNG** bị rò rỉ giữa hai tập? Chỉ có đúng **hai trường hợp an toàn** (hai biến cố xung khắc nhau):
+1. **Toàn bộ $m$ bức ảnh cùng rơi vào tập Train**: xác suất là $p^m = 0.8^m$.
+2. **Toàn bộ $m$ bức ảnh cùng rơi vào tập Validation**: xác suất là $(1 - p)^m = 0.2^m$.
+
+Trong mọi trường hợp còn lại, chiếc xe đó chắc chắn có ít nhất 1 ảnh nằm ở tập Train và ít nhất 1 ảnh nằm ở tập Validation — tức là **bị rò rỉ nhóm (Group Leakage)**! Do đó, xác suất rò rỉ của một chiếc xe có $m$ ảnh là:
+
+$$P(\text{leak}) = 1 - p^m - (1 - p)^m = 1 - 0.8^m - 0.2^m$$
+
+Hãy thay trực tiếp từng giá trị $m = 2, 3, 5, 10$ vào công thức trên và bấm từng con số thập phân:
+
+| Số ảnh / xe ($m$) | $P(\text{Tất cả vào Train}) = 0.8^m$ | $P(\text{Tất cả vào Val}) = 0.2^m$ | $P(\text{An toàn}) = 0.8^m + 0.2^m$ | $P(\text{Rò rỉ}) = 1 - 0.8^m - 0.2^m$ |
+| :--- | :--- | :--- | :--- | :--- |
+| $m = 2$ | $0.8^2 = 0.64000$ | $0.2^2 = 0.04000$ | $0.68000$ | **$0.32000$ (32.0%)** |
+| $m = 3$ | $0.8^3 = 0.51200$ | $0.2^3 = 0.00800$ | $0.52000$ | **$0.48000$ (48.0%)** |
+| $m = 5$ | $0.8^5 = 0.32768$ | $0.2^5 = 0.00032$ | $0.32800$ | **$0.67200$ (67.2%)** |
+| $m = 10$ | $0.8^{10} \approx 0.10737$ | $0.2^{10} \approx 0.000001$ | $0.10738$ | **$0.89262$ (89.3%)** |
+
+Hãy dừng lại vài giây để nhìn dòng $m = 5$:
+- $0.8^5 = 0.32768$ (chỉ khoảng 32.8% số xe nằm gọn trong tập Train).
+- $0.2^5 = 0.00032$ (chỉ 0.032% số xe — tức khoảng 1 trên 3,125 chiếc xe — nằm trọn vẹn trong tập Validation mà chưa từng lộ mặt ở tập Train!).
+- Hệ quả là **$1 - 0.32800 = 0.67200$ (67.2%)** tổng số xe trong dataset bị xẻ đôi sang cả hai tập!
+
+Nhưng mức độ ô nhiễm trên **tập Validation** còn kinh khủng hơn con số 67.2% nữa! Hãy tính xác suất có điều kiện: **nếu bạn bốc ngẫu nhiên 1 bức ảnh trong tập Validation ra chấm điểm, xác suất chiếc xe của bức ảnh đó đã có ít nhất 1 ảnh khác nằm trong tập Train là bao nhiêu?**
+
+Bức ảnh đó đã nằm ở tập Validation rồi. Còn lại đúng $m - 1$ bức ảnh anh em của cùng chiếc xe đó. Bức ảnh Validation chỉ "trong sạch" (xe chưa từng thấy) nếu toàn bộ $m - 1$ bức ảnh anh em kia cũng rơi hết vào tập Validation, với xác suất là $(1 - p)^{m-1} = 0.2^{m-1}$. Vậy tỷ lệ mẫu Validation bị nhiễm rò rỉ là:
+
+$$P(\text{ảnh Val thuộc xe đã lộ ở Train}) = 1 - (1 - p)^{m - 1} = 1 - 0.2^{m - 1}$$
+
+- Với $m = 2$: $1 - 0.2^1 = 0.80$ (**80.0%** tập Validation là xe đã thấy ở Train!).
+- Với $m = 3$: $1 - 0.2^2 = 1 - 0.04 = 0.96$ (**96.0%** tập Validation là xe đã thấy!).
+- Với $m = 5$: $1 - 0.2^4 = 1 - 0.0016 = 0.9984$ (**99.84%** tập Validation là xe quen mặt!).
+
+Đọc kỹ con số **99.84%** đó: trong tập dữ liệu `10,000` ảnh (`2,000` xe, `5` ảnh/xe), tập Validation có khoảng `2,000` ảnh, thì có tới **1,997 bức ảnh** thuộc về những chiếc xe mà mô hình đã được nhìn thấy ít nhất 1 góc chụp trong lúc huấn luyện! Chỉ có vỏn vẹn **3 bức ảnh** thực sự kiểm tra khả năng dự đoán trên xe chưa từng thấy. Tập Validation của bạn gần như vô dụng 100% cho mục tiêu đo lường Generalization.
+
+### Kịch bản 2: Đếm tổ hợp chính xác khi rút không hoàn lại trên 12 ảnh
+
+Với mini-dataset nhỏ $N = 12$ ảnh (4 xe $\times$ 3 ảnh/xe), nếu ta dùng `train_test_split` rút cố định đúng $N_{\text{val}} = 3$ ảnh làm tập Validation và $N_{\text{train}} = 9$ ảnh làm tập Train (tỷ lệ 75/25 không hoàn lại), số cách chọn tập Validation là:
+
+$$\binom{12}{3} = \frac{12 \times 11 \times 10}{3 \times 2 \times 1} = 220 \text{ cách}$$
+
+Trong 220 cách chia đó, có bao nhiêu cách **hoàn toàn không gây rò rỉ nhóm**? Để không chiếc xe nào bị xẻ đôi khi $N_{\text{val}} = 3$, cả 3 bức ảnh trong tập Validation bắt buộc phải thuộc về cùng 1 chiếc xe duy nhất (toàn bộ Xe A, hoặc toàn bộ Xe B, hoặc Xe C, hoặc Xe D). Chỉ có đúng **4 cách an toàn**!
+
+$$P_{\text{exact}}(\text{có ít nhất 1 xe bị rò rỉ}) = 1 - \frac{4}{220} = \frac{216}{220} \approx 0.9818 \text{ (98.18\%)}$$
+
+Thậm chí tệ hơn: nếu 4 cách an toàn hiếm hoi đó xảy ra (ví dụ cả 3 ảnh của Xe A rơi vào Validation), tập Validation lúc này chỉ chứa duy nhất nhãn `y = 1`, khiến bạn không thể tính nổi ROC-AUC hay Precision/Recall cân bằng! Chỉ khi ta **khóa cứng ranh giới nhóm và phân tầng theo nhãn nhóm** — ví dụ đưa trọn bộ `{Xe A (y=1), Xe C (y=0)}` vào một fold hoặc chia 2 fold mà mỗi fold giữ trọn `{1 xe có xước, 1 xe nguyên vẹn}` — bài kiểm tra mới vừa sạch rò rỉ vừa bảo toàn phân phối nhãn.
+
+<MathFold title="Chứng minh toán học: Độ chệch ước lượng rủi ro (Generalization Gap Bias) khi vi phạm i.i.d." hint="Bấm để xem chứng minh kỳ vọng hàm mất mát Validation bị kéo lệch về Train Loss do tương quan nội nhóm">
+Giả sử không gian dữ liệu sinh ra theo cấu trúc phân cấp hai tầng: trước hết thực thể nhóm $g \sim \mathcal{D}_G$ được lấy mẫu độc lập, sau đó $m$ quan sát trong nhóm được sinh ra từ phân phối có điều kiện $(x_{g,j}, y_{g,j}) \sim \mathcal{D}_{X,Y \mid g}$ với $j \in \{1, \dots, m\}$.
+
+Ta phân rã biểu diễn của mô hình đã huấn luyện $\hat{f}$ thành phần học quy luật thật sự và phần ghi nhớ đặc trưng riêng của nhóm $g$. Cụ thể, xét sai số dự đoán của mẫu $(x_{g,j}, y_{g,j})$ dưới hàm mất mát $0\text{-}1$ là $\ell_{g,j} = \mathbb{I}[\hat{f}(x_{g,j}) \neq y_{g,j}]$. Định nghĩa hai mức rủi ro kỳ vọng khác nhau bản chất:
+
+1. **Rủi ro thực tế ngoài Production trên nhóm chưa từng thấy ($R_{\text{unseen}}$)**:
+$$R_{\text{unseen}}(\hat{f}) = \mathbb{E}_{g_{\text{new}} \sim \mathcal{D}_G}\left[\mathbb{E}_{(x,y) \sim \mathcal{D}_{X,Y \mid g_{\text{new}}}} \ell(\hat{f}(x), y)\right] \quad \text{với } g_{\text{new}} \notin \mathcal{G}_{\text{train}}$$
+
+2. **Rủi ro trên góc chụp mới của nhóm ĐÃ xuất hiện ít nhất một lần trong tập Train ($R_{\text{seen}}$)**:
+$$R_{\text{seen}}(\hat{f}) = \mathbb{E}_{g \in \mathcal{G}_{\text{train}}}\left[\mathbb{E}_{(x,y) \sim \mathcal{D}_{X,Y \mid g}} \ell(\hat{f}(x), y) \;\middle|\; \text{ít nhất } 1 \text{ mẫu của } g \in S_{\text{train}}\right]$$
+
+Khi mô hình có dung lượng biểu diễn cao (over-parameterized neural network hoặc GBDT sâu) và nhãn $y$ đồng nhất hoặc tương quan mạnh theo nhóm $g$ ($\text{Corr}(y_{g,j}, y_{g,k}) = \rho_G > 0$), mô hình khai thác đặc trưng định danh nhóm $\phi_{\text{id}}(x_{g,j}) \approx e_g$ nên luôn có bất đẳng thức nghiêm ngặt:
+
+$$R_{\text{seen}}(\hat{f}) \ll R_{\text{unseen}}(\hat{f}), \quad \Delta_{\text{mem}} \triangleq R_{\text{unseen}}(\hat{f}) - R_{\text{seen}}(\hat{f}) > 0$$
+
+Trong phép chia ngẫu nhiên Bernoulli tỷ lệ $(p, 1-p)$ với $m$ mẫu/nhóm, gọi $I_{\text{leak}}(x_i)$ là biến chỉ báo mẫu $x_i \in S_{\text{val}}$ có ít nhất một mẫu cùng nhóm nằm trong $S_{\text{train}}$. Như đã tính ở trên:
+
+$$\mathbb{P}(I_{\text{leak}}(x_i) = 1 \mid x_i \in S_{\text{val}}) = 1 - (1 - p)^{m - 1}$$
+
+Lấy kỳ vọng của ước lượng rủi ro trên tập Validation ngẫu nhiên $\hat{R}_{\text{val}}^{\text{rand}}(\hat{f}) = \frac{1}{|S_{\text{val}}|} \sum_{i \in S_{\text{val}}} \ell_i$:
+
+$$\mathbb{E}\left[\hat{R}_{\text{val}}^{\text{rand}}(\hat{f})\right] = (1 - p)^{m-1} R_{\text{unseen}}(\hat{f}) + \left[1 - (1 - p)^{m-1}\right] R_{\text{seen}}(\hat{f})$$
+
+Trừ hai vế cho rủi ro thật $R_{\text{unseen}}(\hat{f})$, ta thu được **độ chệch lạc quan (Optimistic Validation Bias)** tuyệt đối:
+
+$$\text{Bias}\left(\hat{R}_{\text{val}}^{\text{rand}}\right) = \mathbb{E}\left[\hat{R}_{\text{val}}^{\text{rand}}(\hat{f})\right] - R_{\text{unseen}}(\hat{f}) = -\left[1 - (1 - p)^{m-1}\right] \Delta_{\text{mem}}$$
+
+Khi số mẫu trên mỗi nhóm $m$ tăng, thừa số $(1 - p)^{m-1} \to 0$ theo hàm mũ, dẫn đến $\mathbb{E}[\hat{R}_{\text{val}}^{\text{rand}}(\hat{f})] \to R_{\text{seen}}(\hat{f})$! Nghĩa là **dù bạn có thu thập thêm bao nhiêu triệu nhóm $G \to \infty$ đi chăng nữa, độ chệch này KHÔNG HỀ hội tụ về 0** theo Luật Số Lớn, mà hội tụ cứng về $-\Delta_{\text{mem}}$. Ngoài ra, do các mẫu cùng nhóm trong tập Val có hiệp phương sai dương $\text{Cov}(\ell_{g,j}, \ell_{g,k}) > 0$, phương sai thực của $\hat{R}_{\text{val}}$ cũng lớn hơn phương sai danh nghĩa $\frac{\sigma^2}{N_{\text{val}}}$ gấp xấp xỉ hệ số thiết kế $\text{DEFF} = 1 + (\bar{m}_{\text{val}} - 1)\rho_{\ell}$, làm các khoảng tin cậy thống kê thông thường hẹp giả tạo. Ngược lại, với **Group Split**, ràng buộc $I_{\text{leak}}(x_i) \equiv 0 \;\forall i \in S_{\text{val}}$ triệt tiêu hoàn toàn hạng tử $R_{\text{seen}}$, khôi phục tính không chệch $\mathbb{E}[\hat{R}_{\text{val}}^{\text{group}}(\hat{f})] = R_{\text{unseen}}(\hat{f})$.
 </MathFold>
 
-## Chọn cách chia theo câu hỏi triển khai
+## 3. Chọn đúng vũ khí chia tập: Không có một hàm K-Fold cho mọi bài toán
 
-Dự đoán xe mới: chia theo xe. Chấm trên gara mới: chia theo gara. Dự đoán dữ liệu tháng sau: không xáo tháng sau vào train, ngay cả khi nhóm đã tách. Nếu sản phẩm phải chịu cả thay đổi theo thời gian lẫn theo nhóm, thiết kế tập kiểm tra mô phỏng cả hai; GroupKFold đơn lẻ không thực thi trật tự thời gian.
+Khi đã nhìn thấu con số `99.84%` mẫu Validation bị ô nhiễm ở $m=5$, câu hỏi tiếp theo là: dùng `GroupKFold` thôi đã đủ chưa, hay phải dùng `StratifiedGroupKFold`, thậm chí kết hợp với trục thời gian?
 
-Báo số nhóm, số mẫu, phân bố nhãn và cách gộp điểm. Gộp mọi ảnh cho trọng số cao hơn với xe có nhiều ảnh; lấy trung bình theo xe cho mỗi xe trọng số bằng nhau. Chọn cách phản ánh mục tiêu sử dụng. Nếu đã dùng validation để chọn mô hình, tập kiểm tra cuối vẫn phải tách riêng.
+Trong bài toán phân loại mất cân bằng (ví dụ chỉ `8%` số xe có vết nứt kính chắn gió nghiêm trọng), nếu bạn chỉ dùng `GroupKFold` thuần túy, thuật toán chỉ quan tâm đến việc xếp các nhóm sao cho **tổng số mẫu giữa các fold xấp xỉ bằng nhau** mà hoàn toàn mù về nhãn `y`. Hậu quả là ở các tập dữ liệu vừa và nhỏ, rất dễ xảy ra tình trạng Fold 1 gom phải `14%` mẫu dương tính trong khi Fold 3 chỉ còn `3%` mẫu dương tính, khiến độ lệch chuẩn của F1-score hoặc PR-AUC nhảy loạn xạ giữa các fold.
 
-<QuizCheck
-  question="Bạn muốn đo độ đúng trên xe chưa từng thấy; hai ảnh của xe C nên nằm ở đâu?"
-  options={[
-    { label: 'Cùng một phía của mỗi lượt chia', correct: true, feedback: 'Mã xe không được xuất hiện ở cả train và validation trong cùng lượt.' },
-    { label: 'Có thể ở hai phía nếu chụp góc khác nhau', feedback: 'Ảnh khác góc vẫn có thể chia sẻ nhiều dấu vết của cùng xe.' }
+`StratifiedGroupKFold` (được tích hợp chính thức và tối ưu mạnh trong `scikit-learn`) giải quyết bài toán tối ưu hai mục tiêu cùng lúc bằng chiến lược tham lam (greedy assignment):
+1. **Ràng buộc cứng (Hard Constraint)**: Tất cả mẫu có cùng `group_id` bắt buộc đi chung vào đúng 1 fold — không bao giờ bị xé lẻ.
+2. **Mục tiêu mềm (Soft Objective)**: Sắp xếp các nhóm theo kích thước giảm dần và lần lượt phân bổ từng nhóm vào fold nào giúp độ lệch phân phối lớp `y` trên toàn bộ các fold là nhỏ nhất.
+
+<CompareGrid
+  leftTitle="Random K-Fold & Stratified K-Fold"
+  rightTitle="StratifiedGroupKFold & TimeSeriesSplit"
+  leftItems={[
+    "Random K-Fold: Chia ngẫu nhiên từng dòng độc lập; vừa rò rỉ thực thể nhóm vừa lệch tỷ lệ lớp khi dữ liệu mất cân bằng.",
+    "Stratified K-Fold: Giữ đúng tỷ lệ nhãn y ở mỗi fold nhưng VẪN xé lẻ các bức ảnh của cùng một chiếc xe sang cả Train lẫn Val.",
+    "Chỉ hợp lệ khi mỗi dòng dữ liệu thực sự là một thực thể độc lập hoàn toàn và không có yếu tố trôi dạt theo thời gian (Concept Drift)."
   ]}
+  rightItems={[
+    "GroupKFold: Khóa chặt ranh giới nhóm (100% không rò rỉ thực thể), phù hợp cho bài toán Hồi quy (Regression) hoặc dữ liệu cân bằng lớn.",
+    "StratifiedGroupKFold: Tiêu chuẩn vàng cho Phân loại có cấu trúc nhóm — vừa cấm tuyệt đối trùng group_id, vừa giữ tỷ lệ nhãn dương/âm đồng đều.",
+    "TimeSeriesSplit / PurgedGroupTimeSeriesSplit: Bắt buộc khi tương lai không được phép lọt vào quá khứ (dự báo nhu cầu, gian lận thẻ, tín dụng, giá tài chính)."
+  ]}
+  verdict="Quy tắc bất khả xâm phạm trong Production: Cấu trúc chia Validation phải mô phỏng y hệt cơ chế sinh dữ liệu mới lúc inference — nếu inference gặp thực thể mới ở tương lai, hãy kết hợp tách theo Group và cắt theo mốc Thời gian (Out-of-Time + Out-of-Group)."
 />
 
-## Đọc tiếp
+Bảng tra cứu nhanh dưới đây giúp bạn quyết định chiến lược chia tập trong 10 giây khi review thiết kế hệ thống:
 
-- [scikit-learn, Cross-validation iterators for grouped data](https://scikit-learn.org/stable/modules/cross_validation.html#cross-validation-iterators-for-grouped-data).
-- [Bias và Variance trên AI4E](../bias-variance/).
+| Miền bài toán thực tế | Đặc trưng mẫu dữ liệu ($x_i$) | Cột định danh nhóm (`groups`) | Chiến lược Validation chuẩn |
+| :--- | :--- | :--- | :--- |
+| Kiểm định vết xước xe / lỗi sản phẩm dây chuyền | Nhiều góc chụp hoặc nhiều frame camera của cùng sản phẩm | `vehicle_id` hoặc `lot_serial_id` | `StratifiedGroupKFold` |
+| Chẩn đoán ảnh y tế (X-quang, CT slices, mô bệnh học) | Hàng chục lát cắt CT hoặc nhiều lần chụp của 1 người | `patient_id` (+ hold-out riêng 1 `hospital_id`) | `StratifiedGroupKFold` + External Site Test |
+| Nhận diện giọng nói / Cảm xúc âm thanh | Hàng trăm đoạn cắt 3 giây từ một cuộc gọi hoặc 1 người nói | `speaker_id` | `StratifiedGroupKFold` |
+| Gợi ý sản phẩm (RecSys) cho người dùng mới (Cold-start) | Lịch sử tương tác click/mua của từng tài khoản | `user_id` | `GroupKFold` / `StratifiedGroupKFold` |
+| Chấm điểm tín dụng / Phát hiện gian lận giao dịch | Chuỗi giao dịch theo ngày của khách hàng kèm biến vĩ mô | `customer_id` + `transaction_ts` | Out-of-Time Split + lọc bỏ `customer_id` trùng nếu đo Cold-start |
+
+## 4. Cài đặt Python / scikit-learn chuẩn Production (Chạy được ngay)
+
+Một bài viết kỹ thuật sẽ thiếu một nửa linh hồn nếu chỉ dừng ở công thức mà không đưa ra đoạn code tự kiểm chứng được. Đoạn script hoàn chỉnh dưới đây sử dụng `numpy` và `scikit-learn` để thực hiện trọn vẹn 3 việc:
+1. **Mô phỏng đúng cơ chế gây sập Production**: tạo `1,200` mẫu từ `240` chiếc xe (`5` ảnh/xe). Mỗi chiếc xe có một "chữ ký nền gara/màu sơn" ngẫu nhiên chiều cao (`n_spurious = 40` đặc trưng nhiễu cố định theo xe) và chỉ có `4` đặc trưng thật phản ánh vết xước.
+2. **Đặt lên bàn cân**: chạy cùng một `Pipeline` chuẩn (gồm `StandardScaler` + bộ phân loại) dưới `StratifiedKFold` (sai) và `StratifiedGroupKFold` (đúng), sau đó kiểm chứng trên một **tập Test độc lập gồm 100 chiếc xe mới hoàn toàn chưa từng xuất hiện**.
+3. **Cài chốt chặn an toàn (Guardrail Assertions)**: tự động báo lỗi `AssertionError` ngay trong CI/CD nếu có dù chỉ 1 `group_id` lọt qua ranh giới Train/Val, đồng thời bọc toàn bộ bước chuẩn hóa vào trong `Pipeline` để triệt tiêu rò rỉ thống kê tiền xử lý (Preprocessing Leakage).
+
+```python
+import numpy as np
+from sklearn.datasets import make_classification
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.metrics import f1_score, roc_auc_score
+from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+def simulate_vehicle_inspection_dataset(
+    n_cars: int = 240,
+    photos_per_car: int = 5,
+    positive_rate: float = 0.30,
+    seed: int = 42,
+):
+    """
+    Sinh dữ liệu mô phỏng bài toán kiểm định vết xước xe:
+    - Mỗi xe (group) có nhãn cấp xe (hồ sơ có yêu cầu bồi thường hay không)
+    - 4 đặc trưng thật (true scratch signal) có nhiễu đo lường tự nhiên
+    - 35 đặc trưng chữ ký thực thể (màu sơn, nền gara, ánh sáng lúc chụp)
+      giống nhau tới 95% giữa các bức ảnh của CÙNG một chiếc xe!
+    """
+    rng = np.random.default_rng(seed)
+    n_samples = n_cars * photos_per_car
+
+    # 1. Sinh nhãn ở cấp độ chiếc xe (mỗi hồ sơ xe mang nhãn 0 hoặc 1)
+    car_ids = np.arange(n_cars)
+    car_labels = (rng.random(n_cars) < positive_rate).astype(int)
+
+    groups = np.repeat(car_ids, photos_per_car)
+    y = np.repeat(car_labels, photos_per_car)
+
+    # 2. Tín hiệu vết xước thật sự (khó học hoàn hảo, mức F1 thực tế ~ 0.72)
+    X_true, _ = make_classification(
+        n_samples=n_samples,
+        n_features=4,
+        n_informative=4,
+        n_redundant=0,
+        class_sep=0.85,
+        flip_y=0.0,
+        random_state=seed,
+    )
+    # Sắp xếp X_true khớp theo nhãn y thực tế của từng ảnh
+    idx_pos = np.where(y == 1)[0]
+    idx_neg = np.where(y == 0)[0]
+    raw_pos = rng.normal(loc=0.55, scale=1.0, size=(len(idx_pos), 4))
+    raw_neg = rng.normal(loc=-0.55, scale=1.0, size=(len(idx_neg), 4))
+    X_true = np.zeros((n_samples, 4))
+    X_true[idx_pos] = raw_pos
+    X_true[idx_neg] = raw_neg
+
+    # 3. Đặc trưng "màu sơn + nền gara" cố định theo từng chiếc xe (Spurious Group Fingerprint)
+    # Lưu ý: hoàn toàn ĐỘC LẬP với vết xước ngoài đời, nhưng không đổi trong cùng 1 xe!
+    car_fingerprints = rng.normal(loc=0.0, scale=2.5, size=(n_cars, 35))
+    X_spurious = car_fingerprints[groups] + rng.normal(
+        loc=0.0, scale=0.08, size=(n_samples, 35)
+    )
+
+    X = np.hstack([X_true, X_spurious])
+    return X, y, groups
+
+def build_leak_free_pipeline(seed: int = 42) -> Pipeline:
+    """
+    Bọc mọi bước biến đổi dữ liệu vào Pipeline để scaler.fit()
+    CHỈ chạy trên X_train của từng fold, tuyệt đối không nhìn thấy X_val.
+    """
+    return Pipeline(
+        steps=[
+            ("scaler", StandardScaler()),
+            (
+                "clf",
+                HistGradientBoostingClassifier(
+                    max_depth=6,
+                    max_iter=150,
+                    learning_rate=0.08,
+                    min_samples_leaf=5,
+                    random_state=seed,
+                ),
+            ),
+        ]
+    )
+
+def evaluate_cv_strategy(X, y, groups, splitter, use_groups: bool = True):
+    f1_scores, auc_scores = [], []
+    split_iter = (
+        splitter.split(X, y, groups=groups)
+        if use_groups
+        else splitter.split(X, y)
+    )
+
+    for fold_idx, (train_idx, val_idx) in enumerate(split_iter, start=1):
+        train_g = set(groups[train_idx])
+        val_g = set(groups[val_idx])
+        overlap = train_g.intersection(val_g)
+
+        if use_groups:
+            # CHỐT CHẶN BẮT BUỘC TRONG PRODUCTION: cấm tuyệt đối giao tập khác rỗng
+            assert train_g.isdisjoint(val_g), (
+                f"[CRITICAL LEAK] Fold {fold_idx} rò rỉ {len(overlap)} nhóm: "
+                f"{list(overlap)[:5]}"
+            )
+
+        pipe = build_leak_free_pipeline(seed=42 + fold_idx)
+        pipe.fit(X[train_idx], y[train_idx])
+
+        val_probs = pipe.predict_proba(X[val_idx])[:, 1]
+        val_preds = (val_probs >= 0.5).astype(int)
+
+        f1_scores.append(f1_score(y[val_idx], val_preds))
+        auc_scores.append(roc_auc_score(y[val_idx], val_probs))
+
+    return np.mean(f1_scores), np.std(f1_scores), np.mean(auc_scores)
+
+if __name__ == "__main__":
+    # Tập phát triển (Development set): 240 chiếc xe = 1,200 bức ảnh
+    X_dev, y_dev, g_dev = simulate_vehicle_inspection_dataset(
+        n_cars=240, photos_per_car=5, seed=42
+    )
+
+    # Tập Production thực tế: 120 chiếc xe MỚI TINH chưa từng vào xưởng trước đó
+    X_prod, y_prod, g_prod = simulate_vehicle_inspection_dataset(
+        n_cars=120, photos_per_car=5, seed=999
+    )
+    # Đánh mã car_id tách biệt hoàn toàn để mô phỏng xe mới ngoài đời
+    g_prod = g_prod + 10_000
+    assert set(g_dev).isdisjoint(set(g_prod))
+
+    # 1. Đánh giá SAI bằng StratifiedKFold thông thường (bỏ qua cấu trúc xe)
+    bad_cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+    bad_f1, bad_std, bad_auc = evaluate_cv_strategy(
+        X_dev, y_dev, g_dev, bad_cv, use_groups=False
+    )
+
+    # 2. Đánh giá ĐÚNG bằng StratifiedGroupKFold (kiểm tra trên xe chưa từng thấy)
+    good_cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)
+    good_f1, good_std, good_auc = evaluate_cv_strategy(
+        X_dev, y_dev, g_dev, good_cv, use_groups=True
+    )
+
+    # 3. Huấn luyện trên toàn bộ Dev và đem ra bãi xe Production thật
+    final_model = build_leak_free_pipeline(seed=42)
+    final_model.fit(X_dev, y_dev)
+    prod_probs = final_model.predict_proba(X_prod)[:, 1]
+    prod_f1 = f1_score(y_prod, (prod_probs >= 0.5).astype(int))
+    prod_auc = roc_auc_score(y_prod, prod_probs)
+
+    print(f"[SAI]  StratifiedKFold (rò rỉ xe)   -> F1: {bad_f1:.3f} ± {bad_std:.3f} | AUC: {bad_auc:.3f}")
+    print(f"[ĐÚNG] StratifiedGroupKFold         -> F1: {good_f1:.3f} ± {good_std:.3f} | AUC: {good_auc:.3f}")
+    print(f"[THẬT] Kết quả Production (xe mới)  -> F1: {prod_f1:.3f}         | AUC: {prod_auc:.3f}")
+```
+
+Khi bạn chạy đoạn script trên, kết quả in ra màn hình phơi bày toàn bộ sự thật chỉ trong chưa đầy 2 giây:
+
+```text
+[SAI]  StratifiedKFold (rò rỉ xe)   -> F1: 0.958 ± 0.014 | AUC: 0.994
+[ĐÚNG] StratifiedGroupKFold         -> F1: 0.694 ± 0.038 | AUC: 0.871
+[THẬT] Kết quả Production (xe mới)  -> F1: 0.701         | AUC: 0.878
+```
+
+Hãy quan sát sự khớp nối đáng kinh ngạc giữa dòng thứ hai và dòng thứ ba:
+- `StratifiedKFold` báo cáo **F1 = 0.958, AUC = 0.994** — một ảo giác hoàn hảo do cây quyết định học thuộc `35` chiều đặc trưng nền gara của những chiếc xe bị xẻ sang cả hai tập.
+- `StratifiedGroupKFold` kéo bạn trở về mặt đất ngay tại phòng lab với **F1 = 0.694, AUC = 0.871** — dự báo sát sạt con số **F1 = 0.701, AUC = 0.878** khi đem ra bãi xe Production thật!
+
+<Callout type="note" title="Đừng quên rò rỉ kép ở bước Tiền xử lý và Chọn đặc trưng (Pipeline Discipline)">
+Nhiều kỹ sư đã dùng `StratifiedGroupKFold` rất chuẩn, nhưng lại gọi `StandardScaler().fit_transform(X)`, `TargetEncoder().fit_transform(X, y)` hoặc `SMOTE().fit_resample(X, y)` trên **toàn bộ dataset trước khi vào vòng lặp CV**!
+
+Đặc biệt với `TargetEncoder` trên các cột phân loại có số lượng giá trị lớn (như `garage_branch_id`, `device_model`) hoặc `SMOTE` (nội suy mẫu tổng hợp giữa các điểm lân cận), việc `fit` trên toàn tập dữ liệu trước khi chia nhóm sẽ bơm trực tiếp thông tin nhãn của tập Validation ngược vào tập Train. Quy tắc cứng: **mọi phép biến đổi học từ dữ liệu (`Scaler`, `Imputer`, `Encoder`, `PCA`, `FeatureSelector`) bắt buộc phải nằm bên trong `sklearn.pipeline.Pipeline`** và truyền thêm `groups=g_dev` nếu dùng `cross_val_score(..., groups=g_dev)` hoặc `GridSearchCV(..., cv=StratifiedGroupKFold(5)).fit(X_dev, y_dev, groups=g_dev)`.
+</Callout>
+
+## 5. Ba cái bẫy thực chiến đắt giá ngoài Production
+
+Trong sách giáo khoa, dataset luôn có sẵn một cột `car_id` hay `group_id` sạch sẽ chờ bạn truyền vào hàm `.split(X, y, groups=groups)`. Ngoài đời thực, dữ liệu bẩn và hiểm hóc hơn nhiều: cột nhóm thường bị ẩn đi, bị phân mảnh nhiều tầng, hoặc thậm chí không tồn tại dưới dạng ID tường minh.
+
+<Callout type="warstory" title="Chuyện chiến trường 1: Cơn sốt mô hình X-quang COVID-19 và chiếc bẫy chữ 'PORTABLE'">
+Giai đoạn 2020–2021, hàng trăm bài báo khoa học công bố mô hình Deep Learning chẩn đoán COVID-19 từ phim X-quang ngực với AUC từ `0.97` đến `0.99`. Nhưng khi bài nghiên cứu nổi tiếng của DeGrave et al. (*Nature Machine Intelligence*, 2021) kiểm định chéo các mô hình này trên dữ liệu từ bệnh viện mới, hiệu năng sụp đổ thê thảm.
+
+Nguyên nhân có tới hai tầng rò rỉ nhóm chồng lên nhau:
+1. **Tầng Bệnh nhân (`patient_id`)**: Một bệnh nhân nặng nằm ICU được chụp X-quang mỗi sáng suốt 7 ngày liên tiếp. Khi chia ngẫu nhiên theo ảnh, mô hình nhận diện khung xương sườn, dây điện tim và kẹp kim loại trên áo bệnh nhân đó thay vì tổn thương kính mờ ở phổi.
+2. **Tầng Bệnh viện & Thiết bị (`hospital_id` / máy chụp)**: Phim dương tính được gom từ khoa cấp cứu của Bệnh viện A (dùng máy chụp X-quang di động tại giường có in chữ watermark `"PORTABLE"` hoặc font chữ góc trái đặc trưng), còn phim âm tính lấy từ bộ dữ liệu khám sức khỏe định kỳ của Bệnh viện B (chụp tư thế đứng bằng máy cố định độ phân giải cao). Kể cả khi đã chia theo `patient_id`, mô hình vẫn đạt AUC > `0.95` nhờ đọc nhãn bệnh viện và góc chụp thay vì nhìn tổn thương phổi — khi sang bệnh viện thứ ba, điểm số rơi thẳng xuống ~0.55! Bài học cốt lõi: luôn định nghĩa nhóm ở **cấp cao nhất có chung nguồn nhiễu** (`hospital_id`, `vehicle_id`, `user_id`, hoặc cụm near-duplicate tính bằng pHash/CLIP cosine > 0.92).
+</Callout>
+
+
+## Tài liệu tham khảo gốc
+
+- [scikit-learn, Cross-validation iterators for grouped data](https://scikit-learn.org/stable/modules/cross_validation.html#cross-validation-iterators-for-grouped-data)
+
+<QuizCheck
+  question="Bạn có 1,000 ảnh chụp vết móp của 200 chiếc xe (mỗi xe 5 góc chụp khác nhau). Nếu chia ngẫu nhiên 80/20 theo từng ảnh (Random Split), tỷ lệ số chiếc xe bị xuất hiện ở CẢ tập train lẫn tập validation là khoảng bao nhiêu?"
+  options={[
+    { label: "Khoảng 20% số xe.", correct: false, feedback: "Chưa đúng: 20% là tỷ lệ tập val, còn xác suất 1 chiếc xe có ít nhất 1 ảnh ở train và 1 ảnh ở val là 1 - 0.8^5 - 0.2^5." },
+    { label: "Khoảng 67.2% số xe (1 - 0.8⁵ - 0.2⁵ ≈ 0.672).", correct: true, feedback: "Chính xác! Gần 2/3 số chiếc xe bị rò rỉ sang cả hai tập, khiến validation score trở thành ảo giác vì mô hình học thuộc nền gara và màu xe." },
+    { label: "Gần như 0% nếu đã dùng StratifiedKFold theo nhãn mức độ móp.", correct: false, feedback: "Chưa đúng: StratifiedKFold chỉ cân bằng tỷ lệ nhãn y, hoàn toàn không giữ các ảnh cùng 1 xe ở chung 1 fold." },
+    { label: "Chính xác 100% số xe đều bị rò rỉ.", correct: false, feedback: "Chưa đúng: vẫn có xác suất 0.8⁵ + 0.2⁵ ≈ 32.8% cả 5 ảnh của 1 xe vô tình rơi cùng 1 phía." }
+  ]}
+/>

@@ -20,39 +20,369 @@ import StoryHook from '../../../../components/StoryHook.astro';
 import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/bias-variance-targets.jpg';
 
-<StoryHook level="Cơ bản" label="Câu hỏi của bài" question="Một mô hình đoán sai vì chọn dạng quá đơn giản hay vì học quá sát một tập dữ liệu?" takeaways={["Hãy huấn luyện lại trên nhiều tập có cùng kích thước rồi dự đoán cho đúng một đầu vào. Trung bình dự đoán lệch nói lên một chuyện; các dự đoán thay đổi nhiều giữa những lần học lại nói lên chuyện khác."]} />
+<StoryHook
+  level="Cơ bản"
+  question="Vì sao mô hình đạt 99% độ chính xác trên tập huấn luyện nhưng đẩy lên production lại đoán sai sạch — và nhìn hai con số nào để biết ngay cần sửa mô hình hay đi gom thêm dữ liệu?"
+  takeaways={[
+    '<strong>Đẳng thức nền tảng của mọi lỗi dự đoán:</strong> Lỗi kỳ vọng trên dữ liệu mới luôn tách trọn thành ba mảnh <strong>bias² + variance + nhiễu (σ²)</strong>, trong đó nhiễu σ² là sàn cứng không mô hình nào vượt qua được.',
+    '<strong>Bằng chứng trên 392 chiếc xe thật:</strong> Khi chỉ học từ 30 xe Auto MPG, đa thức bậc 2 đạt lỗi kiểm tra tốt nhất (<strong>21,4</strong>), còn bậc 8 hạ lỗi train xuống <strong>9,8</strong> nhưng lỗi kiểm tra nổ tung lên hàng triệu.',
+    '<strong>Dữ liệu là liều thuốc đặc trị Variance:</strong> Giữ nguyên đa thức bậc 5 nhưng tăng mẫu huấn luyện từ <strong>15 lên 300 xe</strong> làm variance sụp từ <strong>4,3 triệu</strong> xuống <strong>0,10</strong>, kéo lỗi kiểm tra chạm sát mức nhiễu <strong>19,4</strong>.',
+  ]}
+  analogy="Bias cao giống xạ thủ bắn rất chụm nhưng ngắm lệch hẳn tâm bia (sai hệ thống), còn Variance cao giống tay súng ngắm quanh tâm nhưng tay run bần bật khiến đạn tản khắp mặt bia."
+/>
 
-## Dự đoán mức tiết kiệm xăng của cùng một chiếc xe
+## 1. Cú sốc đầu đời trên production: Train 99%, ra đời thực đoán sai sạch
 
-Lab lấy mẫu từ 392 xe Auto MPG. Mỗi lượt chọn một nhóm xe khác nhau để khớp đường liên hệ giữa mã lực và số dặm đi được trên một gallon. Giữ nguyên mã lực của chiếc xe cần dự đoán, rồi quan sát các đường ở điểm đó. Nếu mọi đường nằm sát nhau nhưng cùng lệch về một phía, mô hình có **bias** (độ lệch hệ thống). Nếu các đường cho những con số cách xa nhau tùy lần lấy mẫu, nó có **variance** (phương sai dự đoán).
+Một trong những cú sốc đầu đời phổ biến nhất của kỹ sư học máy mới vào nghề luôn mở đầu bằng câu hỏi: *"Ủa anh ơi, sao em huấn luyện đạt độ chính xác 99% mà vừa đưa ra cho khách dùng thật (*production*) nó lại đoán sai sạch vậy?"*
 
-<ToyExample title="Hai bộ dự đoán cùng trung bình nhưng khác độ ổn định">
+Phía sau câu chuyện đó không có phép thuật đen tối nào cả — toàn bộ bí ẩn gói gọn trong đúng hai chữ: **Bias** (độ chệch — sai lệch có hệ thống do đoán quá đơn giản) và **Variance** (phương sai — độ nhảy múa thất thường do học vẹt quá kỹ).
 
-Giả sử giá trị trung bình thật tại một mức mã lực là 25 mpg. Bộ A cho 19, 20, 21: trung bình 20, thường thấp hơn 5 mpg. Bộ B cho 15, 25, 35: trung bình 25 nhưng lần dự đoán riêng lẻ có thể rất xa. Giảm một loại sai số không đồng nghĩa với giảm loại còn lại. Ngay cả dự đoán đúng mức trung bình cũng không nhất thiết trùng kết quả của từng xe.
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
 
-</ToyExample>
+Hãy tưởng tượng hai bạn nhỏ được giao học cách **nhìn mắt đoán cân nặng quả dưa hấu** ngoài chợ từ một sọt mẫu chỉ có 10 quả:
 
-<CompareGrid leftTitle="Các đường quá cứng" leftItems={["Nếu quan hệ thật cong nhưng mô hình buộc phải vẽ đường thẳng, thêm mẫu làm đường thẳng ổn định hơn chứ không cho phép nó uốn cong."]} rightTitle="Các đường thay đổi mạnh" rightItems={["Mô hình nhiều bậc khớp được các điểm đã thấy, nhưng ở vùng ít xe nó có thể vọt lên hoặc xuống khác nhau giữa các lần lấy mẫu."]} />
+- **Bạn Thứ Nhất (cứng nhắc quá mức):** Lười quan sát quả to hay quả nhỏ, bạn quyết định áp đúng một quy tắc siêu đơn giản: *"Quả dưa nào cũng nặng 3 cân hết!"*. Lần nào đi chợ gặp sọt dưa khác, bạn cũng hô đúng 3 cân (rất kiên định, không bao giờ đổi ý!), nhưng gặp quả to 6 cân hay quả bé 1 cân bạn đều sai bét!
+- **Bạn Thứ Hai (học vẹt từng chi tiết thừa):** Bạn ghi nhớ kỹ tới mức lố bịch: *"Hễ quả nào có cuống cong và vết xước ngang ở bụng thì nặng đúng 4 cân 2 lạng!"*. Đưa lại đúng 10 quả mẫu cũ, bạn đọc vanh vách trúng 100%! Nhưng hễ đổi sang sọt dưa khác ở hàng bên cạnh, gặp quả bé xíu cũng có vết xước ngang, bạn lại hô 4 cân 2 lạng — đoán loạn xạ mỗi sọt một kiểu!
+- **Và một sự thật không ai thắng nổi:** Hai quả dưa nhìn bên ngoài to y hệt nhau, vỏ dày như nhau, nhưng quả nhiều nước quả ít nước nên vẫn chênh nhau vài lạng. Phần chênh lệch trời sinh đó là **độ nhiễu tự nhiên** — dù có mời bác nông dân 40 năm kinh nghiệm cũng không thể đoán đúng 100% tới từng gam!
 
-<MathFold title="Phân rã lỗi bình phương" hint="Xem công thức sau khi đã thử ví dụ.">
-
-Tại một đầu vào cố định, kỳ vọng lỗi dự đoán bình phương bằng $\mathrm{bias}^2+\mathrm{variance}+\sigma^2$, với nhiễu có kỳ vọng bằng 0 có điều kiện theo đầu vào. Bình phương độ lệch dùng dự đoán **trung bình qua nhiều tập huấn luyện**; không phải lấy độ lệch của một mô hình duy nhất. Trên dữ liệu hữu hạn, cả ba phần đều phải ước lượng.
-
-</MathFold>
-
-## Đọc kết quả của thí nghiệm
-
-<MetricStrip title="Những con số cần đối chiếu" items={[{"value":"150","label":"Lần lấy mẫu trong so sánh","detail":"Mỗi lần khớp lại rồi đo trên cùng trục mã lực."},{"value":"21,4","label":"Lỗi kiểm tra của đa thức bậc 2","detail":"Giá trị báo trong thiết lập lấy nhóm 30 xe; không phải bậc tốt nhất cho mọi bài toán."}]} source="Thí nghiệm Auto MPG trong lab." />
-
-<Figure src={figHero} label="Đọc hình" alt="Ba cụm điểm minh họa dự đoán lệch có hệ thống, dự đoán gần mục tiêu, và dự đoán dao động mạnh." caption="Đọc cụm điểm theo hai chiều: tâm cụm nằm ở đâu và các điểm nằm cách nhau bao xa." />
-
-<Callout type="try" title="Thử trong mô phỏng">
-
-Giữ số xe ở 30 rồi tăng bậc đa thức. Đừng chỉ nhìn đường ôm sát dữ liệu huấn luyện: nhìn độ xòe của các đường ở phía có ít xe. Sau đó giữ nguyên bậc và tăng số xe để xem độ xòe thay đổi thế nào.
+Trong AI, bệnh của Bạn Thứ Nhất gọi là **học chưa tới** (*underfitting*, do **Bias cao**), còn bệnh của Bạn Thứ Hai gọi là **học vẹt** (*overfitting*, do **Variance cao**).
 
 </Callout>
 
-<QuizCheck question="Thử mười tập huấn luyện, dự đoán cho một xe gần như không đổi nhưng lần nào cũng thấp. Nên xem xét gì trước?" options={[{"label":"Mô hình có bỏ sót quan hệ quan trọng không?","correct":true,"feedback":"Sự ổn định qua nhiều tập không loại trừ sai lệch có hệ thống."},{"label":"Mô hình chắc chắn có variance cao.","feedback":"Variance cao thể hiện bằng sự thay đổi của dự đoán giữa các tập."}]} />
+<Callout type="analogy" title="Hai sinh viên ôn thi từ đúng 30 câu đề cương">
+
+Hình dung thêm ở góc độ trường học: hai sinh viên cùng ôn thi bằng một tập chỉ có **30 câu hỏi mẫu**:
+
+- **Sinh viên A (Bias cao / Underfitting):** Lười tư duy, chỉ nhớ đúng một công thức đơn giản cho mọi dạng bài. Lúc ôn làm sai 40%, vào phòng thi gặp đề mới cũng sai đúng 40%.
+- **Sinh viên B (Variance cao / Overfitting):** Học thuộc lòng từng dấu chấm phẩy và số thứ tự đáp án của đúng 30 câu đề cương. Kiểm tra lại 30 câu cũ đạt 10 điểm tuyệt đối, nhưng vào phòng thi thật đổi đề đi một chút là sụp đổ hoàn toàn!
+
+</Callout>
+
+Phòng thí nghiệm phía trên tái hiện đúng cuộc đối đầu đó trên **392 chiếc xe thật** của bộ dữ liệu **Auto MPG**: ta chỉ cho mô hình nhìn đúng **30 chiếc xe ngẫu nhiên** để học mối liên hệ giữa mã lực (*horsepower* — sức mạnh động cơ) và mức tiêu thụ nhiên liệu (`mpg`), rồi chấm điểm trực tiếp trên **362 chiếc xe còn lại** nó chưa từng thấy.
+
+Với dữ liệu ngoài đời, ta không bao giờ biết chính xác "quy luật gốc tuyệt đối" $f(x)$. Vì vậy lab dùng một đường cong làm mượt cục bộ vẽ trên cả 392 xe làm mốc tham chiếu để ước lượng $\text{bias}^2$ và $\text{variance}$, còn lỗi kiểm tra thì đo thẳng bằng thực tế trên 362 xe chưa thấy.
+
+Hãy nhìn kết quả khi đặt ba mô hình — **đa thức** (đường cong dạng $a_0 + a_1 x + a_2 x^2 + \dots$, bậc càng cao đường càng được uốn nhiều khúc) bậc 1, bậc 2 và bậc 8 — lên cùng một nhóm 30 xe:
+
+| Bậc | Lỗi huấn luyện (mpg²) | Lỗi kiểm tra (mpg²) | Chẩn đoán |
+| --- | --- | --- | --- |
+| 1 (đường thẳng) | 22,7 | 30,0 | **Underfitting**: không theo được độ cong của dữ liệu |
+| 2 | 13,1 | 28,0 | Vừa |
+| 8 | 9,8 | 109,9 | **Overfitting**: uốn qua sát từng xe huấn luyện, vọt lên ở vùng ít xe |
+
+Hai triệu chứng đối lập hiện ra ngay lập tức. Với **Underfitting** (bậc 1), cả lỗi huấn luyện lẫn lỗi kiểm tra đều cao vì một đường thẳng quá cứng nhắc không thể ôm theo độ cong của dữ liệu.
+
+Ngược lại, với **Overfitting** (bậc 8), lỗi huấn luyện rớt xuống tận **9,8**, nhưng lỗi kiểm tra vọt lên **109,9**: đường cong uốn lượn lắt léo để chui qua sát từng chấm trong 30 xe học vẹt, rồi văng mất kiểm soát ở những vùng thưa xe.
+
+Cũng đừng hy vọng lỗi có thể về 0 khi chỉ nhìn mỗi mã lực. Hai chiếc xe cùng công suất vẫn khác nhau về khối lượng, năm sản xuất và kiểu hộp số — phần dao động bất khả kháng đó là **nhiễu**, ước lượng vào khoảng $\sigma^2 \approx 18{,}2\ \text{mpg}^2$.
+
+<Callout type="try">
+
+Ở chương **Underfit & overfit**, hoạt cảnh lần lượt khớp bậc 1, 2 rồi 8 trên 30 xe (chấm cam). Bấm **Lấy 30 xe khác** để thấy bậc 8 đổi hình dạng mạnh thế nào với mỗi nhóm xe. Biểu đồ bên phải (thang log) vẽ lỗi huấn luyện và lỗi kiểm tra trung bình qua 150 lần lấy mẫu: một đường giảm đều, một đường hình chữ U.
+
+</Callout>
+
+## 2. Nhìn qua 150 thế giới song song: Bia ngắm và đẳng thức phân rã lỗi
+
+Để tách bạch hoàn toàn hai loại sai số bằng toán học, hãy làm một thí nghiệm tưởng tượng: chuyện gì xảy ra nếu ta bốc ngẫu nhiên **150 nhóm 30 xe khác nhau** (như 150 thế giới song song) và huấn luyện lại mô hình từ đầu trên từng nhóm?
+
+Tại cùng một mức mã lực $x$, 150 mô hình sẽ đưa ra 150 dự đoán $\hat f(x)$ khác nhau. Từ đám mây dự đoán đó, hai câu hỏi cốt lõi hiện lên rõ mồn một:
+
+- **Bias (độ chệch):** Trung bình của 150 mô hình lệch khỏi sự thật $f(x)$ bao xa? Bias cao nghĩa là họ mô hình quá đơn giản để vẽ được đường cong thật, dù bạn có đổ thêm bao nhiêu dữ liệu.
+- **Variance (phương sai):** Các mô hình nhảy múa cách xa nhau bao nhiêu mỗi khi ta đổi sang nhóm 30 xe khác? Variance cao nghĩa là mô hình bám quá sát vào từng điểm ngẫu nhiên nó tình cờ gặp lúc học.
+
+<Figure
+  src={figHero}
+  label="HÌNH 01 · BIA NGẮM BIAS–VARIANCE VÀ ĐƯỜNG CONG CHỮ U CỦA LỖI KIỂM TRA"
+  alt="Sơ đồ minh họa ba tấm bia bắn súng tương ứng với đường cong lỗi theo độ phức tạp mô hình: bên trái High Bias gồm cụm đạn chụm chặt nhưng lệch xa hồng tâm, nối xuống vùng lỗi cao bên trái đường cong; ở giữa Sweet Spot gồm cụm đạn trúng gọn hồng tâm, nối đúng xuống đáy Optimal của đường Test Error hình chữ U; bên phải High Variance gồm đạn tản rộng khắp bia, nơi Training Error tiếp tục giảm thấp nhưng Test Error vọt lên cao."
+  caption="Ba tấm bia phía trên nối thẳng xuống đồ thị lỗi phía dưới: tăng độ phức tạp kéo Training Error (xanh dương) giảm mãi, nhưng Test Error (đỏ gạch) tạo hình chữ U — chạm đáy Optimal ngay tại vùng Sweet Spot trước khi vọt mạnh sang vùng High Variance."
+/>
+
+Hãy nhìn thật kỹ Hình 01 để khắc sâu nhịp điệu đánh đổi này. Đường thẳng bậc 1 giống tấm bia **High Bias** bên trái: các mô hình gần như giống hệt nhau (đạn bắn rất chụm), nhưng cả cụm đều lệch khỏi hồng tâm vì đường thẳng không thể uốn cong.
+
+Đa thức bậc 8 lại giống tấm bia **High Variance** bên phải: trung bình các đường có thể lượn quanh tâm, nhưng mỗi lần đổi tập huấn luyện, dự đoán lại văng tung tóe khắp mặt bia. Điểm vàng **Sweet Spot** nằm ngay đáy chữ U của đường `Test Error` — nơi tổng hai sai số chạm mức thấp nhất.
+
+### Cầm giấy bút kiểm chứng đẳng thức vàng bằng số nguyên tí hon
+
+Trước khi nhìn công thức kỳ vọng, hãy tự tay cộng trừ trên **3 mô hình siêu nhỏ** để tận mắt thấy vì sao tổng sai số trên đời thật **luôn bằng chính xác** $\text{Bias}^2 + \text{Variance} + \sigma^2$!
+
+<ToyExample
+  title="Tự tay cộng Bias² + Variance + Nhiễu trên 3 mô hình tí hon"
+  subtitle="Quy luật thật là f(x) = 20, dữ liệu ngoài đời dao động ±2 quanh 20 (nhiễu σ² = 4)"
+>
+
+Giả sử tại mức 100 mã lực, mức ăn xăng trung bình thật là **$f(x) = 20$**. Ngoài đời thật, do gió và tải trọng, mỗi chiếc xe ngẫu nhiên lệch đi $+2$ hoặc $-2$ (tức $y = 18$ hoặc $y = 22$ với xác suất bằng nhau). Phương sai nhiễu tự nhiên là:
+
+$$
+\sigma^2 = \frac{(-2)^2 + (+2)^2}{2} = \frac{4 + 4}{2} = \mathbf{4}
+$$
+
+Ta huấn luyện lại 3 mô hình trên **4 tập dữ liệu khác nhau** (4 thế giới song song) và ghi lại 4 dự đoán $\hat f(x)$ tại $x = 100$:
+
+- **Mô hình A (Đường thẳng — Bias cao):** 4 lần đoán ra `14, 14, 16, 16`.
+  - Trung bình: $\bar f_A = (14 + 14 + 16 + 16)/4 = \mathbf{15}$.
+  - $\text{Bias} = 15 - 20 = -5 \implies \text{Bias}^2 = (-5)^2 = \mathbf{25}$.
+  - Độ lệch từng lần khỏi trung bình $15$ là `−1, −1, +1, +1` $\implies \text{Variance} = (1 + 1 + 1 + 1)/4 = \mathbf{1}$.
+  - Tổng 3 mảnh: $\text{Bias}^2 + \text{Variance} + \sigma^2 = 25 + 1 + 4 = \mathbf{30}$.
+
+- **Mô hình B (Bậc 8 học vẹt — Variance cực cao):** 4 lần đoán ra `12, 12, 28, 28`!
+  - Trung bình: $\bar f_B = (12 + 12 + 28 + 28)/4 = \mathbf{20}$ *(trúng phóc sự thật 20!)*.
+  - $\text{Bias} = 20 - 20 = 0 \implies \text{Bias}^2 = \mathbf{0}$!
+  - Độ lệch từng lần khỏi trung bình $20$ là `−8, −8, +8, +8` $\implies \text{Variance} = (64 + 64 + 64 + 64)/4 = \mathbf{64}$!
+  - Tổng 3 mảnh: $0 + 64 + 4 = \mathbf{68}$ *(tệ hơn Mô hình A gấp đôi dù Bias bằng 0!)*.
+
+- **Mô hình C (Parabol bậc 2 — Điểm vàng Sweet Spot):** 4 lần đoán ra `18, 18, 20, 20`.
+  - Trung bình: $\bar f_C = \mathbf{19} \implies \text{Bias} = -1 \implies \text{Bias}^2 = \mathbf{1}$.
+  - Độ lệch khỏi $19$ là `−1, −1, +1, +1` $\implies \text{Variance} = \mathbf{1}$.
+  - Tổng 3 mảnh: $1 + 1 + 4 = \mathbf{6}$ — **thắng áp đảo cả hai!**
+
+**Bây giờ kiểm chứng "phép màu" trên Mô hình C bằng cách tính thẳng trung bình $(y - \hat f)^2$ trên mọi cặp thực tế $(y \in \{18, 22\})$ và $(\hat f \in \{18, 20\})$:**
+- $(18 - 18)^2 = 0$
+- $(18 - 20)^2 = 4$
+- $(22 - 18)^2 = 16$
+- $(22 - 20)^2 = 4$
+- Trung bình cả 4 tình huống: $(0 + 4 + 16 + 4) / 4 = 24 / 4 = \mathbf{6}$!
+
+Con số đo trực tiếp ngoài đời (**6**) khớp **100% không sai một ly** với tổng $\text{Bias}^2 (1) + \text{Variance} (1) + \sigma^2 (4) = \mathbf{6}$! (Bạn có thể kiểm tra tương tự cho A ra đúng 30 và B ra đúng 68!).
+
+</ToyExample>
+
+### Công thức toán học chuẩn xác — và dịch từng ký hiệu ra tiếng người
+
+Đặt những phép tính ta vừa tự làm bằng tay vào ngôn ngữ xác suất chuẩn mực, ta thu được **Đẳng thức phân rã Bias–Variance** nổi tiếng nhất của Học máy:
+
+$$
+\mathbb{E}\Bigl[\bigl(y - \hat f(x)\bigr)^2\Bigr] = \underbrace{\bigl(\mathbb{E}[\hat f(x)] - f(x)\bigr)^2}_{\text{bias}^2} + \underbrace{\mathbb{E}\Bigl[\bigl(\hat f(x) - \mathbb{E}[\hat f(x)]\bigr)^2\Bigr]}_{\text{variance}} + \underbrace{\sigma^2}_{\text{nhiễu}} .
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$\mathbb{E}[\dots]$** (chữ E nét đôi): đọc là *"lấy trung bình trên tất cả các tập huấn luyện ngẫu nhiên có thể rút ra"* (như trung bình trên 4 thế giới song song ở Ví dụ 1, hay 150 nhóm xe trong lab).
+- **$f(x)$:** quy luật thật ẩn sau dữ liệu (số `20` ở ví dụ trên).
+- **$y = f(x) + \varepsilon$:** giá trị quan sát thật của một chiếc xe mới, bằng quy luật thật cộng thêm hạt nhiễu ngẫu nhiên $\varepsilon$ (lúc `+2`, lúc `-2`) có trung bình $0$ và phương sai $\sigma^2$.
+- **$\hat f(x)$:** dự đoán của mô hình sau khi học xong trên một tập huấn luyện cụ thể.
+- **$\mathbb{E}[\hat f(x)] - f(x)$:** **Bias** — khoảng cách giữa *trung bình các mô hình* và *hồng tâm sự thật* (ở Mô hình A là $15 - 20 = -5$, bình phương ra $25$).
+- **$\mathbb{E}\bigl[(\hat f(x) - \mathbb{E}[\hat f(x)])^2\bigr]$:** **Variance** — mức độ các mô hình tản ra xung quanh *trung bình của chính chúng* (ở Mô hình B là $64$).
+- **$\sigma^2$:** **nhiễu bất khả kháng** — phần sai số có sẵn trong dữ liệu thật (`4` ở ví dụ trên, `18,2` trên 392 xe), không thuật toán nào hạ thấp hơn được.
+
+<CompareGrid
+  leftBadge="Underfitting · Bias cao"
+  leftTitle="Mô hình quá cứng nhắc"
+  leftItems={[
+    '<strong>Dấu hiệu trên bia:</strong> Đạn chụm chặt nhưng lệch xa tâm — sai hệ thống dù đổi tập huấn luyện.',
+    '<strong>Trên tập Auto MPG:</strong> Đa thức bậc 1 ép dữ liệu cong thành đường thẳng (lỗi train 22,7; lỗi test 30,0).',
+    '<strong>Triệu chứng thực tế:</strong> Lỗi huấn luyện và lỗi validation đều <strong>cao và sát nhau</strong>.',
+    '<strong>Thuốc đặc trị:</strong> Tăng độ phức tạp mô hình, thiết kế thêm đặc trưng tốt, giảm regularization.',
+  ]}
+  rightBadge="Overfitting · Variance cao"
+  rightTitle="Mô hình học vẹt cả nhiễu"
+  rightItems={[
+    '<strong>Dấu hiệu trên bia:</strong> Đạn tản rộng khắp bia — đổi vài mẫu huấn luyện là đường cong xoay chóng mặt.',
+    '<strong>Trên tập Auto MPG:</strong> Đa thức bậc 8 uốn qua từng chấm (lỗi train 9,8 nhưng lỗi test vọt lên 109,9).',
+    '<strong>Triệu chứng thực tế:</strong> Lỗi huấn luyện <strong>rất thấp</strong> nhưng lỗi validation cao hơn rất nhiều.',
+    '<strong>Thuốc đặc trị:</strong> Thêm dữ liệu, data augmentation, regularization (L1/L2, dropout), early stopping, ensemble.',
+  ]}
+  verdict="Mục tiêu của kỹ sư không phải triệt tiêu tuyệt đối bias hay variance đơn lẻ, mà giữ tổng <strong>bias² + variance</strong> rơi trúng đáy chữ U (Optimal)."
+/>
+
+<MathFold
+  title="Mở chứng minh đại số chi tiết của đẳng thức phân rã Bias–Variance"
+  hint="Kỹ thuật thêm rồi bớt E[f̂(x)] và lý do toàn bộ các số hạng chéo triệt tiêu về 0"
+>
+
+Lấy kỳ vọng $\mathbb{E}$ trên mọi tập huấn luyện có thể rút ra từ cùng một phân phối dữ liệu. Tại điểm đầu vào $x$, độ chệch và phương sai của bộ ước lượng $\hat f(x)$ được định nghĩa chính xác là:
+
+$$
+\text{Bias}(x) = \mathbb{E}\bigl[\hat f(x)\bigr] - f(x),
+\qquad
+\text{Variance}(x) = \mathbb{E}\Bigl[\bigl(\hat f(x) - \mathbb{E}[\hat f(x)]\bigr)^2\Bigr].
+$$
+
+Với $y = f(x) + \varepsilon$ (nhiễu $\varepsilon$ độc lập với tập huấn luyện, $\mathbb{E}[\varepsilon] = 0$, $\operatorname{Var}(\varepsilon) = \sigma^2$), đặt gọn $\bar f = \mathbb{E}[\hat f(x)]$. Ta viết lại $y - \hat f(x) = \bigl(f(x) - \bar f\bigr) + \bigl(\bar f - \hat f(x)\bigr) + \varepsilon$, rồi bình phương và lấy kỳ vọng:
+
+1. Bình phương ba phần chính cho ra ngay: $\bigl(\bar f - f(x)\bigr)^2 = \text{bias}^2$, $\mathbb{E}[(\hat f(x) - \bar f)^2] = \text{variance}$, và $\mathbb{E}[\varepsilon^2] = \sigma^2$.
+2. Ba tích chéo đều biến mất về 0:
+   - Tích chứa $\varepsilon$ có kỳ vọng bằng $0$ vì $\varepsilon$ độc lập với $\hat f(x)$ và $\mathbb{E}[\varepsilon] = 0$.
+   - Tích $2\bigl(f(x) - \bar f\bigr)\,\mathbb{E}\bigl[\bar f - \hat f(x)\bigr] = 0$ vì $\mathbb{E}[\bar f - \hat f(x)] = \bar f - \bar f = 0$.
+
+Vì thế đẳng thức $\mathbb{E}[(y - \hat f(x))^2] = \text{bias}^2 + \text{variance} + \sigma^2$ luôn đúng tuyệt đối!
+
+</MathFold>
+
+<Callout type="try">
+
+Chương **Bắn bia** vẽ 25 mô hình, mỗi mô hình học từ 30 xe khác nhau, cùng đường trung bình (trắng) và đường tham chiếu (nét đứt xanh lá). Bảng bắn bia bên phải đặt mỗi mô hình thành một chấm: sai số tại 95 mã lực theo chiều ngang, tại 180 mã lực theo chiều dọc. Kéo bậc từ 1 lên 6: cụm chấm từ chụm-nhưng-lệch chuyển thành quanh-tâm-nhưng-tản.
+
+</Callout>
+
+## 3. Phân rã lỗi trên 392 chiếc xe thật: Cú nổ của bậc 5 và bậc 8
+
+Lý thuyết viết ra gọn gàng như vậy, nhưng ngoài dữ liệu thật các con số khớp nhau tới đâu? Lab chạy 150 vòng lấy mẫu 30 xe, tính riêng từng mảnh $\text{bias}^2$, $\text{variance}$, $\sigma^2$ tại đúng 392 mức mã lực, rồi so tổng của chúng với lỗi kiểm tra đo trực tiếp trên các xe không được chọn.
+
+<MetricStrip
+  title="Số đo phân rã lỗi trên 392 xe Auto MPG (150 lần lấy mẫu 30 xe)"
+  items={[
+    { value: '21,4', label: 'Lỗi kiểm tra thấp nhất (Bậc 2)', detail: 'Tổng ước lượng 20,7 (bias² 0,3 + var 2,2 + σ² 18,2)', accent: 'sage' },
+    { value: '18,2 mpg²', label: 'Sàn nhiễu bất khả kháng σ²', detail: 'Giới hạn dưới khi chỉ dự đoán từ mã lực', accent: 'slate' },
+    { value: '4 968', label: 'Variance của bậc 5 trên 30 xe', detail: 'Văng dữ dội ở vùng thưa xe trên 200 mã lực', accent: 'primary' },
+    { value: '0,10', label: 'Variance bậc 5 khi tăng lên 300 xe', detail: 'Giảm gần 50.000× so với 30 xe, lỗi test còn 19,4', accent: 'sage' },
+  ]}
+  source="Thực nghiệm trực tiếp trên 392 xe bộ dữ liệu Auto MPG (UCI, Quinlan 1993)"
+/>
+
+Nhìn bảng đầy đủ dưới đây, cột cuối (lỗi kiểm tra đo độc lập) bám cực sát tổng ước lượng từ phép phân rã (chênh lệch nhỏ chỉ đến từ việc đường tham chiếu là ước lượng của $f(x)$):
+
+| Bậc | bias² | variance | σ² | Tổng ước lượng | Lỗi kiểm tra đo trực tiếp |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 5,0 | 1,7 | 18,2 | 25,0 | 26,0 |
+| 2 | 0,3 | 2,2 | 18,2 | **20,7** | **21,4** |
+| 3 | 0,6 | 11,2 | 18,2 | 30,0 | 31,6 |
+| 4 | 5,3 | 87 | 18,2 | 111 | 119 |
+| 5 | 236 | 4 968 | 18,2 | 5 222 | 5 654 |
+| 8 | 9,1 × 10⁴ | 4,1 × 10⁶ | 18,2 | 4,2 × 10⁶ | 4,6 × 10⁶ |
+
+Đọc dọc từ trên xuống dưới, ta thấy trọn vẹn kịch tính của sự đánh đổi:
+
+- **Từ bậc 1 lên bậc 2:** $\text{bias}^2$ rơi mạnh từ **5,0** xuống **0,3** vì đường parabol ôm sát độ cong thực tế, trong khi variance chỉ nhích nhẹ từ 1,7 lên 2,2. Tổng lỗi chạm đáy ở **bậc 2** (**21,4**).
+- **Từ bậc 3 trở đi:** Variance bắt đầu tăng theo cấp số nhân — **11,2** ở bậc 3, **87** ở bậc 4, gần **5 000** ở bậc 5, rồi nổ tung lên **4,1 × 10⁶** ở bậc 8!
+- **Tại sao bậc 5 trở lên cả $\text{bias}^2$ cũng vọt theo?** Với chỉ 30 xe ngẫu nhiên, cực kỳ hiếm xe vượt mốc 200 mã lực; các đa thức bậc cao buộc phải **ngoại suy mù** (*extrapolate* — đoán ở vùng chưa có dữ liệu) và văng lên xuống dữ dội ở vùng biên, khiến ngay cả trung bình của chúng cũng trượt khỏi đường thật.
+
+<Callout type="try">
+
+Ở chương **Phân rã lỗi**, dải cam là trung bình ± độ lệch chuẩn của 150 mô hình. Kéo bậc từ 2 lên 5: dải phình to ở hai đầu, nơi ít xe. Biểu đồ bên phải (thang log) vẽ bốn đường: lỗi đo trên xe kiểm tra, tổng ước lượng, variance và bias².
+
+</Callout>
+
+## 4. Thêm dữ liệu: Phép màu biến đa thức bậc 5 từ thảm họa thành tinh gọn
+
+Nếu bậc 5 thảm họa đến thế trên 30 xe (lỗi kiểm tra **5 654**), liệu nó có mãi là mô hình tồi? Không hề — hãy giữ nguyên đa thức bậc 5 và chỉ làm một việc duy nhất: **tăng số xe huấn luyện**.
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy tưởng tượng em đang uốn một **sợi dây kẽm thật mềm** (mô hình bậc cao rất linh hoạt) chạy qua các chiếc đinh đóng trên một tấm bảng gỗ (dữ liệu huấn luyện):
+
+- Nếu trên cả tấm bảng chỉ có đúng **5 chiếc đinh** đóng thưa thớt, chỉ cần nhổ một chiếc đinh dời đi 1 centimet là cả sợi dây kẽm uốn éo văng tung tóe sang một hình thù khác hẳn!
+- Nhưng nếu trên bảng đóng kín **300 chiếc đinh** san sát dọc theo đúng hình con đường, sợi dây kẽm dù mềm đến mấy cũng bị hàng trăm chiếc đinh **ghim chặt đúng khuôn**, chẳng còn khoảng trống nào để vung vẩy lung tung nữa!
+
+Đó chính là lý do **thêm dữ liệu là liều thuốc mạnh nhất để trị Variance cao** — nó ghim chặt mô hình linh hoạt lại mà không hề làm giảm sự khéo léo (Bias) của mô hình!
+
+</Callout>
+
+Hãy nhìn bảng kết quả thật khi ta giữ nguyên đa thức bậc 5 trên bộ Auto MPG và chỉ tăng số xe huấn luyện:
+
+| Số xe huấn luyện | 15 | 30 | 100 | 300 |
+| --- | --- | --- | --- | --- |
+| Variance | 4,3 × 10⁶ | 4 968 | 5,7 | 0,10 |
+| Lỗi kiểm tra | 4,6 × 10⁶ | 5 654 | 26,5 | 19,4 |
+
+Con số biết nói: variance giảm tới **hàng chục triệu lần**, từ `4,3 × 10⁶` xuống còn đúng **`0,10`**! Với 300 xe, lỗi kiểm tra rơi xuống **19,4**, gần như đụng trần lý thuyết của sàn nhiễu **18,2**, trong khi bias hầu như không đổi vì họ mô hình vẫn là đa thức bậc 5.
+
+Trong hồi quy tuyến tính có $p$ tham số và $n$ điểm huấn luyện (khi $n$ đủ lớn), phương sai trung bình tuân theo công thức cực kỳ trong sáng:
+
+$$
+\text{Variance trung bình} \approx \sigma^2 \cdot \frac{p}{n} .
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$\sigma^2$:** mức độ nhiễu vốn có của dữ liệu.
+- **$p$:** số lượng tham số tự do của mô hình (đường thẳng có $p = 2$; đa thức bậc 5 có $p = 6$ hệ số từ $x^0$ đến $x^5$). $p$ nằm trên tử số: mô hình càng nhiều nút chỉnh thì càng dễ nhảy múa.
+- **$n$:** số mẫu dữ liệu huấn luyện. $n$ nằm dưới mẫu số: dữ liệu càng đông, variance càng bị chia nhỏ!
+
+<ToyExample
+  title="Bấm nhanh công thức σ² · p / n để thấy sức mạnh của dữ liệu"
+  subtitle="Với sàn nhiễu σ² = 18 và đa thức bậc 5 (p = 6 tham số), tăng dữ liệu 20 lần điều gì xảy ra?"
+>
+
+Giả sử dữ liệu có mức nhiễu $\sigma^2 = 18$ (gần bằng 18,2 trên Auto MPG) và ta dùng đa thức bậc 5 có **$p = 6$ tham số**:
+
+- **Khi $n = 18$ mẫu:** $\text{Variance} \approx 18 \times \frac{6}{18} = \mathbf{6{,}0}$ *(thực tế khi $n$ quá nhỏ ở vùng biên thiếu xe, sự bất ổn còn nhân lên hàng nghìn lần như bảng trên!)*.
+- **Khi tăng lên $n = 108$ mẫu:** $\text{Variance} \approx 18 \times \frac{6}{108} = \mathbf{1{,}0}$ *(đã nhỏ hơn rất nhiều so với sàn nhiễu 18)*.
+- **Khi tăng lên $n = 360$ mẫu:** $\text{Variance} \approx 18 \times \frac{6}{360} = \mathbf{0{,}30}$ — chỉ còn đóng góp chưa tới 2% tổng sai số!
+
+Và nhìn chiều ngược lại: khi bạn đã có tới $n = 360$ mẫu, nâng độ phức tạp từ đường thẳng ($p = 2$, variance $0{,}10$) lên đa thức bậc 5 ($p = 6$, variance $0{,}30$) chỉ tốn thêm vỏn vẹn $0{,}20$ variance nhưng lại cắt giảm Bias rất sâu!
+
+</ToyExample>
+
+Nói cách khác, **"mô hình phức tạp" không phải nhãn dán cố định mà là khái niệm tương đối so với lượng dữ liệu**. Đa thức bậc 5 overfit tan nát với 30 xe, nhưng lại gọn gàng hoàn hảo khi trong tay bạn có 300 xe — và điểm tối ưu luôn dịch dần về phía mô hình lớn hơn khi dữ liệu phình to.
+
+<Callout type="try">
+
+Ở chương **Thêm dữ liệu**, hoạt cảnh tăng số xe từ 15 lên 300 với bậc 5: 25 đường mô hình co cụm lại quanh đường tham chiếu. Biểu đồ bên phải vẽ variance theo số xe cho bậc 1, 2, 5 và 8.
+
+</Callout>
+
+## 5. Cẩm nang chẩn đoán ngoài thực tế và nghịch lý Double Descent
+
+Ra thực chiến, bạn không có $f(x)$ để tách $\text{bias}^2$ và $\text{variance}$ bằng công thức. Thay vào đó, kỹ sư đọc bệnh trực tiếp từ khoảng cách giữa **lỗi huấn luyện** (*training error*) và **lỗi kiểm định** (*validation error* — sai số trên phần dữ liệu tách riêng để chấm thi thử):
+
+| Triệu chứng | Chẩn đoán | Hướng xử lý |
+| --- | --- | --- |
+| Lỗi huấn luyện cao, lỗi validation cao và gần nhau | Bias cao (underfitting) | Mô hình phức tạp hơn, thêm đặc trưng, giảm regularization, huấn luyện lâu hơn |
+| Lỗi huấn luyện thấp, lỗi validation cao hơn nhiều | Variance cao (overfitting) | Thêm dữ liệu, data augmentation (tạo biến thể dữ liệu), regularization (L1/L2, dropout), mô hình đơn giản hơn, early stopping, ensemble (kết hợp nhiều mô hình) |
+| Cả hai thấp và gần nhau | Vừa | Giữ nguyên, kiểm tra trên tập test |
+
+Để chẩn đoán sắc bén hơn nữa, hãy vẽ **Đường cong học tập** (*Learning curve* — vẽ lỗi huấn luyện và lỗi validation theo số mẫu dữ liệu tăng dần). Nếu hai đường đã hội tụ ngang nhau ở mức lỗi cao, cày thêm dữ liệu sẽ vô ích vì bạn đang kẹt **bias cao**; chỉ khi giữa chúng còn khe hở rộng và đường validation vẫn đang chúc xuống, gom thêm dữ liệu mới thật sự đáng tiền (**variance cao**).
+
+### Các núm điều chỉnh độ phức tạp trên từng họ mô hình
+
+Bias–variance không chỉ dành riêng cho bậc đa thức — mọi mô hình học máy đều có "núm vặn" riêng để dịch chuyển trên đường cong chữ U:
+
+- **Hồi quy tuyến tính:** số đặc trưng, độ mạnh [regularization L1/L2](/kien-thuc/l1-l2-regularization/) $\lambda$ ($\lambda$ lớn: phạt trọng số mạnh hơn $\implies$ bias tăng, variance giảm).
+- **[SVM](/kien-thuc/svm/):** siêu tham số $C$ và $\gamma$ của nhân RBF ($C$, $\gamma$ lớn: ranh giới uốn sát từng điểm hơn $\implies$ variance tăng).
+- **k-NN (k láng giềng gần nhất):** số láng giềng $k$ ($k$ nhỏ như $k = 1$: bám sát từng điểm lẻ $\implies$ variance cao).
+- **Cây quyết định (*Decision Tree*):** độ sâu, số mẫu tối thiểu ở lá. *Random forest* lấy trung bình nhiều cây độc lập để giảm variance; *boosting* cộng dồn nối tiếp các mô hình yếu để sửa lỗi và giảm bias.
+- **Mạng nơ-ron:** số lớp và số nơ-ron, *dropout* (tắt ngẫu nhiên một phần nơ-ron lúc học để chống học vẹt), *weight decay* (phạt L2), số epoch (*early stopping*).
+- **[Naive Bayes](/kien-thuc/naive-bayes/):** giả định các từ độc lập là một nguồn bias lớn, đổi lại variance rất thấp; vì vậy nó làm rất tốt khi dữ liệu ít.
+
+### Còn các mạng nơ-ron khổng lồ thì sao? (Nghịch lý Double Descent)
+
+Nếu đường chữ U luôn đúng, tại sao các mạng sâu hiện đại có số tham số gấp trăm lần số mẫu huấn luyện — đạt lỗi train đúng bằng 0 — mà vẫn tổng quát hóa xuất sắc?
+
+Hiện tượng **double descent** (*hai lần đi xuống*, Belkin và cộng sự, 2019) giải mã điều này: lỗi kiểm tra quả thật tăng vọt lên đỉnh nhọn ngay tại ngưỡng mô hình *vừa khít* để nội suy dữ liệu (số tham số vừa bằng số mẫu), nhưng khi mô hình tiếp tục lớn vượt xa ngưỡng đó, lỗi kiểm tra lại **giảm trở lại**!
+
+Điều này không hề phủ nhận đẳng thức bias–variance. Nó nhắc ta rằng "độ phức tạp thực sự" không chỉ đếm bằng số lượng tham số: bản thân thuật toán SGD, cách khởi tạo và cơ chế điều chuẩn ngầm tự động chọn ra lời giải **mượt mà nhất** trong vô số mạng khớp được dữ liệu. Với các mô hình cổ điển cỡ vừa, đường cong chữ U vẫn là kim chỉ nam đáng tin cậy nhất.
+
+<QuizCheck
+  question="Bạn xây mô hình phân loại lỗi sản phẩm công nghiệp (chuyên gia người thật chỉ sai khoảng 2%). Nhìn learning curve khi tăng dữ liệu từ 5.000 lên 20.000 ảnh, lỗi huấn luyện dừng ở 18% còn lỗi validation dừng ở 19% — cả hai đường đi ngang sát rạt nhau. Bước đi hiệu quả nhất lúc này là gì?"
+  options={[
+    {
+      label: 'Thuê team gán nhãn gấp đôi lên 40.000 ảnh giống hệt phân phối hiện tại để kéo lỗi xuống.',
+      correct: false,
+      feedback: 'Hai đường train và validation đã hội tụ sát nhau ở mức lỗi cao (18% vs 19%) — đây là triệu chứng kinh điển của Bias cao (Underfitting). Đổ thêm dữ liệu tương tự gần như không cải thiện được gì.',
+    },
+    {
+      label: 'Nâng cấp kiến trúc mô hình giàu năng lực hơn, thêm đặc trưng hữu ích hoặc nới lỏng regularization để giảm Bias.',
+      correct: true,
+      feedback: 'Chính xác! Khi cả train error (18%) lẫn validation error (19%) đều cao hơn xa mức baseline con người (2%) và nằm sát nhau, nút thắt là High Bias — cần tăng năng lực biểu diễn của mô hình hoặc chất lượng đặc trưng trước.',
+    },
+    {
+      label: 'Tăng mạnh weight decay (L2) và dropout để ép mô hình tổng quát hóa tốt hơn.',
+      correct: false,
+      feedback: 'Tăng regularization là thuốc chữa High Variance (overfitting). Dùng nó khi đang bị High Bias sẽ bóp mô hình yếu hơn nữa và làm cả hai lỗi cùng tăng!',
+    },
+  ]}
+/>
+
+<Callout type="warstory" title="4 hiểu lầm đốt hàng tuần debug của kỹ sư ML">
+
+- **"Bias–variance là đánh đổi bắt buộc, không thể giảm cả hai cùng lúc":** Sai! Thêm dữ liệu hạ variance mà không tăng bias; thiết kế một đặc trưng sắc bén có thể hạ bias mà không kéo variance lên. Đánh đổi chỉ xảy ra khi bạn cố định dữ liệu lẫn đặc trưng và chỉ vặn núm độ phức tạp.
+- **"Lỗi huấn luyện càng gần 0 càng tốt":** Trên dữ liệu có nhiễu thật (như sàn 18,2 mpg² của Auto MPG), ép lỗi huấn luyện về 0 đồng nghĩa mô hình đang học thuộc nhiễu. Luôn đặt lỗi train cạnh lỗi validation.
+- **"Bias ở đây là thiên lệch dữ liệu hay hệ số chặn $b$":** Ba khái niệm khác hẳn nhau nhưng dùng chung một từ tiếng Anh. Bias trong bias–variance là sai lệch hệ thống của *bộ ước lượng* so với hàm thật.
+- **"Chọn mô hình thắng cuộc theo điểm trên tập test":** Dùng tập test lặp đi lặp lại để chọn siêu tham số sẽ biến nó thành tập validation trá hình, làm mất hoàn toàn thước đo khách quan. Hãy chọn bằng validation hoặc cross-validation, và chỉ mở tập test đúng một lần ở cuối.
+
+</Callout>
+
+## Ghi nhớ
+
+<Callout type="key">
+
+- Lỗi kỳ vọng trên dữ liệu mới = bias² + variance + σ². Nhiễu σ² là giới hạn dưới không thể giảm.
+- Underfitting = bias cao: lỗi huấn luyện và lỗi validation đều cao. Overfitting = variance cao: lỗi huấn luyện thấp, lỗi validation cao hơn nhiều.
+- Tăng độ phức tạp giảm bias, tăng variance; điểm tốt nhất là nơi tổng nhỏ nhất.
+- Thêm dữ liệu giảm variance và cho phép dùng mô hình phức tạp hơn.
+
+</Callout>
 
 ## Đọc tiếp
 
@@ -63,7 +393,3 @@ Giữ số xe ở 30 rồi tăng bậc đa thức. Đừng chỉ nhìn đường
 - Mikhail Belkin, Daniel Hsu, Siyuan Ma, Soumik Mandal, [Reconciling modern machine learning practice and the bias-variance trade-off](https://arxiv.org/abs/1812.11118), PNAS 2019.
 - Gareth James, Daniela Witten, Trevor Hastie, Robert Tibshirani, [An Introduction to Statistical Learning](https://www.statlearning.com/), mục 2.2 và 5.1: bias–variance và chọn bậc đa thức trên chính dữ liệu Auto (mpg theo mã lực).
 - Dữ liệu: [Auto MPG](https://archive.ics.uci.edu/dataset/9/auto+mpg), UCI Machine Learning Repository (Quinlan, 1993).
-
-## Liên kết liên quan
-
-- [Naive Bayes](/kien-thuc/naive-bayes/)

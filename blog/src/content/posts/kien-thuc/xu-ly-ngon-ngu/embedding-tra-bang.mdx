@@ -1,42 +1,449 @@
 ---
 title: "Embedding: tại sao ID chỉ là địa chỉ?"
-description: "Tra một bảng ba hàng, tính cosine bằng tay, rồi phân biệt vector token ban đầu với biểu diễn có ngữ cảnh."
+description: "Giải mã tầng Embedding trong LLM từ trực giác tủ gửi đồ đến tính tay phép tra bảng, sparse gradient, Weight Tying, hệ số scale sqrt(d) và bài toán tràn VRAM logits trong production."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ["Embedding","Vector","Xử lý ngôn ngữ"]
-cover: ../../../../assets/covers/embedding-tra-bang.svg
-order: 102
-date: 2026-12-17
+tags: ["embedding", "word-vectors", "weight-tying", "transformer", "pytorch"]
+order: 20
+date: 2026-12-18
+cover: ../../../../assets/covers/embedding-tra-bang.webp
 ---
 
-## ID là địa chỉ, không phải ý nghĩa
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-Giả sử tokenizer của một mô hình gán `mèo → 17`, `chó → 18`, `bàn → 19`. Không thể lấy 19 trừ 17 rồi bảo “bàn cách mèo hai đơn vị nghĩa”. Ta có thể đánh số lại từ điển và hoán đổi các hàng tương ứng mà không đổi phép tra. Thứ mô hình thực sự dùng là **hàng số** tại địa chỉ ấy: vector embedding.
+<StoryHook
+  question="Sau khi Tokenizer biến câu chữ thành dãy số nguyên như [15496, 995], tại sao ta không ném thẳng các con số đó vào mạng neural mà phải tốn hàng trăm triệu tham số chỉ để dựng một bảng tra cứu?"
+  analogy="Số Token ID giống hệt số thứ tự trên chìa khóa tủ gửi đồ ở siêu thị: tủ số 42 không hề 'to gấp đôi' tủ số 21. Thứ mang ý nghĩa thực sự là món đồ nằm bên trong tủ — tức vector tọa độ Embedding."
+  level="Cơ bản"
+  takeaways={[
+    "Phép tra bảng E[i] hoàn toàn tương đương phép nhân vector One-Hot với ma trận trọng số, nhưng cắt giảm V lần số phép nhân thừa.",
+    "Gradient của tầng Embedding cực kỳ thưa (sparse): mỗi bước lan truyền ngược chỉ cập nhật đúng những hàng token thực sự xuất hiện trong batch.",
+    "Trong các LLM hiện đại, bảng Embedding chiếm tới 20–30% tham số mô hình nhỏ và tầng xuất logits [B, T, V] là 'sát thủ VRAM' thầm lặng khi huấn luyện."
+  ]}
+/>
 
-Hãy nghĩ đến bảng tính: ID chọn số dòng, cả dòng là kết quả. Một câu có năm token trả về năm dòng, chưa phải một vector duy nhất đại diện cả câu.
+<MetricStrip
+  items={[
+    {
+      value: "136.1M",
+      label: "Tham số Embedding của Qwen2.5-0.5B",
+      detail: "151,936 × 896 — chiếm tới ~27.5% tổng số 494M tham số toàn mô hình",
+      accent: "primary"
+    },
+    {
+      value: "589.8M",
+      label: "Tham số Embedding của Gemma 2 2B",
+      detail: "256,000 × 2,304 — chiếm ~22.6% tổng số 2.6B tham số dù đã Weight Tying",
+      accent: "secondary"
+    },
+    {
+      value: "31.25 GiB",
+      label: "VRAM chỉ cho 1 tensor logits FP32",
+      detail: "Batch 8 × chuỗi 4,096 × vocab 256,000 (chưa tính bản sao gradient!)",
+      accent: "warning"
+    }
+  ]}
+/>
 
-## So sánh hai dòng bằng tay
+Ở bài trước về Tokenizer, chúng ta đã biến đổi một câu văn bản tiếng Việt thành một mảng các số nguyên gọi là **Token ID** — ví dụ `["mèo", "ăn", "cá"]` trở thành `[0, 3, 2]`. Lúc này, một câu hỏi cực kỳ tự nhiên hiện ra trong đầu bất kỳ kỹ sư nào mới chạm vào Deep Learning: *Mạng neural cần số để tính toán, Tokenizer đã trả về số rồi, sao không đưa thẳng `[0, 3, 2]` vào tầng Linear đầu tiên cho xong?*
 
-Đây là bảng **tự đặt**, không trích từ mô hình đã huấn luyện:
+Câu trả lời nằm ở bản chất đại số của mạng neural. Và nó cũng giải thích vì sao một ma trận trông có vẻ "ngây thơ" như `nn.Embedding` lại có thể nuốt chửng gần một phần ba tổng dung lượng của các mô hình ngôn ngữ cỡ nhỏ như Qwen2.5-0.5B hay Gemma 2 2B.
 
-| Token | Tọa độ thứ nhất | Tọa độ thứ hai |
-| --- | ---: | ---: |
-| mèo | 1 | 0 |
-| chó | 0,8 | 0,6 |
-| bàn | 0 | 1 |
+---
 
-Cả ba vector có độ dài 1. Với vector đơn vị, cosine similarity bằng tích vô hướng. “Mèo” so với “chó”: nhân từng cặp rồi cộng, được $1\times0{,}8+0\times0{,}6=0{,}8$. “Mèo” so với “bàn” được 0. Số 0,8 nói rằng **trong bảng này**, hai hướng đầu gần nhau hơn; đó không phải xác suất 80% chúng là một từ.
+## 1. Tại sao số ID `42` không lớn gấp đôi số ID `21`?
 
-Nếu đổi vector “chó” thành $(8,6)$, tích vô hướng với “mèo” tăng thành 8, nhưng cosine vẫn bằng 0,8: nó chia cho độ dài hai vector. Vậy câu hỏi “hai embedding giống nhau không?” còn cần biết **đang đo bằng gì**.
+Nếu bạn đưa trực tiếp số nguyên $x$ vào một nơ-ron tuyến tính $y = w \cdot x + b$, phép nhân $w \cdot x$ lập tức áp đặt một **giả định cấu trúc sai lầm nghiêm trọng** lên ngôn ngữ: nó tin rằng giá trị số học của ID phản ánh độ lớn và khoảng cách ngữ nghĩa.
 
-## Tại sao bảng không gán tay?
+<Callout type="eli10" title="Tủ gửi đồ siêu thị và tọa độ GPS">
+Hãy tưởng tượng bạn bước vào siêu thị và gửi ba món đồ vào ba ngăn tủ khác nhau:
+- Tủ số **21** chứa một quả **táo**.
+- Tủ số **22** chứa một cái **máy khoan**.
+- Tủ số **42** chứa một quả **lê**.
 
-Trong mô hình học từ văn bản, các phép dự đoán sai tạo ra tín hiệu để cập nhật tham số. Một trong các tham số ấy có thể là bảng embedding. Không có người ghi nhãn từng chiều “mức độ là con vật” hay “mức độ là đồ đạc”. Huấn luyện và mục tiêu mới quyết định cấu trúc hữu ích. Lật dấu cả hai trục trong ví dụ sẽ đổi từng con số nhưng giữ nguyên mọi độ tương tự cosine.
+Nếu ai đó nhìn vào số tủ rồi kết luận: *"Quả táo (21) rất giống cái máy khoan (22) vì hai số sát nhau, còn quả lê (42) thì... ngon gấp đôi quả táo (21)"*, bạn sẽ bật cười ngay lập tức.
 
-Khác biệt quan trọng: **vector đầu vào** của một token và **trạng thái sau khi đọc ngữ cảnh** không phải một. Trong “đá bóng” và “hòn đá”, nếu tokenizer trả cùng ID cho “đá” thì hàng tra ban đầu giống nhau. Các lớp phía sau có thể tạo hai trạng thái khác nhau nhờ token xung quanh. Nếu mục tiêu là tìm đoạn văn gần nghĩa, bạn cũng không mặc định dùng một hàng trong bảng này thay cho embedding cả đoạn.
+Số tủ chỉ là **địa chỉ danh nghĩa (nominal ID)** dùng để đánh chỉ mục, không mang bất kỳ thứ tự hay phép toán cộng trừ nào. Muốn máy tính hiểu táo gần lê và xa máy khoan, ta phải mở cánh tủ ra và đọc **tọa độ GPS ngữ nghĩa** cất bên trong:
+- Trong tủ `21` (táo): `[đồ ăn: 0.95, trái cây: 0.92, kim loại: 0.01]`
+- Trong tủ `42` (lê): `[đồ ăn: 0.94, trái cây: 0.90, kim loại: 0.02]`
+- Trong tủ `22` (máy khoan): `[đồ ăn: 0.01, trái cây: 0.00, kim loại: 0.96]`
 
-**Thử lại:** vector $(0,-1)$ tạo góc vuông với “mèo”, nhưng hướng ngược với “bàn”. Cosine lần lượt là 0 và −1. Từ đó không thể suy ra hai từ bất kỳ là “trái nghĩa”: kết luận ngôn ngữ còn phụ thuộc mô hình, dữ liệu và cách đo.
+Con số `21`, `22`, `42` chính là **Token ID**. Còn bộ ba tọa độ cất trong tủ chính là **Embedding vector**.
+</Callout>
 
-**Đọc nguồn:** [Mikolov và cộng sự, 2013](https://arxiv.org/abs/1301.3781) nghiên cứu biểu diễn từ học được; [Vaswani và cộng sự, mục 3.4](https://arxiv.org/abs/1706.03762) mô tả embedding trong Transformer. Hai bảng số và câu tiếng Việt ở đây là ví dụ của bài.
+Để xóa bỏ mối quan hệ thứ tự giả tạo giữa các số nguyên, cách kinh điển nhất trong toán học là mã hóa **One-Hot**: với một từ điển kích thước $V$, mỗi token có ID $i$ được biểu diễn thành một vector dài $V$ phần tử, toàn bộ là số $0$ ngoại trừ đúng vị trí thứ $i$ bằng $1$.
 
-**Bước tiếp theo:** [Q, K, V: tính một hàng attention bằng tay](../attention-qkv-tinh-tay/).
+Khi đó, mọi cặp từ khác nhau đều vuông góc với nhau và cách đều nhau một khoảng $\sqrt{2}$ — không từ nào "lớn hơn" từ nào. Nhưng One-Hot lại đẻ ra hai vấn đề chết người:
+1. **Quá thưa và quá dài**: Với từ điển $V = 151{,}936$ như Qwen2.5, mỗi từ biến thành một vector khổng lồ dài hơn 150 nghìn chiều với $99.9993\%$ là số 0.
+2. **Mù ngữ nghĩa**: Khoảng cách giữa `"táo"` và `"lê"` cũng y hệt khoảng cách giữa `"táo"` và `"máy khoan"`. Mô hình không có cách nào tổng quát hóa rằng nếu `"mèo ăn cá"` hợp lý thì `"chó ăn cá"` cũng hợp lý.
+
+Giải pháp là chiếu vector One-Hot $e_i \in \mathbb{R}^V$ qua một ma trận trọng số học được $E \in \mathbb{R}^{V \times d}$ (với $d \ll V$, thường từ 768 đến 8,192) để thu được một vector đặc (dense vector) trong không gian liên tục $d$ chiều. Và đây chính là lúc phép màu tối ưu hóa xuất hiện.
+
+---
+
+## 2. Tính tay từng con số: Nhân One-Hot hóa ra chỉ là... tra bảng!
+
+Đừng tin vào lời nói suông — hãy lấy giấy bút ra và kiểm chứng trên một ví dụ siêu nhỏ nhưng đầy đủ bản chất toán học.
+
+Giả sử chúng ta có một từ điển nhỏ gồm $V = 5$ từ và chọn số chiều ẩn $d = 3$:
+- `0`: `"mèo"`
+- `1`: `"chó"`
+- `2`: `"cá"`
+- `3`: `"ăn"`
+- `4`: `"ngủ"`
+
+Hãy hình dung 3 chiều ẩn đại diện cho 3 đặc trưng trực giác `[động vật trên cạn, thủy sinh, hành động]`. Ma trận Embedding $E \in \mathbb{R}^{5 \times 3}$ tại một thời điểm đang có giá trị như sau:
+
+$$
+E = \begin{bmatrix}
+0.9 & 0.1 & 0.0 \\
+0.8 & 0.2 & 0.0 \\
+0.1 & 0.9 & 0.1 \\
+0.0 & 0.1 & 0.9 \\
+0.0 & 0.0 & 0.8
+\end{bmatrix}
+\begin{array}{l}
+\leftarrow \text{hàng 0: mèo} \\
+\leftarrow \text{hàng 1: chó} \\
+\leftarrow \text{hàng 2: cá} \\
+\leftarrow \text{hàng 3: ăn} \\
+\leftarrow \text{hàng 4: ngủ}
+\end{array}
+$$
+
+### Bước 1: Chiều xuôi (Forward Pass) — Tiết kiệm $V$ lần phép nhân
+
+Bây giờ ta muốn lấy biểu diễn của token `"cá"` có ID $i = 2$. Vector One-Hot tương ứng là $e_2^T = [0, 0, 1, 0, 0] \in \mathbb{R}^{1 \times 5}$. Hãy nhân $e_2^T \cdot E$ từng phần tử một:
+
+- **Chiều 0**: $(0 \times 0.9) + (0 \times 0.8) + (\mathbf{1 \times 0.1}) + (0 \times 0.0) + (0 \times 0.0) = \mathbf{0.1}$
+- **Chiều 1**: $(0 \times 0.1) + (0 \times 0.2) + (\mathbf{1 \times 0.9}) + (0 \times 0.1) + (0 \times 0.0) = \mathbf{0.9}$
+- **Chiều 2**: $(0 \times 0.0) + (0 \times 0.0) + (\mathbf{1 \times 0.1}) + (0 \times 0.9) + (0 \times 0.8) = \mathbf{0.1}$
+
+Kết quả thu được là $[0.1, 0.9, 0.1]$ — **trùng khớp tuyệt đối với hàng thứ 2 của ma trận $E$ (`E[2]`)!**
+
+Hãy nhìn vào sự lãng phí vừa diễn ra:
+- Phép nhân One-Hot tốn $V \times d = 5 \times 3 = 15$ phép nhân và $(V-1) \times d = 12$ phép cộng, trong đó có tới $80\%$ phép nhân là nhân với số `0` vô ích. Với $V = 151{,}936$ và $d = 896$, mỗi token sẽ đốt hơn **136 triệu phép nhân** chỉ để chọn ra 1 hàng!
+- Phép tra bảng `E[2]` tốn **0 phép nhân**. Phần cứng chỉ cần tính đúng 1 địa chỉ bộ nhớ `base_ptr + 2 * d * sizeof(dtype)` rồi sao chép liên tiếp $d$ số thực vào thanh ghi — độ phức tạp $O(d)$ thay vì $O(V \cdot d)$, nhanh hơn $V$ lần về mặt tính toán.
+
+### Bước 2: Chiều ngược (Backward Pass) — Gradient thưa (Sparse Gradient)
+
+Chuyện gì xảy ra khi huấn luyện? Giả sử ta đưa vào mô hình chuỗi gồm $T = 2$ token: `"mèo ăn"`, tức `ids = [0, 3]`. Đầu ra của tầng Embedding là ma trận $X \in \mathbb{R}^{2 \times 3}$ gồm hàng 0 và hàng 3 của $E$.
+
+Sau khi đi qua các tầng Transformer và tính hàm mất mát $\mathcal{L}$, quá trình lan truyền ngược trả về gradient đối với $X$ là $G = \frac{\partial \mathcal{L}}{\partial X} \in \mathbb{R}^{2 \times 3}$. Giả sử ta có các con số cụ thể:
+- Gradient cho vị trí 0 (`"mèo"`, ID `0`): $g_0 = [-0.2,\ 0.1,\ 0.0]$
+- Gradient cho vị trí 1 (`"ăn"`, ID `3`): $g_1 = [0.0,\ -0.1,\ 0.3]$
+
+Vì $X = O \cdot E$ (với $O \in \mathbb{R}^{2 \times 5}$ là ma trận gồm hai hàng One-Hot $e_0^T$ và $e_3^T$), theo quy tắc đạo hàm ma trận, gradient đối với bảng trọng số $E$ là:
+
+$$
+\frac{\partial \mathcal{L}}{\partial E} = O^T G = e_0 g_0^T + e_3 g_1^T = \begin{bmatrix}
+-0.2 & 0.1 & 0.0 \\
+0.0 & 0.0 & 0.0 \\
+0.0 & 0.0 & 0.0 \\
+0.0 & -0.1 & 0.3 \\
+0.0 & 0.0 & 0.0
+\end{bmatrix}
+$$
+
+Bây giờ, thực hiện 1 bước cập nhật SGD với tốc độ học $\eta = 0.1$ theo công thức $E_{\text{mới}} = E - \eta \frac{\partial \mathcal{L}}{\partial E}$:
+- **Hàng 0 (`"mèo"`)**: $[0.9 - 0.1(-0.2),\ 0.1 - 0.1(0.1),\ 0.0 - 0.1(0.0)] = [\mathbf{0.92},\ \mathbf{0.09},\ \mathbf{0.00}]$
+- **Hàng 3 (`"ăn"`)**: $[0.0 - 0.1(0.0),\ 0.1 - 0.1(-0.1),\ 0.9 - 0.1(0.3)] = [\mathbf{0.00},\ \mathbf{0.11},\ \mathbf{0.87}]$
+- **Hàng 1 (`"chó"`), Hàng 2 (`"cá"`), Hàng 4 (`"ngủ"`)**: **Giữ nguyên 100% không đổi một bit nào!**
+
+<Callout type="key" title="Điều gì xảy ra nếu một token xuất hiện nhiều lần trong batch?">
+Nếu câu đầu vào là `"mèo ăn mèo"` (`ids = [0, 3, 0]`), quy tắc cộng đạo hàm (chain rule cho nhánh rẽ) sẽ **cộng dồn** tất cả gradient trỏ về cùng một hàng: $\frac{\partial \mathcal{L}}{\partial E[0]} = g_0 + g_2$. Trong PyTorch/CUDA, thao tác này được thực thi bằng nhân `scatter_add` (hoặc `index_add_`). Nếu batch có 4,096 token nhưng chỉ chứa 1,200 từ phân biệt trên tổng số 151,936 từ trong từ điển, thì **hơn 99.2% số hàng của bảng Embedding có gradient bằng 0 tuyệt đối** ở bước huấn luyện đó!
+</Callout>
+
+---
+
+## 3. Hình học không gian Embedding, Weight Tying và hệ số $\sqrt{d_{\text{model}}}$
+
+Sau hàng tỷ bước cập nhật thưa như trên, các vector hàng trong $E$ tự tổ chức thành một bản đồ ngữ nghĩa cực kỳ có cấu trúc. Hãy kiểm tra nhanh độ tương đồng trên chính ma trận $E$ ở mục 2 bằng công thức **Cosine Similarity**:
+
+- Giữa `"mèo"` $[0.9, 0.1, 0.0]$ và `"chó"` $[0.8, 0.2, 0.0]$:
+  $$\cos(\theta) = \frac{0.9(0.8) + 0.1(0.2)}{\sqrt{0.82} \cdot \sqrt{0.68}} = \frac{0.74}{0.9055 \times 0.8246} \approx \mathbf{0.991}$$
+- Giữa `"mèo"` $[0.9, 0.1, 0.0]$ và `"cá"` $[0.1, 0.9, 0.1]$:
+  $$\cos(\theta) = \frac{0.09 + 0.09}{\sqrt{0.82} \cdot \sqrt{0.83}} = \frac{0.18}{0.9055 \times 0.9110} \approx \mathbf{0.218}$$
+- Giữa `"mèo"` $[0.9, 0.1, 0.0]$ và `"ngủ"` $[0.0, 0.0, 0.8]$:
+  $$\cos(\theta) = \frac{0}{0.9055 \times 0.8} = \mathbf{0.000}$$
+
+Chỉ với 3 chiều, các danh từ động vật trên cạn đã tự xoay về gần cùng một hướng (góc $\approx 7.7^\circ$), còn động từ `"ngủ"` nằm vuông góc hẳn ($90^\circ$). Để đi sâu hơn vào những quyết định kiến trúc quan trọng nhất xung quanh ma trận $E$ trong Transformer hiện đại, hãy mở phần phân tích toán học dưới đây.
+
+<MathFold title="Phân tích toán học: Cosine Similarity, Weight Tying và hệ số scale √d" hint="Bấm để xem chứng minh phương sai và lý do GPT-2/Gemma khác Llama 3">
+
+### 1. Hình học của Tích vô hướng và Cosine Similarity
+Cho hai vector embedding $\mathbf{u}, \mathbf{v} \in \mathbb{R}^d$. Mối liên hệ giữa tích vô hướng (dot product) và góc $\theta$ giữa chúng là:
+
+$$
+\mathbf{u} \cdot \mathbf{v} = \|\mathbf{u}\|_2 \|\mathbf{v}\|_2 \cos(\theta) \implies \cos(\theta) = \frac{\mathbf{u} \cdot \mathbf{v}}{\|\mathbf{u}\|_2 \|\mathbf{v}\|_2}
+$$
+
+Trong thực tế huấn luyện LLM, **hướng** của vector ($\frac{\mathbf{u}}{\|\mathbf{u}\|_2}$) mã hóa chủ yếu thông tin ngữ nghĩa và ngữ cảnh, còn **độ dài** ($\|\mathbf{u}\|_2$) thường bị ảnh hưởng mạnh bởi tần suất xuất hiện của token (và weight decay). Vì thế, khi đo độ gần ngữ nghĩa giữa hai từ, ta chuẩn hóa theo chuẩn $L_2$ (Cosine Similarity) để loại bỏ nhiễu độ dài; còn khi tính logits ở tầng cuối, tích vô hướng cho phép mô hình ưu tiên xác suất tiên nghiệm cho các token phổ biến thông qua độ dài vector.
+
+### 2. Weight Tying: $W_{\text{lm\_head}} = E^T$
+Một mô hình ngôn ngữ có hai điểm giao tiếp với từ điển kích thước $V$:
+- **Đầu vào (Input Embedding)**: biến ID $i$ thành vector $\mathbf{x} = E[i] \in \mathbb{R}^d$, với $E \in \mathbb{R}^{V \times d}$.
+- **Đầu ra (LM Head / Unembedding)**: biến trạng thái ẩn cuối $\mathbf{h} \in \mathbb{R}^d$ thành vector logits $\mathbf{z} \in \mathbb{R}^V$ để qua Softmax dự đoán token kế tiếp:
+  $$\mathbf{z} = \mathbf{h} W_{\text{lm\_head}}, \quad W_{\text{lm\_head}} \in \mathbb{R}^{d \times V}$$
+
+Kỹ thuật **Weight Tying** (Press & Wolf, 2017; Inan et al., 2017) ràng buộc hai ma trận này dùng chung đúng một vùng nhớ: $W_{\text{lm\_head}} = E^T$ (trong PyTorch, `nn.Linear(d, V, bias=False)` lưu trọng số ở dạng chuyển vị `(V, d)`, nên ta chỉ cần gán thẳng `lm_head.weight = embed.weight`).
+
+Khi buộc chung trọng số, logit cho từ $j$ chính là $\mathbf{h} \cdot E[j]$: mô hình học cách đẩy trạng thái ẩn $\mathbf{h}$ quay về gần vector đầu vào của từ tiếp theo.
+- **GPT-2, Gemma (2B, 9B, 27B), Qwen2.5 (0.5B, 1.5B, 3B)** dùng Weight Tying vì ở cỡ nhỏ và trung bình (hoặc khi $V = 256{,}000$ quá lớn), việc tách rời sẽ nhân đôi dung lượng bảng từ vựng lên tới $40\text{–}50\%$ toàn mô hình.
+- **Llama 3 (8B, 70B), Qwen2.5 (7B, 72B)** lại **tách rời (Untied)** hai ma trận này. Lý do thứ nhất là **mục tiêu bất đối xứng**: hai từ đồng nghĩa (như `"lớn"` và `"to"`) nên có *input embedding* giống nhau, nhưng xác suất đứng sau một ngữ cảnh cụ thể có thể khác nhau rõ rệt ở *output head* (tách rời giúp tránh xung đột gradient). Lý do thứ hai thuộc về **hệ thống phân tán**: với Pipeline Parallelism, tầng Embedding nằm ở GPU đầu tiên còn LM Head nằm ở GPU cuối cùng — việc buộc chung trọng số đòi hỏi phải đồng bộ All-Reduce gradient xuyên qua toàn bộ cụm GPU ở mỗi bước huấn luyện.
+
+### 3. Tại sao Transformer gốc và Gemma nhân Embedding với $\sqrt{d_{\text{model}}}$?
+Trong bài báo *Attention Is All You Need* (Vaswani et al., 2017), biểu diễn đầu vào không phải $E[x] + P$ mà là:
+
+$$
+\mathbf{x}_0 = \sqrt{d_{\text{model}}} \cdot E[x] + P
+$$
+
+Hãy kiểm tra phương sai (variance) để thấy sự tinh tế của hệ số này. Giả sử mỗi phần tử của $E$ được khởi tạo sao cho tổng bình phương độ dài vector xấp xỉ $1$, tức $\text{Var}(E_{ij}) \approx \frac{1}{d_{\text{model}}}$. Khi $d_{\text{model}} = 512$, độ lệch chuẩn mỗi phần tử của $E[x]$ chỉ khoảng $\frac{1}{\sqrt{512}} \approx 0.044$.
+
+Trong khi đó, Positional Encoding lượng giác $P$ gồm các hàm $\sin$ và $\cos$ dao động trong $[-1, 1]$ với phương sai $\text{Var}(P_{ij}) = 0.5$ (độ lệch chuẩn $\approx 0.707$). Nếu cộng trực tiếp $E[x] + P$, biên độ của tín hiệu vị trí lớn gấp **16 lần** biên độ của tín hiệu ngữ nghĩa — thông tin về *từ đó là từ gì* bị nhấn chìm hoàn toàn ngay từ tầng đầu tiên!
+
+Nhân thêm $\sqrt{d_{\text{model}}}$ làm phương sai của Embedding tăng lên đúng $d_{\text{model}}$ lần:
+
+$$
+\text{Var}\!\left(\sqrt{d_{\text{model}}} \cdot E_{ij}\right) = d_{\text{model}} \cdot \text{Var}(E_{ij}) \approx 1
+$$
+
+Lúc này, ngữ nghĩa và vị trí đứng ngang hàng nhau về biên độ. Riêng với **Gemma** (dùng RoPE thay vì cộng $P$), Google vẫn giữ phép nhân `x = embed(ids) * math.sqrt(d_model)` vì bảng Embedding của Gemma được khởi tạo với độ lệch chuẩn nhỏ $\sigma \approx \frac{1}{\sqrt{d_{\text{model}}}}$ và dùng chung với LM Head (Weight Tying); hệ số scale giúp ổn định chuẩn của dòng residual trước khi đi qua RMSNorm mà vẫn giữ nguyên quy mô logits khi tính $\mathbf{h} E^T$ ở đầu ra.
+
+</MathFold>
+
+---
+
+## 4. Thực hành PyTorch: Tốc độ, Sparse Gradient và Weight Tying
+
+Đoạn mã PyTorch độc lập dưới đây chạy trực tiếp được trên cả CPU lẫn GPU. Nó kiểm chứng cả 3 chân lý kỹ thuật ta vừa phân tích:
+1. `F.one_hot(ids) @ W` và `nn.Embedding` cho kết quả giống nhau đến từng chữ số thập phân, nhưng chênh lệch tốc độ và bộ nhớ tạm hàng trăm lần.
+2. Gradient của `nn.Embedding` chỉ khác 0 ở đúng các ID có mặt trong batch.
+3. Weight Tying chia sẻ chung vùng nhớ vật lý (`data_ptr()`) và cắt giảm ngay hàng trăm triệu tham số thực tế.
+
+```python
+import math
+import time
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+torch.manual_seed(42)
+
+# ==========================================
+# 1. KIỂM CHỨNG TOÁN HỌC & BENCHMARK TỐC ĐỘ
+# ==========================================
+V = 32_000   # Cỡ từ điển (nhỏ hơn Qwen/Gemma để chạy mượt cả trên CPU)
+d = 1024     # Chiều ẩn d_model
+B, T = 4, 256
+
+embed = nn.Embedding(V, d).to(device)
+ids = torch.randint(0, V, (B, T), device=device)
+
+# Cách A: Nhân One-Hot tường minh
+def forward_onehot(token_ids, weight):
+    one_hot = F.one_hot(token_ids, num_classes=weight.size(0)).to(weight.dtype)
+    return one_hot @ weight  # [B, T, V] @ [V, d] -> [B, T, d]
+
+# Cách B: Tra bảng nn.Embedding
+def forward_lookup(token_ids, emb_layer):
+    return emb_layer(token_ids)
+
+out_onehot = forward_onehot(ids, embed.weight)
+out_lookup = forward_lookup(ids, embed)
+
+max_diff = (out_onehot - out_lookup).abs().max().item()
+print(f"[Kiểm chứng] Sai số lớn nhất giữa One-Hot @ W và nn.Embedding: {max_diff:.2e}")
+assert torch.allclose(out_onehot, out_lookup, atol=1e-5)
+
+# Đo tốc độ trung bình qua 20 lần chạy
+def benchmark(fn, *args, iters=20):
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    t0 = time.perf_counter()
+    for _ in range(iters):
+        _ = fn(*args)
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    return (time.perf_counter() - t0) * 1000 / iters
+
+t_onehot = benchmark(forward_onehot, ids, embed.weight)
+t_lookup = benchmark(forward_lookup, ids, embed)
+onehot_mb = (B * T * V * 4) / (1024 ** 2)
+
+print(f"[Benchmark trên {device}]")
+print(f"  - One-Hot @ W : {t_onehot:7.3f} ms (tạo tensor tạm {onehot_mb:.1f} MiB)")
+print(f"  - nn.Embedding: {t_lookup:7.3f} ms (nhanh hơn {t_onehot / max(t_lookup, 1e-6):.1f}x)")
+
+# ==========================================
+# 2. KIỂM CHỨNG SPARSE GRADIENT
+# ==========================================
+small_emb = nn.Embedding(5, 3)
+sample_ids = torch.tensor([0, 3])  # Chỉ xuất hiện "mèo" (0) và "ăn" (3)
+x = small_emb(sample_ids)
+loss = (x ** 2).sum()
+loss.backward()
+
+nonzero_rows = (small_emb.weight.grad.abs().sum(dim=1) > 0).nonzero(as_tuple=True)[0]
+print(f"\n[Sparse Gradient] Các hàng có gradient != 0: {nonzero_rows.tolist()} (trên tổng 5 hàng)")
+
+# ==========================================
+# 3. DEMO WEIGHT TYING & ĐẾM THAM SỐ THỰC TẾ
+# ==========================================
+class MiniLM(nn.Module):
+    def __init__(self, vocab_size, d_model, tie_weights=True, scale_emb=True):
+        super().__init__()
+        self.d_model = d_model
+        self.scale_emb = scale_emb
+        self.embed = nn.Embedding(vocab_size, d_model)
+        self.norm = nn.RMSNorm(d_model)
+        self.lm_head = nn.Linear(d_model, vocab_size, bias=False)
+
+        if tie_weights:
+            # Gán trực tiếp Parameter object -> chia sẻ cùng địa chỉ bộ nhớ
+            self.lm_head.weight = self.embed.weight
+
+    def forward(self, token_ids):
+        h = self.embed(token_ids)
+        if self.scale_emb:
+            h = h * math.sqrt(self.d_model)
+        h = self.norm(h)
+        return self.lm_head(h)
+
+# Mô phỏng kích thước từ điển Qwen2.5-0.5B: V = 151,936, d = 896
+V_qwen, d_qwen = 151_936, 896
+model_tied = MiniLM(V_qwen, d_qwen, tie_weights=True)
+model_untied = MiniLM(V_qwen, d_qwen, tie_weights=False)
+
+# Lưu ý: model.parameters() trong PyTorch tự động khử trùng lặp Parameter chia sẻ
+params_tied = sum(p.numel() for p in model_tied.parameters())
+params_untied = sum(p.numel() for p in model_untied.parameters())
+same_ptr = model_tied.embed.weight.data_ptr() == model_tied.lm_head.weight.data_ptr()
+
+print("\n[Weight Tying với cấu hình Qwen2.5-0.5B (V=151,936, d=896)]")
+print(f"  - Chia sẻ cùng con trỏ bộ nhớ (data_ptr): {same_ptr}")
+print(f"  - Tổng tham số (Tied)  : {params_tied:,} (~{params_tied/1e6:.2f}M)")
+print(f"  - Tổng tham số (Untied): {params_untied:,} (~{params_untied/1e6:.2f}M)")
+print(f"  - Tiết kiệm được       : {(params_untied - params_tied)/1e6:.2f}M tham số!")
+```
+
+Chú ý một chi tiết thực chiến cực quan trọng trong đoạn code trên: khi kiểm tra `same_ptr`, địa chỉ bộ nhớ của `embed.weight` và `lm_head.weight` trùng nhau tuyệt đối. Nhờ đó, khi bạn lưu checkpoint (ví dụ định dạng `safetensors`), các framework như Hugging Face Transformers sẽ nhận diện tensor chia sẻ để không lưu thừa bản sao, đồng thời khi huấn luyện với AdamW, optimizer cũng chỉ cần cấp phát bộ đệm `m` và `v` (momentum và variance) cho **một** ma trận thay vì hai!
+
+---
+
+## 5. Đặt lên bàn cân: Các lựa chọn thiết kế Embedding
+
+Để chọn đúng kiến trúc cho bài toán của mình, ta cần nắm rõ đánh đổi ở hai tầng quyết định: cách biểu diễn token đầu vào và cách tổ chức trọng số đầu ra.
+
+<CompareGrid
+  leftTitle="One-Hot Encoding"
+  rightTitle="Dense Embedding (nn.Embedding)"
+  leftItems={[
+    "Chiều dài vector cố định bằng kích thước từ điển V (hàng trăm nghìn chiều), 99.99% là số 0.",
+    "Mọi cặp từ đều vuông góc và cách đều nhau — hoàn toàn không biểu diễn được quan hệ đồng nghĩa hay ngữ cảnh.",
+    "Không tốn tham số lưu trữ, nhưng tốn O(B × T × V) bộ nhớ tạm và O(V × d) FLOPs cho mỗi token ở tầng đầu tiên.",
+    "Chỉ phù hợp với biến phân loại ít nhãn (ví dụ giới tính, 5–20 hạng mục) trong các bài toán bảng biểu truyền thống."
+  ]}
+  rightItems={[
+    "Vector đặc kích thước d nhỏ gọn (768–8,192), nén toàn bộ sắc thái ngữ nghĩa và ngữ pháp vào không gian liên tục.",
+    "Từ có ngữ cảnh giống nhau tự hội tụ về gần nhau (Cosine Similarity cao), giúp mô hình tổng quát hóa vượt trội.",
+    "Tốn V × d tham số lưu trữ, nhưng chiều xuôi chỉ tốn O(d) phép đọc bộ nhớ (0 phép nhân) và gradient thưa ở chiều ngược.",
+    "Tiêu chuẩn bắt buộc cho mọi mô hình ngôn ngữ hiện đại (BERT, GPT, Llama, Qwen, Gemma) và hệ thống gợi ý quy mô lớn."
+  ]}
+  verdict="Về mặt toán học, Dense Embedding chính là phép chiếu tuyến tính của One-Hot, nhưng tra bảng O(d) giúp biến một phép tính bất khả thi thành thao tác siêu nhẹ trong thực tế."
+/>
+
+<CompareGrid
+  leftTitle="Weight Tying (Chia sẻ E và LM Head)"
+  rightTitle="Untied LM Head (Tách rời hoàn toàn)"
+  leftItems={[
+    "Cắt giảm đúng một nửa bộ nhớ tham số và trạng thái optimizer (AdamW m, v) của hai tầng từ điển.",
+    "Tạo hiệu ứng điều chuẩn (regularization) tự nhiên, đặc biệt có lợi cho mô hình nhỏ (0.5B–3B) hoặc vocab siêu lớn như Gemma (256K).",
+    "Gây khó khăn cho Pipeline Parallelism vì tầng đầu (GPU 0) và tầng cuối (GPU N-1) phải đồng bộ gradient qua mạng.",
+    "Áp đặt cùng một hình học cho hai nhiệm vụ hơi khác nhau: đọc hiểu ngữ nghĩa (input) và phân loại xác suất từ kế tiếp (output)."
+  ]}
+  rightItems={[
+    "Tốn gấp đôi tham số cho tầng từ điển (ví dụ Llama 3 8B tốn ~1.05B tham số cho riêng Embedding + LM Head).",
+    "Đạt perplexity tốt hơn một chút ở quy mô lớn (7B–70B+) vì giải phóng xung đột giữa biểu diễn đầu vào và phân phối xác suất đầu ra.",
+    "Triển khai Pipeline Parallelism sạch sẽ, không cần truyền All-Reduce gradient giữa nút đầu và nút cuối.",
+    "Tỷ trọng chi phí tham số giảm mạnh khi mô hình phình to (chỉ chiếm ~1.5% tổng tham số ở cỡ 70B)."
+  ]}
+  verdict="Quy tắc ngón tay cái trong production: dùng Weight Tying cho mô hình nhỏ (dưới 4B) hoặc vocab cực lớn; tách Untied khi mô hình từ 7B trở lên và huấn luyện phân tán nhiều nút."
+/>
+
+---
+
+## 6. Kinh nghiệm thực chiến: Token "chết đói" và quả bom VRAM `[B, T, V]`
+
+Trong sách giáo khoa, tầng Embedding trông chỉ như một dòng code `nn.Embedding(V, d)` vô hại. Nhưng khi bước ra chiến trường huấn luyện LLM hàng tỷ tham số, chính hai đầu bảng từ điển này lại là nơi phát sinh hai lỗi kinh điển đau đầu nhất.
+
+<Callout type="warstory" title="Hai cái bẫy chết người trong Production: Glitch Tokens & Quả bom VRAM Logits">
+
+**1. Token hiếm bị "chết đói gradient" (Under-trained / Glitch Tokens)**  
+Bạn có còn nhớ hiện tượng nổi tiếng **`SolidGoldMagikarp`** từng khiến GPT-2 và GPT-3 "nổi điên" khi người dùng gõ từ này vào prompt? Nguyên nhân bắt nguồn trực tiếp từ tính chất **gradient thưa** ta vừa tính tay ở Mục 2!
+
+Khi đội ngũ xây dựng Tokenizer trên một tập dữ liệu chứa các tài khoản Reddit (như `SolidGoldMagikarp`), nó được cấp hẳn một ID riêng trong bảng từ điển. Nhưng sang giai đoạn huấn luyện mô hình ngôn ngữ (pre-training), tập dữ liệu đã được lọc bỏ các bài đăng đó. Kết quả là suốt hàng trăm tỷ token huấn luyện, hàng tương ứng với ID của `SolidGoldMagikarp` **không bao giờ nhận được gradient ngữ nghĩa** — nó cứ nằm im ở trạng thái khởi tạo ngẫu nhiên (hoặc bị weight decay của AdamW kéo mòn dần về gần gốc tọa độ). Khi triển khai thực tế, nếu người dùng vô tình gõ trúng token "chết đói" này, mô hình nhận một vector nhiễu hoàn toàn lệch khỏi phân phối (out-of-distribution) và bắt đầu nói nhảm, lặp chữ hoặc ảo giác dữ dội.  
+*Cách phòng tránh*: Luôn kiểm tra tần suất token trên đúng tập dữ liệu pre-training cuối cùng, hoặc dùng kỹ thuật đồng bộ hóa phân bố Tokenizer và tập train.
+
+**2. Quả bom VRAM từ ma trận Logits `[B, T, V]` khi Vocab phình to**  
+Tại sao các mô hình đa ngôn ngữ thế hệ mới như **Gemma 2** đẩy kích thước từ điển lên tới $V = 256{,}000$? Từ điển lớn giúp nén câu tiếng Việt, tiếng Nhật, mã nguồn gọn hơn (ít token hơn -> suy luận nhanh hơn). Nhưng cái giá phải trả khi huấn luyện (fine-tuning / pre-training) lại nằm ở tầng LM Head cuối cùng!
+
+Hãy tính nhanh dung lượng bộ nhớ của tensor `logits` có hình dạng `[B, T, V]` khi huấn luyện Gemma 2 với batch nhỏ $B = 8$, độ dài ngữ cảnh $T = 4{,}096$, tính Cross-Entropy ở `FP32` (4 byte/số để tránh tràn số softmax):
+
+$$
+\text{VRAM}_{\text{logits}} = 8 \times 4{,}096 \times 256{,}000 \times 4\text{ bytes} = 33{,}554{,}432{,}000\text{ bytes} \approx \mathbf{31.25\text{ GiB}}
+$$
+
+Trong quá trình lan truyền ngược, PyTorch cần giữ thêm bộ đệm cho `log_softmax` và gradient của logits — tổng cộng **hơn 62 GiB VRAM chỉ riêng cho dòng code `F.cross_entropy(logits, targets)`**, dễ dàng đánh sập ngay một chiếc GPU A100 40GB hoặc thậm chí gây OOM trên H100 80GB!
+
+**Giải pháp cứu cánh trong Production: Chunked / Fused Linear Cross-Entropy (Liger Kernel)**  
+Thay vì nhân `lm_head(h)` để đúc ra toàn bộ ma trận khổng lồ `[B, T, V]` trên bộ nhớ HBM của GPU rồi mới tính loss, các thư viện tối ưu như **Liger Kernel** (của LinkedIn) hay **Cut Cross-Entropy** (của Apple) hợp nhất (fuse) tầng Linear cuối cùng với hàm Cross-Entropy thành một nhân Triton/CUDA duy nhất. Chúng cắt chuỗi $B \times T$ thành từng mảnh nhỏ (chunk), tính trực tiếp `log-sum-exp` và tích lũy gradient cho `h` và `W` ngay trên bộ nhớ đệm siêu nhanh SRAM, **không bao giờ lưu toàn bộ tensor `[B, T, V]` xuống VRAM**. Kết quả: lượng VRAM tiêu thụ của tầng cuối giảm từ **hơn 62 GiB xuống dưới 1 GiB**, cắt giảm tới 60–80% tổng đỉnh bộ nhớ khi fine-tune các mô hình có từ điển lớn như Qwen2.5 hay Gemma 2.
+
+</Callout>
+
+<Callout type="try" title="Thử nghiệm ngay trên máy của bạn">
+Hãy sửa biến `V` trong đoạn code PyTorch ở Mục 4 lên `256_000` (cỡ từ điển Gemma 2) và thử gọi `forward_onehot` hoặc tính `lm_head(h)` với `B=4, T=2048`. Bạn sẽ thấy ngay tốc độ sụt giảm thê thảm và bộ nhớ tăng vọt theo tuyến tính với $V$ — đó chính là cảm giác thực tế nhất để nhớ mãi tại sao Embedding là tra bảng còn LM Head cần Fused Cross-Entropy.
+</Callout>
+
+---
+
+## 7. Kiểm tra nhanh độ hiểu bài
+
+
+## Tài liệu tham khảo gốc
+
+- [Mikolov và cộng sự, 2013](https://arxiv.org/abs/1301.3781)
+- [Vaswani và cộng sự, mục 3.4](https://arxiv.org/abs/1706.03762)
+
+<QuizCheck
+  question="Một mô hình Transformer nhỏ dùng từ điển V = 150,000 và chiều ẩn d = 1,024. Khi huấn luyện một batch chứa 2,048 token (trong đó có 800 token ID phân biệt), phát biểu nào sau đây là CHÍNH XÁC nhất về tầng nn.Embedding?"
+  options={[
+    {
+      label: "Chiều xuôi thực hiện 2,048 × 150,000 × 1,024 phép nhân ma trận, và chiều ngược cập nhật đồng thời tất cả 150,000 hàng của bảng Embedding.",
+      correct: false,
+      feedback: "Chưa đúng. nn.Embedding không nhân ma trận One-Hot mà tra bảng trực tiếp O(d) (0 phép nhân). Ngoài ra, ở chiều ngược, chỉ những hàng thực sự xuất hiện mới có gradient khác 0."
+    },
+    {
+      label: "Chiều xuôi chỉ thực hiện tra cứu bộ nhớ O(d) cho mỗi token mà không tốn phép nhân, và ở chiều ngược chỉ có đúng 800 hàng trong bảng Embedding nhận được gradient khác 0.",
+      correct: true,
+      feedback: "Chính xác tuyệt đối! Tra bảng E[i] hoàn toàn tương đương e_i^T E nhưng tốn 0 phép nhân; đồng thời gradient cực thưa: đúng 800 hàng tương ứng với 800 ID phân biệt được cộng dồn gradient, còn 149,200 hàng còn lại có gradient bằng 0."
+    },
+    {
+      label: "Nếu bật Weight Tying (lm_head.weight = embed.weight), tầng Embedding sẽ không còn nhận gradient thưa nữa mà nhận gradient dày đặc trên toàn bộ 150,000 hàng từ hàm Cross-Entropy ở đầu ra.",
+      correct: false,
+      feedback: "Gần đúng về phần đầu ra (LM Head + Softmax quả thực tạo gradient dày đặc lên cả 150,000 hàng của ma trận dùng chung), nhưng câu hỏi đang hỏi về bản chất của riêng tầng nn.Embedding và phát biểu này không sai về Weight Tying bằng việc đánh lừa bản chất: với riêng nhánh Embedding đầu vào, gradient vẫn chỉ khác 0 ở 800 hàng xuất hiện; sự dày đặc chỉ đến từ nhánh LM Head cộng vào."
+    },
+    {
+      label: "Việc nhân vector Embedding với căn bậc hai của 1,024 (tức 32) nhằm mục đích giảm kích thước bộ nhớ VRAM của tensor logits [B, T, V] khi tính Cross-Entropy.",
+      correct: false,
+      feedback: "Không đúng. Hệ số scale √d_model dùng để cân bằng phương sai của tín hiệu ngữ nghĩa với tín hiệu vị trí (hoặc chuẩn dòng residual), hoàn toàn không làm thay đổi kích thước hay dung lượng VRAM của tensor logits [B, T, V]."
+    }
+  ]}
+/>

@@ -20,39 +20,404 @@ import StoryHook from '../../../../components/StoryHook.astro';
 import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/batch-mini-batch-sgd.svg';
 
-<StoryHook level="Cơ bản" label="Câu hỏi của bài" question="Mô hình nên xem bao nhiêu mẫu trước mỗi lần sửa dự đoán?" takeaways={["Không nhất thiết phải xem hết dữ liệu. Một nhóm nhỏ thường cho hướng chỉnh đủ tốt để thử ngay; đổi lại, mỗi bước sẽ ít ổn định hơn."]} />
+<StoryHook
+  level="Cơ bản"
+  question="Tại sao mô hình có thể giảm một nửa sai số chỉ sau 5% tập dữ liệu đầu tiên — trong khi thuật toán 'tính đúng tuyệt đối' lại ì ạch mất tới 147 epoch?"
+  takeaways={[
+    '<strong>Cùng một công thức, chỉ khác cỡ lô B:</strong> Batch GD (<code>B = N</code>), Mini-batch (<code>32–512</code>) và SGD (<code>B = 1</code>) đều tiêu đúng <code>N</code> mẫu mỗi epoch, nhưng số lần cập nhật khác nhau hàng trăm đến hàng chục nghìn lần.',
+    '<strong>Định luật 1/√B trên 20.640 khu dân cư thật:</strong> Nhiễu gradient của 1 mẫu là <strong>17,3</strong> (gấp 15× tín hiệu thật <strong>1,12</strong>); chỉ cần gom lô <strong>B = 64</strong>, nhiễu tụt 8 lần còn <strong>2,16</strong> và MSE rơi thẳng xuống <strong>0,704</strong> sau 2 epoch.',
+    '<strong>Mini-batch là chuẩn công nghiệp</strong> vì dung hòa được tốc độ học lúc đầu, độ ổn định gần đáy và khả năng nhân ma trận song song trên GPU.',
+  ]}
+  analogy="Khảo sát giá nhà ở cả thành phố: Batch GD đi gõ cửa đủ <strong>20.640 hộ dân</strong> mới chịu nhích bút sửa bảng giá 1 lần; SGD nghe đúng <strong>1 hàng xóm</strong> rồi chạy ngay; còn Mini-batch hỏi nhanh một bàn cà phê <strong>64 người ngẫu nhiên</strong> — vừa đáng tin vừa đi nhanh."
+/>
 
-## Cùng đọc 20.640 khu dân cư nhưng không cùng số bước
+## 1. Cuộc đua trên 20.640 khu dân cư: Vì sao "đúng tuyệt đối" lại thua ngay vạch xuất phát?
 
-Lab dùng số liệu California Housing để khớp một mô hình dự đoán. Một **epoch** nghĩa là đọc hết 20.640 mẫu một lần. Nếu đợi đến cuối mới sửa tham số, bạn chỉ có một bước. Nếu sửa sau mỗi nhóm 64 mẫu, bạn có 322 nhóm đủ 64 và một nhóm cuối 32 mẫu: tổng cộng 323 bước. Nếu sửa sau từng mẫu, bạn có 20.640 bước. Vì thế, nói hai mô hình đã học hai epoch chưa đủ để kết luận chúng đã làm cùng số lần cập nhật.
+2 giờ sáng trong phòng lab, bạn nhấn chạy hệ thống huấn luyện mô hình dự đoán giá nhà trên **20.640 khu dân cư California** (và ngoài công nghiệp, bộ ảnh ImageNet có tới 1,28 triệu ảnh, còn dữ liệu dạy các mô hình ngôn ngữ lớn chứa hàng nghìn tỷ mảnh từ!).
 
-<ToyExample title="Thử chia 10 mẫu thành nhóm bốn">
+Ở [bài Gradient Descent](/kien-thuc/gradient-descent/), công thức $\theta \leftarrow \theta - \eta\,\nabla L(\theta)$ nghe thật gọn gàng: đo độ dốc (*gradient*) rồi bước ngược chiều dốc một đoạn (*learning rate* $\eta$). Nhưng một câu hỏi sống còn lập tức hiện ra: **trước khi bước một bước, bạn phải đọc bao nhiêu mẫu dữ liệu để tính độ dốc?**
 
-Lần lượt lấy các nhóm 4, 4 và 2 mẫu. Nhóm cuối ít hơn nhưng vẫn đóng góp một lần cập nhật nếu bạn giữ nó. So với một nhóm 10 mẫu, cả hai cách đã đọc 10 mẫu; chỉ cách thứ nhất cho phép sửa hướng ba lần. Các bước sau được tính khi tham số đã thay đổi, nên không thể coi ba bước nhỏ là ba phần của đúng một bước lớn.
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
 
-</ToyExample>
+Giả sử em được giao nhiệm vụ làm **bảng giá bán trà sữa hợp lý nhất** cho một ngôi trường có tới **1.000 bạn học sinh**. Trước mắt em có ba cách làm hoàn toàn khác nhau:
 
-<CompareGrid leftTitle="Một nhóm lớn" leftItems={["Gradient phản ánh nhiều mẫu nên đường đi ổn định hơn. Nhưng với cùng số lượt đọc dữ liệu, mô hình ít có cơ hội điều chỉnh."]} rightTitle="Nhiều nhóm nhỏ" rightItems={["Mô hình điều chỉnh sớm và thường xuyên hơn. Các mẫu bất thường có thể khiến một bước đi chệch khỏi hướng trung bình."]} />
+- **Cách 1 — Bạn lớp trưởng siêu kỹ tính:** Em đi hỏi ý kiến đủ cả **1.000 bạn** trong trường, cộng chia trung bình chuẩn từng đồng rồi mới dám sửa bảng giá **đúng 1 lần**! Chắc ăn thật, nhưng chờ hỏi hết 1.000 người thì hết cả giờ ra chơi rồi, quán vẫn chưa bán được ly nào!
+- **Cách 2 — Bạn nóng vội:** Vừa bước ra cửa hỏi đúng **1 bạn** đầu tiên đi ngang qua, nghe bạn đó bảo "15 nghìn thôi" là em lập tức xóa bảng sửa luôn. Giây sau gặp bạn con nhà giàu bảo "50 nghìn cũng mua", em lại giật mình sửa vọt lên! Đi rất nhanh, nhưng bảng giá nhảy múa loạn xạ theo từng người lẻ!
+- **Cách 3 — Quán trà sữa thông minh:** Em trộn lẫn danh sách rồi hỏi nhanh một bàn **10 bạn ngẫu nhiên** từ đủ các lớp, lấy mức trung bình của 10 bạn đó rồi chỉnh bảng giá ngay. Hỏi tiếp nhóm 10 bạn khác, lại chỉnh thêm một chút. Chỉ sau vài chục người, giá bán đã rất sát ý cả trường mà không phải chờ hết 1.000 bạn!
 
-<MathFold title="Mỗi nhóm đang ước lượng điều gì?" hint="Xem công thức sau khi đã thử ví dụ.">
-
-Gradient của nhóm là trung bình gradient của các mẫu trong nhóm: $\hat g_B=B^{-1}\sum_{i\in B}g_i$. Nếu các mẫu được lấy độc lập, độ lệch chuẩn của trung bình tỉ lệ với $1/\sqrt B$. Từ 1 lên 64 mẫu làm độ lệch chuẩn nhỏ đi khoảng 8 lần trong điều kiện ấy. Nếu các mẫu gần giống nhau hoặc giữ nguyên thứ tự, mức giảm có thể khác.
-
-</MathFold>
-
-## Đọc kết quả của thí nghiệm
-
-<MetricStrip title="Những con số cần đối chiếu" items={[{"value":"2","label":"Bước sau hai epoch với cả tập","detail":"MSE 2,268 trong thiết lập của lab."},{"value":"646","label":"Bước sau hai epoch với nhóm 64","detail":"MSE 0,704; SGD từng mẫu cho 0,703 ở cùng mốc."}]} source="Thí nghiệm trên 20.640 mẫu California Housing trong lab." />
-
-<Figure src={figHero} label="Đọc hình" alt="Biểu đồ so sánh số bước, MSE và độ biến động khi dùng cả tập, nhóm 64 hoặc một mẫu." caption="Các cách dùng cùng dữ liệu; thời gian thực còn phụ thuộc việc phần cứng xử lý bao nhiêu mẫu song song." />
-
-<Callout type="try" title="Thử trong mô phỏng">
-
-Nhìn số bước bên cạnh số epoch rồi so đường sai số. Nếu SGD nhảy lên ở một bước nhưng xu hướng dài hạn vẫn giảm, đó chưa phải dấu hiệu phân kỳ. Chỉ so thời gian thực khi đã đo trên cùng thiết bị.
+Ba cách làm ấy trong AI có tên lần lượt là **Batch GD** (đọc hết), **SGD** (đọc từng mẫu một), và **Mini-batch** (đọc từng nhóm nhỏ)!
 
 </Callout>
 
-<QuizCheck question="Có 130 mẫu và giữ cả nhóm cuối. Với nhóm 64, một epoch có bao nhiêu bước?" options={[{"label":"3 bước: 64, 64 và 2 mẫu.","correct":true,"feedback":"Mỗi nhóm tạo một lần cập nhật; nhóm cuối không cần đủ 64."},{"label":"2 bước vì chỉ có hai nhóm đủ 64 mẫu.","feedback":"Kết quả đó chỉ đúng nếu bỏ hai mẫu cuối."}]} />
+Thay vì chờ đọc trọn cả $N$ mẫu rồi mới dám nhích trọng số, ta hoàn toàn có thể ước lượng hướng dốc bằng trung bình trên một **lô** (*batch*, ký hiệu $\mathcal{B}$) gồm đúng $B$ mẫu ngẫu nhiên. Quyết định đặt kích thước lô $B$ bằng $N$, bằng $1$, hay nằm ở quãng giữa `32–512` chia thế giới tối ưu thành ba tính cách hoàn toàn đối lập.
+
+Trước khi nhìn vào bảng số liệu khổng lồ, hãy chốt gọn **ba thuật ngữ** mà người mới rất hay lẫn lộn khi đọc nhật ký huấn luyện (*training log*):
+
+- **Batch (lô):** tập $B$ mẫu dữ liệu dùng để tính một lần gradient. Trớ trêu là chữ "batch" trong *Batch GD* lại chỉ *toàn bộ* tập dữ liệu ($B = N$), nên rất dễ gây hiểu nhầm.
+- **Iteration (bước / lần cập nhật):** một lần tính độ dốc $\hat g$ và nhích trọng số $\theta$ đi một bước.
+- **Epoch (một lượt duyệt):** một vòng đi qua trọn vẹn toàn bộ $N$ mẫu dữ liệu.
+
+Ví dụ dễ nhớ: với $50.000$ bức ảnh và kích thước lô $B = 128$, bạn cần $\lceil 50000/128 \rceil = \mathbf{391}$ iteration (bước cập nhật) để hoàn thành 1 epoch. Lô cuối chỉ còn dư $80$ ảnh (trừ khi bật `drop_last=True` trong PyTorch để bỏ lô lẻ), và chạy $10$ epoch nghĩa là trọng số được cập nhật tổng cộng **$3.910$ lần**.
+
+### Công thức tổng quát duy nhất cho cả ba phương pháp
+
+Điều đẹp nhất là cả Batch GD, Mini-batch lẫn SGD đều chạy đúng **một công thức duy nhất** — chỉ khác kích thước tập hợp $\mathcal{B}$ đứng dưới dấu tổng:
+
+$$
+L(\theta) = \frac{1}{N}\sum_{i=1}^{N} \ell_i(\theta),
+\qquad
+\hat g(\theta) = \frac{1}{B}\sum_{i \in \mathcal{B}} \nabla \ell_i(\theta),
+\qquad
+\theta \leftarrow \theta - \eta\, \hat g(\theta).
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$L(\theta)$:** sai số trung bình trên toàn bộ $N$ mẫu dữ liệu (như ý kiến của đủ cả $1.000$ học sinh).
+- **$\ell_i(\theta)$:** sai số riêng của mẫu thứ $i$ (ý kiến của bạn học sinh thứ $i$).
+- **$\mathcal{B}$ và $B$:** nhóm mẫu được bốc ra ở bước này và số lượng mẫu trong nhóm đó ($B = N$ là Batch GD; $B = 1$ là SGD; $1 < B < N$ là Mini-batch).
+- **$\hat g(\theta)$** (đọc là *g mũ*): gradient **ước lượng** tính bằng cách lấy trung bình độ dốc $\nabla \ell_i(\theta)$ của riêng $B$ mẫu trong lô $\mathcal{B}$. Dấu mũ ($\hat{\ }$) trong thống kê luôn nhắc ta rằng đây là *con số ước lượng từ một nhóm mẫu*, chưa phải giá trị thật trên toàn dân số!
+- **$\theta \leftarrow \theta - \eta\,\hat g(\theta)$:** cập nhật trọng số ngược chiều gradient ước lượng với sải bước $\eta$.
+
+<ToyExample
+  title="Cuộc đua 1 epoch trên đúng 4 ngôi nhà tí hon"
+  subtitle="Cùng đọc đúng 4 ngôi nhà (N = 4), tại sao Mini-batch bỏ xa Batch GD còn SGD lại vọt lố?"
+>
+
+Giả sử cả khu phố chỉ có đúng **$N = 4$ ngôi nhà** với giá bán (tỷ đồng) lần lượt là:
+
+$$
+y_1 = 2, \quad y_2 = 6, \quad y_3 = 4, \quad y_4 = 8
+$$
+
+Ta muốn tìm con số dự đoán $\theta$ sao cho gần cả 4 nhà nhất. Với sai số mỗi nhà là $\ell_i(\theta) = \frac{1}{2}(\theta - y_i)^2$, đạo hàm cực kỳ gọn: $\nabla \ell_i(\theta) = \theta - y_i$. Đáp án tối ưu rõ ràng là giá trung bình $\theta^\star = (2 + 6 + 4 + 8) / 4 = \mathbf{5}$ tỷ!
+
+Cả ba thuật toán cùng xuất phát từ dự đoán ban đầu $\theta_0 = \mathbf{1}$ tỷ với cùng sải bước $\eta = \mathbf{0{,}5}$, và chỉ được quyền **đọc đúng 1 lượt (1 epoch = 4 ngôi nhà)**:
+
+1. **Batch GD ($B = 4$ — 1 bước cập nhật / epoch):**
+   - Đọc cả 4 nhà tại $\theta_0 = 1$: bốn độ dốc là $(1-2) = -1$, $(1-6) = -5$, $(1-4) = -3$, $(1-8) = -7$.
+   - Trung bình cả 4: $\hat g = (-1 - 5 - 3 - 7) / 4 = -16 / 4 = \mathbf{-4}$.
+   - Bước duy nhất của epoch: $\theta_1 = 1 - 0{,}5 \times (-4) = \mathbf{3{,}0}$ tỷ. *(Đi đúng hướng nhưng mới tới 3,0 — còn cách đích 5 khá xa!)*
+2. **Mini-batch ($B = 2$ — 2 bước cập nhật / epoch):**
+   - **Bước 1 (Lô 1 gồm nhà 2 tỷ và 6 tỷ):** $\hat g_1 = \frac{(1-2) + (1-6)}{2} = \frac{-6}{2} = -3 \implies \theta_1 = 1 - 0{,}5(-3) = \mathbf{2{,}5}$.
+   - **Bước 2 (Lô 2 gồm nhà 4 tỷ và 8 tỷ, tính lại tại $\theta_1 = 2{,}5$):** độ dốc là $(2{,}5 - 4) = -1{,}5$ và $(2{,}5 - 8) = -5{,}5$. Trung bình $\hat g_2 = \frac{-1{,}5 - 5{,}5}{2} = -3{,}5 \implies \theta_2 = 2{,}5 - 0{,}5(-3{,}5) = \mathbf{4{,}25}$ tỷ!
+   - *(Cùng đọc đúng 4 ngôi nhà nhưng đã tiến vọt tới **4,25** — sát nút đáy 5!)*
+3. **SGD thuần ($B = 1$ — 4 bước cập nhật / epoch):**
+   - Sau nhà $2$ tỷ: $g_1 = 1 - 2 = -1 \implies \theta_1 = 1 - 0{,}5(-1) = \mathbf{1{,}5}$.
+   - Sau nhà $6$ tỷ: $g_2 = 1{,}5 - 6 = -4{,}5 \implies \theta_2 = 1{,}5 - 0{,}5(-4{,}5) = \mathbf{3{,}75}$.
+   - Sau nhà $4$ tỷ: $g_3 = 3{,}75 - 4 = -0{,}25 \implies \theta_3 = 3{,}75 - 0{,}5(-0{,}25) = \mathbf{3{,}875}$.
+   - Sau nhà $8$ tỷ: $g_4 = 3{,}875 - 8 = -4{,}125 \implies \theta_4 = 3{,}875 - 0{,}5(-4{,}125) = \mathbf{5{,}9375}$ tỷ!
+   - *(Thấy điều xảy ra không? Vừa gặp nhà 8 tỷ, SGD bị kéo vọt **lố qua đáy 5** lên tận 5,9375! Sang lượt sau gặp lại nhà 2 tỷ, nó lại bị giật ngược về $5{,}9375 - 0{,}5(5{,}9375 - 2) = \mathbf{3{,}96875}$ — rung lắc mãi không chịu đứng yên!)*
+
+</ToyExample>
+
+Bây giờ phóng to đúng thí nghiệm 4 ngôi nhà ấy lên **20.640 khu dân cư thật của California Housing** — mọi đặc tính ta vừa thấy bằng tay tái hiện sắc nét đến kinh ngạc!
+
+<Figure
+  src={figHero}
+  label="HÌNH 01 · QUỸ ĐẠO XUỐNG DỐC VÀ ĐỘ NHIỄU GRADIENT TRÊN 20.640 KHU DÂN CƯ"
+  alt="Biểu đồ ba cột so sánh Batch GD, Mini-batch (B=64) và SGD thuần (B=1) trên California Housing: Batch GD mượt tuyệt đối nhưng sau 2 epoch mới bước 2 bước với MSE 2,268; Mini-batch đi 646 bước gọn về sát đáy với MSE 0,704 và nhiễu 2,16; SGD thuần rung lắc mạnh với nhiễu 17,3 gấp 15 lần tín hiệu và dao động quanh 0,70–0,79."
+  caption="Cùng ngân sách 2 epoch (tính đúng 41.280 gradient mẫu) trên California Housing: Batch GD chỉ đi vỏn vẹn 2 bước chính xác (MSE 2,268); SGD tiến nhanh nhưng rung mạnh quanh đáy vì nhiễu 17,3 gấp 15 lần tín hiệu; Mini-batch B = 64 hạ cánh sát mức tối thiểu 0,701 với MSE 0,704 và tận dụng trọn vẹn sức mạnh song song của GPU."
+/>
+
+<MetricStrip
+  title="Cuộc đua sau đúng 2 epoch trên California Housing (MSE tối thiểu = 0,701)"
+  items={[
+    {
+      value: '2,268',
+      label: 'MSE của Batch GD',
+      detail: 'Chỉ mới kịp đi 2 bước; muốn vào trong 1% đáy cần ~147 epoch.',
+      accent: 'slate',
+    },
+    {
+      value: '0,704',
+      label: 'MSE của Mini-batch (B = 64)',
+      detail: '646 bước cập nhật, đường đi mượt và sát nút mức tối thiểu.',
+      accent: 'sage',
+    },
+    {
+      value: '0,703',
+      label: 'MSE của SGD thuần (B = 1)',
+      detail: 'Nhanh ngay từ 1.000 mẫu đầu, nhưng rung liên tục quanh 0,70–0,79.',
+      accent: 'primary',
+    },
+    {
+      value: '17,3 → 2,16',
+      label: 'Độ lệch chuẩn nhiễu ĝ',
+      detail: 'Giảm đúng 8 lần khi tăng B từ 1 lên 64 theo quy luật 1/√B.',
+      accent: 'sage',
+    },
+  ]}
+  source="Thí nghiệm chạy trực tiếp trên California Housing (N = 20.640 khu dân cư) trong lab phía trên"
+/>
+
+<MathFold
+  title="Bảng tóm tắt ba phương pháp từ cùng một công thức"
+  hint="So sánh nhanh kích thước lô B, số bước mỗi epoch và tính cách của từng thuật toán"
+>
+
+| Phương pháp | Kích thước lô $B$ | Số bước mỗi epoch | Tính cách ngoài đời thực |
+| --- | --- | --- | --- |
+| Batch Gradient Descent | $N$ (toàn bộ dữ liệu) | 1 | Cẩn thận quá mức, mượt nhưng ì ạch |
+| Mini-batch Gradient Descent | $1 < B < N$, thường 32–512 | $\lceil N/B \rceil$ | **Chuẩn công nghiệp** — vừa nhanh vừa hợp phần cứng GPU |
+| Stochastic Gradient Descent (SGD) | 1 | $N$ | Nhanh nhưng rung lắc mạnh theo từng mẫu lẻ |
+
+</MathFold>
+
+## 2. Batch GD vs SGD thuần: Hai thái cực ở hai đầu bàn cân
+
+**Batch Gradient Descent ($B = N$)** tính đúng gradient trên toàn bộ dữ liệu trước khi nhích một bước. Đường đi của nó mượt, **tất định** (*deterministic* — chạy lại lần nào cũng ra y hệt), hội tụ đúng điểm gradient bằng 0 trên loss lồi và cực dễ tìm lỗi (*debug*) vì loss giảm đều đặn.
+
+Cái giá phải trả là sự chậm chạp đến nghẹt thở. Trong lab với $\eta = 0{,}05$ (sát ngưỡng ổn định 0,0515 của bài toán), sau **12 epoch** — tức **247.680 lần tính gradient mẫu** — Batch GD mới đi được vỏn vẹn 12 bước, kéo MSE từ 2,39 xuống 1,78. Muốn vào trong 1% của mức tối thiểu 0,701, nó đòi tới **147 epoch**, chưa kể ngốn bộ nhớ khổng lồ, không thể học trực tuyến khi dữ liệu mới chảy về liên tục, và thiếu độ rung lắc để thoát khỏi điểm yên ngựa trên mặt loss mạng sâu.
+
+<Callout type="try">
+
+Ở chương **Batch GD**, mỗi chấm mờ bên trái là một khu dân cư. Đường đi bên phải thẳng và đều, nhưng mỗi đoạn tương ứng với một lượt xem hết 20 640 khu. Ô **Gradient mẫu đã tính** tăng 20 640 mỗi bước.
+
+</Callout>
+
+Lật sang thái cực đối diện là **Stochastic Gradient Descent ($B = 1$)** (chữ *stochastic* nghĩa là *ngẫu nhiên*): xáo trộn dữ liệu mỗi epoch, bốc đúng một mẫu và cập nhật ngay $\theta \leftarrow \theta - \eta\, \nabla \ell_i(\theta)$.
+
+Vì sao chỉ nhìn đúng 1 mẫu mà mô hình không đi lạc hoàn toàn? Bởi nếu chọn ngẫu nhiên đồng đều, **kỳ vọng** (*expectation* — giá trị trung bình nếu lặp đi lặp lại thật nhiều lần) của gradient một mẫu bằng đúng gradient thật — toán học gọi đó là một **ước lượng không chệch** (*unbiased estimator*). Từng bước đơn lẻ có thể giật sang trái hay sang phải, nhưng cộng dồn hàng nghìn bước thì trung bình vẫn lao thẳng về đáy!
+
+Cái giá của SGD là **phương sai** (*variance* — độ rung lắc, tản rộng quanh trung bình) khổng lồ. Trên California Housing tại điểm xuất phát, độ lệch chuẩn của gradient một mẫu lên tới **17,3**, trong khi độ lớn gradient thật chỉ là **1,12** — tức nhiễu lớn gấp khoảng **15 lần** tín hiệu. Trong lab với $\eta = 0{,}002$, SGD kéo MSE từ 2,39 xuống **1,07** chỉ sau **1.000 khu** (chưa tới 5% của một epoch) và xuống **0,73** sau **5.000 khu** — bỏ xa mốc 1,78 sau 12 epoch của Batch GD.
+
+Thế nhưng khi đã tới gần đáy, gradient thật tiến về 0 còn gradient từng khu nhà lẻ thì không (nhà 2 tỷ kéo xuống, nhà 8 tỷ kéo lên). Vì thế với learning rate cố định, SGD **không bao giờ đứng yên**: loss rung lên xuống mãi quanh **0,70–0,79**. Nó cũng cực nhạy với $\eta$ (tăng gấp 10 lần là văng khỏi thung lũng) và lãng phí khả năng tính song song của card đồ họa (**GPU** — bộ vi xử lý có hàng nghìn lõi sinh ra để nhân hàng loạt phép toán cùng lúc).
+
+<Callout type="analogy" title="Hình dung đời thường: Thuyền trưởng đo la bàn hay người say đi trong hẻm?">
+
+Batch GD giống vị thuyền trưởng cầu toàn: mỗi khi bước một bước, ông phải dừng lại đo trọn vẹn gió, thủy triều và bản đồ sao trên cả đại dương mới dám xoay bánh lái 1 độ. SGD thuần lại giống người đi bộ bước cực nhanh nhưng liên tục ngoái sang nghe lời chỉ đường của từng người qua đường ngẫu nhiên — hễ ai nói quá lời là anh ta giật mình rẽ ngang, nhưng sau vài trăm bước tổng thể vẫn tới gần quảng trường trung tâm, chỉ là đi lòng vòng mãi quanh đài phun nước không chịu dừng hẳn.
+
+</Callout>
+
+<MathFold
+  title="Mở chứng minh tính không chệch của SGD và điều kiện hội tụ Robbins–Monro"
+  hint="Vì sao kỳ vọng E[∇ℓ_i] = ∇L và tại sao phải giảm learning rate η_t theo thời gian"
+>
+
+Khi chỉ số $i$ được rút ngẫu nhiên đều từ $\{1, \dots, N\}$ (mỗi mẫu có xác suất được chọn là $1/N$), kỳ vọng của gradient một mẫu bằng đúng gradient toàn cục:
+
+$$
+\mathbb{E}_i\bigl[\nabla \ell_i(\theta)\bigr] = \frac{1}{N}\sum_{i=1}^{N}\nabla \ell_i(\theta) = \nabla L(\theta).
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+- **$\mathbb{E}_i[\dots]$:** giá trị trung bình kỳ vọng khi ta chọn ngẫu nhiên mẫu $i$.
+- **$\nabla \ell_i(\theta)$:** gradient tính trên riêng mẫu thứ $i$.
+- **$\nabla L(\theta)$:** gradient thật trên toàn bộ $N$ mẫu. Kiểm tra lại trên 4 ngôi nhà ở trên: bốn độ dốc là $-1, -5, -3, -7$, trung bình của chúng đúng bằng $-4$ (chính là gradient thật của Batch GD!).
+
+Để SGD dừng hẳn ở đáy thay vì dao động mãi trong vùng tỉ lệ với $\eta$, learning rate phải giảm dần theo điều kiện kinh điển của **Robbins và Monro (1951)**:
+
+$$
+\sum_{t=1}^{\infty}\eta_t = \infty, \qquad \sum_{t=1}^{\infty}\eta_t^2 < \infty,
+$$
+
+ví dụ $\eta_t \propto 1/t$. Vế đầu ($\sum \eta_t = \infty$) đảm bảo tổng quãng đường đủ dài để chạm tới đáy dù xuất phát xa cỡ nào; vế sau ($\sum \eta_t^2 < \infty$) đảm bảo tổng nhiễu tích lũy dần thu hẹp về hữu hạn để viên bi chịu đứng im. Ngoài thực tế, kỹ sư hay dùng lịch giảm theo bậc (*step decay*), giảm mượt hình sóng cos (*cosine annealing*) hoặc khởi động tăng nhẹ (*warmup*) rồi hạ dần.
+
+</MathFold>
+
+<Callout type="try">
+
+Ở chương **SGD**, vài giây đầu hoạt cảnh đi chậm: mỗi lần một khu (chấm cam) được bốc ra và kéo đường thẳng về phía mình, nên đường thẳng giật liên tục. Từ giây thứ 7, hoạt cảnh tua nhanh qua cả 20 640 khu: đường đi trên bản đồ rung mạnh nhưng vẫn lao về đáy.
+
+</Callout>
+
+## 3. Mini-batch và quy luật $1/\sqrt{B}$: Điểm cân bằng vàng của GPU
+
+Nếu $B = N$ quá chậm còn $B = 1$ quá nhiễu, câu trả lời tự nhiên nằm ở giữa: **Mini-batch** với $B$ thường từ 32, 64, 128 đến 256. Mỗi epoch ta xáo trộn dữ liệu, cắt thành các lô liên tiếp và dùng trung bình $B$ gradient để cập nhật.
+
+Nhưng chính xác thì gom nhiều mẫu lại giúp triệt tiêu nhiễu **nhanh cỡ nào**? Nếu tăng kích thước lô lên gấp đôi, nhiễu có giảm một nửa không? Câu trả lời là **không** — nó giảm theo **căn bậc hai** của kích thước lô!
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Hãy tưởng tượng em đứng giữa sân trường muốn đoán **chiều cao trung bình** của toàn trường:
+
+- Nếu em chỉ gọi ngẫu nhiên **1 bạn** ra đo, lỡ trúng bạn cao nhất đội bóng rổ hay bạn bé nhất lớp 1 thì con số bị lệch rất mạnh!
+- Nếu em gọi một nhóm **4 bạn** ngẫu nhiên, bạn cao và bạn thấp bắt đầu **bù trừ cho nhau**, nên độ lệch giảm đi **một nửa** (vì $\sqrt{4} = 2$).
+- Muốn độ lệch giảm đi một nửa **lần nữa** (tức giảm 4 lần so với hỏi 1 người), em không chỉ cần gấp đôi lên 8 bạn — em cần nhóm **16 bạn** (vì $\sqrt{16} = 4$)!
+
+Và có một quy tắc vàng không thể quên: **phải gọi ngẫu nhiên từ đủ các lớp!** Nếu em không chịu trộn danh sách mà đứng sẵn ở sân bóng rổ hỏi 10 bạn đầu tiên rồi mới sang lớp mầm non hỏi 10 bạn tiếp theo, thì nửa buổi em tưởng cả trường cao như người khổng lồ, nửa sau lại tưởng cả trường thấp bé — đó chính là lý do lúc nào cũng phải **xáo trộn dữ liệu** trước khi chia nhóm!
+
+</Callout>
+
+Công thức toán học chính xác cho phương sai của gradient mini-batch $\hat g$ (khi rút không hoàn lại $B$ mẫu từ tổng thể $N$ mẫu, với phương sai của gradient từng mẫu là $\sigma^2$) là:
+
+$$
+\operatorname{Var}\bigl[\hat g\bigr] = \frac{N - B}{N - 1}\cdot\frac{\sigma^2}{B}
+\qquad \Longrightarrow \qquad
+\text{Độ lệch chuẩn nhiễu} \approx \frac{\sigma}{\sqrt{B}} \quad (\text{khi } N \gg B).
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- **$\operatorname{Var}[\hat g]$:** phương sai (bình phương độ nhiễu) của hướng đi mini-batch.
+- **$\sigma^2$ và $\sigma$:** phương sai và độ lệch chuẩn nhiễu của riêng **1 mẫu đơn lẻ** (chính là độ rung lắc của SGD thuần $B = 1$).
+- **$B$:** kích thước lô mini-batch. Chia cho $B$ khiến phương sai giảm $B$ lần, nên lấy căn bậc hai ra độ lệch chuẩn thì nhiễu giảm theo **$1/\sqrt{B}$**.
+- **$\frac{N - B}{N - 1}$:** hệ số hiệu chỉnh khi tập dữ liệu hữu hạn. Hãy thử cắm hai biên vào: khi $B = 1$, hệ số bằng $\frac{N-1}{N-1} = 1$ (ra đúng $\sigma^2$); khi $B = N$, tử số $N - N = 0$ nên phương sai bằng **đúng $0$** — ta quay trọn về Batch GD hoàn toàn không nhiễu!
+
+<ToyExample
+  title="Kiểm chứng quy luật 1/√B bằng nhẩm nhanh — và thử trên đúng 4 ngôi nhà"
+  subtitle="Hiểu rõ tại sao muốn cắt đôi nhiễu phải tăng batch size gấp 4 lần"
+>
+
+**Phần A — Khi tập dữ liệu rất lớn (giống 20.640 khu dân cư California):** Giả sử độ lệch chuẩn nhiễu của 1 mẫu là $\sigma = 16$ (gần bằng mốc $17{,}3$ thật ngoài lab). Áp dụng công thức $\sigma / \sqrt{B}$:
+
+- $B = 1$ (SGD): độ nhiễu $= 16 / \sqrt{1} = \mathbf{16}$.
+- $B = 4$: độ nhiễu $= 16 / \sqrt{4} = 16 / 2 = \mathbf{8}$ *(tăng lô 4× $\to$ nhiễu giảm 2×)*.
+- $B = 16$: độ nhiễu $= 16 / \sqrt{16} = 16 / 4 = \mathbf{4}$ *(tăng lô 16× $\to$ nhiễu giảm 4×)*.
+- $B = 64$: độ nhiễu $= 16 / \sqrt{64} = 16 / 8 = \mathbf{2}$ *(tăng lô 64× $\to$ nhiễu giảm 8× — y hệt $17{,}3 \div 8 \approx \mathbf{2{,}16}$ trên California Housing!)*.
+
+**Phần B — Kiểm chứng công thức chính xác trên 4 ngôi nhà ($N = 4$):** Ở Ví dụ 1 tại $\theta_0 = 1$, bốn gradient là $[-1, -5, -3, -7]$ (trung bình $-4$). Khoảng cách tới $-4$ lần lượt là $+3, -1, +1, -3$, nên phương sai 1 mẫu là $\sigma^2 = (9 + 1 + 1 + 9) / 4 = \mathbf{5}$.
+
+Nếu rút lô $B = 2$ (có đúng 6 cặp có thể bốc ra: $\{-1,-5\}$, $\{-1,-3\}$, $\{-1,-7\}$, $\{-5,-3\}$, $\{-5,-7\}$, $\{-3,-7\}$), trung bình của 6 cặp là $[-3, -2, -4, -4, -6, -5]$ — phương sai trực tiếp của 6 số này là $(1+4+0+0+4+1)/6 = \mathbf{10/6 \approx 1{,}67}$.
+
+Cắm vào công thức lý thuyết: $\frac{4 - 2}{4 - 1} \cdot \frac{5}{2} = \frac{2}{3} \cdot \frac{5}{2} = \frac{5}{3} = \mathbf{1{,}67}$ — **khớp chính xác tuyệt đối!** Còn với $B = 4$: $\frac{4-4}{3} \cdot \frac{5}{4} = \mathbf{0}$ (không còn chút nhiễu nào).
+
+</ToyExample>
+
+Bảng đo chính xác độ lệch chuẩn của $\hat g$ tại điểm xuất phát trên **20.640 khu dân cư** chứng minh thẳng quy luật $1/\sqrt{B}$ ngoài đời thật:
+
+| $B$ | 1 | 8 | 64 | 512 | 4 096 | 20 640 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Độ lệch chuẩn của $\hat g$ | 17,3 | 6,13 | 2,16 | 0,76 | 0,24 | 0 |
+
+Hãy nhìn mốc $B = 512$: độ nhiễu chỉ còn **0,76** — đã nhỏ hơn hẳn độ lớn tín hiệu thật (**1,12**), đồng nghĩa hầu hết mọi bước đều đi đúng hướng mà mỗi epoch vẫn có tới 41 lần cập nhật! Còn trong lab với $B = 64$ và $\eta = 0{,}02$, MSE rơi xuống **0,746** sau 1 epoch và chạm **0,704** sau 2 epoch — sát sàn sạt mức tối thiểu 0,701 với quỹ đạo mượt hơn hẳn SGD.
+
+<CompareGrid
+  leftBadge="Hai cực đoan · Batch GD hoặc SGD thuần"
+  leftTitle="Hoặc quá chậm, hoặc quá hỗn loạn"
+  leftItems={[
+    '<strong>Batch GD (B = N):</strong> Mỗi epoch chỉ cập nhật <strong>1 lần</strong>, ngốn bộ nhớ lớn nhất và dễ mắc kẹt ở điểm yên ngựa trên mặt loss không lồi.',
+    '<strong>SGD thuần (B = 1):</strong> Nhiễu gấp <strong>15× tín hiệu</strong>, dao động mạnh quanh đáy và gần như bỏ phí toàn bộ nhân song song của GPU.',
+    'Cùng chi phí <code>N</code> mẫu mỗi epoch nhưng không tận dụng được đồng thời cả tốc độ cập nhật lẫn phần cứng.',
+  ]}
+  rightBadge="Chuẩn công nghiệp · Mini-batch (32–512)"
+  rightTitle="Nhanh trên GPU, đủ nhiễu để thoát hố nông"
+  rightItems={[
+    '<strong>Tận dụng GPU/TPU:</strong> Nhân ma trận cả lô 64 mẫu chỉ nhỉnh hơn 1 mẫu một chút, nên chi phí trên mỗi mẫu rẻ vượt trội.',
+    '<strong>Đủ nhiều bước:</strong> Có <code>⌈N/B⌉</code> bước mỗi epoch — nhiều hơn Batch GD hàng trăm lần nhưng mượt hơn SGD gấp nhiều lần.',
+    '<strong>Núm vặn VRAM &amp; nhiễu:</strong> Chỉnh trực tiếp lượng bộ nhớ GPU, giữ đủ nhiễu nhẹ để né điểm yên ngựa mà vẫn chịu được learning rate cao.',
+  ]}
+  verdict="Một điểm thường bị bỏ qua: mỗi epoch cả ba phương pháp đều tính đúng N gradient mẫu. Khi còn xa đáy, nhiều bước gần đúng luôn tiến xa hơn một bước đúng tuyệt đối!"
+/>
+
+<Callout type="note">
+
+Trong thư viện học sâu, tên "SGD" gần như luôn chỉ **mini-batch SGD**. `torch.optim.SGD` không tự chọn số mẫu: nó cập nhật bằng gradient của lô mà `DataLoader` đưa vào, và kích thước lô do tham số `batch_size` quyết định.
+
+</Callout>
+
+<Callout type="try">
+
+Ở chương **Mini-batch**, kéo **Kích thước lô** từ 1 lên 20 640. Quạt mũi tên cam (các lô ngẫu nhiên khác nhau) co dần về mũi tên xanh lá (gradient thật), và các thanh bên phải ngắn dần theo $\sqrt B$.
+
+</Callout>
+
+| | Batch GD | Mini-batch GD | SGD |
+| --- | --- | --- | --- |
+| Mẫu mỗi cập nhật | $N$ | $B$ (thường 32–512) | 1 |
+| Cập nhật mỗi epoch | 1 | $\lceil N/B \rceil$ | $N$ |
+| Gradient | Chính xác | Ước lượng, nhiễu vừa | Ước lượng, rất nhiễu |
+| Đường đi | Mượt, tất định | Hơi rung | Rung mạnh |
+| Gần đáy, $\eta$ cố định | Dừng ở đáy | Dao động trong vùng nhỏ | Dao động trong vùng lớn |
+| Bộ nhớ mỗi bước | Lớn nhất | Điều chỉnh theo $B$ | Nhỏ nhất |
+| Tận dụng GPU | Tốt nhưng mỗi bước rất lâu | Tốt nhất | Kém |
+| Phù hợp | Dữ liệu nhỏ, bài toán lồi | Hầu hết mạng nơ-ron | Học trực tuyến, dữ liệu luồng |
+
+<Callout type="try">
+
+Mở chương **Cuộc đua**: ba thuật toán nhận cùng ngân sách, trục ngang là số epoch đã tiêu. Sau 2 epoch, batch GD mới ở MSE 2,268, mini-batch 64 ở 0,704, SGD ở 0,703. Batch GD là đường bậc thang vì loss của nó chỉ đổi sau mỗi lượt trọn vẹn.
+
+</Callout>
+
+## 4. Chọn Batch Size, Xáo trộn dữ liệu và Cài đặt thực chiến
+
+Khi triển khai mô hình thật, chọn `batch_size` không còn là chuyện lý thuyết suông mà gắn chặt với bộ nhớ card đồ họa (**VRAM**), learning rate và khả năng **tổng quát hóa** (*generalization* — đoán đúng trên dữ liệu mới chưa từng thấy). Dưới đây là 5 nguyên tắc bỏ túi của kỹ sư kinh nghiệm:
+
+- **Bắt đầu từ bộ nhớ GPU:** Chọn lô lớn nhất vừa VRAM, ưu tiên lũy thừa của 2 (`32`, `64`, `128`, `256`) để khớp kiến trúc bộ nhớ phần cứng.
+- **Đổi batch size phải chỉnh lại learning rate:** Lô lớn ít nhiễu nên chịu được $\eta$ lớn hơn. **Goyal và cộng sự (2017)** đề xuất *quy tắc tỉ lệ tuyến tính*: nhân $B$ với $k$ thì nhân $\eta$ với $k$, kèm vài epoch khởi động tăng dần (*warmup*) — hiệu quả trong một khoảng vừa phải, không phải vô hạn.
+- **Cẩn thận cái bẫy lô quá khổng lồ:** **Keskar và cộng sự (2017)** chỉ ra huấn luyện với batch quá lớn có xu hướng rơi vào các đáy "sắc và hẹp" (*sharp minima* — chỉ cần dữ liệu kiểm tra lệch một xíu là sai số tăng vọt), khiến khả năng tổng quát hóa kém đi nếu không chỉnh lịch học phù hợp.
+- **Hết VRAM thì cộng dồn gradient (*Gradient Accumulation*):** Chạy `backward()` trên nhiều lô nhỏ liên tiếp để cộng dồn gradient rồi mới gọi `optimizer.step()` cập nhật trọng số một lần — tương đương toán học với một batch lớn mà không cần mua thêm GPU đắt tiền.
+- **Để mắt tới Batch Normalization:** Lớp chuẩn hóa theo lô (**BatchNorm**) cần lô đủ lớn để ước lượng trung bình và phương sai ổn định; nếu bắt buộc dùng lô rất nhỏ (ví dụ $B = 2$ hay $4$), hãy chuyển sang **Layer Norm** hoặc **Group Norm** (những lớp chuẩn hóa không phụ thuộc kích thước lô).
+
+Và một dòng code tưởng vụn vặt nhưng có thể phá hủy cả buổi huấn luyện nếu quên: **`shuffle=True`** (xáo trộn ngẫu nhiên). Tính không chệch của $\hat g$ dựa trên giả định mỗi lô là mẫu ngẫu nhiên của toàn bộ dữ liệu. Nếu tập ảnh được xếp gọn toàn bộ ảnh mèo trước rồi mới tới ảnh chó, các lô nửa đầu epoch kéo trọng số toàn về phía mèo, nửa sau lại giật mạnh sang chó — mô hình rung lắc hỗn loạn mà chẳng học được gì!
+
+<Callout type="warstory" title="Chuyện thực chiến: 5 cú vấp kinh điển khi debug vòng lặp Mini-batch">
+
+- **Quên `shuffle=True` trên tập dữ liệu đã sort theo nhãn:** Loss dao động theo hình răng cưa đúng chu kỳ 1 epoch và validation accuracy lẹt đẹt ở mức đoán mò. Luôn xáo trộn lại bằng một hoán vị mới mỗi epoch!
+- **Hoảng loạn khi thấy batch loss nhảy tăng:** Loss của từng mini-batch luôn rung lắc theo bản chất ngẫu nhiên. Hãy theo dõi loss trung bình cả epoch hoặc loss validation thay vì nhìn từng iteration.
+- **Tăng `batch_size` gấp 4 nhưng giữ nguyên `lr`:** Mô hình bỗng hội tụ chậm rì vì số bước cập nhật mỗi epoch giảm 4 lần. Hãy áp dụng warmup và điều chỉnh lại learning rate tương xứng.
+- **Nhầm "SGD" trong PyTorch là `B = 1`:** Trong sách giáo khoa SGD nghĩa là 1 mẫu; trong code và bài báo, SGD hầu như luôn là mini-batch SGD.
+- **Nhầm Epoch và Iteration:** Một epoch gồm $\lceil N/B \rceil$ iteration; hai con số này chỉ bằng nhau khi dùng Batch GD.
+
+</Callout>
+
+Trong code, cả ba phương pháp thực chất dùng **chung đúng một vòng lặp** — chỉ thay duy nhất tham số `batch_size`:
+
+```python
+import numpy as np
+
+def train(x, y, batch_size, lr=0.1, epochs=5, seed=0):
+    rng = np.random.default_rng(seed)
+    w, b = -0.5, 2.6
+    n = len(x)
+    for epoch in range(epochs):
+        order = rng.permutation(n)                # xáo trộn mỗi epoch
+        for start in range(0, n, batch_size):
+            idx = order[start:start + batch_size] # một lô
+            r = w * x[idx] + b - y[idx]
+            grad_w = 2 * np.mean(r * x[idx])
+            grad_b = 2 * np.mean(r)
+            w, b = w - lr * grad_w, b - lr * grad_b
+    return w, b
+
+train(x, y, batch_size=len(x))   # Batch GD
+train(x, y, batch_size=16)       # Mini-batch GD
+train(x, y, batch_size=1)        # SGD
+```
+
+Còn trong PyTorch, vòng lặp chuẩn công nghiệp chỉ vỏn vẹn 8 dòng:
+
+```python
+loader = torch.utils.data.DataLoader(dataset, batch_size=64, shuffle=True)
+optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+for epoch in range(epochs):
+    for inputs, targets in loader:                # mỗi vòng là một iteration
+        loss = loss_fn(model(inputs), targets)    # loss trung bình trên lô
+        optimizer.zero_grad()
+        loss.backward()                           # gradient của lô
+        optimizer.step()                          # θ ← θ − η ĝ
+```
+
+<QuizCheck
+  question="Bạn đang train mô hình với batch size B = 16 và thấy độ lệch chuẩn nhiễu gradient đo được là 4,0. Bạn muốn giảm độ nhiễu này xuống còn một nửa (khoảng 2,0) để tăng learning rate ổn định hơn. Bạn cần nâng batch size lên mức nào?"
+  options={[
+    {
+      label: 'B = 32 (tăng gấp đôi batch size thì nhiễu giảm một nửa).',
+      feedback: 'Cạm bẫy tuyến tính! Phương sai mới giảm theo 1/B, còn độ lệch chuẩn (căn bậc hai của phương sai) chỉ giảm theo 1/√B — tăng B lên 32 mới giảm nhiễu khoảng 1,41 lần.',
+    },
+    {
+      label: 'B = 64 (phải tăng gấp 4 lần batch size vì độ lệch chuẩn nhiễu tỉ lệ với 1/√B).',
+      correct: true,
+      feedback: 'Chính xác! Vì độ lệch chuẩn của gradient mini-batch giảm theo 1/√B, muốn cắt một nửa nhiễu bạn phải tăng batch size gấp 4 lần (16 × 4 = 64).',
+    },
+    {
+      label: 'B = 256 (phải bình phương batch size hiện tại để cắt đôi nhiễu).',
+      feedback: 'Quá tay rồi! Nâng lên 256 (tăng 16 lần so với 16) sẽ cắt nhiễu đi √16 = 4 lần, chỉ còn khoảng 1,0 thay vì 2,0.',
+    },
+  ]}
+/>
+
+## Ghi nhớ
+
+<Callout type="key">
+
+- Ba phương pháp dùng cùng quy tắc $\theta \leftarrow \theta - \eta\,\hat g$; chỉ khác số mẫu $B$ để tính $\hat g$.
+- Batch GD ($B = N$): chính xác, mượt, nhưng một bước mỗi epoch. SGD ($B = 1$): $N$ bước rẻ mỗi epoch, rất nhiễu. Mini-batch: cân bằng giữa hai cực và tận dụng GPU tốt nhất.
+- Gradient mini-batch là ước lượng không chệch; độ nhiễu giảm theo $1/\sqrt{B}$.
+- Với learning rate cố định, SGD và mini-batch dao động quanh đáy; cần giảm learning rate dần để hội tụ.
+
+</Callout>
 
 ## Đọc tiếp
 

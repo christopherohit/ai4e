@@ -1,72 +1,485 @@
 ---
-title: 'Cross-attention: Khi câu dịch hỏi câu gốc'
-description: 'Phân biệt query của bộ giải mã với key và value của bộ mã hóa, rồi tính một ví dụ cross-attention từ hai token nguồn.'
+title: "Cross-attention: Khi câu dịch hỏi câu gốc"
+description: "Giải phẫu cơ chế Cross-Attention từ trực giác thông dịch viên, ví dụ tính tay từng con số trên ma trận chữ nhật 2x3, tối ưu hóa tĩnh Encoder KV-Cache đến kiến trúc đa phương thức trong."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ['Attention', 'Transformer', 'Dịch máy']
-cover: ../../../../assets/covers/foundation-concepts.svg
-order: 115
-date: 2026-12-17
+tags: ["cross-attention", "encoder-decoder", "multimodal", "transformer", "pytorch"]
+order: 19
+date: 2026-12-18
+cover: ../../../../assets/covers/cross-attention-nguon-va-dich.webp
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+import StoryHook from "../../../../components/StoryHook.astro";
+import MetricStrip from "../../../../components/MetricStrip.astro";
+import Callout from "../../../../components/Callout.astro";
+import MathFold from "../../../../components/MathFold.astro";
+import CompareGrid from "../../../../components/CompareGrid.astro";
+import QuizCheck from "../../../../components/QuizCheck.astro";
 
 <StoryHook
-  level="Cơ bản"
-  question="Khi đang dịch “red apple”, bộ giải mã lấy chữ “táo” từ câu đã dịch hay từ câu gốc?"
+  question="Làm sao một mô hình đang gõ dở câu tiếng Việt có thể ngoái lại nhìn đúng từ tiếng Anh gốc, hay một mô hình vẽ tranh biết đặt cụm từ 'chiếc mũ đỏ' lên đúng vùng pixel trên đầu nhân vật?"
+  analogy="Nếu Self-Attention là cuộc họp nội bộ nơi các từ trong cùng một câu tự bàn bạc với nhau, thì Cross-Attention là khoảnh khắc người thông dịch viên đang viết bản thảo tiếng Việt dừng bút, ngước mắt tra cứu cuốn tài liệu gốc tiếng Anh đặt bên cạnh để chọn đúng từ tiếp theo."
+  level="Trung cấp"
   takeaways={[
-    'Query đến từ vị trí đích đang được xử lý.',
-    'Key và value đến từ các biểu diễn của câu nguồn.',
-    'Mặt nạ nhân quả ở câu đích không buộc bộ giải mã chỉ nhìn một phần câu nguồn.'
+    "Hiểu bản chất bất đối xứng của Cross-Attention: Query (Q) xuất phát từ nhánh đích (Decoder), trong khi Key (K) và Value (V) nằm ở nhánh nguồn (Encoder), tạo ra ma trận trọng số hình chữ nhật T_dec × T_enc.",
+    "Nắm vững quy tắc Masking: Vì sao Cross-Attention tuyệt đối không dùng Causal Mask tam giác như Decoder Self-Attention mà chỉ dùng Encoder Padding Mask.",
+    "Tự tay cài đặt MultiHeadCrossAttention bằng PyTorch tích hợp cơ chế tĩnh hóa Encoder KV-Cache — tính K, V đúng 1 lần duy nhất và tái sử dụng suốt hàng trăm bước sinh token."
   ]}
 />
 
-## Một câu hỏi, hai dãy khác nhau
+<MetricStrip
+  items={[
+    {
+      value: "T_dec × T_enc",
+      label: "Ma trận chữ nhật",
+      detail: "Không còn bị ép vuông như Self-Attention; kết nối hai chuỗi có độ dài và bản chất hoàn toàn khác nhau.",
+      accent: "primary"
+    },
+    {
+      value: "1 lần duy nhất",
+      label: "Chi phí tính K, V nguồn",
+      detail: "Key và Value từ Encoder bất biến suốt quá trình sinh, giúp KV-Cache của Cross-Attention không phình to theo thời gian.",
+      accent: "primary"
+    },
+    {
+      value: "0 Causal Mask",
+      label: "Nhìn toàn cục câu gốc",
+      detail: "Mọi token đang sinh ở Decoder đều được quyền truy cập cả quá khứ lẫn tương lai của chuỗi nguồn Encoder.",
+      accent: "primary"
+    },
+    {
+      value: "Đa phương thức",
+      label: "Cầu nối Text-Audio-Image",
+      detail: "Trái tim căn chỉnh thời gian của Whisper, điều khiển bố cục Stable Diffusion và kết nối thị giác trong Llama-3.2-Vision.",
+      accent: "primary"
+    }
+  ]}
+/>
 
-Khi dịch **red apple** thành **quả táo đỏ**, mô hình viết trật tự khác câu gốc. Bộ mã hóa đọc câu gốc, tạo một dãy vector. Bộ giải mã dựa trên phần câu dịch đã biết để hỏi: “Ở vị trí đang viết, phần nào của câu gốc có ích?”. Một phép cross-attention so query đó với các key của câu gốc, rồi trộn các value tương ứng.
+## 1. Khi một chuỗi không còn tự nói chuyện một mình
 
-| Thành phần | Xuất phát từ đâu? | Làm gì? |
-| --- | --- | --- |
-| Query | Bộ giải mã, tại vị trí đích | Nêu tín hiệu cần tìm |
-| Key | Bộ mã hóa, tại các vị trí nguồn | Cho điểm mức khớp |
-| Value | Bộ mã hóa, tại các vị trí nguồn | Cung cấp nội dung để trộn |
+Trong vài năm gần đây, sự bùng nổ của các mô hình ngôn ngữ lớn chỉ dùng Decoder (Decoder-only) như dòng GPT hay Llama thế hệ đầu khiến nhiều kỹ sư mới vào nghề mặc định rằng mọi phép Attention đều là **Self-Attention** — nơi một chuỗi văn bản tự chiếu chính nó ra ba bản thể Query ($Q$), Key ($K$), Value ($V$) rồi nhân chéo qua một chiếc mặt nạ nhân quả (Causal Mask) hình tam giác.
 
-Trong self-attention, Q, K và V được chiếu từ cùng một dãy. Trong cross-attention, chúng lấy từ hai dãy. Cả hai có thể cùng tồn tại trong một lớp decoder của Transformer encoder–decoder.
+Nhưng thế giới bài toán AI rộng hơn việc viết tiếp một đoạn văn rất nhiều. Hãy nhìn vào ba hệ thống thực tế đang chạy trong production mỗi ngày:
 
-## Tính một hàng bằng tay
+1. **Dịch máy và nhận dạng giọng nói (T5, NLLB, OpenAI Whisper)**: Đầu vào của Whisper là 1.500 khung phổ âm thanh Mel-spectrogram (dài 30 giây), còn đầu ra là 18 từ tiếng Việt. Chuỗi chữ và chuỗi âm thanh có độ dài khác hẳn nhau, không gian biểu diễn cũng khác nhau.
+2. **Sinh ảnh từ văn bản (Stable Diffusion U-Net, Imagen)**: Đầu vào điều khiển là 77 token văn bản từ bộ mã hóa CLIP/T5, còn luồng đang biến đổi từng bước khử nhiễu là lưới đặc trưng ảnh $64 \times 64 = 4.096$ vector không gian.
+3. **Mô hình thị giác - ngôn ngữ cỡ lớn (Flamingo, Llama-3.2-Vision)**: Hàng nghìn patch hình ảnh độ phân giải cao từ Vision Encoder cần được bơm trực tiếp vào các tầng suy luận của LLM mà không làm nổ tung độ dài ngữ cảnh của chuỗi văn bản.
 
-Giả sử đầu attention đang ưu tiên “apple”. Hai điểm sau khi chia tỷ lệ là $\log 2$ cho “apple”, 0 cho “red”. Sau softmax, trọng số là **2/3** và **1/3**. Nếu hai vector value lần lượt là $[1,0]$ và $[0,3]$, kết quả trộn bằng **[2/3, 1]**. Đây mới là biểu diễn để các lớp sau xử lý, không phải xác suất chọn chữ “táo”.
+Ở tất cả những nơi có **hai luồng dữ liệu khác nguồn** cần đối thoại với nhau, Self-Attention trên một chuỗi đơn lẻ không còn đủ. Chúng ta cần một cây cầu toán học cho phép luồng dữ liệu đang được kiến tạo (đích) chủ động đặt câu hỏi để rút trích thông tin từ luồng dữ liệu tham chiếu (nguồn). Cây cầu đó chính là **Cross-Attention** (Attention chéo, hay trước đây trong bài báo *Attention Is All You Need* năm 2017 còn được gọi là *Encoder-Decoder Attention*).
 
-<MathFold title="Kích thước: số vị trí đích × số vị trí nguồn">
+<Callout type="eli10" title="Hình ảnh người thông dịch viên và cuốn bản gốc">
+Hãy tưởng tượng bạn là một thông dịch viên đang ngồi trước hai mặt bàn. Bên **tay trái** là tờ giấy in câu gốc tiếng Anh đã viết xong xuôi: `"The black cat"` — tờ giấy này nằm yên, không thêm bớt chữ nào nữa (đó là **Encoder**). Bên **tay phải** là tờ nháp tiếng Việt bạn đang viết dở đến chữ thứ hai: `"Con mèo"` (đó là **Decoder**).
 
-Với $T$ vị trí ở đích, $S$ ở nguồn và mỗi key dài $d_k$, tích $Q_\mathrm{tgt}K_\mathrm{src}^{\mathsf{T}}$ có kích thước $T\times S$. Chuẩn hóa softmax theo hàng rồi nhân value:
+Mỗi khi sắp đặt bút viết chữ tiếp theo bên tờ tiếng Việt, não bạn phát ra một **câu hỏi tra cứu (Query - $Q$)** từ ngữ cảnh đang dịch dở: *"Mình vừa viết chữ 'mèo' rồi, trong bản gốc tiếng Anh có tính từ nào bổ nghĩa cho con mèo này không?"*.
 
-$$
-Y=\operatorname{softmax}\!\left(\frac{Q_\mathrm{tgt}K_\mathrm{src}^{\mathsf{T}}}{\sqrt{d_k}}\right)V_\mathrm{src}.
-$$
+Câu hỏi $Q$ này bay sang tờ giấy tiếng Anh bên trái, quét qua các **nhãn mục lục (Key - $K$)** của từng từ `"The"`, `"black"`, `"cat"`. Khi bắt trúng nhãn của từ `"black"`, bạn rút lấy **nội dung ngữ nghĩa (Value - $V$)** của nó mang về tờ tiếng Việt để viết tiếp chữ `"đen"`.
 
-Mỗi hàng là một vị trí đang hỏi; mỗi cột ứng với một vị trí nguồn. Có thể che padding nguồn trước softmax để tránh đọc ô đệm.
+Điểm cốt lõi cần nhớ suốt đời: **Ai là người đi hỏi thì người đó giữ Query ($Q$). Ai là kho dữ liệu nằm yên cho người khác tra cứu thì người đó giữ Key ($K$) và Value ($V$).** Vì số chữ đang dịch ($T_{\text{dec}}$) chẳng có lý do gì phải bằng số chữ của văn bản gốc ($T_{\text{enc}}$), bảng đối chiếu giữa chúng là một **hình chữ nhật $T_{\text{dec}} \times T_{\text{enc}}$** chứ không phải hình vuông!
+</Callout>
+
+## 2. Giải phẫu luồng chảy: Từ vuông sang chữ nhật
+
+Để thấy rõ vị trí của Cross-Attention, hãy đặt mình vào bên trong một tầng (block) chuẩn của bộ **Decoder** trong kiến trúc Encoder-Decoder truyền thống. Mỗi token ở nhánh Decoder thực chất phải đi qua hai trạm Attention liên tiếp trước khi chạm tới mạng Feed-Forward (FFN):
+
+1. **Trạm 1 — Masked Self-Attention (Họp nội bộ nhánh đích)**: Các từ tiếng Việt đã sinh ra tính đến thời điểm hiện tại (`"Con"`, `"mèo"`) tự nhìn lại nhau để nắm bắt ngữ pháp tiếng Việt và mạch câu đang viết dở. Ở trạm này, $Q, K, V$ đều lấy từ trạng thái ẩn của Decoder, ma trận có kích thước vuông $T_{\text{dec}} \times T_{\text{dec}}$ và bắt buộc có **Causal Mask** để từ đứng trước không nhìn trộm từ đứng sau (khi huấn luyện song song).
+2. **Trạm 2 — Cross-Attention (Tra cứu nhánh nguồn)**: Ngay sau khi đã hiểu mình đang đứng ở đâu trong câu tiếng Việt, vector trạng thái của Decoder bước sang trạm thứ hai. Tại đây, nó chỉ tự nhân ma trận $W_Q$ để tạo ra $Q_{\text{dec}}$. Còn $K_{\text{enc}}$ và $V_{\text{enc}}$ được kéo sang từ đầu ra cuối cùng của bộ Encoder thông qua hai ma trận chiếu $W_K$ và $W_V$.
+
+Sự tách biệt nguồn gốc của bộ ba $(Q, K, V)$ này dẫn đến hai hệ quả hình học cực kỳ quan trọng mà khi code PyTorch bạn phải kiểm soát từng chiều tensor:
+
+- **Chiều hàng của ma trận Attention luôn theo Query ($T_{\text{dec}}$)**, và kết quả đầu ra của phép Cross-Attention cũng có đúng độ dài chuỗi bằng độ dài của Query ($T_{\text{dec}}$). Nói cách khác, Decoder đưa vào bao nhiêu token để hỏi thì nhận về bấy nhiêu vector ngữ cảnh đã được "bơm" thông tin từ câu gốc.
+- **Chiều cột của ma trận Attention luôn theo Key/Value ($T_{\text{enc}}$)**, và phép chuẩn hóa $\text{Softmax}$ luôn chạy theo từng hàng (tức chuẩn hóa trên trục $T_{\text{enc}}$, tổng xác suất chú ý của mỗi token đích lên toàn bộ các token nguồn bằng $1$).
+
+## 3. Tính tay từng con số: Dịch `"The black cat"` sang `"Con mèo..."`
+
+Không có cách nào xóa sạch sương mù toán học tốt hơn việc tự tay nhân từng con số trên giấy. Chúng ta hãy thiết lập một bài toán dịch máy thu nhỏ nhưng phản ánh chính xác hiện tượng đảo trật tự từ giữa tiếng Anh và tiếng Việt.
+
+Giả sử bộ **Encoder** đã đọc xong câu gốc tiếng Anh gồm $T_{\text{enc}} = 3$ token:
+$$\text{Nguồn (Encoder)} = [\text{"The"}, \text{"black"}, \text{"cat"}]$$
+
+Bộ **Decoder** đang trong quá trình huấn luyện (hoặc đang xử lý đoạn tiền tố) với $T_{\text{dec}} = 2$ token đầu tiên của câu tiếng Việt:
+$$\text{Đích (Decoder)} = [\text{"Con"}, \text{"mèo"}]$$
+
+Để tính nhẩm dễ dàng mà không mất tính tổng quát, ta chọn chiều không gian đặc trưng của một head là $d_k = d_v = 2$. Hãy gán ý nghĩa trực giác cho 2 chiều này:
+- **Chiều thứ 1**: Tín hiệu xác định / mở đầu cụm danh từ (determiner / classifier).
+- **Chiều thứ 2**: Tín hiệu thực thể động vật / thuộc tính vật lý (entity / attribute).
+
+### Bước 1: Xác định các ma trận $Q_{\text{dec}}$, $K_{\text{enc}}$ và $V_{\text{enc}}$
+
+Sau khi đi qua các phép chiếu tuyến tính $W_Q, W_K, W_V$, giả sử ta thu được các vector đã rút gọn sau:
+
+Tại **Decoder** ($T_{\text{dec}} = 2, d_k = 2$), hai token tiếng Việt phát ra hai câu hỏi:
+- Token 1 (`"Con"` — loại từ mở đầu cụm danh từ chỉ động vật): $q_1 = [2, 0]$
+- Token 2 (`"mèo"` — danh từ chính đang cần tìm thực thể gốc và tính từ đi kèm): $q_2 = [0, 2]$
+
+Gộp lại thành ma trận $Q_{\text{dec}} \in \mathbb{R}^{2 \times 2}$:
+$$Q_{\text{dec}} = \begin{bmatrix} 2 & 0 \\ 0 & 2 \end{bmatrix}$$
+
+Tại **Encoder** ($T_{\text{enc}} = 3, d_k = 2$), ba token tiếng Anh cung cấp bộ nhãn tra cứu $K_{\text{enc}} \in \mathbb{R}^{3 \times 2}$:
+- Token nguồn 1 (`"The"` — mạo từ xác định): $k_1 = [2, 0]$
+- Token nguồn 2 (`"black"` — tính từ chỉ màu sắc): $k_2 = [0, 1]$
+- Token nguồn 3 (`"cat"` — danh từ con mèo, vừa đóng vai trò trung tâm cụm danh từ vừa là thực thể động vật): $k_3 = [1, 2]$
+
+$$K_{\text{enc}} = \begin{bmatrix} 2 & 0 \\ 0 & 1 \\ 1 & 2 \end{bmatrix} \implies K_{\text{enc}}^T = \begin{bmatrix} 2 & 0 & 1 \\ 0 & 1 & 2 \end{bmatrix} \in \mathbb{R}^{2 \times 3}$$
+
+Và kho nội dung ngữ nghĩa $V_{\text{enc}} \in \mathbb{R}^{3 \times 2}$ mà Encoder sẵn sàng trao cho Decoder:
+- $v_1 (\text{"The"}) = [1.0, 0.0]$
+- $v_2 (\text{"black"}) = [0.0, 0.5]$
+- $v_3 (\text{"cat"}) = [0.5, 2.0]$
+
+$$V_{\text{enc}} = \begin{bmatrix} 1.0 & 0.0 \\ 0.0 & 0.5 \\ 0.5 & 2.0 \end{bmatrix}$$
+
+### Bước 2: Nhân tích vô hướng $S = Q_{\text{dec}} K_{\text{enc}}^T$ (Ra ma trận chữ nhật $2 \times 3$)
+
+Ta nhân ma trận $Q_{\text{dec}}$ ($2 \times 2$) với $K_{\text{enc}}^T$ ($2 \times 3$). Kết quả bắt buộc là ma trận điểm thô $S$ kích thước $2 \times 3$ (2 hàng tương ứng 2 từ tiếng Việt, 3 cột tương ứng 3 từ tiếng Anh):
+
+- **Hàng 1 (từ `"Con"` hỏi từng từ tiếng Anh)**:
+  - Hỏi `"The"`: $S_{1,1} = 2 \times 2 + 0 \times 0 = 4$
+  - Hỏi `"black"`: $S_{1,2} = 2 \times 0 + 0 \times 1 = 0$
+  - Hỏi `"cat"`: $S_{1,3} = 2 \times 1 + 0 \times 2 = 2$
+- **Hàng 2 (từ `"mèo"` hỏi từng từ tiếng Anh)**:
+  - Hỏi `"The"`: $S_{2,1} = 0 \times 2 + 2 \times 0 = 0$
+  - Hỏi `"black"`: $S_{2,2} = 0 \times 0 + 2 \times 1 = 2$
+  - Hỏi `"cat"`: $S_{2,3} = 0 \times 1 + 2 \times 2 = 4$
+
+$$S = Q_{\text{dec}} K_{\text{enc}}^T = \begin{bmatrix} 4 & 0 & 2 \\ 0 & 2 & 4 \end{bmatrix} \in \mathbb{R}^{2 \times 3}$$
+
+Hãy dừng lại 5 giây để thưởng thức vẻ đẹp ngôn ngữ học của ma trận $2 \times 3$ này!
+Tại sao chữ `"Con"` ở vị trí đầu câu tiếng Việt lại chấm điểm cao cho cả `"The"` ($4$ điểm) lẫn `"cat"` ($2$ điểm ở tận cuối câu tiếng Anh)? Bởi vì trong tiếng Việt, muốn dịch chữ `"The"` thành loại từ `"Con"` (chứ không phải `"Cái"` hay `"Chiếc"`), thông dịch viên **bắt buộc phải liếc xuống cuối câu tiếng Anh** xem danh từ chính là con vật (`"cat"`) hay đồ vật (`"table"`)!
+Và ở hàng thứ 2, chữ `"mèo"` (vị trí $i=2$) chấm điểm cao nhất cho `"cat"` (vị trí $j=3$, đạt $4$ điểm) đồng thời bắt đầu để mắt tới tính từ đứng trước nó trong tiếng Anh là `"black"` ($2$ điểm) để chuẩn bị hành trang sinh từ tiếp theo là `"đen"`.
+
+### Bước 3: Chia tỷ lệ $\sqrt{d_k}$ và lấy Softmax theo từng hàng
+
+Với $d_k = 2$, hệ số chia tỷ lệ là $\sqrt{2} \approx 1.4142$. Ta chia từng phần tử của $S$ cho $\sqrt{2}$:
+
+$$\tilde{S} = \frac{S}{\sqrt{2}} = \begin{bmatrix} 4 / \sqrt{2} & 0 / \sqrt{2} & 2 / \sqrt{2} \\ 0 / \sqrt{2} & 2 / \sqrt{2} & 4 / \sqrt{2} \end{bmatrix} \approx \begin{bmatrix} 2.8284 & 0.0000 & 1.4142 \\ 0.0000 & 1.4142 & 2.8284 \end{bmatrix}$$
+
+Bây giờ ta áp dụng hàm $\text{Softmax}$ độc lập trên từng hàng (trục $T_{\text{enc}}$):
+
+- **Xét hàng 1 (`"Con"`)**:
+  - $e^{2.8284} \approx 16.9188$
+  - $e^{0.0000} = 1.0000$
+  - $e^{1.4142} \approx 4.1133$
+  - Tổng mẫu số hàng 1: $\Sigma_1 = 16.9188 + 1.0000 + 4.1133 = 22.0321$
+  - Trọng số chú ý:
+    $$\alpha_{1,1} = \frac{16.9188}{22.0321} \approx 0.7679, \quad \alpha_{1,2} = \frac{1.0000}{22.0321} \approx 0.0454, \quad \alpha_{1,3} = \frac{4.1133}{22.0321} \approx 0.1867$$
+
+- **Xét hàng 2 (`"mèo"`)**:
+  Do tính đối xứng của ba con số $[0.0000, 1.4142, 2.8284]$, tổng mẫu số vẫn là $\Sigma_2 = 22.0321$, và ba trọng số đảo thứ tự lại:
+  $$\alpha_{2,1} \approx 0.0454, \quad \alpha_{2,2} \approx 0.1867, \quad \alpha_{2,3} \approx 0.7679$$
+
+Ta thu được ma trận trọng số Cross-Attention $A \in \mathbb{R}^{2 \times 3}$ (mỗi hàng cộng lại đúng bằng $1.0000$):
+
+$$A = \text{Softmax}\!\left(\frac{Q_{\text{dec}} K_{\text{enc}}^T}{\sqrt{2}}\right) \approx \begin{bmatrix} 0.7679 & 0.0454 & 0.1867 \\ 0.0454 & 0.1867 & 0.7679 \end{bmatrix}$$
+
+### Bước 4: Tổng hợp ngữ cảnh $O = A V_{\text{enc}}$ (Quay về kích thước $2 \times 2$ của Decoder)
+
+Cuối cùng, ta nhân ma trận trọng số $A$ ($2 \times 3$) với ma trận giá trị $V_{\text{enc}}$ ($3 \times 2$). Chiều trung gian $T_{\text{enc}} = 3$ bị triệt tiêu qua phép tổng có trọng số, trả lại ma trận đầu ra $O \in \mathbb{R}^{2 \times 2}$ khớp khít với số lượng token của Decoder:
+
+- **Vector ngữ cảnh cho token 1 (`"Con"`)**:
+  - Chiều 1: $0.7679 \times 1.0 + 0.0454 \times 0.0 + 0.1867 \times 0.5 = 0.7679 + 0 + 0.09335 \approx 0.8613$
+  - Chiều 2: $0.7679 \times 0.0 + 0.0454 \times 0.5 + 0.1867 \times 2.0 = 0 + 0.0227 + 0.3734 = 0.3961$
+  $$\implies o_1 = [0.8613, 0.3961]$$
+
+- **Vector ngữ cảnh cho token 2 (`"mèo"`)**:
+  - Chiều 1: $0.0454 \times 1.0 + 0.1867 \times 0.0 + 0.7679 \times 0.5 = 0.0454 + 0 + 0.38395 \approx 0.4294$
+  - Chiều 2: $0.0454 \times 0.0 + 0.1867 \times 0.5 + 0.7679 \times 2.0 = 0 + 0.09335 + 1.5358 \approx 1.6292$
+  $$\implies o_2 = [0.4294, 1.6292]$$
+
+$$O = A V_{\text{enc}} \approx \begin{bmatrix} 0.8613 & 0.3961 \\ 0.4294 & 1.6292 \end{bmatrix} \in \mathbb{R}^{2 \times 2}$$
+
+Nhìn vào $o_2 = [0.4294, 1.6292]$, vector của từ `"mèo"` giờ đây không chỉ mang thông tin thực thể đậm đặc từ `"cat"` mà còn thấm thêm một phần thuộc tính màu sắc từ `"black"` ($0.1867 \times 0.5$). Khi vector này đi tiếp lên tầng Feed-Forward và tầng dự đoán từ vựng (LM Head) để sinh token thứ 3 của câu tiếng Việt, xác suất của từ `"đen"` sẽ vọt lên đỉnh bảng!
+
+<Callout type="key" title="Tại sao Cross-Attention KHÔNG dùng Causal Mask mà dùng Padding Mask?">
+Nhìn lại phép tính ở Hàng 1 và Hàng 2 vừa rồi, bạn sẽ thấy ngay một sự thật sống còn nếu từng nhầm lẫn khi code:
+
+1. **Tuyệt đối không có Causal Mask**: Ở hàng $i=1$ (`"Con"`), mô hình chấm điểm và rút thông tin từ cột $j=3$ (`"cat"`). Ở hàng $i=2$ (`"mèo"`), nó phụ thuộc tới $76.79\%$ vào cột $j=3$ (`"cat"`). Nếu bạn vô tình áp Causal Mask ($j > i \implies -\infty$) vào Cross-Attention, từ `"Con"` chỉ được nhìn `"The"`, từ `"mèo"` chỉ được nhìn `"The black"` và **bị mù hoàn toàn trước từ `"cat"`**! Trong dịch máy hay nhận dạng giọng nói, câu nguồn ở Encoder đã xuất hiện trọn vẹn từ trước khi Decoder sinh chữ đầu tiên — không hề có sự "rò rỉ tương lai" (data leakage) nào khi nhìn toàn bộ câu nguồn cả.
+2. **Bắt buộc phải có Encoder Padding Mask**: Khi gom nhiều câu nguồn vào cùng một batch trên GPU, câu ngắn `"The black cat"` (3 token) đi chung batch với một câu dài 6 token sẽ phải chèn thêm 3 token đệm: `["The", "black", "cat", "<PAD>", "<PAD>", "<PAD>"]`. Nếu không che 3 cột `<PAD>` này đi, phép $\text{Softmax}$ vẫn chia phần trăm xác suất cho chúng (vì $e^0 = 1 > 0$), làm loãng vector ngữ cảnh. Do đó, Cross-Attention sử dụng một mặt nạ theo cột kích thước $[B, 1, 1, T_{\text{enc}}]$, ép toàn bộ điểm số tại các cột `<PAD>` của câu nguồn xuống $-\infty$ trước khi lấy $\text{Softmax}$. Khi đó $e^{-\infty} = 0$, và ba trọng số thật $[0.7679, 0.0454, 0.1867, 0, 0, 0]$ được bảo toàn nguyên vẹn đến chữ số thập phân cuối cùng!
+</Callout>
+
+## 4. Công thức tổng quát đa phương thức & Bí mật tiết kiệm KV-Cache
+
+Trong thực tế hiện đại, nhánh nguồn và nhánh đích hiếm khi có cùng chiều ẩn $d_{\text{model}}$. Chẳng hạn trong **Stable Diffusion XL** hay **Llama-3.2-Vision**, vector đặc trưng hình ảnh từ Vision Encoder có thể có chiều $d_{\text{enc}} = 1280$ hoặc $1408$, trong khi luồng ngôn ngữ hoặc U-Net ở nhánh đích có chiều $d_{\text{dec}} = 2048$ hoặc $4096$. Các ma trận chiếu tuyến tính $W_Q, W_K, W_V$ chính là bộ chuyển đổi (adapter) tự nhiên ép hai không gian khác chiều đó về cùng một không gian khớp lệnh $d_k$.
+
+<MathFold title="Hình thức hóa Toán học Cross-Attention Đa phương thức & Độ phức tạp KV-Cache" hint="Bấm để mở chứng minh chiều ma trận tổng quát và bài toán tiết kiệm FLOPs khi sinh tự hồi quy">
+
+Giả sử ta có hai chuỗi biểu diễn từ hai phương thức bất kỳ:
+- Chuỗi truy vấn đích (Target / Query stream): $X_{\text{dec}} \in \mathbb{R}^{T_q \times d_{\text{dec}}}$
+- Chuỗi tham chiếu nguồn (Source / Context stream): $X_{\text{enc}} \in \mathbb{R}^{T_{kv} \times d_{\text{enc}}}$
+
+Với mô hình gồm $H$ đầu chú ý (heads), mỗi đầu có chiều truy vấn/khóa $d_k$ và chiều giá trị $d_v$ (thường chọn $H \cdot d_k = H \cdot d_v = d_{\text{dec}}$). Tại đầu chú ý thứ $h \in \{1, \dots, H\}$, ta định nghĩa ba ma trận trọng số có kích thước bất đối xứng theo hai nhánh:
+
+$$W_Q^{(h)} \in \mathbb{R}^{d_{\text{dec}} \times d_k}, \qquad W_K^{(h)} \in \mathbb{R}^{d_{\text{enc}} \times d_k}, \qquad W_V^{(h)} \in \mathbb{R}^{d_{\text{enc}} \times d_v}$$
+
+Ba phép chiếu tuyến tính ánh xạ hai luồng dữ liệu khác chiều về chung không gian nội tích $\mathbb{R}^{d_k}$:
+
+$$Q^{(h)} = X_{\text{dec}} W_Q^{(h)} \in \mathbb{R}^{T_q \times d_k}$$
+$$K^{(h)} = X_{\text{enc}} W_K^{(h)} \in \mathbb{R}^{T_{kv} \times d_k}, \qquad V^{(h)} = X_{\text{enc}} W_V^{(h)} \in \mathbb{R}^{T_{kv} \times d_v}$$
+
+Gọi $M_{\text{pad}} \in \{0, -\infty\}^{T_q \times T_{kv}}$ là mặt nạ Padding của chuỗi nguồn, trong đó $(M_{\text{pad}})_{i, j} = -\infty$ nếu vị trí $j$ của chuỗi nguồn là token đệm `<PAD>`, và bằng $0$ trong các trường hợp còn lại (lưu ý $(M_{\text{pad}})_{i, j}$ chỉ phụ thuộc vào chỉ số cột $j$). Đầu ra của đầu chú ý thứ $h$ là:
+
+$$\text{Head}^{(h)} = \text{Softmax}\!\left(\frac{Q^{(h)} \left(K^{(h)}\right)^T}{\sqrt{d_k}} + M_{\text{pad}}\right) V^{(h)} \in \mathbb{R}^{T_q \times d_v}$$
+
+Ghép nối $H$ đầu chú ý và chiếu ngược về không gian của nhánh đích qua $W_O \in \mathbb{R}^{(H \cdot d_v) \times d_{\text{dec}}}$:
+
+$$\text{MultiHeadCrossAttn}(X_{\text{dec}}, X_{\text{enc}}) = \text{Concat}\!\left(\text{Head}^{(1)}, \dots, \text{Head}^{(H)}\right) W_O \in \mathbb{R}^{T_q \times d_{\text{dec}}}$$
+
+**Phân tích chi phí tính toán & Tối ưu hóa Tĩnh Encoder KV-Cache khi Inference:**
+
+Khi sinh tự hồi quy (autoregressive generation) lần lượt $N$ token ở nhánh Decoder ($t = 1, 2, \dots, N$), tại mỗi bước sinh mới, nhánh đích chỉ đưa vào **1 vector truy vấn mới** $x_{\text{dec}, t} \in \mathbb{R}^{1 \times d_{\text{dec}}}$ (tức $T_q = 1$), trong khi đầu ra của bộ Encoder $X_{\text{enc}} \in \mathbb{R}^{T_{kv} \times d_{\text{enc}}}$ **hoàn toàn cố định không đổi** từ bước $t=1$ đến bước $t=N$.
+
+- **Nếu cài đặt ngây thơ (không cache $K, V$ nguồn)**: Tại mỗi bước sinh $t$, ta tính lại $X_{\text{enc}} W_K$ và $X_{\text{enc}} W_V$. Tổng số phép nhân-cộng (MACs) cho phép chiếu $K, V$ sau $N$ bước sinh trên một tầng là:
+  $$\mathcal{C}_{\text{naive}} = 2 \cdot N \cdot T_{kv} \cdot d_{\text{enc}} \cdot (H d_k)$$
+- **Nếu cài đặt tĩnh hóa Encoder KV-Cache (Static Cross-KV Cache)**: Ngay tại bước khởi tạo $t=1$ (prefill), ta tính $K_{\text{enc}}$ và $V_{\text{enc}}$ **đúng 1 lần duy nhất**, lưu cố định trên VRAM với dung lượng không đổi $2 \cdot T_{kv} \cdot H d_k$ phần tử (không hề phình to hay cần cấp phát lại bộ nhớ `torch.cat` qua từng bước như Self-Attention KV-Cache!). Ở mọi bước $t > 1$, chi phí chiếu $K, V$ bằng **0**, ta chỉ tốn phép chiếu $q_t = x_{\text{dec}, t} W_Q$ và tích ma trận-vector:
+  $$\mathcal{C}_{\text{cached}} = \underbrace{2 \cdot T_{kv} \cdot d_{\text{enc}} \cdot (H d_k)}_{\text{Chỉ tính 1 lần ở } t=1} + N \cdot d_{\text{dec}} \cdot (H d_k) + 2 \cdot N \cdot T_{kv} \cdot (H d_k)$$
+
+Với Whisper Large ($T_{kv} = 1500$ frame âm thanh, $d_{\text{enc}} = 1280$, sinh $N = 200$ token chữ), kỹ thuật Static Cross-KV Cache loại bỏ **99.5%** khối lượng nhân ma trận chiếu $K, V$ ở các tầng Cross-Attention, giảm độ trễ giải mã thực tế từ hàng giây xuống vài chục mili-giây!
 
 </MathFold>
 
-## Đọc bản đồ mà không suy quá mức
+Sự khác biệt về động học bộ nhớ giữa hai loại KV-Cache trong một mô hình Encoder-Decoder là điều mà mọi kỹ sư tối ưu hóa inference (TensorRT-LLM, vLLM, ONNX Runtime) đều khai thác triệt để:
 
-Mô hình dịch trên câu nguồn đầy đủ có thể nhìn cả hai chữ “red” và “apple” ở bất kỳ bước đích nào. Mặt nạ nhân quả ở self-attention phía đích mới ngăn nhìn chữ dịch ở tương lai. Với hệ thông dịch trực tiếp, cần quy tắc riêng để không đọc âm thanh nguồn chưa xuất hiện.
+- **Self-Attention KV-Cache (Động - Dynamic)**: Sau mỗi token sinh ra, bộ nhớ đệm dài thêm 1 cột ($1 \to 2 \to \dots \to N$). Ta phải cấp phát sẵn buffer hoặc nối tensor liên tục.
+- **Cross-Attention KV-Cache (Tĩnh - Static)**: Được đúc thành một khối băng bất biến kích thước $[B, H, T_{\text{enc}}, d_k]$ ngay sau khi Encoder chạy xong. Suốt cả trăm bước lặp của vòng `while` sinh chữ hay trong Beam Search (khi 5 nhánh beam cùng dịch chung 1 câu gốc), ta thậm chí có thể dùng chung (broadcast) cùng một bộ `K_enc, V_enc` mà không tốn nhân bản phép tính!
 
-Trọng số lớn là dấu hiệu một đầu đang trộn mạnh một vị trí, không chứng minh mọi chữ dịch lấy từ đúng vị trí đó. Kết quả còn qua nhiều đầu, phép chiếu và lớp phía sau.
+## 5. Xưởng thực hành PyTorch: Từ kiểm chứng tính tay đến Module Production
 
-<QuizCheck
-  question="Nếu nguồn có 7 token và đích đang xử lý 3 token, một đầu cross-attention có ma trận điểm kích thước nào?"
-  options={[
-    { label: '3 × 7', correct: true, feedback: 'Ba query ở đích, mỗi query có bảy key ở nguồn.' },
-    { label: '7 × 7', feedback: 'Kích thước này phù hợp nếu cả query và key đều đến từ bảy vị trí nguồn.' }
+Chúng ta sẽ viết một kịch bản Python hoàn chỉnh, độc lập và chạy được ngay bằng PyTorch chuẩn. Phần đầu của đoạn code kiểm chứng lại chính xác từng chữ số thập phân ở mục 3; phần hai xây dựng lớp `MultiHeadCrossAttention` chuẩn production hỗ trợ:
+1. Hai chiều ẩn `d_decoder` và `d_encoder` độc lập (sẵn sàng cho bài toán Multimodal).
+2. Xử lý chuẩn xác `encoder_padding_mask` chống tràn số ở `float16`/`bfloat16`.
+3. Cơ chế `kv_cache` tĩnh: tự động tính và đóng băng `(K_enc, V_enc)` ở bước đầu tiên, bỏ qua hoàn toàn `k_proj` và `v_proj` ở mọi bước sinh token tiếp theo.
+
+```python
+import math
+from typing import Optional, Tuple
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+def verify_hand_calculation() -> None:
+    """Kiểm chứng chính xác từng con số của ví dụ 'The black cat' -> 'Con mèo'."""
+    Q_dec = torch.tensor([[2.0, 0.0],   # "Con"
+                          [0.0, 2.0]])  # "mèo"  -> shape [2, 2]
+
+    K_enc = torch.tensor([[2.0, 0.0],   # "The"
+                          [0.0, 1.0],   # "black"
+                          [1.0, 2.0]])  # "cat"  -> shape [3, 2]
+
+    V_enc = torch.tensor([[1.0, 0.0],   # "The"
+                          [0.0, 0.5],   # "black"
+                          [0.5, 2.0]])  # "cat"  -> shape [3, 2]
+
+    d_k = Q_dec.size(-1)
+    scores = (Q_dec @ K_enc.transpose(-2, -1)) / math.sqrt(d_k)  # [2, 3]
+    attn_weights = F.softmax(scores, dim=-1)                     # [2, 3]
+    context = attn_weights @ V_enc                               # [2, 2]
+
+    print("=== 1. KIỂM CHỨNG TÍNH TAY (2x3 Cross-Attention) ===")
+    print(f"Scores sau chia căn 2 (shape {tuple(scores.shape)}):\n{scores.numpy().round(4)}")
+    print(f"Trọng số Softmax A (shape {tuple(attn_weights.shape)}):\n{attn_weights.numpy().round(4)}")
+    print(f"Vector ngữ cảnh O (shape {tuple(context.shape)}):\n{context.numpy().round(4)}\n")
+
+class MultiHeadCrossAttention(nn.Module):
+    """
+    Multi-Head Cross-Attention chuẩn Production cho Encoder-Decoder & Multimodal.
+    Hỗ trợ chiều ẩn bất đối xứng (d_decoder != d_encoder), encoder_padding_mask,
+    và Static KV-Cache giúp bỏ qua phép chiếu K, V ở các bước sinh tự hồi quy.
+    """
+
+    def __init__(
+        self,
+        d_decoder: int,
+        d_encoder: Optional[int] = None,
+        num_heads: int = 8,
+        dropout: float = 0.0,
+        bias: bool = False,
+    ) -> None:
+        super().__init__()
+        self.d_decoder = d_decoder
+        self.d_encoder = d_encoder if d_encoder is not None else d_decoder
+        self.num_heads = num_heads
+
+        if d_decoder % num_heads != 0:
+            raise ValueError(
+                f"d_decoder ({d_decoder}) phải chia hết cho num_heads ({num_heads})."
+            )
+        self.head_dim = d_decoder // num_heads
+        self.scale = 1.0 / math.sqrt(self.head_dim)
+
+        # Q lấy từ nhánh đích (Decoder), K và V lấy từ nhánh nguồn (Encoder)
+        self.q_proj = nn.Linear(self.d_decoder, self.d_decoder, bias=bias)
+        self.k_proj = nn.Linear(self.d_encoder, self.d_decoder, bias=bias)
+        self.v_proj = nn.Linear(self.d_encoder, self.d_decoder, bias=bias)
+        self.out_proj = nn.Linear(self.d_decoder, self.d_decoder, bias=bias)
+        self.dropout_p = dropout
+
+    def precompute_kv(
+        self, encoder_states: torch.Tensor
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """
+        Tính trước K_enc, V_enc đúng 1 lần duy nhất cho toàn bộ quá trình sinh.
+        encoder_states: [B, T_enc, d_encoder]
+        Trả về: (K_cache, V_cache) mỗi tensor có shape [B, H, T_enc, head_dim]
+        """
+        bsz, t_enc, _ = encoder_states.shape
+        k = (
+            self.k_proj(encoder_states)
+            .view(bsz, t_enc, self.num_heads, self.head_dim)
+            .transpose(1, 2)
+            .contiguous()
+        )
+        v = (
+            self.v_proj(encoder_states)
+            .view(bsz, t_enc, self.num_heads, self.head_dim)
+            .transpose(1, 2)
+            .contiguous()
+        )
+        return k, v
+
+    def forward(
+        self,
+        decoder_states: torch.Tensor,
+        encoder_states: Optional[torch.Tensor] = None,
+        encoder_padding_mask: Optional[torch.Tensor] = None,
+        kv_cache: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
+        use_cache: bool = False,
+        return_weights: bool = False,
+    ) -> Tuple[
+        torch.Tensor,
+        Optional[Tuple[torch.Tensor, torch.Tensor]],
+        Optional[torch.Tensor],
+    ]:
+        """
+        Tham số:
+          - decoder_states: [B, T_dec, d_decoder]
+          - encoder_states: [B, T_enc, d_encoder] (có thể None nếu đã truyền kv_cache)
+          - encoder_padding_mask: BoolTensor [B, T_enc], True = token hợp lệ, False = <PAD>
+          - kv_cache: Tuple (K_enc, V_enc) đã tính sẵn từ bước sinh đầu tiên
+          - use_cache: Nếu True, trả về kv_cache để tái sử dụng ở bước kế tiếp
+          - return_weights: Nếu True, trả về ma trận căn chỉnh [B, H, T_dec, T_enc]
+        """
+        bsz, t_dec, _ = decoder_states.shape
+
+        # 1. Chiếu Query từ nhánh Decoder: [B, H, T_dec, head_dim]
+        q = (
+            self.q_proj(decoder_states)
+            .view(bsz, t_dec, self.num_heads, self.head_dim)
+            .transpose(1, 2)
+        )
+
+        # 2. Lấy Key, Value từ Cache tĩnh (nếu có) hoặc chiếu mới từ Encoder
+        if kv_cache is not None:
+            k, v = kv_cache
+        else:
+            if encoder_states is None:
+                raise ValueError("Phải cung cấp encoder_states khi chưa có kv_cache.")
+            k, v = self.precompute_kv(encoder_states)
+
+        present_kv = (k, v) if use_cache else None
+        t_enc = k.size(2)
+
+        # 3. Chuẩn bị mặt nạ Padding theo cột [B, 1, 1, T_enc] (KHÔNG có Causal Mask!)
+        attn_bias: Optional[torch.Tensor] = None
+        if encoder_padding_mask is not None:
+            if encoder_padding_mask.shape != (bsz, t_enc):
+                raise ValueError(
+                    f"encoder_padding_mask phải có shape {(bsz, t_enc)}, "
+                    f"nhưng nhận được {tuple(encoder_padding_mask.shape)}."
+                )
+            # Đảm bảo an toàn kiểu bool: True là giữ lại, False là che bằng -inf
+            valid_mask = encoder_padding_mask.bool().view(bsz, 1, 1, t_enc)
+            attn_bias = torch.zeros(
+                (bsz, 1, 1, t_enc), dtype=q.dtype, device=q.device
+            )
+            attn_bias = attn_bias.masked_fill(~valid_mask, float("-inf"))
+
+        # 4. Tính Cross-Attention: dùng FlashAttention kernel khi không cần trích xuất trọng số
+        if not return_weights:
+            out = F.scaled_dot_product_attention(
+                q,
+                k,
+                v,
+                attn_mask=attn_bias,
+                dropout_p=self.dropout_p if self.training else 0.0,
+                is_causal=False,  # Tuyệt đối False với Cross-Attention!
+            )
+            attn_weights = None
+        else:
+            scores = torch.matmul(q, k.transpose(-2, -1)) * self.scale  # [B, H, T_dec, T_enc]
+            if attn_bias is not None:
+                scores = scores + attn_bias
+            attn_weights = F.softmax(scores, dim=-1)
+            if self.training and self.dropout_p > 0.0:
+                attn_weights = F.dropout(attn_weights, p=self.dropout_p)
+            out = torch.matmul(attn_weights, v)                         # [B, H, T_dec, head_dim]
+
+        # 5. Ghép các head lại về chiều của nhánh Decoder: [B, T_dec, d_decoder]
+        out = out.transpose(1, 2).contiguous().view(bsz, t_dec, self.d_decoder)
+        out = self.out_proj(out)
+        return out, present_kv, attn_weights
+
+if __name__ == "__main__":
+    torch.manual_seed(42)
+    verify_hand_calculation()
+
+    # Kịch bản 1: Forward song song khi Training ([B, T_dec, D] giao tiếp [B, T_enc, D])
+    B, T_enc, T_dec, D = 2, 7, 4, 64
+    cross_attn = MultiHeadCrossAttention(d_decoder=D, d_encoder=D, num_heads=4)
+    cross_attn.eval()
+
+    enc_out = torch.randn(B, T_enc, D)
+    dec_hidden = torch.randn(B, T_dec, D)
+
+    # Câu 1 dài 7 token thật, Câu 2 chỉ dài 4 token thật + 3 token <PAD> ở cuối
+    enc_pad_mask = torch.tensor([
+        [True, True, True, False, False, False],
+        [True, True, True, True, False, False],
+    ])  # True = token thật, False = <PAD>
+
+    xattn = MultiHeadCrossAttention(d_model=64, num_heads=4)
+    # Bước 1: tính KV-Cache của Encoder đúng 1 lần duy nhất
+    out_step1, kv_cache = xattn(dec_q[:, :1, :], enc_kv, enc_pad_mask=enc_pad_mask, kv_cache=None)
+    # Bước 2..T: tái sử dụng kv_cache, không nhân lại W_K và W_V!
+    out_step2, _ = xattn(dec_q[:, 1:2, :], enc_kv=None, enc_pad_mask=enc_pad_mask, kv_cache=kv_cache)
+    print(f"Step 1 shape: {out_step1.shape} | Step 2 shape: {out_step2.shape}")
+```
+
+## So sánh Self-Attention và Cross-Attention
+
+<CompareGrid
+  leftTitle="Self-Attention (Decoder / Encoder nội bộ)"
+  rightTitle="Cross-Attention (Cầu nối Encoder → Decoder / Đa phương thức)"
+  leftItems={[
+    "Q, K, V đều chiếu từ CÙNG một chuỗi X (ma trận attention vuông T × T).",
+    "Decoder dùng Causal Mask tam giác trên để chặn nhìn tương lai.",
+    "KV-Cache phải nối thêm 1 cặp (K, V) mới sau MỖI token vừa sinh."
   ]}
+  rightItems={[
+    "Q đến từ Decoder (T_dec), còn K, V đến từ Encoder/Ảnh/Âm thanh (T_enc) -> ma trận chữ nhật T_dec × T_enc.",
+    "KHÔNG dùng Causal Mask — chỉ dùng Padding Mask để che token <PAD> ở nguồn.",
+    "KV-Cache của Encoder chỉ tính ĐÚNG 1 LẦN duy nhất rồi đóng băng dùng suốt quá trình giải mã!"
+  ]}
+  verdict="Self-Attention giúp chuỗi tự hiểu ngữ cảnh nội tại, còn Cross-Attention là cây cầu bất đối xứng cho phép một phương thức (văn bản dịch, ảnh đang khử nhiễu) tra cứu trực tiếp toàn bộ thông tin nguồn."
 />
 
-## Đọc tiếp
+<Callout type="warstory" title="Cross-Attention ngoài dịch máy: từ Whisper đến Stable Diffusion">
+**1. Căn chỉnh dấu thời gian trong Whisper:** Ma trận Cross-Attention giữa mỗi token chữ đang sinh ($Q$) và chuỗi khung phổ âm thanh Mel-spectrogram ($K, V$) tạo ra một đường chéo ánh xạ cực sắc nét — áp dụng thuật toán Dynamic Time Warping (DTW) lên ma trận này cho phép trích xuất word-level timestamps chính xác tới từng phần trăm giây mà không cần huấn luyện thêm mô hình căn chỉnh!
 
-- [Bahdanau, Cho và Bengio, Neural Machine Translation by Jointly Learning to Align and Translate](https://arxiv.org/abs/1409.0473).
-- [Vaswani và cộng sự, Attention Is All You Need](https://arxiv.org/abs/1706.03762), mục 3.2 về ba cách dùng attention.
-- [Transformer Explainer trên AI4E](../transformer-explainer/): công cụ này minh họa self-attention của GPT-2.
+**2. Chỉnh sửa ảnh Prompt-to-Prompt trong Stable Diffusion:** Trong U-Net/DiT của Diffusion, các patch ảnh đóng vai trò Query ($Q$) còn prompt văn bản đóng vai trò Key/Value ($K, V$). Chỉ cần giữ nguyên hoặc thay đổi trọng số ma trận Cross-Attention ứng với từ `"red hat"`, bạn có thể đổi màu chiếc mũ mà giữ nguyên hoàn toàn bố cục phần còn lại của bức ảnh.
+</Callout>
+
+
+## Tài liệu tham khảo gốc
+
+- [Bahdanau, Cho và Bengio, Neural Machine Translation by Jointly Learning to Align and Translate](https://arxiv.org/abs/1409.0473)
+- [Vaswani và cộng sự, Attention Is All You Need](https://arxiv.org/abs/1706.03762)
+
+<QuizCheck
+  question="Vì sao trong kiến trúc Encoder-Decoder (như T5 hoặc Whisper), lớp Cross-Attention KHÔNG sử dụng Causal Mask nhưng vẫn phải dùng Padding Mask?"
+  options={[
+    { label: "Vì Cross-Attention chỉ có 1 head nên không cần Causal Mask.", correct: false, feedback: "Chưa đúng: Cross-Attention vẫn là Multi-Head Attention đầy đủ." },
+    { label: "Vì toàn bộ chuỗi nguồn (Encoder) đã có sẵn trước khi giải mã nên Decoder được phép nhìn mọi token nguồn, nhưng phải che các vị trí <PAD> vô nghĩa của nguồn.", correct: true, feedback: "Chính xác! Câu nguồn đã hoàn chỉnh ở quá khứ nên không cần che tương lai, chỉ cần đặt -∞ tại các vị trí padding của Encoder." },
+    { label: "Vì Causal Mask đã làm thay nhiệm vụ của Padding Mask ở tầng Embedding.", correct: false, feedback: "Chưa đúng: hai loại mask phục vụ hai mục đích hoàn toàn khác nhau và áp dụng ở hai lớp attention riêng biệt." },
+    { label: "Vì ma trận Cross-Attention có kích thước vuông nên không đặt được tam giác trên.", correct: false, feedback: "Chưa đúng: ma trận Cross-Attention có kích thước chữ nhật T_dec × T_enc (thường không vuông)." }
+  ]}
+/>

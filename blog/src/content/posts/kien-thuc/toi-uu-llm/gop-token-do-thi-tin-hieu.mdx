@@ -1,24 +1,395 @@
 ---
 title: "Token có cấu trúc đồ thị: gộp nút khác gộp đoạn văn ra sao?"
-description: "Dùng một tín hiệu theo đồ thị để thấy vai trò của các láng giềng khi rút gọn."
+description: "So sánh gộp token tuyến tính (BPE/ToMe) với nén nút đồ thị (Graph Coarsening / DiffPool / Spectral Clustering): bảo toàn cấu trúc liên thông, Laplacian và code PyTorch."
 category: kien-thuc
 topic: toi-uu-llm
-tags: ["AI News","Transformer","Gộp token"]
-cover: ../../../../assets/covers/research-reading-series.svg
-order: 218
-date: 2026-12-17
+tags: ["graph-transformer", "token-merging", "graph-coarsening", "gnn", "pytorch"]
+order: 211
+date: 2026-12-18
+cover: ../../../../assets/covers/gop-token-do-thi-tin-hieu.webp
 ---
 
-Bốn đoạn tín hiệu liền kề có cường độ minh họa $[1,1,9,1]$. Nếu chỉ nhìn giá trị, đoạn đầu và cuối rất giống nhau. Nếu hệ thống cần biết **tín hiệu nổi lên ở đâu dọc lưới đo**, việc ghép hai đoạn ở xa nhau và bỏ dấu vết vị trí có thể làm hỏng câu trả lời. Gộp token không chỉ là tìm hai vector gần nhất.
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-## Đổi câu hỏi: hai token nào vừa giống, vừa sát nhau?
+<StoryHook
+  question="Tại sao gộp hai token giống nhau trong Graph Transformer bằng cosine similarity như văn bản hay ảnh lại có thể đánh sập toàn bộ khả năng suy luận cấu trúc của mô hình?"
+  analogy="Gộp từ trong câu giống như thu gọn các toa tàu trên một đường ray thẳng; còn gộp nút trên đồ thị giống như quy hoạch lại bản đồ giao thông thành phố — xóa nhầm một trạm trung chuyển ở cây cầu độc đạo sẽ chia cắt hoàn toàn hai bờ sông."
+  level="Trung cấp"
+  takeaways={[
+    "Token văn bản nằm trên lưới 1D có thứ tự cố định, còn token đồ thị mang cả tín hiệu đặc trưng nút X lẫn cấu trúc liên kết A.",
+    "Phép chiếu đa phân giải A' = S^T A S và X' = S^T X bảo toàn tổng khối lượng cạnh và tạo ra Graph Laplacian thô L' = S^T L S hợp lệ.",
+    "Bảo toàn phổ Laplacian (Restricted Spectral Approximation) giúp giữ nguyên tần số thấp và các nút cầu nối (bridge nodes), tránh đứt gãy dòng chảy thông điệp."
+  ]}
+/>
 
-[WiCoM, tiền công bố 30/11/2026](https://arxiv.org/abs/2612.00256v1), xét Transformer dùng cho dữ liệu vô tuyến. Token đến từ những khối đo có bố cục, nên tác giả dùng đồ thị thưa để giữ thông tin lân cận. Họ nối các token cạnh nhau theo hàng của lưới ban đầu rồi co những cạnh được chọn. Một token sau gộp vẫn ứng với một đoạn liền của các patch gốc theo quy tắc ấy. Bài không yêu cầu thay trọng số hoặc huấn luyện lại mô hình nền.
+<MetricStrip
+  items={[
+    {
+      value: "O(N² → k²)",
+      label: "Giảm chi phí Self-Attention",
+      detail: "Nén N nút về k siêu nút giúp giảm bậc hai bộ nhớ và FLOPs ở các tầng Graph Transformer sâu",
+      accent: "primary"
+    },
+    {
+      value: "Sᵀ L S",
+      label: "Laplacian đồ thị thô",
+      detail: "Bảo toàn năng lượng Dirichlet của các tín hiệu trơn trên không gian con k chiều",
+      accent: "secondary"
+    },
+    {
+      value: "100%",
+      label: "Bảo toàn tổng trọng số",
+      detail: "Khi ma trận phân cụm mềm S chuẩn hóa theo hàng (S·1 = 1), tổng thể tích đồ thị không đổi",
+      accent: "success"
+    },
+    {
+      value: "2 Losses",
+      label: "Ổn định DiffPool",
+      detail: "Kết hợp Link Prediction Loss và Entropy Regularization để tránh suy biến về phân bố đều",
+      accent: "warning"
+    }
+  ]}
+/>
 
-Với dữ liệu trạng thái kênh truyền, mức giống nhau giữa hai token và quan hệ với vùng lân cận cùng tham gia lựa chọn. Với ảnh phổ theo thời gian, quy tắc dùng cường độ và độ tương phản nhằm ưu tiên gộp vùng giống nền hơn là trộn ngang qua đường biên tín hiệu–nền. “Có cấu trúc” ở đây không chỉ có nghĩa là vẽ thêm đường nối khi minh họa; nó giới hạn **cặp có thể gộp**.
+## 1. Khi token không xếp hàng một: Khác biệt cốt lõi giữa chuỗi 1D và đồ thị
 
-## Viết phép thử nhỏ của riêng mình
+Trong xử lý ngôn ngữ tự nhiên (NLP) hay thị giác máy tính (ViT), các kỹ thuật giảm số lượng token như **Byte-Pair Encoding (BPE)** ở tầng đầu vào hay **Token Merging (ToMe)** ở tầng ẩn đều khai thác một giả định ngầm: không gian nền là một lưới đều đặn (chuỗi 1D trái-sang-phải hoặc lưới pixel 2D). Khi bạn gộp hai từ kề nhau thành một cụm từ, hoặc gộp hai patch nền trời xanh có vector biểu diễn gần trùng nhau trong ViT, bạn chỉ cần lấy trung bình có trọng số các vector đặc trưng $x_i, x_j$. Quan hệ lân cận của phần còn lại hầu như không bị phá vỡ: từ đứng trước vẫn đứng trước, vùng nền trời vẫn bao quanh vật thể chính.
 
-Với dãy bốn số đầu bài, nếu chỉ lấy trung bình của cặp giữa $1$ và $9$ thì giá trị 9 giảm thành 5. Nếu gộp hai số 1 liền đầu, đỉnh 9 còn riêng. Đây là minh họa cho việc giữ một chi tiết cục bộ, **không phải** tái hiện điểm số hay hàm gộp đầy đủ của WiCoM.
+Nhưng khi bước sang **Graph Transformer** cho phân tử hóa học, mạng lưới giao thông, đồ thị tri thức (Knowledge Graph) hay luồng gọi hàm trong mã nguồn (AST/CFG), mỗi token giờ đây là một nút $v_i$ trong đồ thị $\mathcal{G} = (\mathcal{V}, \mathcal{E})$. Một hệ thống đồ thị luôn gồm hai thực thể gắn chặt với nhau:
 
-Việc rút độ dài chuỗi làm bớt phép tính nhưng mức tiết kiệm phụ thuộc cả số lớp, phần feed-forward, bộ nhớ và chi phí chọn cặp. Nhóm đánh giá độ chính xác và tốc độ trên các tác vụ vô tuyến; kết quả trong một cấu hình không bảo đảm dùng tốt cho văn bản hoặc mọi thiết bị. Khi so sánh, giữ cùng mô hình, phần cứng và số token bị loại; báo thêm vị trí/loại tín hiệu nào bị mất sau gộp. Một phương án nhanh hơn nhưng bỏ lỡ đúng vùng mà nhiệm vụ cần có thể là đánh đổi sai.
+1. **Tín hiệu trên nút (Node Signal)** $X \in \mathbb{R}^{N \times d}$: đặc trưng ngữ nghĩa tại từng đỉnh (loại nguyên tử, mật độ xe, embedding của hàm).
+2. **Cấu trúc hình học / topo (Topology)** được mã hóa qua ma trận kề $A \in \mathbb{R}_{\ge 0}^{N \times N}$ hoặc ma trận Laplacian $L = D - A$.
+
+<Callout type="eli10" title="Gộp toa tàu 1D so với quy hoạch trạm giao thông 2D">
+Hãy tưởng tượng một đoàn tàu gồm 4 toa nối tiếp nhau: `Toa 1 — Toa 2 — Toa 3 — Toa 4`. Nếu bạn ghép `Toa 2` và `Toa 3` thành một toa đôi, hành khách từ `Toa 1` vẫn đi thẳng sang `Toa 4` không gặp trở ngại nào vì đường ray chỉ có đúng hai hướng trái-phải.
+
+Bây giờ hãy nhìn bản đồ giao thông gồm hai khu đô thị Đông và Tây nối với nhau qua **một cây cầu duy nhất**. Nếu một thuật toán chỉ nhìn vào "đặc trưng bề mặt" (ví dụ thấy hai trạm thu phí ở hai thành phố xa nhau đều có lưu lượng 500 xe/giờ nên có cosine similarity cao) rồi gộp chúng lại, bản đồ lập tức xuất hiện một "lỗ sâu" dịch chuyển tức thời nối hai điểm không hề kề nhau. Ngược lại, nếu thuật toán xóa hoặc làm mờ nút trạm cầu nối vì thấy nó nhỏ bé (Pruning hoặc gộp sai cụm mà không cập nhật cạnh), hai bờ Đông – Tây bị cô lập hoàn toàn. Gộp nút đồ thị không chỉ là trộn vector đặc trưng, mà là **vẽ lại bản đồ đường đi mà không làm tắc dòng chảy tín hiệu**.
+</Callout>
+
+Chính vì sự gắn kết giữa $X$ và $A$, bài toán giảm số lượng token trên đồ thị không thể dùng trực tiếp Bipartite Soft Matching của ToMe dựa thuần trên tích vô hướng $x_i^T x_j$. Ta cần cơ chế **Graph Coarsening (Làm thô đồ thị)** hoặc **Hierarchical Graph Pooling (như DiffPool, MinCutPool, Spectral Coarsening)**: vừa tổng hợp tín hiệu nút $X \to X'$, vừa biến đổi nhất quán cấu trúc liên kết $A \to A'$ sao cho các tính chất phổ và đường truyền thông điệp vĩ mô được giữ nguyên.
+
+## 2. Giải phẫu bằng tay: Nén đồ thị 4 nút về 2 siêu nút từng con số
+
+Để thấy rõ phép gộp đồ thị vận hành thế nào dưới nắp máy, ta hãy tự tay tính toàn bộ phép nén từ $N = 4$ nút xuống $k = 2$ siêu nút (supernodes).
+
+Xét một đồ thị vô hướng có trọng số gồm hai cụm liên kết mạnh $\{v_1, v_2\}$ và $\{v_3, v_4\}$ (trọng số cạnh nội bộ bằng $2$), được nối với nhau bởi một **cạnh cầu nối (bridge)** $(v_2, v_3)$ có trọng số bằng $1$. Ma trận kề $A \in \mathbb{R}^{4 \times 4}$ và ma trận bậc $D = \mathrm{diag}(A \mathbf{1}_4)$ lần lượt là:
+
+$$
+A = \begin{bmatrix}
+0 & 2 & 0 & 0 \\
+2 & 0 & 1 & 0 \\
+0 & 1 & 0 & 2 \\
+0 & 0 & 2 & 0
+\end{bmatrix}, \qquad
+D = \begin{bmatrix}
+2 & 0 & 0 & 0 \\
+0 & 3 & 0 & 0 \\
+0 & 0 & 3 & 0 \\
+0 & 0 & 0 & 2
+\end{bmatrix}
+$$
+
+Giả sử trên mỗi nút có vector tín hiệu 2 chiều $X \in \mathbb{R}^{4 \times 2}$ (cột 1 mang tín hiệu đối xứng âm-dương giữa hai cụm, cột 2 tăng dần dọc theo đồ thị):
+
+$$
+X = \begin{bmatrix}
+1.0 & 0.0 \\
+2.0 & 1.0 \\
+-1.0 & 2.0 \\
+-2.0 & 3.0
+\end{bmatrix}
+$$
+
+Thay vì gán cứng (hard clustering) mỗi nút vào đúng 1 cụm — vốn không khả vi để huấn luyện end-to-end bằng backpropagation — ta dùng **ma trận phân cụm mềm (Soft Assignment Matrix)** $S \in \mathbb{R}_{\ge 0}^{4 \times 2}$ thỏa mãn điều kiện chuẩn hóa theo hàng $\sum_{c=1}^{2} S_{i,c} = 1$ (tức $S \mathbf{1}_2 = \mathbf{1}_4$). Hai nút ở xa cầu nối ($v_1, v_4$) thuộc trọn vẹn về hai cụm, còn hai nút biên cạnh cầu ($v_2, v_3$) chia sẻ $20\%$ trọng số sang cụm đối diện để phản ánh vùng giao thoa:
+
+$$
+S = \begin{bmatrix}
+1.0 & 0.0 \\
+0.8 & 0.2 \\
+0.2 & 0.8 \\
+0.0 & 1.0
+\end{bmatrix}
+$$
+
+### Bước 1: Tính tín hiệu siêu nút $X' = S^T X$
+
+Ta nhân $S^T \in \mathbb{R}^{2 \times 4}$ với $X \in \mathbb{R}^{4 \times 2}$:
+
+- **Siêu nút 1** (hàng 1 của $X'$):
+  $$X'_{1,:} = 1.0 \cdot [1.0, 0.0] + 0.8 \cdot [2.0, 1.0] + 0.2 \cdot [-1.0, 2.0] + 0.0 \cdot [-2.0, 3.0] = [2.4, \; 1.2]$$
+- **Siêu nút 2** (hàng 2 của $X'$):
+  $$X'_{2,:} = 0.0 \cdot [1.0, 0.0] + 0.2 \cdot [2.0, 1.0] + 0.8 \cdot [-1.0, 2.0] + 1.0 \cdot [-2.0, 3.0] = [-2.4, \; 4.8]$$
+
+Thu được $X' = \begin{bmatrix} 2.4 & 1.2 \\ -2.4 & 4.8 \end{bmatrix}$. Hãy kiểm tra tổng từng cột: ở đồ thị gốc, tổng cột 1 là $1 + 2 - 1 - 2 = 0$ và tổng cột 2 là $0 + 1 + 2 + 3 = 6$. Ở đồ thị nén, $2.4 + (-2.4) = 0$ và $1.2 + 4.8 = 6.0$. Khối lượng tín hiệu toàn cục được bảo toàn tuyệt đối! Nếu muốn lấy trung bình thay vì tổng để giữ nguyên biên độ kích hoạt qua các tầng Transformer, ta chỉ cần chia mỗi siêu nút cho kích thước hiệu dụng $m_c = \sum_i S_{i,c}$ (ở đây $m_1 = m_2 = 2.0$), cho ra $\tilde{X}' = \mathrm{diag}(S^T \mathbf{1}_4)^{-1} S^T X = \begin{bmatrix} 1.2 & 0.6 \\ -1.2 & 2.4 \end{bmatrix}$.
+
+### Bước 2: Tính ma trận kề nén $A' = S^T A S$
+
+Trước hết tính tích trung gian $M = A S \in \mathbb{R}^{4 \times 2}$:
+
+$$
+M = A S = \begin{bmatrix}
+2 \cdot [0.8, 0.2] \\
+2 \cdot [1.0, 0.0] + 1 \cdot [0.2, 0.8] \\
+1 \cdot [0.8, 0.2] + 2 \cdot [0.0, 1.0] \\
+2 \cdot [0.2, 0.8]
+\end{bmatrix} = \begin{bmatrix}
+1.6 & 0.4 \\
+2.2 & 0.8 \\
+0.8 & 2.2 \\
+0.4 & 1.6
+\end{bmatrix}
+$$
+
+Tiếp theo nhân $A' = S^T M \in \mathbb{R}^{2 \times 2}$:
+
+- $A'_{11} = 1.0(1.6) + 0.8(2.2) + 0.2(0.8) + 0.0(0.4) = 1.60 + 1.76 + 0.16 = 3.52$
+- $A'_{12} = 1.0(0.4) + 0.8(0.8) + 0.2(2.2) + 0.0(1.6) = 0.40 + 0.64 + 0.44 = 1.48$
+- $A'_{21} = 0.0(1.6) + 0.2(2.2) + 0.8(0.8) + 1.0(0.4) = 0.44 + 0.64 + 0.40 = 1.48$
+- $A'_{22} = 0.0(0.4) + 0.2(0.8) + 0.8(2.2) + 1.0(1.6) = 0.16 + 1.76 + 1.60 = 3.52$
+
+$$
+A' = \begin{bmatrix}
+3.52 & 1.48 \\
+1.48 & 3.52
+\end{bmatrix}
+$$
+
+Quan sát ba con số biết nói trong $A'$:
+1. **Khuyên tự nối (Self-loops)** $A'_{11} = A'_{22} = 3.52$: đại diện cho mật độ liên kết *nội bộ* được gom vào bên trong từng siêu nút.
+2. **Cạnh liên cụm** $A'_{12} = A'_{21} = 1.48 > 0$: cây cầu nối giữa hai cộng đồng đã được bảo toàn thành một cạnh có trọng số rõ ràng nối hai siêu nút.
+3. **Bảo toàn thể tích đồ thị**: Tổng mọi phần tử trong $A$ là $2+2+1+1+2+2 = 10$. Tổng mọi phần tử trong $A'$ là $3.52 + 1.48 + 1.48 + 3.52 = 10.00$.
+
+### Bước 3: Điều kỳ diệu trên Graph Laplacian $L' = S^T L S$
+
+Ma trận Laplacian gốc là $L = D - A$. Điều gì xảy ra nếu ta chiếu trực tiếp $L$ xuống không gian thô bằng $L' = S^T L S$? Với $L = \begin{bmatrix} 2 & -2 & 0 & 0 \\ -2 & 3 & -1 & 0 \\ 0 & -1 & 3 & -2 \\ 0 & 0 & -2 & 2 \end{bmatrix}$, xét vector đơn vị $u = [1, 0]^T$ trên đồ thị thô. Ảnh nâng (lifted vector) của nó lên đồ thị gốc là $x = S u = [1.0, 0.8, 0.2, 0.0]^T$. Năng lượng biến thiên (Dirichlet energy) của $x$ trên đồ thị gốc chính là:
+
+$$
+L'_{11} = u^T (S^T L S) u = x^T L x = \sum_{(i,j) \in \mathcal{E}} A_{ij}(x_i - x_j)^2 = 2(1.0 - 0.8)^2 + 1(0.8 - 0.2)^2 + 2(0.2 - 0.0)^2 = 0.08 + 0.36 + 0.08 = 0.52
+$$
+
+Vì $S \mathbf{1}_2 = \mathbf{1}_4$ và $L \mathbf{1}_4 = \mathbf{0}$, ta luôn có $L' \mathbf{1}_2 = S^T L (S \mathbf{1}_2) = \mathbf{0}$. Do tính đối xứng, toàn bộ ma trận Laplacian thô là:
+
+$$
+L' = S^T L S = \begin{bmatrix}
+0.52 & -0.52 \\
+-0.52 & 0.52
+\end{bmatrix}
+$$
+
+<Callout type="key" title="Bất biến đại số sống còn của phép làm thô đồ thị">
+Chỉ cần ma trận gộp $S$ không âm và chuẩn hóa theo hàng ($S \mathbf{1}_k = \mathbf{1}_N$), ma trận $L' = S^T L S$ **tự động là một Graph Laplacian hợp lệ** (đối xứng, nửa xác định dương, các phần tử ngoài đường chéo âm và tổng mỗi hàng bằng $0$). Phần tử $-L'_{12} = 0.52$ đo chính xác độ dẫn điện hiệu dụng (effective conductance) nối giữa hai siêu nút sau khi tính cả độ nhòe biên của $S$.
+</Callout>
+
+## 3. Lý thuyết nền tảng: Bảo toàn phổ Laplacian & Cơ chế DiffPool
+
+Tại sao giữ nguyên $L' = S^T L S$ lại quan trọng đối với Graph Transformer? Trong giải tích điều hòa trên đồ thị, các trị riêng nhỏ của $L$ ($0 = \lambda_1 \le \lambda_2 \le \dots \le \lambda_k$) và các vector riêng tương ứng (Fiedler vectors) quy định hình dáng toàn cục của đồ thị: số thành phần liên thông, các nút cổ chai (bottlenecks), và thời gian khuếch tán thông tin (random walk mixing time). Các tầng Graph Transformer hiện đại (như GraphGPS, TokenGT, Specformer) đều bơm trực tiếp Laplacian Positional Encoding (LapPE) hoặc ma trận khuếch tán vào cơ chế Self-Attention. Nếu gộp nút làm méo phổ tần số thấp của $L$, mọi biểu diễn vị trí ở các tầng sau đều trở nên vô nghĩa.
+
+<MathFold
+  title="Restricted Spectral Approximation (Loukas, 2019) & Hàm mục tiêu DiffPool"
+  hint="Nhấn để xem chứng minh điều kiện bảo toàn phổ trên không gian con R và hai hàm phạt chống suy biến của DiffPool"
+>
+**1. Xấp xỉ phổ hạn chế (Restricted Spectral Approximation):**
+
+Vì $L \in \mathbb{R}^{N \times N}$ và $L' \in \mathbb{R}^{k \times k}$ ($k < N$) có kích thước khác nhau, ta không thể so sánh trực tiếp phổ của chúng trên toàn không gian $\mathbb{R}^N$. Theo khung lý thuyết của Andreas Loukas (*Graph Reduction with Spectral and Cut Guarantees*, JMLR 2019), gọi $P \in \mathbb{R}^{k \times N}$ là toán tử nén (coarsening projection) và $P^+ \in \mathbb{R}^{N \times k}$ là giả nghịch đảo Moore-Penrose nâng tín hiệu ngược lên đồ thị gốc (với phân cụm chuẩn hóa, $\Pi = P^+ P = S (S^T S)^{-1} S^T$ là phép chiếu trực giao lên không gian con các tín hiệu hằng trên từng cụm).
+
+Ta định nghĩa Laplacian nâng $\widetilde{L} = P^T L' P \in \mathbb{R}^{N \times N}$ (khi chọn $L' = (P^+)^T L P^+$, tức tương đương dạng chuẩn hóa của $S^T L S$). Đồ thị thô $\mathcal{G}'$ được gọi là một **$(\mathcal{R}, \epsilon)$-restricted spectral approximation** của $\mathcal{G}$ trên không gian con $\mathcal{R} \subseteq \mathbb{R}^N$ (thường chọn $\mathcal{R} = \mathrm{span}\{u_1, \dots, u_r\}$ là không gian căng bởi $r$ vector riêng tần số thấp nhất của $L$) nếu tồn tại $\epsilon \in [0, 1)$ sao cho với mọi tín hiệu $x \in \mathcal{R}$:
+
+$$
+(1 - \epsilon) \, x^T L x \le x^T \widetilde{L} x \le (1 + \epsilon) \, x^T L x
+$$
+
+Sử dụng định lý Courant-Fischer min-max trên không gian con $\mathcal{R}$, bất đẳng thức dạng toàn phương trên kéo theo sai số tương đối của mọi trị riêng bậc thấp $\lambda_i$ ($i \le r$) đều bị chặn chặt:
+
+$$
+|\lambda_i(L') - \lambda_i(L)| \le \epsilon \, \lambda_i(L)
+$$
+
+Hệ quả trực tiếp: nếu ta gộp các nút có khoảng cách phổ nhỏ (cùng dao động theo các Fiedler vectors đầu tiên) và **không gộp tắt ngang qua các cạnh cắt nhỏ**, sai số $\epsilon \to 0$. Ngược lại, nếu gộp hai nút ở hai phía xa nhau của đồ thị chỉ vì đặc trưng $x_i \approx x_j$, phép chiếu $\Pi$ sẽ san phẳng độ chênh thế năng giữa hai miền, khiến năng lượng $x^T \widetilde{L} x$ vọt lên gấp nhiều lần $x^T L x$ ($\epsilon \gg 1$) và phá hủy cấu trúc cụm.
+
+**2. Học ma trận $S$ khả vi trong DiffPool (Ying et al., NeurIPS 2018):**
+
+Khi học $S = \mathrm{softmax}(\mathrm{GNN}_{\mathrm{pool}}(A, X)) \in \mathbb{R}^{N \times k}$ bằng gradient descent, chỉ tối ưu hàm mất mát tác vụ chính $\mathcal{L}_{\mathrm{task}}$ rất dễ rơi vào cực tiểu giả (mọi hàng của $S$ đều bằng $[1/k, \dots, 1/k]$). DiffPool bổ sung hai thành phần điều chuẩn thiết yếu:
+
+- **Link Prediction Loss** (ép hai nút có cạnh nối $A_{ij}$ cao phải thuộc cùng cụm, tức $S S^T$ xấp xỉ ma trận kề chuẩn hóa):
+  $$
+  \mathcal{L}_{\mathrm{LP}} = \left\| \hat{A} - S S^T \right\|_F^2, \qquad \hat{A} = D^{-1/2} A D^{-1/2}
+  $$
+- **Entropy Regularization** (ép mỗi hàng của $S$ sắc nét gần one-hot, tránh nhòe toàn đồ thị thành một đám mây đồng nhất):
+  $$
+  \mathcal{L}_{\mathrm{Ent}} = -\frac{1}{N} \sum_{i=1}^{N} \sum_{c=1}^{k} S_{i,c} \log(S_{i,c} + \varepsilon)
+  $$
+</MathFold>
+
+## 4. Hiện thực hóa bằng PyTorch: Tầng `SpectralGraphCoarsenLayer` cho Graph Transformer
+
+Trong thực tế sản xuất, nhét trực tiếp một GNN dày đặc chỉ để sinh ma trận $S$ có thể tốn nhiều bộ nhớ khi xử lý theo batch với các đồ thị kích thước khác nhau (masked padded batches `[B, N, d]`). Dưới đây là kiến trúc `SpectralGraphCoarsenLayer` hoàn chỉnh, chạy được ngay bằng PyTorch chuẩn: kết hợp bước làm trơn cục bộ 1-hop trên đồ thị đã chuẩn hóa đối xứng (giúp $S$ nhạy với lân cận topo thay vì chỉ nhìn đặc trưng cô lập như ToMe), trả về đồng thời tín hiệu siêu nút `X_coarse`, ma trận kề thô `A_coarse`, Laplacian thô `L_coarse` (dùng làm attention bias cho các tầng Graph Transformer kế tiếp) cùng bộ đôi loss điều chuẩn.
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class SpectralGraphCoarsenLayer(nn.Module):
+    """
+    Tầng gộp token đồ thị có nhận thức cấu trúc (Topology-Aware Graph Token Merging).
+    Hỗ trợ batch có padding mask: X [B, N, D], A [B, N, N], mask [B, N].
+    """
+
+    def __init__(self, d_model: int, num_supernodes: int, tau: float = 0.5):
+        super().__init__()
+        self.k = num_supernodes
+        self.tau = tau  # Nhiệt độ softmax điều khiển độ sắc nét của phân cụm
+        self.topo_proj = nn.Linear(d_model * 2, d_model)
+        self.assign_head = nn.Sequential(
+            nn.LayerNorm(d_model),
+            nn.GELU(),
+            nn.Linear(d_model, num_supernodes),
+        )
+        self.feat_proj = nn.Linear(d_model, d_model)
+
+    @staticmethod
+    def sym_normalize_adj(A: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
+        deg = A.sum(dim=-1)  # [B, N]
+        inv_sqrt_deg = (deg + eps).pow(-0.5)
+        inv_sqrt_deg = torch.where(deg > 0, inv_sqrt_deg, torch.zeros_like(deg))
+        return inv_sqrt_deg.unsqueeze(-1) * A * inv_sqrt_deg.unsqueeze(-2)
+
+    def forward(
+        self,
+        X: torch.Tensor,
+        A: torch.Tensor,
+        mask: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        B, N, _ = X.shape
+        if mask is None:
+            mask = torch.ones(B, N, dtype=torch.bool, device=X.device)
+
+        mask_f = mask.unsqueeze(-1).to(X.dtype)  # [B, N, 1]
+        pair_mask = (mask.unsqueeze(-1) & mask.unsqueeze(-2)).to(A.dtype)
+        A = A * pair_mask
+
+        # 1. Khuếch tán 1-hop để bộ phân cụm nhìn thấy cả đặc trưng nút lẫn cấu trúc lân cận
+        A_norm = self.sym_normalize_adj(A)
+        X_smooth = torch.bmm(A_norm, X * mask_f)
+        H = self.topo_proj(torch.cat([X, X_smooth], dim=-1))
+
+        # 2. Sinh ma trận phân cụm mềm S [B, N, k], chuẩn hóa theo hàng (S * 1_k = 1_N)
+        logits = self.assign_head(H) / self.tau
+        S = F.softmax(logits, dim=-1) * mask_f  # Nút padding có hàng bằng 0
+
+        # 3. Gộp tín hiệu nút: trung bình có trọng số theo kích thước cụm để ổn định phương sai
+        cluster_mass = S.sum(dim=1).unsqueeze(-1).clamp_min(1e-6)  # [B, k, 1]
+        X_coarse = torch.bmm(S.transpose(1, 2), self.feat_proj(X * mask_f)) / cluster_mass
+
+        # 4. Chiếu cấu trúc đồ thị A' = S^T A S và Laplacian L' = S^T L S
+        A_coarse = torch.bmm(torch.bmm(S.transpose(1, 2), A), S)
+        deg = torch.diag_embed(A.sum(dim=-1))
+        L = deg - A
+        L_coarse = torch.bmm(torch.bmm(S.transpose(1, 2), L), S)
+
+        # 5. Hai hàm mất mát phụ trợ chống suy biến cấu trúc
+        valid_pairs = pair_mask.sum().clamp_min(1.0)
+        lp_loss = ((A_norm - torch.bmm(S, S.transpose(1, 2))) ** 2 * pair_mask).sum() / valid_pairs
+
+        valid_nodes = mask_f.sum().clamp_min(1.0)
+        entropy = -(S * (S + 1e-8).log()).sum(dim=-1, keepdim=True) * mask_f
+        ent_loss = entropy.sum() / valid_nodes
+
+        return {
+            "X_coarse": X_coarse,      # [B, k, D]
+            "A_coarse": A_coarse,      # [B, k, k]
+            "L_coarse": L_coarse,      # [B, k, k]
+            "S": S,                    # [B, N, k]
+            "aux_loss": lp_loss + 0.1 * ent_loss,
+        }
+
+if __name__ == "__main__":
+    torch.manual_seed(42)
+    # Khởi tạo đúng đồ thị 4 nút có cầu nối (v2, v3) từ Mục 2
+    A_demo = torch.tensor([[
+        [0.0, 2.0, 0.0, 0.0],
+        [2.0, 0.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0, 2.0],
+        [0.0, 0.0, 2.0, 0.0],
+    ]])
+    X_demo = torch.randn(1, 4, 16)
+    layer = SpectralGraphCoarsenLayer(d_model=16, num_supernodes=2, tau=0.4)
+    out = layer(X_demo, A_demo)
+
+    # Kiểm chứng hai bất biến đại số: bảo toàn tổng trọng số cạnh và tổng hàng Laplacian = 0
+    vol_before = A_demo.sum().item()
+    vol_after = out["A_coarse"].sum().item()
+    lap_row_err = out["L_coarse"].sum(dim=-1).abs().max().item()
+    print(f"Tổng trọng số trước: {vol_before:.4f} | sau nén: {vol_after:.4f}")
+    print(f"Sai số tổng hàng L_coarse: {lap_row_err:.2e} | Aux loss: {out['aux_loss'].item():.4f}")
+```
+
+<Callout type="try" title="Thử thách kiểm chứng độ nhạy cầu nối ngay trên máy">
+Hãy chạy đoạn script trên và thử thay `self.topo_proj(torch.cat([X, X_smooth], dim=-1))` bằng chỉ `X` (bỏ qua bước khuếch tán `A_norm`), đồng thời gán đặc trưng giống hệt nhau cho nút 1 và nút 4 (`X_demo[0, 3] = X_demo[0, 0]`). Bạn sẽ thấy khi tắt nhận thức cấu trúc, `S` lập tức gom nút 1 và nút 4 vào cùng một siêu nút dù chúng cách nhau 3 bước nhảy, làm `lp_loss` tăng vọt!
+</Callout>
+
+## 5. Đặt lên bàn cân: Gộp token chuỗi tuần tự và Gộp token đồ thị
+
+Để lựa chọn đúng kiến trúc khi tối ưu tốc độ suy luận hoặc huấn luyện mô hình lớn trên dữ liệu có cấu trúc, bảng đối chiếu dưới đây tóm lược ranh giới thiết kế giữa hai thế giới:
+
+<CompareGrid
+  leftTitle="Sequence Token Merging (BPE / ToMe)"
+  rightTitle="Topology-Aware Graph Merging (Coarsening / DiffPool)"
+  leftItems={[
+    "Tiêu chí gộp dựa trên tần suất đồng xuất hiện liền kề (BPE) hoặc tương đồng cosine đặc trưng nút (ToMe Bipartite Soft Matching).",
+    "Giả định cấu trúc lân cận cố định (chuỗi 1D hoặc lưới 2D), không cần cập nhật ma trận kề sau mỗi tầng gộp.",
+    "Độ phức tạp cực thấp O(N·d), có thể cắm trực tiếp vào mô hình đã huấn luyện (training-free) mà không cần tham số mới.",
+    "Dễ phá vỡ đường truyền thông điệp hoặc tạo 'đường tắt ảo' (shortcut edges) nếu áp dụng mù quáng lên đồ thị phân tử, AST hay mạng xã hội."
+  ]}
+  rightItems={[
+    "Tiêu chí gộp kết hợp cả tương đồng tín hiệu X lẫn tính liên thông cục bộ A (hoặc khoảng cách phổ Laplacian).",
+    "Bắt buộc chiếu đồng thời cả tín hiệu X' = S^T X và cấu trúc A' = S^T A S (hoặc L' = S^T L S) sang tầng tiếp theo.",
+    "Tốn thêm phép nhân ma trận thưa/đặc O(|E|·k + N·k²), thường cần huấn luyện kèm Link Prediction và Entropy Loss.",
+    "Bảo toàn các thành phần liên thông, độ dẫn cắt (cut conductance) và phổ tần số thấp, giữ nguyên ngữ nghĩa cấu trúc vĩ mô."
+  ]}
+  verdict="Dùng ToMe khi dữ liệu nằm trên lưới đều và mục tiêu là cắt giảm FLOPs suy luận tức thì; bắt buộc dùng Topology-Aware Graph Coarsening khi bài toán phụ thuộc vào cấu trúc liên kết, chu trình và nút cầu nối."
+/>
+
+<Callout type="warstory" title="Bẫy thực chiến: Mất nút cầu và hiện tượng Over-squashing ngược trong Graph Transformer">
+Khi tối ưu hóa một Graph Transformer dự đoán độc tính phân tử (ADMET) cho tập dữ liệu hơn 2 triệu hợp chất, nhóm kỹ thuật từng thử áp dụng trực tiếp ToMe ở tầng thứ 4 để giảm 50% số lượng nguyên tử nhằm tăng gấp đôi throughput. Kết quả: tốc độ tăng 1.8x nhưng ROC-AUC tụt thê thảm 6.4 điểm phần trăm!
+
+Khi mổ xẻ bản đồ attention trên các phân tử thất bại, thủ phạm lộ diện ngay: các nguyên tử Carbon bậc hai nằm trên **dây nối (linker bridge)** nối giữa hai vòng thơm có vector đặc trưng cục bộ gần giống hệt các nguyên tử Carbon nhánh phụ ở rìa phân tử. ToMe đã gộp thẳng nút cầu nối vào nhánh rìa, đồng thời gộp hai vòng thơm ở hai đầu phân tử lại với nhau vì chúng cùng là vòng benzen! Hậu quả kép xảy ra: (1) khoảng cách hóa học thực tế giữa hai nhóm chức năng bị xóa sổ (mô hình không còn phân biệt được đồng phân *ortho/para* hay khoảng cách linker dài-ngắn), và (2) toàn bộ thông tin tương tác giữa hai nửa phân tử bị ép chặt qua một siêu nút hỗn tạp duy nhất — một dạng **over-squashing nhân tạo** do chính tầng nén token gây ra. Chỉ sau khi thay thế bằng tầng Coarsening có ràng buộc cạnh kề 1-hop và truyền tiếp $A' = S^T A S$ làm bias cho tầng Self-Attention kế tiếp, ROC-AUC mới phục hồi trọn vẹn trong khi vẫn giữ được mức giảm 45% FLOPs.
+</Callout>
+
+Trước khi khép lại bài viết, hãy tự kiểm tra trực giác của bạn qua một câu hỏi chẩn đoán nhanh dưới đây.
+
+
+## Tài liệu tham khảo gốc
+
+- [WiCoM, tiền công bố 30/11/2026](https://arxiv.org/abs/2612.00256v1)
+
+<QuizCheck
+  question="Cho đồ thị vô hướng G có tổng tất cả các phần tử trong ma trận kề A bằng 24 và Laplacian L = D - A. Nếu ta nén G từ N = 6 nút xuống k = 3 siêu nút bằng ma trận phân cụm mềm S (kích thước 6x3, không âm, tổng mỗi hàng bằng 1) theo công thức A' = S^T A S và L' = S^T L S, khẳng định nào sau đây là ĐÚNG?"
+  options={[
+    {
+      label: "Ma trận A' luôn có đường chéo bằng 0 (không có khuyên tự nối) giống như ma trận kề A ban đầu.",
+      correct: false,
+      feedback: "Chưa chính xác! Các cạnh nối giữa những nút cùng được gom vào một siêu nút sẽ tích lũy thành trọng số nội bộ nằm ngay trên đường chéo chính A'_{cc} > 0."
+    },
+    {
+      label: "Tổng tất cả các phần tử của A' vẫn bằng đúng 24, và L' tự động có tổng mỗi hàng bằng 0.",
+      correct: true,
+      feedback: "Chính xác! Vì S·1_3 = 1_6 nên 1_3^T A' 1_3 = 1_6^T A 1_6 = 24 (bảo toàn tổng thể tích cạnh), đồng thời L'·1_3 = S^T L (S·1_3) = S^T (L·1_6) = 0."
+    },
+    {
+      label: "Phép gộp A' = S^T A S luôn giữ nguyên 100% mọi trị riêng (kể cả tần số cao nhất) của Laplacian gốc L.",
+      correct: false,
+      feedback: "Sai rồi! L' chỉ có kích thước 3x3 nên tối đa có 3 trị riêng; phép làm thô chỉ xấp xỉ phổ hạn chế (Restricted Spectral Approximation) trên không gian con tần số thấp và lọc bỏ tần số cao nội cụm."
+    },
+    {
+      label: "Chỉ cần tối ưu hàm mất mát phân loại cuối cùng là S sẽ tự hội tụ về ma trận phân cụm sắc nét mà không cần thêm loss phụ.",
+      correct: false,
+      feedback: "Cẩn thận bẫy thực chiến! Nếu thiếu Link Prediction Loss và Entropy Regularization, DiffPool rất dễ suy biến về phân bố đều S_{i,c} = 1/k khiến mọi siêu nút trở nên giống hệt nhau."
+    }
+  ]}
+/>

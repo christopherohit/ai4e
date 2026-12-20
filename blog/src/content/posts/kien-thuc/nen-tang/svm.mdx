@@ -20,39 +20,454 @@ import StoryHook from '../../../../components/StoryHook.astro';
 import ToyExample from '../../../../components/ToyExample.astro';
 import figHero from '../../../../assets/figures/editorial/svm-margin-kernel.jpg';
 
-<StoryHook level="Cơ bản" label="Câu hỏi của bài" question="Nếu có nhiều đường thẳng cùng tách đúng hai loại hoa, SVM chọn đường nào?" takeaways={["Trong trường hợp tách hoàn toàn được, SVM chọn đường có khoảng cách nhỏ nhất đến các điểm gần nhất lớn nhất có thể. Khoảng trống hai bên đường gọi là lề. Những điểm chạm lề giữ vai trò đặc biệt."]} />
+<StoryHook
+  level="Cơ bản"
+  question="Giữa vô số đường thẳng đều phân loại đúng 100% tập huấn luyện, vì sao SVM chỉ chọn đúng một đường duy nhất — và phép ảo thuật Kernel làm sao tách được dữ liệu nằm kẹp giữa nhau?"
+  takeaways={[
+    '<strong>Hành lang an toàn rộng nhất (Maximum Margin):</strong> SVM không kẻ vạch sát chân bất kỳ lớp nào mà tìm con hẻm rộng nhất ở giữa — trên 100 bông hoa Iris, lề rộng nhất đạt <strong>0,421 đơn vị</strong> tại góc −32°.',
+    '<strong>Quyền lực thuộc về thiểu số Support Vector:</strong> Chỉ đúng <strong>4 trên 100 bông hoa</strong> đứng sát mép hành lang quyết định toàn bộ ranh giới; xóa 96 bông còn lại, đường biên đứng im tuyệt đối.',
+    '<strong>Lề mềm (C) và Kernel Trick (γ):</strong> Biến bù xử lý dữ liệu chồng lấn, còn Kernel RBF đẩy cụm <em>versicolor</em> kẹp giữa lên không gian nhiều chiều, kéo độ chính xác cross-validation từ <strong>66,7% vọt lên 96,0%</strong>.',
+  ]}
+  analogy="Kẻ vạch vôi giữa sân để tách phe áo xanh và phe áo đỏ: đừng kẻ sát mũi giày bất kỳ ai, hãy đặt vạch đúng giữa con hẻm rộng nhất — và chỉ vài người đứng sát mép hẻm mới quyết định vạch đó nằm ở đâu."
+/>
 
-## Đừng chỉ đếm số hoa ở đúng phía
+## 1. Kẻ vạch giữa sân: Vì sao "đúng 100%" vẫn chưa đủ an toàn?
 
-Giả sử trên một trục có hoa nhóm A ở 1 và 2, nhóm B ở 5 và 6. Đặt ranh giới ở 2,1 hoặc 3,5 đều phân loại đúng bốn bông. Nhưng ở 2,1, một điểm chỉ cách ranh giới 0,1. Ở 3,5, hai điểm gần nhất đều cách 1,5. SVM lề cứng chọn giữa khoảng trống ấy: hai điểm số 2 và 5 quyết định vị trí, còn kéo điểm số 1 xa hơn về bên trái không đòi chuyển ranh giới.
+Giả sử bạn phải kẻ một vạch vôi trên sân để tách nhóm bạn mặc áo xanh và nhóm mặc áo đỏ đang đứng ở hai bên. Nếu giữa hai phe có một khoảng trống, thực tế bạn có thể kẻ **vô số** đường thẳng hợp lệ mà không cắt nhầm một ai.
 
-<ToyExample title="Khi một bông mọc nhầm phía">
+Nhưng nếu đứng ở góc độ kỹ sư thực chiến, bạn sẽ chọn đường thẳng nào? Trước khi đụng tới bất kỳ ký hiệu toán học nào, hãy nghe câu chuyện chia sân ở lớp học dưới đây.
 
-Thêm một bông A ở vị trí 5,2. Trên một trục, không còn một ngưỡng nào tách sạch hai nhóm. Một mô hình **lề mềm** chấp nhận một số điểm nằm trong lề hoặc sai phía. Tham số C điều khiển mức phạt những vi phạm ấy. C lớn đặt nặng việc khớp tập học; nó không mặc định là lựa chọn dự đoán tốt hơn trên hoa mới.
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
 
-</ToyExample>
+Tưởng tượng giờ ra chơi, lớp em chia làm hai đội **Áo Đỏ** và **Áo Xanh** đứng ở hai góc sân. Cô giáo giao em cầm phấn kẻ một đường thẳng chia sân làm đôi sao cho không ai bị đứng nhầm phe.
 
-<CompareGrid leftTitle="Biên tuyến tính" leftItems={["Hiểu được các đặc trưng đóng góp vào biên ra sao. Dùng được khi hai nhóm tách khá tốt bằng đường thẳng trong không gian đặc trưng."]} rightTitle="Kernel RBF" rightItems={["Độ tương tự phụ thuộc khoảng cách, cho phép biên cong. Gamma lớn khiến ảnh hưởng của từng điểm tập trung vào vùng lân cận rất hẹp, có thể học quá sát dữ liệu."]} />
+Nếu em kẻ vạch sát rạt mũi giày của một bạn Áo Đỏ, hôm nay trông có vẻ đúng hết — nhưng chỉ cần ngày mai có bạn Áo Đỏ mới tới đứng nhích lên nửa bước chân là vạch chia sai bét ngay!
 
-<MathFold title="Hai tham số dễ lẫn: C và gamma" hint="Xem công thức sau khi đã thử ví dụ.">
+Cách thông minh nhất là em tìm **con đường rộng nhất nằm lọt thỏm ở khoảng trống giữa hai đội**, rồi kẻ vạch chạy đúng chính giữa con đường đó. Hai bên vạch có một khoảng trống thoáng đãng gọi là **hành lang an toàn**.
 
-Với nhãn $y_i\in\{-1,1\}$ và điểm $f(x_i)$, hinge loss là $\max(0,1-y_i f(x_i))$. Trong mục tiêu SVM, $C$ cân đối tổng lỗi này với hạng phạt độ lớn trọng số. Với RBF, $K(x,z)=\exp(-\gamma\lVert x-z\rVert^2)$: $\gamma$ thuộc phép đo tương tự, không phải mức phạt lỗi. Chuẩn hóa đặc trưng và chọn các tham số trên dữ liệu kiểm định.
-
-</MathFold>
-
-## Đọc kết quả của thí nghiệm
-
-<MetricStrip title="Những con số cần đối chiếu" items={[{"value":"4/100","label":"Support vector trong phép so sánh hai loài ở lab","detail":"Chỉ một số điểm có hệ số khác 0 ở lời giải này."},{"value":"99,3% và 90,0%","label":"Kết quả học và kiểm định trong ví dụ gamma = 100","detail":"Sát hoàn hảo trên tập học nhưng thấp hơn trên kiểm định."}]} source="Thí nghiệm minh họa SVM trên dữ liệu Iris." />
-
-<Figure src={figHero} label="Đọc hình" alt="Một ranh giới thẳng cùng các điểm chạm lề; bên cạnh là hình minh họa biên cong biểu diễn trong không gian đặc trưng khác." caption="Hình không có nghĩa là mọi kernel đều cần dựng tọa độ mới một cách tường minh. Kernel cho phép tính độ tương tự trực tiếp." />
-
-<Callout type="try" title="Thử trong mô phỏng">
-
-So hai biên có cùng số điểm học đúng rồi nhìn khoảng cách tới bông gần nhất. Khi chuyển sang RBF, giữ C cố định trước khi đổi gamma để biết sự thay đổi nào đã làm biên uốn thêm.
+Điều kỳ diệu nhất là: trong cả lớp có 50 bạn, nhưng những bạn đứng tít tận cuối hàng chẳng ảnh hưởng gì đến vị trí con đường ở giữa. **Chỉ đúng 2 hay 3 bạn đứng sát mép đường nhất** mới là người "chống tay giữ tường", quyết định con đường nằm ở đâu và nghiêng góc bao nhiêu!
 
 </Callout>
 
-<QuizCheck question="Tăng gamma đến mức điểm tập học nào cũng được bao sát. Nên kiểm tra gì?" options={[{"label":"Điểm trên tập kiểm định độc lập hoặc các phần cross-validation.","correct":true,"feedback":"Biên phức tạp hơn có thể khớp nhiễu ở dữ liệu học."},{"label":"Chỉ xem accuracy trên tập học đã bằng 100% chưa.","feedback":"Kết quả trên dữ liệu đã học không đủ để đánh giá khả năng khái quát."}]} />
+Câu chuyện giờ ra chơi ấy chính là toàn bộ linh hồn của **Support Vector Machine (SVM)** — tạm dịch mộc mạc là *cỗ máy tìm đường phân tách dựa trên các điểm chống đỡ*.
+
+Để không bao giờ bị choáng bởi thuật ngữ, hãy gắn ngay ba từ khóa tiếng Anh cốt lõi vào câu chuyện vừa rồi:
+
+- **Lề (`margin`):** chính là độ rộng của *hành lang an toàn* nằm giữa hai phe.
+- **Điểm chống đỡ (`support vector`):** chính là *vài bạn đứng sát mép hành lang nhất* — dịch từng chữ: `vector` ở đây chỉ đơn giản là bộ tọa độ (ví dụ chiều dài và chiều rộng của một bông hoa), còn `support` nghĩa là chống đỡ đường biên.
+- **Lề cực đại (`maximum margin`):** chọn đúng đường thẳng sao cho con hẻm an toàn ở giữa rộng hết cỡ có thể.
+
+Lab tương tác phía trên kiểm chứng ý tưởng này ngay trên **150 bông hoa Iris thật** (bộ dữ liệu nổi tiếng do nhà thống kê Fisher công bố năm 1936): dùng hai số đo đài hoa đã đưa về cùng thước đo của loài *setosa* và *versicolor*, hành lang trống rộng nhất đạt đúng **0,421 đơn vị** khi xoay vạch về góc nghiêng tối ưu **−32°**.
+
+<Callout type="try">
+
+Ở chương **Nhiều đường**, hoạt cảnh xoay một đường thẳng qua mọi hướng. Đường đỏ là hướng cắt qua dữ liệu; đường xanh lá là hướng tách được, kèm hành lang trống hai bên. Biểu đồ bên phải vẽ độ rộng hành lang theo hướng: đỉnh nhọn chính là lời giải SVM. Kéo thanh trượt để tự chọn hướng.
+
+</Callout>
+
+## 2. Lề cực đại và 4 bông hoa định đoạt cả trăm bông
+
+Trước khi viết công thức cho $N$ chiều, hãy cầm giấy bút tính nhẩm một bài toán tí hon chỉ có **4 bạn học sinh** trên sân phẳng 2 chiều (tọa độ ngang $x_1$ và dọc $x_2$, tính bằng mét). Bạn sẽ tự tay thấy ngay vì sao độ rộng hành lang lại có công thức $2 / \lVert\mathbf{w}\rVert$ và vì sao chỉ 2 bạn sát mép quyết định tất cả!
+
+<ToyExample
+  title="Cầm giấy bút đo con hẻm rộng nhất với 4 học sinh"
+  subtitle="Chỉ dùng cộng, trừ, nhân, chia và định lý Pytago lớp 7 để kiểm chứng lề cực đại và Support Vector."
+>
+
+Giả sử trên sân phẳng $(x_1, x_2)$ có 4 bạn:
+
+- **Đội Áo Đỏ (nhãn $y = +1$):** bạn **An** đứng ở $(2;\ 2)$ và bạn **Bình** đứng tuốt phía sau ở $(4;\ 4)$.
+- **Đội Áo Xanh (nhãn $y = -1$):** bạn **Chi** đứng ở $(0;\ 0)$ và bạn **Dũng** đứng tuốt phía sau ở $(-2;\ -2)$.
+
+Nhìn bằng mắt thường, hai bạn đứng gần nhau nhất giữa hai phe là **Chi $(0;\ 0)$** và **An $(2;\ 2)$**. Khoảng cách thật giữa hai bạn theo định lý Pytago là:
+
+$$
+\text{Khoảng cách từ Chi tới An} = \sqrt{(2 - 0)^2 + (2 - 0)^2} = \sqrt{4 + 4} = \sqrt{8} \approx 2{,}828 \text{ mét.}
+$$
+
+Bây giờ, ta kẻ vạch chia chính giữa bằng bộ trọng số $\mathbf{w} = (0{,}5;\ 0{,}5)$ và số dịch chuyển $b = -1$. Ta chấm điểm từng bạn bằng phép tính **tích vô hướng** (nhân từng tọa độ tương ứng với trọng số rồi cộng lại): $s = 0{,}5 x_1 + 0{,}5 x_2 - 1$.
+
+| Học sinh | Tọa độ $(x_1, x_2)$ | Nhãn $y$ | Điểm $s = 0{,}5x_1 + 0{,}5x_2 - 1$ | Mức an toàn $y \cdot s$ | Vai trò trên sân |
+| --- | --- | --- | --- | --- | --- |
+| **Bình** | $(4;\ 4)$ | $+1$ | $0{,}5(4) + 0{,}5(4) - 1 = +3$ | $+3$ (lớn hơn $1$) | Đứng tít phía sau, thừa an toàn |
+| **An** | $(2;\ 2)$ | $+1$ | $0{,}5(2) + 0{,}5(2) - 1 = +1$ | **$+1$ (chạm mép)** | **Support Vector đội Đỏ!** |
+| **Chi** | $(0;\ 0)$ | $-1$ | $0{,}5(0) + 0{,}5(0) - 1 = -1$ | **$+1$ (chạm mép)** | **Support Vector đội Xanh!** |
+| **Dũng** | $(-2;\ -2)$ | $-1$ | $0{,}5(-2) + 0{,}5(-2) - 1 = -3$ | $+3$ (lớn hơn $1$) | Đứng tít phía sau, thừa an toàn |
+
+Bây giờ bấm thử công thức độ rộng hành lang $2 / \lVert\mathbf{w}\rVert$:
+
+1. Độ dài mũi tên trọng số: $\lVert\mathbf{w}\rVert = \sqrt{0{,}5^2 + 0{,}5^2} = \sqrt{0{,}25 + 0{,}25} = \sqrt{0{,}5} \approx 0{,}7071$.
+2. Độ rộng hành lang: $\dfrac{2}{\lVert\mathbf{w}\rVert} = \dfrac{2}{\sqrt{0{,}5}} = 2\sqrt{2} \approx \mathbf{2{,}828}$ **mét** — khớp từng milimet với khoảng cách Pytago giữa Chi và An!
+
+Thử cho **Bình** và **Dũng** về nhà sớm (xóa khỏi sân): hai chốt chống lề là **An** và **Chi** vẫn ở đó, con hẻm rộng `2,828 m` đứng im không nhúc nhích! Nhưng chỉ cần **An** đi khỏi sân, ranh giới lập tức xê dịch ngay về phía Bình.
+
+</ToyExample>
+
+Giờ thì công thức toán học chuẩn cho mọi không gian nhiều chiều trở nên trong suốt như pha lê. Trong 2 chiều, vạch chia là một đường thẳng; trong 3 chiều nó là một mặt phẳng; còn từ 4 chiều trở lên, toán học gọi chung nó là một **siêu phẳng** (*hyperplane* — cứ hiểu là một "tấm vách phẳng" cắt đôi không gian):
+
+$$
+\min_{\mathbf{w}, b}\ \frac{1}{2}\lVert\mathbf{w}\rVert^2 \qquad \text{sao cho} \qquad y_i(\mathbf{w}\cdot\mathbf{x}_i + b) \ge 1 \quad \forall i.
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $\mathbf{x}_i$: bộ số đo (tọa độ) của mẫu thứ $i$ (ví dụ vị trí đứng $(2;\ 2)$ của bạn An, hay chiều dài–rộng đài hoa của bông Iris thứ $i$).
+- $y_i \in \{-1, +1\}$: nhãn phe của mẫu thứ $i$ (`+1` là đội Đỏ, `-1` là đội Xanh).
+- $\mathbf{w}$ (vector trọng số) và $b$ (số dịch chuyển, *bias*): các con số định hình độ nghiêng và vị trí của tấm vách chia sân $\mathbf{w}\cdot\mathbf{x} + b = 0$.
+- $\mathbf{w}\cdot\mathbf{x}_i$: **tích vô hướng** — lấy từng con số trong $\mathbf{w}$ nhân với từng con số tương ứng trong $\mathbf{x}_i$ rồi cộng dồn (như $0{,}5x_1 + 0{,}5x_2$ ta vừa làm).
+- $\lVert\mathbf{w}\rVert$: độ dài của mũi tên $\mathbf{w}$. Vì độ rộng hành lang bằng $2 / \lVert\mathbf{w}\rVert$, muốn hành lang **rộng nhất** thì ta ép $\lVert\mathbf{w}\rVert$ **nhỏ nhất** — hay viết gọn thành tối thiểu hóa $\tfrac{1}{2}\lVert\mathbf{w}\rVert^2$ cho dễ lấy đạo hàm.
+- Điều kiện $y_i(\mathbf{w}\cdot\mathbf{x}_i + b) \ge 1$ với mọi $i$ ($\forall i$): bắt buộc **mọi người đều phải đứng đúng bên sân của mình VÀ đứng ngoài (hoặc cùng lắm chạm vào) hai mép hành lang** $\pm 1$!
+
+Tin vui cực lớn cho giới kỹ sư: hàm mục tiêu $\tfrac{1}{2}\lVert\mathbf{w}\rVert^2$ có hình dạng như một chiếc bát tròn nhẵn (toán học gọi là bài toán **quy hoạch toàn phương lồi**, *convex quadratic programming*), nghĩa là chỉ có **đúng một đáy thấp nhất duy nhất** — bạn chạy thuật toán từ đâu cũng tìm ra đúng một nghiệm tối ưu duy nhất, không bao giờ lo bị kẹt ở đáy cục bộ xấu!
+
+Trên **100 bông hoa Iris** (*setosa* và *versicolor*, đặc trưng đã chuẩn hóa), lời giải duy nhất đó là $\mathbf{w} \approx (4{,}03;\ -2{,}51)$, $b \approx 0{,}93$ với độ rộng lề $2 / \lVert\mathbf{w}\rVert \approx \mathbf{0{,}421}$ — khớp tuyệt đối với kết quả quay đường bằng tay ở chương 1 và trùng boong với `sklearn.svm.SVC`.
+
+Nhưng điều khiến SVM trở nên khác biệt hoàn toàn so với hồi quy logistic lộ diện khi ta giải bài toán theo **dạng đối ngẫu** (*dual form* — cách viết lại bài toán theo "quyền lực bỏ phiếu" $\alpha_i \ge 0$ của từng điểm dữ liệu): **điều kiện tối ưu KKT** (quy tắc kiểm tra nghiệm tối ưu khi có ràng buộc) ép $\alpha_i = 0$ cho mọi điểm đứng lùi phía sau mép hành lang!
+
+Kiểm chứng ngay trên ví dụ 4 học sinh vừa nãy: Bình và Dũng đứng ngoài lề nên có quyền lực $\alpha_{\text{Bình}} = 0$, $\alpha_{\text{Dũng}} = 0$; còn hai Support Vector là An và Chi có $\alpha_{\text{An}} = 0{,}25$ và $\alpha_{\text{Chi}} = 0{,}25$. Thay vào công thức $\mathbf{w} = \sum_i \alpha_i y_i \mathbf{x}_i$:
+
+$$
+\mathbf{w} = 0{,}25 \cdot (+1)\cdot(2;\ 2) + 0{,}25 \cdot (-1)\cdot(0;\ 0) = (0{,}5;\ 0{,}5)
+$$
+
+Ra y hệt bộ trọng số $\mathbf{w} = (0{,}5;\ 0{,}5)$ mà ta đã dùng!
+
+Trên 100 bông hoa Iris cũng diễn ra đúng quy luật đó: chỉ duy nhất **4 bông hoa** có $\alpha_i > 0$ — hai bông *setosa* (đài **5,5 × 3,5 cm** và **4,5 × 2,3 cm**) cùng hai bông *versicolor* (**4,9 × 2,4 cm** và **5,4 × 3,0 cm**). Cả **96 bông còn lại** đều có $\alpha_i = 0$: bạn xóa sạch chúng đi, đường biên vẫn không nhúc nhích một milimet; nhưng hễ nhổ đúng một trong 4 support vector kia, chốt chống lề biến mất và ranh giới lập tức xoay chuyển!
+
+<MathFold
+  title="Mở góc toán học: Từ bài toán gốc lồi tới dạng đối ngẫu và Support Vector"
+  hint="Xem công thức khoảng cách tới siêu phẳng, nhân tử Lagrange và điều kiện KKT giải thích vì sao α_i = 0 ngoài lề"
+>
+
+Một siêu phẳng $\mathbf{w}\cdot\mathbf{x} + b = 0$ phân loại điểm mới theo dấu:
+
+$$
+\hat y = \operatorname{sign}(\mathbf{w}\cdot\mathbf{x} + b), \qquad y \in \{-1, +1\}.
+$$
+
+Khoảng cách hình học từ điểm $\mathbf{x}_i$ tới siêu phẳng là $|\mathbf{w}\cdot\mathbf{x}_i + b| / \lVert\mathbf{w}\rVert$. Vì nhân cả $\mathbf{w}$ và $b$ với cùng một hằng số dương không làm thay đổi vị trí siêu phẳng, ta chọn tỉ lệ sao cho các điểm gần biên nhất thỏa $|\mathbf{w}\cdot\mathbf{x} + b| = 1$. Khi đó hai mép lề là $\mathbf{w}\cdot\mathbf{x} + b = \pm 1$ và độ rộng hành lang là $2/\lVert\mathbf{w}\rVert$.
+
+Tối đa hóa $2/\lVert\mathbf{w}\rVert$ tương đương tối thiểu hóa $\tfrac{1}{2}\lVert\mathbf{w}\rVert^2$:
+
+$$
+\min_{\mathbf{w}, b}\ \tfrac{1}{2}\lVert\mathbf{w}\rVert^2 \quad \text{sao cho} \quad y_i(\mathbf{w}\cdot\mathbf{x}_i + b) \ge 1\ \ \forall i.
+$$
+
+Giải bằng **nhân tử Lagrange** (kỹ thuật gộp các điều kiện ràng buộc vào cùng một hàm tối ưu) đưa ra dạng **đối ngẫu**, trong đó mỗi điểm dữ liệu thứ $i$ gắn với một hệ số không âm $\alpha_i \ge 0$ (với ràng buộc $\sum_i \alpha_i y_i = 0$):
+
+$$
+\mathbf{w} = \sum_i \alpha_i y_i \mathbf{x}_i .
+$$
+
+Theo điều kiện **KKT** (*Karush–Kuhn–Tucker*, bộ tiêu chuẩn cần và đủ của nghiệm tối ưu có bất đẳng thức):
+
+$$
+\alpha_i\bigl(y_i(\mathbf{w}\cdot\mathbf{x}_i + b) - 1\bigr) = 0.
+$$
+
+Tích của hai số bằng $0$ nghĩa là ít nhất một trong hai số phải bằng $0$: nếu một bông hoa nằm lùi phía sau mép lề ($y_i(\mathbf{w}\cdot\mathbf{x}_i + b) > 1$), thừa số trong ngoặc khác $0$, ép buộc $\alpha_i = 0$. Chỉ những điểm nằm **đúng trên mép lề** ($y_i(\mathbf{w}\cdot\mathbf{x}_i + b) = 1$) mới có thể có $\alpha_i > 0$ — đó chính là các **support vector**.
+
+</MathFold>
+
+<Callout type="try">
+
+Ở chương **Lề cực đại**, nhấp một bông hoa không có vòng trắng để bỏ nó: đường biên đứng yên. Đưa nó lại, rồi bỏ một bông có vòng trắng: dải rộng ra và đường biên xoay. Biểu đồ bên phải vẽ hệ số $\alpha_i$ của cả 100 bông: chỉ 4 cột khác 0.
+
+</Callout>
+
+## 3. Lề mềm (Soft Margin) và núm vặn tham số C
+
+Dữ liệu thực tế hiếm khi ngăn nắp như hai nhóm *setosa* và *versicolor*: ngoài đời luôn có nhiễu, sai số đo đạc, hoặc vài bạn học sinh "đi lạc" sang khu vực đội bạn. Nếu cứ đòi hỏi mọi điểm phải đứng ngoài hành lang 100% (*lề cứng* — hard margin), bài toán sẽ lập tức **vô nghiệm** — không tồn tại bất kỳ đường thẳng nào tách sạch được!
+
+Năm 1995, Corinna Cortes và Vladimir Vapnik đề xuất một lối thoát cực kỳ đời thường gọi là **lề mềm (`soft margin`)**: *cho phép một vài điểm được lấn vào trong hành lang (thậm chí đứng nhầm bên), nhưng ai lấn vạch bao nhiêu thì bị trọng tài đánh thuế phạt bấy nhiêu!*
+
+- Mức độ lấn vạch của từng điểm được đo bằng một **biến bù** (*slack variable*) ký hiệu là $\xi_i \ge 0$ (đọc là *xi*): đứng ngoài lề an toàn thì $\xi_i = 0$; càng lấn sâu vào hành lang hay sang bên kia vạch thì $\xi_i$ càng lớn.
+- Mức độ nghiêm khắc của trọng tài được điều khiển bởi **tham số $C$**: $C$ càng to, tiền phạt cho mỗi centimet lấn vạch càng nặng!
+
+Hãy bấm máy tính nhẩm thử xem hàm phạt **Hinge Loss** (hàm mất mát hình chiếc bản lề — bằng `0` khi đứng an toàn, rồi tăng thẳng tắp như cánh cửa mở khi lấn vạch) và núm vặn **$C$** vận hành ra sao!
+
+<ToyExample
+  title="Trọng tài phạt lỗi lấn vạch: Tính thử Hinge Loss khi C = 0,1 và C = 10"
+  subtitle="Giữ nguyên con hẻm w = (0,5; 0,5), b = −1 ở Ví dụ 1 và xem 3 bạn Áo Đỏ chạy vào sân."
+>
+
+Ta có độ rộng lề ứng với chi phí giữ hành lang là $\tfrac{1}{2}\lVert\mathbf{w}\rVert^2 = \tfrac{1}{2}(0{,}5^2 + 0{,}5^2) = \tfrac{1}{2}(0{,}5) = \mathbf{0{,}25}$.
+
+Giả sử có 3 bạn đội Áo Đỏ ($y = +1$) với mức vi phạm đo bằng công thức bản lề $\xi_i = \max\bigl(0,\ 1 - y_i(\mathbf{w}\cdot\mathbf{x}_i + b)\bigr)$:
+
+1. **Bạn A đứng ở $(3;\ 3)$:** điểm $s = 0{,}5(3) + 0{,}5(3) - 1 = +2$. Vì $y \cdot s = +2 \ge 1$, lỗi phạt là $\xi_A = \max(0,\ 1 - 2) = \mathbf{0}$ (ngoài hành lang an toàn — phạt `0` đồng!).
+2. **Bạn B đứng ở $(1{,}5;\ 1{,}5)$:** điểm $s = 0{,}5(1{,}5) + 0{,}5(1{,}5) - 1 = +0{,}5$. Bạn B vẫn đứng đúng bên đội Đỏ ($s > 0$) nhưng đã **lấn nửa đường vào hành lang**! Lỗi phạt là $\xi_B = \max(0,\ 1 - 0{,}5) = \mathbf{0{,}5}$.
+3. **Bạn C đứng ở $(0{,}5;\ 0{,}5)$:** điểm $s = 0{,}5(0{,}5) + 0{,}5(0{,}5) - 1 = -0{,}5$. Bạn C **chạy nhầm hẳn sang sân đội Xanh**! Lỗi phạt là $\xi_C = \max(0,\ 1 - (-0{,}5)) = \mathbf{1{,}5}$.
+
+Tổng độ lấn vạch của cả ba bạn: $\sum \xi_i = 0 + 0{,}5 + 1{,}5 = \mathbf{2{,}0}$.
+
+Bây giờ xem tổng hóa đơn chi phí $\text{Tổng} = \tfrac{1}{2}\lVert\mathbf{w}\rVert^2 + C\sum \xi_i$ thay đổi chóng mặt ra sao khi ta đổi tính cách của trọng tài:
+
+- **Trọng tài dễ tính ($C = 0{,}1$):** tổng chi phí $= 0{,}25 + 0{,}1 \times 2{,}0 = 0{,}25 + 0{,}20 = \mathbf{0{,}45}$. Tiền phạt vi phạm (`0,20`) còn nhỏ hơn chi phí giữ lề (`0,25`)! Trọng tài sẵn sàng nhắm mắt bỏ qua bạn B và C để giữ nguyên con hẻm rộng rãi cho số đông.
+- **Trọng tài siêu nghiêm khắc ($C = 10$):** tổng chi phí $= 0{,}25 + 10 \times 2{,}0 = 0{,}25 + 20{,}0 = \mathbf{20{,}25}$. Tiền phạt (`20,0`) phình to gấp **80 lần** chi phí giữ lề (`0,25`)! Để giảm hóa đơn này, SVM bị ép phải co hẹp hành lang hoặc bẻ nghiêng đường biên ngay lập tức chỉ để cố chiều theo bạn B và bạn C.
+
+</ToyExample>
+
+Khi thay trực tiếp $\xi_i$ bằng giá trị nhỏ nhất của nó, toàn bộ bài toán SVM lề mềm viết gọn thành một dòng kinh điển của học máy — **Hinge Loss cộng phạt L2** (phạt L2 nghĩa là cộng thêm $\tfrac{1}{2}\lVert\mathbf{w}\rVert^2$ để kìm không cho trọng số phình quá to):
+
+$$
+\min_{\mathbf{w}, b}\ \frac{1}{2}\lVert\mathbf{w}\rVert^2 + C\sum_{i=1}^{n} \max\bigl(0,\ 1 - y_i(\mathbf{w}\cdot\mathbf{x}_i + b)\bigr).
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $\frac{1}{2}\lVert\mathbf{w}\rVert^2$: phần thưởng cho **hành lang rộng** (càng nhỏ thì lề càng rộng).
+- $\sum_{i=1}^{n}$: dấu tổng — cộng tiền phạt của toàn bộ $n$ mẫu dữ liệu.
+- $\max\bigl(0,\ 1 - y_i(\mathbf{w}\cdot\mathbf{x}_i + b)\bigr)$: **hàm Hinge Loss** — hễ điểm đứng an toàn ngoài mép lề thì số hạng trong ngoặc là số âm nên `max` lấy đúng `0` (không phạt); hễ lấn vào lề hoặc đứng sai bên thì phạt tăng dần theo khoảng cách lấn.
+- $C$: **núm vặn độ nghiêm khắc** đánh đổi giữa hai ưu tiên đối nghịch nhau dưới đây!
+
+<CompareGrid
+  leftBadge="Tham số C nhỏ · Khoan dung"
+  leftTitle="Ưu tiên hành lang thật rộng"
+  leftItems={[
+    'Chấp nhận nhiều điểm lấn vào trong lề để giữ con hẻm rộng và thoáng.',
+    '<strong>Nhiều support vector</strong> cùng tham gia định hình ranh giới.',
+    'Đường biên mượt, ít bị lung lay bởi vài điểm nhiễu hay ngoại lai.',
+    'Rủi ro nếu vặn quá nhỏ: <strong>Underfitting</strong> (học quá hời hợt, bỏ qua ranh giới thật).',
+  ]}
+  rightBadge="Tham số C lớn · Nghiêm khắc"
+  rightTitle="Ưu tiên ít vi phạm nhất"
+  rightItems={[
+    'Phạt rất nặng từng điểm lấn lề, ép hành lang co hẹp để cố tách sạch.',
+    '<strong>Ít support vector</strong> nhưng bám chặt vào những điểm khó sát biên.',
+    'Đường biên nhạy cảm mạnh với từng mẫu bất thường ở vùng giao thoa.',
+    'Rủi ro nếu vặn quá lớn: <strong>Overfitting</strong> (học vẹt cả điểm nhiễu).',
+  ]}
+  verdict="Trên 100 bông <em>versicolor</em> &amp; <em>virginica</em> chồng lấn nhau, tăng C từ 0,01 lên 100 làm lề co gần <strong>8 lần</strong> (3,32 → 0,42) và số support vector tụt từ <strong>76 xuống 12</strong>, trong khi độ chính xác giữ quanh 94–95%."
+/>
+
+Cụ thể ở chương 3 của lab (100 bông *versicolor* và *virginica* đo theo cánh hoa):
+
+- **$C = 0{,}01$:** lề rộng tới **3,32** với **76 support vector**.
+- **$C = 1$:** lề gọn còn **0,93** với **19 support vector**, đạt độ chính xác **94%**.
+- **$C = 100$:** lề bị bóp chặt xuống **0,42** với chỉ **12 support vector** (độ chính xác quanh **94–95%**).
+
+Dù độ chính xác nhìn bề ngoài gần như không đổi, $C$ đang âm thầm quyết định ranh giới của bạn "cứng đầu" hay "nhạy cảm" tới mức nào với vài bông hoa nằm ở vùng giao tranh!
+
+<MathFold
+  title="Mở công thức lề mềm đầy đủ và giới hạn đối ngẫu 0 ≤ αᵢ ≤ C"
+  hint="Xem cách thêm biến bù ξᵢ vào bài toán gốc và chặn trên cực gọn trong dạng đối ngẫu"
+>
+
+Thêm biến bù $\xi_i \ge 0$ để cho phép điểm lấn lề hoặc đứng sai phía:
+
+$$
+\min_{\mathbf{w}, b, \xi}\ \frac{1}{2}\lVert\mathbf{w}\rVert^2 + C\sum_i \xi_i \quad \text{sao cho} \quad y_i(\mathbf{w}\cdot\mathbf{x}_i + b) \ge 1 - \xi_i,\ \ \xi_i \ge 0.
+$$
+
+- Khi $\xi_i = 0$: điểm đứng đúng phía và nằm ngoài (hoặc đúng trên) mép hành lang.
+- Khi $0 \lt \xi_i \lt 1$: điểm lọt vào bên trong hành lang nhưng vẫn đứng đúng phía siêu phẳng (như bạn B ở Ví dụ 2 có $\xi_B = 0{,}5$).
+- Khi $\xi_i > 1$: điểm vượt qua siêu phẳng và bị phân loại sai (như bạn C có $\xi_C = 1{,}5$).
+
+Ở dạng đối ngẫu, lề mềm không làm phức tạp thêm hàm mục tiêu chút nào — nó chỉ bổ sung đúng một chặn trên cực gọn:
+
+$$
+0 \le \alpha_i \le C.
+$$
+
+Những điểm đứng trên đúng mép lề có $0 \lt \alpha_i \lt C$, còn những điểm lấn vào trong lề hoặc sai phía đều chạm trần $\alpha_i = C$ — nghĩa là tham số $C$ cũng chính là **mức trần quyền lực** không cho phép một điểm nhiễu đơn lẻ nào thao túng hoàn toàn đường biên!
+
+</MathFold>
+
+<Callout type="try">
+
+Ở chương **Lề mềm & C**, hoạt cảnh quét $C$ từ 0,01 tới 100; sau đó kéo thanh trượt để tự chọn. Vòng trắng là support vector đúng trên mép dải, vòng đỏ là bông bị phạt. Biểu đồ bên phải cho thấy số support vector giảm từ 76 xuống 12 khi $C$ tăng.
+
+</Callout>
+
+## 4. Phép ảo thuật Kernel Trick: Nhấc vòng tròn lên không gian 3D
+
+Chuyện gì xảy ra khi ranh giới thật không hề là một đường thẳng? Hãy thử tách loài *versicolor* khỏi hai loài còn lại theo số đo cánh hoa: *versicolor* nằm **kẹp chính giữa** *setosa* (cánh nhỏ) và *virginica* (cánh lớn).
+
+Bất kỳ đường thẳng nào cũng bó tay: SVM tuyến tính chỉ đạt vỏn vẹn **66,7%** — tức ngang ngửa việc nhắm mắt đoán bừa *"không phải versicolor"* cho tất cả 150 bông hoa! Làm sao một thuật toán vốn chỉ biết kẻ vạch thẳng lại có thể khoanh được hình tròn?
+
+<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+
+Tưởng tượng trên mặt bàn có một nắm **hạt đậu đỏ** nằm tụm lại ở chính giữa, còn xung quanh là một vòng tròn **hạt đậu xanh** vây kín. Đố em chỉ dùng **một chiếc thước kẻ thẳng** mà gạt tách sạch đậu đỏ sang một bên, đậu xanh sang một bên? Trên mặt bàn phẳng lì thì bó tay!
+
+Nhưng nếu em có phép thuật làm tất cả **hạt đậu xanh bay lơ lửng lên cao khỏi mặt bàn**, trong khi **hạt đậu đỏ vẫn nằm yên dưới mặt bàn**, chuyện gì xảy ra?
+
+Bây giờ chỉ cần đưa **một tấm bìa phẳng** luồn ngang vào khoảng không giữa mặt bàn và đám đậu xanh đang bay: phía dưới tấm bìa toàn bộ là đậu đỏ, phía trên tấm bìa toàn bộ là đậu xanh! Khi em tắt phép thuật cho bóng của tấm bìa rơi xuống mặt bàn, cái bóng đó trông y hệt một **vòng tròn** khoanh gọn đám đậu đỏ.
+
+SVM cũng dùng đúng mẹo ấy: thay vì bẻ cong chiếc thước kẻ, nó **nhấc dữ liệu lên thêm chiều cao** để dùng một mặt phẳng duy nhất cắt gọn lơ!
+
+</Callout>
+
+Trong bài toán hoa Iris cũng vậy: chỉ cần thêm chiều cao bằng *"bình phương khoảng cách tới tâm cụm versicolor"*, cụm ở giữa lập tức hạ thấp (hoặc đội vòm lên) tách biệt hẳn hai loài kia, để một mặt phẳng cắt ngang gọn gàng.
+
+<Figure
+  src={figHero}
+  label="HÌNH 01 · TỪ HÀNH LANG TUYẾN TÍNH (LINEAR MARGIN) TỚI PHÉP NHẤC KHÔNG GIAN KERNEL TRICK"
+  alt="Sơ đồ hai phần minh họa hai trụ cột của SVM: bên trái LINEAR MARGIN hiển thị chấm đỏ và ô vuông xanh tách nhau bởi đường thẳng chéo với hành lang lề màu be, trong đó ba điểm nằm đúng trên hai đường mép đứt được khoanh tròn chú thích là Support Vectors; bên phải KERNEL TRICK hiển thị vòng tròn chấm đỏ bị bao quanh bởi ô vuông xanh trên mặt phẳng 2D (x1, x2), được phép chiếu Phi(x) nâng lên thành mái vòm 3D để một siêu phẳng màu xanh lá cắt ngang tách sạch hai lớp."
+  caption="Bên trái (Linear Margin): hành lang rộng nhất chỉ được chống đỡ bởi đúng vài Support Vector nằm trên hai đường biên nét đứt. Bên phải (Kernel Trick): khi lớp đỏ nằm kẹt bên trong vòng xanh trên mặt phẳng 2D, phép ánh xạ Φ(x) nâng dữ liệu lên vòm 3D sao cho một mặt phẳng ngang duy nhất tách trọn hai lớp."
+/>
+
+Nhưng có một câu hỏi khiến mọi kỹ sư đau đầu: nếu phải nhấc dữ liệu từ 2 chiều lên hàng nghìn, hàng triệu — thậm chí **vô hạn** — chiều, máy tính nào tính cho xuể?
+
+Đây chính là cú chốt thiên tài mang tên **Kernel Trick** (*mẹo hàm nhân*): hãy nhìn vào dạng đối ngẫu của SVM, các điểm dữ liệu **không bao giờ đứng một mình** — chúng chỉ xuất hiện dưới dạng **tích vô hướng** $\mathbf{x}_i \cdot \mathbf{x}_j$ (một con số đo xem hai điểm gần nhau hay cùng hướng với nhau tới mức nào).
+
+Nhờ đó, ta chỉ cần một **hàm kernel** $K(\mathbf{x}_i, \mathbf{x}_j)$ tính thẳng ngay trên dữ liệu gốc mà cho ra **đúng y hệt** kết quả tích vô hướng ở không gian nhiều chiều — **chẳng cần tốn công nhấc dữ liệu thật sự lên không gian cao chiều!** Không tin ư? Hãy tự bấm phép tính dưới đây kiểm chứng tận mắt!
+
+<ToyExample
+  title="Kiểm chứng tận mắt phép ảo thuật Kernel Trick"
+  subtitle="Phần 1 nhấc 3 điểm trên đường thẳng lên mặt phẳng 2D; Phần 2 tính tắt tích vô hướng ở không gian 6 chiều chỉ trong 2 bước."
+>
+
+**Phần 1 — Nhấc 1 chiều lên 2 chiều để tách điểm bị kẹp giữa:**
+
+Trên một đường thẳng 1 chiều $x$: hai bạn Áo Xanh đứng ngoài rìa ở $x = -2$ và $x = +2$, còn bạn Áo Đỏ đứng kẹp giữa ở $x = 0$. Không thể cắm 1 vạch thẳng duy nhất mà tách Đỏ khỏi hai bạn Xanh.
+
+Bây giờ ta tạo thêm trục chiều cao $z = x^2$:
+- Bạn Áo Đỏ: $(x,\ z) = (0,\ 0^2) = (0;\ 0)$ — nằm sát mặt đất!
+- Hai bạn Áo Xanh: $(-2,\ (-2)^2) = (-2;\ 4)$ và $(+2,\ 2^2) = (+2;\ 4)$ — bay vọt lên tầng lầu độ cao `4`!
+
+Chỉ cần kẻ một đường thẳng nằm ngang ở độ cao $z = 2$: Đỏ ($z = 0$) ở dưới, Xanh ($z = 4$) ở trên — tách sạch 100%!
+
+**Phần 2 — Tính tích vô hướng ở không gian 6 chiều mà KHÔNG cần đặt chân vào 6 chiều:**
+
+Xét hai điểm 2 chiều $\mathbf{x} = (1;\ 2)$ và $\mathbf{x}' = (3;\ 1)$ cùng hàm kernel đa thức bậc 2: $K(\mathbf{x}, \mathbf{x}') = (\mathbf{x}\cdot\mathbf{x}' + 1)^2$.
+
+- **Cách cày cuốc (nhấc thật lên 6 chiều qua $\phi(x_1, x_2) = (1,\ \sqrt{2}x_1,\ \sqrt{2}x_2,\ x_1^2,\ \sqrt{2}x_1 x_2,\ x_2^2)$):**
+  - $\phi(1;\ 2) = (1,\ \sqrt{2},\ 2\sqrt{2},\ 1,\ 2\sqrt{2},\ 4)$.
+  - $\phi(3;\ 1) = (1,\ 3\sqrt{2},\ \sqrt{2},\ 9,\ 3\sqrt{2},\ 1)$.
+  - Nhân 6 cặp số rồi cộng: $1\cdot 1 + (\sqrt{2})(3\sqrt{2}) + (2\sqrt{2})(\sqrt{2}) + 1\cdot 9 + (2\sqrt{2})(3\sqrt{2}) + 4\cdot 1 = 1 + 6 + 4 + 9 + 12 + 4 = \mathbf{36}$.
+- **Cách tắt Kernel Trick (tính thẳng ngay ở 2 chiều):**
+  - Bước 1: $\mathbf{x}\cdot\mathbf{x}' = 1 \times 3 + 2 \times 1 = 3 + 2 = 5$.
+  - Bước 2: $K(\mathbf{x}, \mathbf{x}') = (5 + 1)^2 = 6^2 = \mathbf{36}$!
+
+Đúng bằng **36** tuyệt đối! Máy tính chỉ tốn vài phép cộng nhân ở không gian nhỏ mà hưởng trọn sức mạnh của không gian 6 chiều (và với kernel RBF thì là **vô hạn chiều**).
+
+</ToyExample>
+
+Khi thay tích vô hướng bằng hàm kernel $K(\mathbf{x}_i, \mathbf{x}) = \phi(\mathbf{x}_i)\cdot\phi(\mathbf{x})$, hàm chấm điểm cho một bông hoa mới $\mathbf{x}$ viết cực kỳ gọn gàng:
+
+$$
+f(\mathbf{x}) = \sum_i \alpha_i y_i K(\mathbf{x}_i, \mathbf{x}) + b.
+$$
+
+**Đọc từng ký hiệu ra tiếng người:**
+
+- $\mathbf{x}_i$: các bông hoa **Support Vector** đã lưu lại (vì mọi bông không phải Support Vector đều có $\alpha_i = 0$ nên biến mất khỏi phép tổng!).
+- $K(\mathbf{x}_i, \mathbf{x})$: **thước đo độ giống nhau** giữa bông hoa mới $\mathbf{x}$ và Support Vector thứ $i$ (trong không gian cao chiều ẩn).
+- $\alpha_i y_i$: lá phiếu của Support Vector thứ $i$ — $\alpha_i$ là trọng lượng tiếng nói, còn $y_i \in \{-1, +1\}$ là phe mà nó ủng hộ.
+- $f(\mathbf{x})$: tổng điểm bình chọn; dương thì xếp phe `+1`, âm thì xếp phe `-1`.
+
+| Kernel | Công thức | Ghi chú |
+| --- | --- | --- |
+| Tuyến tính | $\mathbf{x}\cdot\mathbf{x}'$ | Dữ liệu nhiều chiều, văn bản |
+| Đa thức | $(\gamma\,\mathbf{x}\cdot\mathbf{x}' + r)^d$ | Tương tác bậc $d$ giữa các đặc trưng |
+| RBF (Gauss) | $\exp(-\gamma\lVert\mathbf{x} - \mathbf{x}'\rVert^2)$ | Mặc định phổ biến nhất; tương ứng không gian vô hạn chiều |
+
+Hãy giải mã nhanh công thức **RBF (Radial Basis Function — hàm chuông Gauss)** vì nó là lựa chọn mặc định mạnh nhất của SVM: $\exp(-\gamma\lVert\mathbf{x} - \mathbf{x}'\rVert^2)$ là số mũ tự nhiên $e$ mũ âm khoảng cách bình phương giữa hai điểm.
+
+- Nếu hai điểm **trùng khít nhau** (khoảng cách bằng `0`), ta có $e^0 = 1$ — độ giống nhau đạt tối đa 100%!
+- Nếu hai điểm **càng xa nhau** (ví dụ khoảng cách bình phương bằng `4` và $\gamma = 1$), ta có $e^{-4} \approx 0{,}018$ — ảnh hưởng rơi tụt về gần `0`!
+
+Do đó, tham số **$\gamma$ (gamma)** quyết định **bán kính ảnh hưởng** của từng Support Vector: $\gamma$ nhỏ thì mỗi bông hoa tỏa ảnh hưởng rộng khắp sân; $\gamma$ lớn thì mỗi bông hoa chỉ chiếu sáng đúng một chấm nhỏ xíu quanh chân mình!
+
+Trên 150 bông hoa Iris, $\gamma$ chính là núm vặn đánh đổi giữa học quá đơn giản (*underfitting*) và học vẹt (*overfitting*), kiểm chứng qua **cross-validation 5 phần** (chia dữ liệu làm 5 phần bằng nhau, xoay vòng học trên 4 phần và thi trên 1 phần còn lại để đo sức tổng quát thật sự):
+
+<MetricStrip
+  title="Các cột mốc thực nghiệm SVM trên 150 bông hoa Iris thật"
+  items={[
+    { value: '0,421', label: 'Lề cực đại (setosa vs versicolor)', detail: 'Đạt đỉnh ở góc −32°, trùng khớp sklearn.svm.SVC', accent: 'slate' },
+    { value: '4 / 100', label: 'Support Vector quyết định biên', detail: '96 bông còn lại có αᵢ = 0, xóa đi đường biên đứng im', accent: 'sage' },
+    { value: '66,7% → 96,0%', label: 'Bước nhảy nhờ Kernel RBF', detail: 'Tách cụm versicolor kẹp giữa với γ = 0,3 (CV 5 phần)', accent: 'sage' },
+    { value: '99,3% vs 90,0%', label: 'Bẫy overfit khi kéo γ = 100', detail: '130/150 bông hóa thành Support Vector, CV tụt mạnh', accent: 'primary' },
+  ]}
+  source="Thực nghiệm trực tiếp bằng bộ giải SMO trên bộ dữ liệu Iris (Fisher, 1936)"
+/>
+
+| $\gamma$ | 0,03 | 0,3 | 3 | 30 | 100 |
+| --- | --- | --- | --- | --- | --- |
+| Huấn luyện | 66,7% | 96,0% | 96,7% | 98,7% | 99,3% |
+| Cross-validation 5 phần | 66,7% | 96,0% | 96,0% | 94,0% | 90,0% |
+| Support vector | 101 | 35 | 28 | 77 | 130 |
+
+- **$\gamma$ nhỏ (`0,03`):** mỗi điểm ảnh hưởng quá xa khiến mặt cong phẳng lì gần như đường thẳng — mô hình vẫn kẹt ở **66,7%** (underfitting).
+- **$\gamma$ vừa (`0,3` – `3`):** hàm $f(\mathbf{x})$ vồng lên tạo vòng kín bao gọn lấy *versicolor*, đạt **96,0%** cả huấn luyện lẫn cross-validation 5 phần.
+- **$\gamma$ quá lớn (`100`):** mỗi bông hoa chỉ còn tầm ảnh hưởng bé xíu quanh chính nó nên ranh giới uốn lượn bao lấy từng chấm riêng lẻ. Độ chính xác tập huấn luyện vọt lên **99,3%**, nhưng cross-validation rớt về **90,0%** và tới **130 trên 150 bông** biến thành support vector — overfitting rõ rệt!
+
+<Callout type="try">
+
+Chương **Kernel RBF** mở đầu bằng SVM tuyến tính thất bại, rồi dựng hàm quyết định $f(\mathbf{x})$ của kernel RBF thành một mặt cong 3D: mặt nhô lên ở vùng versicolor, và vòng trắng nơi mặt cong cắt độ cao 0 chính là ranh giới. Kéo để xoay. Kéo $\gamma$ lên 100 và xem biểu đồ: đường huấn luyện đi lên, đường cross-validation đi xuống.
+
+</Callout>
+
+## 5. Huấn luyện bằng SMO, code Scikit-Learn và khi nào nên chọn SVM
+
+Lab phía trên giải trực tiếp bài toán đối ngẫu ngay trong trình duyệt bằng thuật toán **SMO (`Sequential Minimal Optimization`, Platt 1998)** — ý tưởng rất thông minh: thay vì giải cùng lúc hàng trăm biến $\alpha_i$ nặng nề, mỗi vòng lặp SMO chỉ chọn đúng **một cặp** $\alpha_i, \alpha_j$ để cập nhật tức thì bằng công thức giải tay ngắn gọn, rồi lặp đi lặp lại tới khi mọi điểm đều thỏa điều kiện KKT. Thư viện `LIBSVM` nằm bên dưới `sklearn.svm.SVC` cũng chạy một biến thể tối ưu của SMO.
+
+Tuy nhiên, với SVM có kernel, máy tính phải xử lý bảng độ giống nhau (ma trận kernel) kích thước $n \times n$ giữa mọi cặp điểm — khiến thời gian huấn luyện phình nhanh từ $O(n^2)$ tới $O(n^3)$ (tăng số mẫu lên 10 lần thì thời gian có thể tăng từ 100 đến 1.000 lần!). Vì thế, kernel SVM tỏa sáng nhất với tập dữ liệu cỡ vài chục nghìn mẫu trở xuống. Khi dữ liệu lớn và tuyến tính, ta tối ưu thẳng hinge loss bằng hạ độ dốc (*subgradient*) hoặc tối ưu từng tọa độ (*coordinate descent*) qua `LIBLINEAR`, `LinearSVC`, hay `SGDClassifier(loss="hinge")`.
+
+```python
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
+from sklearn.model_selection import GridSearchCV
+
+model = make_pipeline(StandardScaler(), SVC(kernel="rbf"))
+search = GridSearchCV(model, {"svc__C": [0.1, 1, 10, 100], "svc__gamma": [0.01, 0.1, 1, 10]}, cv=5)
+search.fit(X_train, y_train)
+print(search.best_params_, search.score(X_test, y_test))
+print(search.best_estimator_[-1].n_support_)   # số support vector mỗi lớp
+```
+
+<Callout type="note" title="Quy tắc vàng trước khi gọi SVC()">
+
+Luôn **chuẩn hóa đặc trưng** (đưa các cột về cùng thước đo bằng `StandardScaler`) trước khi dùng SVM. Cả độ rộng lề lẫn khoảng cách $\lVert\mathbf{x} - \mathbf{x}'\rVert^2$ trong kernel RBF đều nhạy tuyệt đối với đơn vị đo, nên một cột có con số khổng lồ (như thu nhập tính bằng đồng) sẽ đè bẹp mọi cột khác (như số tuổi). Đồng thời, luôn tìm $C$ và $\gamma$ song song qua `GridSearchCV`.
+
+</Callout>
+
+<Callout type="warstory" title="Hai cú vấp production hay gặp nhất với SVM">
+
+- **Vấp 1 — Đổ 500.000 dòng vào `SVC(kernel="rbf")` rồi ngồi đợi cả buổi chiều:** Vì độ phức tạp huấn luyện leo tới $O(n^2)$–$O(n^3)$ và ma trận kernel ngốn RAM cực nhanh, kernel SVM gần như "đứng hình" khi $n$ vượt mốc vài chục nghìn. Lúc đó hãy chuyển sang `LinearSVC`, `SGDClassifier(loss="hinge")`, hoặc cây tăng cường (LightGBM/XGBoost).
+- **Vấp 2 — Coi đầu ra `decision_function` là xác suất:** Khác với Logistic Regression, SVM chỉ trả về khoảng cách có dấu tới siêu phẳng chứ không phải tỷ lệ phần trăm tin cậy. Muốn lấy xác suất thực để đặt ngưỡng rủi ro nghiệp vụ, bạn cần bật **Platt scaling** (`probability=True`, bước khớp thêm một đường cong chữ S để quy đổi khoảng cách sang xác suất, tốn thêm thời gian cross-validation bên trong).
+
+</Callout>
+
+### Đặt SVM cạnh các bộ phân loại kinh điển khác
+
+- **So với Logistic Regression:** Cả hai đều kẻ siêu phẳng tuyến tính. Logistic Regression dùng log loss và trả thẳng xác suất; SVM dùng hinge loss, chỉ tập trung vào các điểm gần vùng biên và cần Platt scaling (`probability=True`) mới ra xác suất.
+- **So với [Naive Bayes](/kien-thuc/naive-bayes/):** Naive Bayes mô hình hóa cách từng lớp sinh ra dữ liệu (mô hình sinh); SVM học thẳng ranh giới phân tách (mô hình phân biệt). Trên bài toán phân loại văn bản nhiều chiều đủ dữ liệu, SVM tuyến tính thường chính xác hơn.
+- **So với Mạng nơ-ron:** SVM kernel sở hữu bài toán lồi, nghiệm duy nhất và ít siêu tham số, nhưng khó mở rộng lên hàng triệu mẫu và không tự học đặc trưng từ ảnh hay âm thanh thô như mạng sâu.
+
+<QuizCheck
+  question="Bạn dùng SVM với kernel RBF trên một tập 150 mẫu tương tự Iris. Khi kéo γ lên 100, độ chính xác tập huấn luyện vọt lên 99,3%, nhưng cross-validation 5 phần tụt xuống 90,0% và có tới 130 trên 150 mẫu trở thành Support Vector. Điều gì đang xảy ra về mặt hình học?"
+  options={[
+    {
+      label: 'Mặt cong quyết định quá phẳng nên không uốn quanh được cụm dữ liệu ở giữa (Underfitting).',
+      correct: false,
+      feedback: 'Mặt cong quá phẳng xảy ra khi γ quá nhỏ (như γ = 0,03 khiến cả train lẫn CV đều kẹt ở 66,7%). Khi γ = 100, ngược lại hoàn toàn!',
+    },
+    {
+      label: 'Bán kính ảnh hưởng của mỗi điểm bị thu hẹp cực nhỏ khiến ranh giới dựng thành hàng loạt "chỏm núi" ôm sát từng mẫu huấn luyện (Overfitting) — cần giảm γ về vùng vừa phải.',
+      correct: true,
+      feedback: 'Chính xác! Trong exp(−γ‖x − x′‖²), γ càng lớn thì mỗi điểm chỉ còn tầm ảnh hưởng rất cục bộ, buộc mô hình biến hầu hết dữ liệu (130/150) thành Support Vector để học thuộc từng chấm riêng lẻ.',
+    },
+    {
+      label: 'Bài toán SVM bị kẹt ở một đáy cục bộ xấu nên cần chạy lại với random seed khác.',
+      correct: false,
+      feedback: 'Bài toán tối ưu của SVM là quy hoạch toàn phương lồi nên luôn có nghiệm toàn cục duy nhất — lỗi ở đây thuần túy do siêu tham số γ quá lớn gây overfitting.',
+    },
+  ]}
+/>
+
+## Ghi nhớ
+
+<Callout type="key">
+
+- SVM chọn siêu phẳng có lề rộng nhất: tối thiểu $\tfrac{1}{2}\lVert\mathbf{w}\rVert^2$ với điều kiện $y_i(\mathbf{w}\cdot\mathbf{x}_i + b) \ge 1$.
+- Chỉ support vector (điểm trên hoặc trong lề) có $\alpha_i > 0$ và quyết định lời giải.
+- Lề mềm thêm hinge loss nhân $C$: $C$ nhỏ cho lề rộng, $C$ lớn bám sát dữ liệu.
+- Kernel thay tích vô hướng để có ranh giới phi tuyến; với RBF, $\gamma$ lớn dễ overfitting.
+
+</Callout>
 
 ## Đọc tiếp
 
@@ -62,7 +477,3 @@ So hai biên có cùng số điểm học đúng rồi nhìn khoảng cách tớ
 - John Platt, *Sequential Minimal Optimization: A Fast Algorithm for Training Support Vector Machines*, Microsoft Research Technical Report, 1998.
 - Chih-Wei Hsu, Chih-Chung Chang, Chih-Jen Lin, [A Practical Guide to Support Vector Classification](https://www.csie.ntu.edu.tw/~cjlin/papers/guide/guide.pdf): hướng dẫn chuẩn hóa dữ liệu và chọn $C$, $\gamma$.
 - Dữ liệu: R. A. Fisher, *The Use of Multiple Measurements in Taxonomic Problems*, Annals of Eugenics, 1936 (số đo của Edgar Anderson); bản có trong `sklearn.datasets.load_iris`.
-
-## Liên kết liên quan
-
-- [Naive Bayes](/kien-thuc/naive-bayes/)

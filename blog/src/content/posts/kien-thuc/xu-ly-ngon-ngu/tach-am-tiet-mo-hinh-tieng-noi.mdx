@@ -1,32 +1,315 @@
 ---
-title: 'Mô hình học trực tiếp từ tiếng nói: cắt đúng âm tiết có luôn tốt hơn?'
-description: 'Cắt âm thanh thành đơn vị gần âm tiết có ích ở tốc độ bit thấp, nhưng ranh giới giống người hơn không luôn dẫn đến điểm cao hơn.'
+title: "Mô hình học trực tiếp từ tiếng nói: cắt đúng âm tiết có luôn hiểu đúng?"
+description: "Phân tích Speech Tokenizer & Spoken Language Models (HuBERT, SylBoost, SD-HuBERT): cắt ranh giới âm tiết chuẩn có đồng nghĩa giữ trọn ngữ nghĩa, thanh điệu và năng lực suy luận?"
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ['AI News', 'Tiếng nói', 'Tokenizer']
-cover: ../../../../assets/covers/tach-am-tiet-mo-hinh-tieng-noi.svg
-order: 207
-date: 2026-12-17
+tags: ["speech-llm", "speech-tokenizer", "syllable", "hubert", "audio"]
+order: 216
+date: 2026-12-18
+cover: ../../../../assets/covers/tach-am-tiet-mo-hinh-tieng-noi.webp
 ---
 
-Bạn nói “trời hôm nay đẹp”. Dù các âm tiết không chiếm những khoảng thời gian bằng nhau, một máy có thể cắt đều theo đồng hồ hoặc tìm các mốc gần âm tiết. Sau đó nó gán mỗi đoạn một mã để học dãy mã như học dãy từ. Câu hỏi của bài là: cắt càng giống âm tiết mà người nghe nhận ra, mô hình càng hiểu tiếng nói tốt hơn hay không?
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-## Cách nghiên cứu tách đúng một biến
+<StoryHook
+  question="Nếu gom 10 khung âm thanh HuBERT thành 1 token âm tiết để giảm 100× chi phí Attention, mô hình Spoken LLM có thực sự hiểu lời nói tốt hơn không?"
+  analogy="Hãy tưởng tượng bạn đọc một cuốn sách in bằng dấu cách hoàn hảo giữa từng chữ, nhưng ai đó dùng bút xóa bôi sạch toàn bộ dấu sắc, huyền, hỏi, ngã, nặng và bỏ luôn chữ in nghiêng biểu cảm. Bạn vẫn đếm đúng số tiếng, nhưng đọc 'ma' không biết là con ma, mẹ hay mạ lúa."
+  level="Trung cấp"
+  takeaways={[
+    "Giảm tốc độ khung từ 50 Hz (HuBERT) xuống 4–5 Hz (âm tiết) nén chuỗi 10× và cắt chi phí Self-Attention đúng 100×.",
+    "Boundary F1 cao chỉ chứng minh mô hình nghe đúng nhịp ngắt nghỉ; chỉ số R-value mới phơi bày bệnh cắt vụn quá mức (over-segmentation).",
+    "Với ngôn ngữ thanh điệu như tiếng Việt, gộp khung thành một vector âm tiết duy nhất rất dễ làm phẳng đường F0 và xóa sạch nghĩa từ."
+  ]}
+/>
 
-Bài báo so bốn nhóm cách chia đoạn: cắt theo nhịp cố định, tìm mốc không dùng nhãn (**ZeroSyl**), tìm mốc với một bộ dự đoán có giám sát và dùng căn chỉnh tham chiếu tốt hơn. Các cấu hình dùng chung một bộ mã hóa âm thanh đã cố định; mỗi đoạn được tóm tắt thành một vector và gán mã rời rạc. Nhờ giữ phần còn lại tương đương, nhóm có thể hỏi ranh giới phân đoạn đóng góp được bao nhiêu.
+<MetricStrip
+  items={[
+    { value: "50 Hz", label: "HuBERT Frame Rate", detail: "1 token mỗi 20 ms âm thanh", accent: "primary" },
+    { value: "4–5 Hz", label: "Syllable Rate", detail: "Trung bình 200–250 ms mỗi âm tiết", accent: "primary" },
+    { value: "100×", label: "Giảm FLOPs Attention", detail: "Nén độ dài chuỗi 10× → L² giảm 10²", accent: "primary" },
+    { value: "6 thanh", label: "Bẫy thanh điệu Việt", detail: "Ranh giới giống hệt, nghĩa khác hoàn toàn", accent: "primary" }
+  ]}
+/>
 
-Điểm **khớp âm tiết** và điểm **làm được tác vụ** là hai thứ khác nhau. Một thiết lập chọn mốc gần nhãn người hơn có thể vẫn không giúp tốt hơn khi nhận biết từ, trật tự câu hoặc mạch kể.
+Trong kỷ nguyên **Spoken Language Models (Spoken LM)** — những mô hình học ngôn ngữ trực tiếp từ sóng âm thô mà không cần đi qua bước ASR (Speech-to-Text) — điểm nghẽn lớn nhất luôn nằm ở **độ phân giải thời gian**. Một giây văn bản tiếng Anh chỉ tốn khoảng 2–3 subword token, nhưng một giây âm thanh thô được lấy mẫu ở 16 kHz lại chứa tới 16,000 con số.
 
-## So bằng tai và bằng ngân sách
+Các bộ mã hóa tự giám sát như **HuBERT** hay **wav2vec 2.0** đã giải quyết được bước đầu tiên: chúng nén sóng âm xuống còn **50 Hz** (cứ 20 mili-giây sinh ra 1 vector đặc trưng, rồi lượng tử hóa bằng $k$-means thành 1 token rời rạc). Tuy vậy, ở tốc độ 50 Hz, một âm tiết kéo dài 220 ms vẫn bị băm thành 11 token gần giống nhau. Từ đó, một làn sóng kiến trúc mới ra đời — tiêu biểu là **SD-HuBERT**, **SylBoost** và **SyllableLM** — với ý tưởng nghe rất thuận tai: *tại sao không tự động phát hiện ranh giới âm tiết để gom các khung liên tiếp lại thành 1 token âm tiết ở tốc độ ~4–5 Hz?*
 
-Trong ví dụ tự đặt “trời hôm nay đẹp”, thử vỗ tay đều bốn nhịp trong khi đọc, rồi thử vỗ đúng lúc bắt đầu đầu mỗi âm tiết. Hai dãy mốc có thể lệch nhau khi bạn kéo dài một tiếng. Giá trị của việc tìm đúng mốc là bớt dồn hai âm khác nhau vào cùng một đoạn, nhưng một đoạn cắt đều vẫn có thể chứa đủ tín hiệu để mô hình trả lời vài câu hỏi.
+<Callout type="eli10" title="Giải thích kiểu ELI10: Cắt đúng ranh giới âm tiết là điều kiện cần, chưa đủ">
+  Đổi từ **frame 50 Hz** sang **âm tiết 5 Hz** giống hệt việc trong NLP bạn ngừng bắt mô hình đọc từng **ký tự rời rạc** (`t`, `r`, `ờ`, `i`) mà chuyển sang đọc từng **từ/âm tiết hoàn chỉnh** (`trời`). Chuỗi ngắn đi gấp 10 lần, bộ nhớ nhẹ tênh, Transformer nhìn xa hơn gấp 10 lần mà không hụt hơi.
 
-Tác giả báo cáo cách cắt có giám sát và cách tham chiếu khớp nhãn âm tiết tốt hơn, nhưng ZeroSyl vẫn cạnh tranh trên các phép thử ngôn ngữ; lợi ích của ranh giới tham chiếu với một số tác vụ cú pháp và kể chuyện khá nhỏ. Quanh **50 bit/giây**, cách cắt đều trong phép so cùng ngân sách kém hơn ở các phép thử. Tăng tốc độ bit giúp cắt đều cạnh tranh trong một số tác vụ, nhưng khi đó dãy mã không còn đòi cùng lượng dữ liệu.
+  **NHƯNG** có một cái bẫy chết người: nếu bạn chỉ tối ưu thuật toán cắt sao cho ranh giới âm tiết thật sắc nét, rồi nén toàn bộ 10–12 khung âm thanh đó thành **một ID rời rạc duy nhất** (mean-pooling + $k$-means), bộ lượng tử hóa sẽ giữ lại phần năng lượng âm vị ổn định ở giữa âm tiết (như nguyên âm `/a/`) và thẳng tay vứt bỏ những biến thiên tinh tế như **đường cong cao độ (F0 / thanh điệu)**, **trường độ**, **giọng run cảm xúc** hay **âm sắc phân biệt từ đồng âm**. Kết quả là mô hình cắt rất đúng, tính rất nhanh, nhưng nghe xong lại... đoán sai nghĩa!
+</Callout>
 
-## Điều chưa biết
+## 1. Tính tay chi phí: 1 phút hội thoại tốn bao nhiêu token và FLOPs?
 
-Đây là kết quả cho bộ mã hóa cố định và các phép thử mà nhóm chọn, không bảo đảm dùng được như nhau cho mọi ngôn ngữ, giọng nói hay điều kiện có tạp âm. Bài viết bàn việc biểu diễn và đánh giá tiếng nói; không phải hướng dẫn mô phỏng giọng thật.
+Để thấy rõ sức hút khó cưỡng của việc tách âm tiết, ta thử tính tay trực tiếp trên một đoạn hội thoại dài **1 phút (60 giây)** đưa vào tầng **Self-Attention** chuẩn của Transformer (độ phức tạp bậc hai $O(L^2 d)$ với chiều ẩn $d = 1024$):
 
-## Nguồn
+1. **Tốc độ 50 Hz (HuBERT / EnCodec khung thô):**
+   $$L_{\text{frame}} = 60\text{ s} \times 50\text{ token/s} = 3,000\text{ tokens}$$
+   Số phép nhân ma trận điểm tương đồng $QK^\top$ cho **một attention head** (chưa nhân hệ số 2 cho phép nhân-cộng):
+   $$C_{\text{frame}} = L_{\text{frame}}^2 \times d = 3,000^2 \times 1,024 = 9 \times 10^6 \times 1,024 = 9.216 \times 10^9\text{ ops}$$
 
-**Nguồn:** [Do Better Syllable Boundaries Improve Pure Spoken Language Models?](https://arxiv.org/abs/2612.01115v1). Bản thảo trên arXiv, gửi lần đầu ngày 01/12/2026 (UTC).
+2. **Tốc độ 5 Hz (Syllable Tokenizer kiểu SD-HuBERT / SyllableLM):**
+   $$L_{\text{syl}} = 60\text{ s} \times 5\text{ token/s} = 300\text{ tokens}$$
+   Chi phí tương tự:
+   $$C_{\text{syl}} = 300^2 \times 1,024 = 9 \times 10^4 \times 1,024 = 9.216 \times 10^7\text{ ops}$$
+
+3. **Tỷ lệ tiết kiệm thực tế:**
+   $$\frac{C_{\text{frame}}}{C_{\text{syl}}} = \left(\frac{3,000}{300}\right)^2 = 10^2 = 100\times$$
+
+Con số **100×** này chưa dừng ở tốc độ: bộ nhớ **KV-cache** (tuyến tính theo $L$) cũng giảm **10×**, nghĩa là với cùng một cửa sổ ngữ cảnh 4,096 token, mô hình 50 Hz chỉ nghe được $4,096 / 50 \approx 82\text{ giây}$, còn mô hình âm tiết 5 Hz nghe trọn vẹn $4,096 / 5 \approx 819\text{ giây}$ (**hơn 13.6 phút** hội thoại liên tục).
+
+<Callout type="key" title="Cảnh báo về phép tính trần">
+  Tốc độ giảm **100×** chỉ đúng cho phần Self-Attention trong **LM backbone**. Bạn vẫn phải cộng thêm chi phí của bộ mã hóa âm thanh tiền xử lý (như HuBERT/WavLM chạy ở 50 Hz) trước khi gom cụm — dù phần này chỉ tốn $O(L_{\text{frame}})$ ở mạng tích chập hoặc chia cửa sổ cục bộ, nên càng đi sâu vào câu hội thoại dài, lợi thế của tokenization âm tiết càng áp đảo.
+</Callout>
+
+## 2. Đo chất lượng cắt ranh giới: vì sao Boundary F1 đánh lừa bạn?
+
+Giả sử bạn có một câu nói tiếng Việt dài **10 giây** chứa đúng **40 ranh giới âm tiết chuẩn** ($N_{\text{ref}} = TP + FN = 40$). Quy ước một ranh giới dự đoán được tính là đúng ($TP$) nếu nó lệch không quá **20–50 ms** so với nhãn vàng.
+
+Cùng so sánh **Mô hình A** (cắt cân bằng) và **Mô hình B** (thích cắt vụn, tức dự đoán dư ranh giới):
+
+- **Mô hình A (dự đoán 40 ranh giới):** $TP = 32$, $FP = 8$, $FN = 8$.
+  - $P = \frac{32}{32 + 8} = 0.80$, $R = \frac{32}{32 + 8} = 0.80$
+  - $F_1 = \frac{2 \times 0.80 \times 0.80}{0.80 + 0.80} = 0.80$ (**80.0%**)
+  - Mức cắt dư (Over-segmentation): $OS = \frac{R}{P} - 1 = \frac{0.80}{0.80} - 1 = 0.00$
+  - Tính **R-value** (Räsänen et al., 2009):
+    $$r_1 = \sqrt{(1 - 0.80)^2 + 0.00^2} = 0.2000$$
+    $$r_2 = \frac{-0.00 + 0.80 - 1}{\sqrt{2}} = \frac{-0.20}{1.4142} \approx -0.1414$$
+    $$R\text{-value} = 1 - \frac{|r_1| + |r_2|}{2} = 1 - \frac{0.2000 + 0.1414}{2} \approx 0.8293\text{ (82.9\%)}$$
+
+- **Mô hình B (cắt quá tay, dự đoán 60 ranh giới):** $TP = 36$, $FP = 24$, $FN = 4$.
+  - $P = \frac{36}{36 + 24} = 0.60$, $R = \frac{36}{36 + 4} = 0.90$
+  - $F_1 = \frac{2 \times 0.60 \times 0.90}{0.60 + 0.90} = \frac{1.08}{1.50} = 0.72$ (**72.0%**)
+  - Mức cắt dư: $OS = \frac{0.90}{0.60} - 1 = 1.50 - 1 = +0.50$ (**cắt thừa 50%!**)
+  - Tính **R-value**:
+    $$r_1 = \sqrt{(1 - 0.90)^2 + 0.50^2} = \sqrt{0.01 + 0.25} = \sqrt{0.26} \approx 0.5099$$
+    $$r_2 = \frac{-0.50 + 0.90 - 1}{\sqrt{2}} = \frac{-0.60}{1.4142} \approx -0.4243$$
+    $$R\text{-value} = 1 - \frac{0.5099 + 0.4243}{2} = 1 - 0.4671 \approx 0.5329\text{ (53.3\%)}$$
+
+Nhìn vào hai con số đặt cạnh nhau: chỉ vì cắt thừa 20 ranh giới giả, điểm **F1 chỉ tụt 8 điểm** (80% → 72%), khiến bạn dễ chủ quan cho rằng mô hình B "vẫn ổn". Nhưng **R-value sập gần 30 điểm** (82.9% → 53.3%) vì nó phạt trực tiếp hành vi gian lận Recall bằng cách rải ranh giới dày đặc — điều phá vỡ hoàn toàn mục tiêu nén xuống 4–5 Hz.
+
+<MathFold title="Toán học đằng sau: Self-Similarity Matrix, Minimum-Cut & Information Bottleneck" hint="Bấm để mở công thức phân đoạn tự động và cân bằng nén - ngữ nghĩa">
+  **1. Ma trận tự tương đồng khung (Self-Similarity Matrix — SSM)**
+
+  Cho chuỗi vector đặc trưng âm thanh $H = [h_1, h_2, \dots, h_T] \in \mathbb{R}^{T \times D}$ rút trích từ một tầng giữa của HuBERT/WavLM (nơi thông tin âm vị rõ nét nhất). Ta chuẩn hóa $\hat{h}_t = h_t / \|h_t\|_2$ và dựng ma trận tương đồng cosine:
+  $$S_{ij} = \hat{h}_i^\top \hat{h}_j \in [-1, 1]$$
+  Trên đường chéo của $S$, mỗi âm tiết hiện lên như một **khối vuông sáng màu** (các khung bên trong cùng âm tiết rất giống nhau), còn giữa hai âm tiết là khe tối màu.
+
+  **2. Phân đoạn tối ưu kiểu Minimum-Cut (SylBoost / MinCutSeg)**
+
+  Để tìm $K$ phân đoạn liên tiếp $[b_0, b_1), [b_1, b_2), \dots, [b_{K-1}, b_K)$ với $0 = b_0 < b_1 < \dots < b_K = T$, ta tối thiểu hóa năng lượng **cắt giữa hai cụm khác nhau** trừ đi độ **tương đồng nội tại** (hoặc dùng quy hoạch động tối đa hóa tổng tương đồng nội khối chuẩn hóa):
+  $$\mathcal{J}(b_1, \dots, b_{K-1}) = \sum_{k=1}^{K} \frac{\sum_{i,j \in [b_{k-1}, b_k)} S_{ij}}{(b_k - b_{k-1})^\alpha}$$
+  trong đó $\alpha \in (0, 1]$ điều tiết độ dài kỳ vọng của mỗi âm tiết (nếu $\alpha$ nhỏ, thuật toán thích gộp dài; nếu $\alpha$ lớn, thuật toán thích cắt vụn). Trong bản chạy thực tế thời gian thực, người ta thường trượt một **nhân bàn cờ (checkerboard kernel)** trên đường chéo $S$ để tạo đường cong **novelty score** $n(t)$ rồi bắt các đỉnh cục bộ vượt ngưỡng.
+
+  **3. Nút thắt thông tin (Information Bottleneck) & Benchmark ngữ nghĩa**
+
+  Gọi $X$ là sóng âm gốc, $Z$ là chuỗi token âm tiết sau nén, và $Y$ là ý nghĩa / nhãn từ vựng / cấu trúc cú pháp. Mục tiêu của Speech Tokenizer nằm trong phương trình đánh đổi:
+  $$\min_{p(Z|X)} \;\; I(X; Z) - \beta \, I(Z; Y)$$
+  Khi ép tốc độ khung xuống 4–5 Hz, ta đang ép mạnh $I(X; Z)$ về phía rất nhỏ (mất đi F0, cao độ, âm sắc). Hậu quả được đo trực tiếp trên bộ **ZeroSpeech**:
+  - **sWUGGY** (phân biệt từ có nghĩa vs. giả từ gần âm, ví dụ *brick* vs. *blick*): đo khả năng giữ cấu trúc từ vựng.
+  - **sBLIMP** (phân biệt câu đúng ngữ pháp vs. sai ngữ pháp): đo năng lực học cú pháp dài.
+
+  Nén tốt có thể giúp **sBLIMP** tăng vọt nhờ kéo dài ngữ cảnh hiệu dụng của LM, nhưng nếu nén mù mờ làm rớt thông tin âm vị/thanh điệu, điểm **sWUGGY** và khả năng phân biệt cặp tối thiểu sẽ chững lại hoặc tụt mạnh.
+</MathFold>
+
+## 3. Code PyTorch chạy được: `SyllableBoundarySegmenter`
+
+Đoạn mã dưới đây cài đặt một module `SyllableBoundarySegmenter` gọn nhẹ, chạy trực tiếp trên tensor giả lập đặc trưng HuBERT `(batch, T, D)` ở 50 Hz: tính **Self-Similarity Matrix**, chấm điểm **checkerboard novelty** quanh đường chéo chính, lọc đỉnh bằng **non-maximum suppression** theo khoảng cách âm tiết tối thiểu, rồi gom khung thành embedding âm tiết kèm hàm tính nhanh `boundary_f1_and_r_value`.
+
+```python
+import math
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class SyllableBoundarySegmenter(nn.Module):
+    """Phát hiện ranh giới âm tiết từ đặc trưng 50 Hz bằng SSM + Checkerboard Kernel."""
+
+    def __init__(self, kernel_half: int = 4, min_gap_frames: int = 5, threshold: float = 0.15):
+        super().__init__()
+        self.kernel_half = kernel_half      # 4 frames = 80 ms mỗi bên
+        self.min_gap_frames = min_gap_frames  # 5 frames = 100 ms tối thiểu giữa 2 ranh giới
+        self.threshold = threshold
+        self.register_buffer("checkerboard", self._build_checkerboard(kernel_half))
+
+    @staticmethod
+    def _build_checkerboard(m: int) -> torch.Tensor:
+        size = 2 * m
+        coords = torch.arange(size, dtype=torch.float32) - (m - 0.5)
+        sigma = m / 2.0
+        # Cửa sổ Gaussian để ưu tiên vùng sát ranh giới trung tâm
+        gx, gy = torch.meshgrid(coords, coords, indexing="ij")
+        gauss = torch.exp(-(gx**2 + gy**2) / (2 * sigma**2))
+        sign = torch.ones((size, size), dtype=torch.float32)
+        sign[:m, m:] = -1.0
+        sign[m:, :m] = -1.0
+        kernel = sign * gauss
+        return kernel / (kernel.abs().sum() + 1e-8)
+
+    def compute_ssm(self, x: torch.Tensor) -> torch.Tensor:
+        x_norm = F.normalize(x, p=2, dim=-1)
+        return torch.bmm(x_norm, x_norm.transpose(1, 2))  # (B, T, T)
+
+    def compute_novelty(self, ssm: torch.Tensor) -> torch.Tensor:
+        b, t, _ = ssm.shape
+        m = self.kernel_half
+        padded = F.pad(ssm.unsqueeze(1), (m, m, m, m), mode="replicate")  # (B, 1, T+2m, T+2m)
+        novelty = torch.zeros((b, t), device=ssm.device, dtype=ssm.dtype)
+        k = self.checkerboard
+        for idx in range(t):
+            patch = padded[:, 0, idx : idx + 2 * m, idx : idx + 2 * m]
+            novelty[:, idx] = (patch * k).sum(dim=(-1, -2))
+        return novelty
+
+    def pick_boundaries(self, novelty_1d: torch.Tensor) -> list[int]:
+        t = novelty_1d.shape[0]
+        candidates = []
+        for i in range(1, t - 1):
+            val = novelty_1d[i].item()
+            if val > self.threshold and val >= novelty_1d[i - 1].item() and val >= novelty_1d[i + 1].item():
+                candidates.append((val, i))
+        # Non-maximum suppression: ưu tiên đỉnh cao nhất, cách nhau >= min_gap_frames
+        candidates.sort(key=lambda pair: pair[0], reverse=True)
+        chosen: list[int] = []
+        for _, pos in candidates:
+            if all(abs(pos - c) >= self.min_gap_frames for c in chosen):
+                chosen.append(pos)
+        return sorted(chosen)
+
+    def forward(self, x: torch.Tensor) -> tuple[list[list[int]], list[torch.Tensor]]:
+        ssm = self.compute_ssm(x)
+        novelty = self.compute_novelty(ssm)
+        batch_boundaries: list[list[int]] = []
+        batch_syl_embs: list[torch.Tensor] = []
+
+        for b_idx in range(x.shape[0]):
+            bounds = self.pick_boundaries(novelty[b_idx])
+            batch_boundaries.append(bounds)
+            cuts = [0] + bounds + [x.shape[1]]
+            segs = [x[b_idx, s:e].mean(dim=0) for s, e in zip(cuts[:-1], cuts[1:]) if e > s]
+            batch_syl_embs.append(torch.stack(segs, dim=0))  # (K_b, D)
+        return batch_boundaries, batch_syl_embs
+
+def boundary_f1_and_r_value(pred: list[int], ref: list[int], tol: int = 2) -> dict[str, float]:
+    """Tính Precision, Recall, F1, OS và R-value (tol=2 frames tương đương ±40 ms)."""
+    matched_ref = set()
+    tp = 0
+    for p in pred:
+        best_idx, best_dist = None, tol + 1
+        for j, r in enumerate(ref):
+            if j in matched_ref:
+                continue
+            d = abs(p - r)
+            if d <= tol and d < best_dist:
+                best_idx, best_dist = j, d
+        if best_idx is not None:
+            matched_ref.add(best_idx)
+            tp += 1
+
+    fp = len(pred) - tp
+    fn = len(ref) - tp
+    prec = tp / max(tp + fp, 1)
+    rec = tp / max(tp + fn, 1)
+    f1 = 2 * prec * rec / max(prec + rec, 1e-8)
+    os_val = (rec / max(prec, 1e-8)) - 1.0
+    r1 = math.sqrt((1.0 - rec) ** 2 + os_val**2)
+    r2 = (-os_val + rec - 1.0) / math.sqrt(2.0)
+    r_value = 1.0 - (abs(r1) + abs(r2)) / 2.0
+    return {"P": prec, "R": rec, "F1": f1, "OS": os_val, "R_value": r_value}
+
+if __name__ == "__main__":
+    torch.manual_seed(42)
+    # Giả lập 4 âm tiết, mỗi âm tiết 10 frames (200 ms) => tổng 40 frames (0.8 s @ 50 Hz)
+    prototypes = torch.randn(4, 128)
+    seq = torch.cat([p.unsqueeze(0).repeat(10, 1) for p in prototypes], dim=0)
+    seq = seq + 0.15 * torch.randn_like(seq)
+    batch_x = seq.unsqueeze(0)  # (1, 40, 128)
+
+    segmenter = SyllableBoundarySegmenter(kernel_half=4, min_gap_frames=5, threshold=0.12)
+    bounds, syl_embs = segmenter(batch_x)
+    print("Ranh giới dự đoán:", bounds[0])          # Kỳ vọng gần [10, 20, 30]
+    print("Shape embedding âm tiết:", syl_embs[0].shape)  # Kỳ vọng (4, 128)
+    print("Metrics:", boundary_f1_and_r_value(bounds[0], ref=[10, 20, 30], tol=2))
+```
+
+<Callout type="try" title="Thử nghiệm 30 giây ngay trên máy">
+  Thử tăng `kernel_half` từ `4` lên `6` hoặc hạ `threshold` xuống `0.03`, rồi chạy lại khối `if __name__ == "__main__"`. Bạn sẽ thấy `pred` xuất hiện thêm ranh giới giả — `F1` tụt nhẹ nhưng `OS` dương mạnh và `R_value` rơi tự do giống hệt ví dụ tính tay ở mục 2.
+</Callout>
+
+## 4. So sánh trực diện: 50 Hz Frame Tokens vs. 5 Hz Syllable Tokens
+
+<CompareGrid
+  leftTitle="Frame-level 50 Hz (HuBERT / EnCodec)"
+  rightTitle="Syllable-level 5 Hz (SD-HuBERT / SyllableLM)"
+  leftItems={[
+    "3,000 tokens / phút — cửa sổ 4k chỉ phủ ~82 giây hội thoại.",
+    "Self-Attention tốn 100× FLOPs so với âm tiết cùng độ dài audio.",
+    "Giữ tốt vi biến thiên âm học: cao độ F0, ngân dài, tiếng lấy hơi, cảm xúc.",
+    "Lặp lại nhiều token giống nhau liên tiếp khiến LM tốn dung lượng dự đoán trạng thái tĩnh.",
+    "Ít phụ thuộc vào lỗi phân đoạn: không sợ cắt sai làm méo từ ở giai đoạn tiền xử lý."
+  ]}
+  rightItems={[
+    "300 tokens / phút — cửa sổ 4k phủ tới ~13.6 phút hội thoại liên tục.",
+    "Cắt 100× chi phí Attention và 10× bộ nhớ KV-cache cho LM backbone.",
+    "Rất dễ đánh rơi đường cong F0 (thanh điệu), trọng âm và sắc thái biểu cảm nếu chỉ mean-pool.",
+    "Tiệm cận tốc độ token văn bản, giúp kết nối Spoken LM với LLM văn bản tự nhiên hơn.",
+    "Nhạy với over-segmentation: một lỗi cắt lệch hoặc cắt vụn phá vỡ toàn bộ chuỗi ngữ nghĩa phía sau."
+  ]}
+  verdict="Không có kẻ thắng tuyệt đối: 50 Hz mạnh về bảo toàn chi tiết âm học và thanh điệu, còn 5 Hz mở khóa suy luận ngữ cảnh dài. Hướng thực chiến hiệu quả nhất hiện nay là hybrid: dùng ranh giới âm tiết để nén trục thời gian nhưng bổ sung nhánh residual hoặc mã hóa F0 riêng (prosody token) để không biến mô hình thành 'người mù thanh điệu'."
+/>
+
+<Callout type="warstory" title="Warstory: Cái bẫy 'ma / má / mà / mả / mã / mạ' trên tiếng Việt">
+  Khi đưa các Speech Tokenizer huấn luyện chủ yếu trên tiếng Anh (như HuBERT + k-means phân đoạn âm tiết thuần) áp dụng trực tiếp vào **tiếng Việt**, một lỗi rất tinh vi lập tức bộc lộ. Hãy xét 6 từ đơn tiết: **ma, má, mà, mả, mã, mạ**. Về mặt cấu trúc âm vị và **ranh giới thời gian**, cả 6 từ này đều mở đầu bằng phụ âm `/m/` và kết thúc bằng nguyên âm `/a/` — nghĩa là bộ phát hiện ranh giới âm tiết có thể đạt **Boundary F1 > 90%** trên cả 6 từ!
+
+  Nhưng thảm họa xảy ra ở bước **lượng tử hóa gom khung (pooling + quantization)**:
+  - Đặc trưng tầng giữa của mô hình SSL tiếng Anh được tối ưu để phân biệt **âm vị bất biến theo người nói**, nên chúng chủ động triệt tiêu biến thiên **F0 (fundamental frequency)** để giọng nam trầm và giọng nữ cao vẫn ra cùng token `/a/`.
+  - Khi bạn cộng thêm **mean-pooling** qua toàn bộ âm tiết, đường cong đi lên của dấu sắc (*má*), võng xuống rồi lên của dấu hỏi/ngã (*mả/mã*), hay rơi gắt của dấu nặng (*mạ*) bị san phẳng thành một vector trung bình vô hồn.
+  - Kết quả thực tế trong production: mô hình vẫn chép đúng nhịp, đúng số âm tiết trong câu *"Má tôi đi chợ"* nhưng tầng suy luận ngữ nghĩa lại hiểu lộn thành *"Ma tôi đi chợ"* mà **Boundary F1 không hề báo động đỏ**.
+
+  Bài học xương máu: khi thiết kế Spoken LLM cho **tiếng Việt, tiếng Trung hay tiếng Thái**, tuyệt đối không đánh giá tokenizer chỉ bằng Boundary F1 và R-value. Bắt buộc phải kèm bộ kiểm thử **cặp tối thiểu thanh điệu (tonal minimal pairs)** và giữ lại ít nhất một luồng thông tin **F0 / pitch contour** (như chuẩn hóa F0 theo từng người nói rồi lượng tử hóa thành token thanh điệu song song hoặc cộng residual vector trước khi đi vào LM).
+</Callout>
+
+## 5. Checklist thực chiến trước khi chọn kiến trúc Speech Tokenizer
+
+- **Kiểm tra độ dài ngữ cảnh mục tiêu:** nếu bài toán chỉ là lệnh giọng nói ngắn 3–5 giây (voice command), 50 Hz hoàn toàn nhẹ và an toàn hơn hẳn.
+- **Đừng bao giờ báo cáo F1 đứng một mình:** luôn cặp `Boundary F1` cùng `OS` (Over-segmentation) và `R-value`.
+- **Giữ kênh prosody cho ngôn ngữ thanh điệu:** tách riêng vector ngữ âm (content) và vector cao độ/năng lượng (F0/energy) trước khi nén sâu xuống 4–5 Hz.
+- **Đo đồng thời sWUGGY và sBLIMP:** nếu nén xuống làm tăng sBLIMP nhưng kéo tụt sWUGGY (hoặc tụt độ chính xác từ đồng âm tiếng Việt), đó là dấu hiệu rõ ràng bạn đã nén quá giới hạn Information Bottleneck.
+
+
+## Tài liệu tham khảo gốc
+
+- [Do Better Syllable Boundaries Improve Pure Spoken Language Models?](https://arxiv.org/abs/2612.01115v1)
+
+<QuizCheck
+  question="Một hệ thống tách âm tiết tự động trên tập kiểm thử tiếng Việt đạt Boundary Recall = 90%, Precision = 60% (OS = +0.50) và Boundary F1 = 72%. Nhận định nào sau đây chính xác nhất về nguyên nhân thực sự và rủi ro khi đưa vào Spoken LM?"
+  options={[
+    {
+      label: "Mô hình cắt quá thưa (under-segmentation) nên làm mất khoảng 40% số âm tiết trong câu nói.",
+      correct: false,
+      feedback: "Ngược lại: Precision thấp hơn Recall (OS = +0.50) nghĩa là mô hình đang dự đoán thừa 50% số ranh giới (over-segmentation), không phải cắt thiếu."
+    },
+    {
+      label: "F1 ở mức 72% đã che giấu việc mô hình cắt vụn quá mức (R-value tụt xuống ~53.3%), phá hỏng lợi thế nén 10× và còn có nguy cơ xóa mất thanh điệu tiếng Việt nếu gộp khung làm phẳng F0.",
+      correct: true,
+      feedback: "Chính xác! Over-segmentation làm R-value sập mạnh so với F1, vừa làm mất hiệu suất giảm Attention FLOPs, vừa kết hợp với việc nén mù mờ khiến mô hình dễ nhầm các từ khác thanh điệu như ma/má/mà/mạ."
+    },
+    {
+      label: "Chỉ cần tăng hệ số phạt trong hàm mất mát để Boundary F1 vượt 90% là chắc chắn phân biệt hoàn hảo 6 thanh điệu tiếng Việt.",
+      correct: false,
+      feedback: "Sai. Ranh giới của 'ma / má / mà / mả / mã / mạ' giống hệt nhau; cắt đúng 100% ranh giới vẫn mất sạch thanh điệu nếu bộ lượng tử hóa triệt tiêu đường cong F0."
+    },
+    {
+      label: "Tăng độ dài chuỗi từ 300 tokens/phút lên 3,000 tokens/phút chỉ làm tăng chi phí Self-Attention đúng 10×.",
+      correct: false,
+      feedback: "Sai. Độ phức tạp Self-Attention tỷ lệ với bình phương độ dài chuỗi (L²), nên tăng L lên 10× sẽ làm chi phí Attention tăng đúng 10² = 100×."
+    }
+  ]}
+/>

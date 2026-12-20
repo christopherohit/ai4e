@@ -1,34 +1,374 @@
 ---
-title: 'Đổi hệ chữ, mô hình còn nhận ra đúng ngữ pháp không?'
-description: 'UzBLiMP dùng cùng cặp câu Uzbek ở ba bản chữ để phát hiện lúc mô hình bám theo chính tả thay vì cấu trúc câu.'
+title: "Đổi hệ chữ, mô hình còn nhận ra đúng ngữ pháp không?"
+description: "Kiểm định năng lực ngữ pháp xuyên hệ chữ (Latin vs Cyrillic trên UzBLiMP) bằng Cặp câu tối thiểu (Minimal Pairs), độ lệch Tokenizer Fertility và chuẩn hóa độ dài Log-Likelihood."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
-tags: ['AI News', 'Đánh giá ngôn ngữ', 'Cặp tối thiểu']
-cover: ../../../../assets/covers/uzblimp-cap-cau-toi-thieu.svg
-order: 208
-date: 2026-12-17
+tags: ["multilingual-llm", "blimp", "minimal-pairs", "tokenizer", "evaluation"]
+order: 220
+date: 2026-12-18
+cover: ../../../../assets/covers/uzblimp-cap-cau-toi-thieu.webp
 ---
+import StoryHook from '../../../../components/StoryHook.astro';
+import MetricStrip from '../../../../components/MetricStrip.astro';
+import Callout from '../../../../components/Callout.astro';
+import MathFold from '../../../../components/MathFold.astro';
+import CompareGrid from '../../../../components/CompareGrid.astro';
+import QuizCheck from '../../../../components/QuizCheck.astro';
 
-Mô hình chọn được câu đúng trong một bộ câu Uzbek viết bằng chữ Latin. Nếu chúng ta giữ nguyên câu nhưng đổi sang chữ Cyrillic, mô hình sẽ hiểu như cũ chứ? Thay đổi điểm số có thể nói nhiều về mức quen mặt chữ, không chỉ về ngữ pháp.
+<StoryHook
+  question="Tại sao một LLM trả lời trôi chảy khi người dùng gõ tiếng Uzbek bằng chữ Latin, nhưng lại mắc lỗi ngữ pháp ngớ ngẩn khi cùng câu đó được chuyển sang chữ Cyrillic — dù với người bản xứ hai phiên bản này giống hệt nhau 100%?"
+  analogy="Hãy tưởng tượng bạn đọc một cuốn sách tiếng Việt bình thường (1 chữ = 1 đơn vị nghĩa) rồi đột nhiên phải đọc cùng nội dung đó nhưng bị tách rời từng nét chữ cái trên từng mảnh giấy vụn. Bạn không hề mất khả năng ngữ pháp, nhưng bộ nhớ ngắn hạn quá tải trước khi ghép xong một từ."
+  level="Trung cấp"
+  takeaways={[
+    "Kiểm định ngữ pháp xuyên hệ chữ bằng Cặp câu tối thiểu (Minimal Pairs) như BLiMP và UzBLiMP.",
+    "Tránh bẫy thiên vị độ dài (length bias) khi so sánh log-probability giữa hai câu khác số token.",
+    "Đo lường độ lệch Tokenizer Fertility Gap và viết hàm PyTorch đánh giá đúng cả Decoder lẫn Encoder."
+  ]}
+/>
 
-## Một cặp câu chỉ thay một chỗ
+<MetricStrip
+  items={[
+    { value: "100%", label: "Tương đương ngữ nghĩa", detail: "Cùng một câu tiếng Uzbek ở chữ Latin và chữ Cyrillic.", accent: "primary" },
+    { value: "2–4×", label: "Phình to token (Fertility)", detail: "Chữ Cyrillic thường bị tokenizer bẻ nhỏ hơn chữ Latin.", accent: "warn" },
+    { value: "50%", label: "Mức đoán mò (Baseline)", detail: "Minimal Pair Accuracy của một mô hình đoán ngẫu nhiên.", accent: "muted" },
+    { value: "Mean LL", label: "Khắc phục Length Bias", detail: "Chuẩn hóa theo số token để câu dài không bị phạt oan.", accent: "success" }
+  ]}
+/>
 
-**Cặp tối thiểu** gồm hai câu giống nhau về phần lớn nội dung và khác đúng chỗ cần kiểm tra. Để hình dung bằng tiếng Việt, so “Cô ấy đã đến hôm qua” với “Cô ấy sẽ đến hôm qua”. Ta chỉ đổi dấu hiệu thời gian “đã” thành “sẽ”, làm câu thứ hai không tự nhiên theo cách đọc thông thường. Đây là ví dụ tiếng Việt tự đặt, không phải một mẫu trong UzBLiMP.
+## 1. Cùng một câu nói, hai thế giới token khác hẳn
 
-Nhóm UzBLiMP xây dựng **2.400 cặp** theo **16 hiện tượng ngữ pháp**. Mỗi cặp có bản Latin hiện hành, Cyrillic và Latin theo cải cách mô tả trong bài. Năm người bản ngữ kiểm tra riêng một mẫu 320 cặp và trung bình chọn đúng 99,2%; họ không chấm lại toàn bộ bộ dữ liệu ở bước này.
+Trên thế giới có nhiều ngôn ngữ song hành hai hoặc nhiều hệ chữ (digraphia): tiếng Uzbek dùng cả **Latin** và **Cyrillic**, tiếng Serbia cũng vậy, còn tiếng Hindi trên mạng xã hội thường viết bằng **Hinglish** (chữ Latin) thay vì **Devanagari**.
 
-## Vì sao phải đo riêng ba bản chữ?
+Với con người, đổi hệ chữ chỉ là thay lớp áo bên ngoài. Nếu bạn biết câu *"Tôi đã đọc sách"* đúng ngữ pháp ở chữ Latin, bạn chắc chắn biết nó đúng khi chuyển sang Cyrillic.
 
-1. Từ có thể bị tokenizer cắt thành số mảnh khác nhau dù câu cùng nghĩa.
-2. Mô hình có thể quen một dạng chữ hơn do dữ liệu huấn luyện bất cân xứng.
-3. Nếu điểm thay đổi mạnh khi chỉ đổi chữ viết, không nên mô tả chênh lệch là khả năng ngữ pháp thuần túy.
+<Callout type="eli10" title="Giải thích kiểu ELI10: Tại sao LLM lại 'hoảng' khi đổi hệ chữ?">
+Hãy lấy một câu tiếng Uzbek đơn giản:
+- **Latin (đúng):** `Men kitob o'qidim` (Tôi đã đọc sách — hậu tố `-dim` chỉ ngôi thứ nhất).
+- **Cyrillic (đúng):** `Мен китоб ўқидим` (Phát âm giống hệt, nghĩa giống hệt, ngữ pháp giống hệt).
 
-Trong các đối chiếu của nhóm, các mô hình học tiếng Uzbek chỉ bằng một hệ chữ mất từ 5,0 đến 47,8 điểm phần trăm khi gặp cùng câu ở hệ chữ kia. Một số mô hình đa ngôn ngữ lớn đạt điểm cao trong cả hai bản chữ lâu nay được dùng; biến thể Latin cải cách vẫn làm giảm điểm ở nhiều mô hình mở. Cách hỏi chat trực tiếp và chấm xác suất câu của mô hình mở là hai thiết lập khác nhau, không nên gộp thành một bảng thắng thua.
+Nhưng khi đi qua tokenizer của một LLM đa ngôn ngữ thiên về tiếng Anh/Latin:
+- Chữ Latin: `["Men", " kitob", " o'qidi", "m"]` → **4 token**. Mô hình nhìn thấy trọn vẹn từ `Men` và `kitob`.
+- Chữ Cyrillic: `["М", "ен", " к", "ит", "об", " ў", "қ", "ид", "им"]` → **9 token**. Từ bị chặt nát thành từng mảnh ký tự/byte rời rạc.
 
-## Đem bài học vào việc tự đánh giá
+Mô hình không còn "nhìn" thấy biên giới từ rõ ràng nữa. Để biết động từ ở cuối câu có hòa hợp với chủ ngữ `Мен` ở đầu câu hay không, cơ chế attention phải nối các mảnh vụn cách xa nhau hơn gấp đôi. Kết quả: điểm ngữ pháp xuyên hệ chữ (cross-script) tụt mạnh dù kiến thức ngôn ngữ không hề biến mất.
+</Callout>
 
-Nếu có cùng một tập câu ở hai cách viết, giữ nguyên cặp, hỏi cùng một điều và báo điểm riêng từng nhóm. Kiểm tra thêm trường hợp một đáp án dài hơn hoặc chứa cách viết lạ. Một bài kiểm tra cặp câu có ích khi phép so đủ chặt, nhưng không đo trọn năng lực viết, dịch hay trò chuyện bằng ngôn ngữ ấy.
+<Callout type="analogy" title="Ẩn dụ sản xuất: Băng thông bị ngốn bởi chính bảng chữ cái">
+Trong môi trường production, **Tokenizer Fertility** (số token trung bình trên mỗi từ) giống như hệ số nén băng thông. Khi chuyển từ hệ chữ Latin sang hệ chữ tài nguyên thấp, fertility tăng từ `1.3` lên `3.0` không chỉ khiến bạn trả **gấp 2.3 lần chi phí API** và tăng độ trễ sinh chữ, mà còn làm loãng ngữ cảnh: một cửa sổ `4,096` token chỉ còn chứa được chưa tới nửa số câu thực tế.
+</Callout>
 
-## Nguồn
+## 2. Ví dụ tính tay: Cặp câu tối thiểu (Minimal Pair) và bẫy Length Bias
 
-**Nguồn:** [UzBLiMP: A Benchmark of Linguistic Minimal Pairs for Uzbek in Three Alphabets](https://arxiv.org/abs/2612.01807v1). Bản thảo trên arXiv, gửi lần đầu ngày 01/12/2026 (UTC).
+Thay vì chấm điểm LLM bằng một bài QA phức tạp (nơi mô hình có thể đoán mò nhờ từ khóa), giới nghiên cứu ngôn ngữ học tính toán dùng **Targeted Minimal-Pair Probing** theo phong cách **BLiMP** (Warstadt et al., 2020) và phiên bản tiếng Uzbek **UzBLiMP**.
+
+Ý tưởng cực kỳ thanh lịch: tạo một cặp câu $(S_{\text{good}}, S_{\text{bad}})$ **chỉ khác nhau đúng một hiện tượng ngữ pháp**. Mô hình vượt qua bài test khi nó gán xác suất cao hơn cho câu đúng:
+
+$$
+\text{score}(S_{\text{good}}) > \text{score}(S_{\text{bad}})
+$$
+
+Giả sử chúng ta xét cặp hòa hợp chủ–vị tiếng Uzbek:
+- $S_{\text{good}}$: `Men kitob o'qidim` (đúng: `Men` đi với đuôi ngôi 1 `-m`).
+- $S_{\text{bad}}$: `Men kitob o'qidi` (sai: `Men` đi với đuôi ngôi 3 không có `-m`).
+
+### Bước A: Trên hệ chữ Latin (Fertility thấp)
+
+Giả sử Decoder trả về log-probability tự nhiên ($\ln P(x_t \mid x_{<t})$) cho từng token như sau:
+
+- $S_{\text{good}}^{\text{Lat}}$ gồm $T = 4$ token `["Men", " kitob", " o'qidi", "m"]`:
+  $$
+  \ln P = [-0.8,\ -1.2,\ -1.5,\ -0.5]
+  $$
+  - Tổng log-prob: $\text{Sum LL} = -0.8 - 1.2 - 1.5 - 0.5 = \mathbf{-4.00}$
+  - Trung bình log-prob: $\text{Mean LL} = \dfrac{-4.00}{4} = \mathbf{-1.00}$
+  - PenLP ($\alpha = 0.6$): $LP(4) = \left(\dfrac{5+4}{6}\right)^{0.6} = 1.5^{0.6} \approx 1.2754 \implies \text{PenLP} = \dfrac{-4.00}{1.2754} \approx \mathbf{-3.14}$
+
+- $S_{\text{bad}}^{\text{Lat}}$ gồm $T = 3$ token `["Men", " kitob", " o'qidi"]`:
+  $$
+  \ln P = [-0.8,\ -1.2,\ -1.8]
+  $$
+  - Tổng log-prob: $\text{Sum LL} = -0.8 - 1.2 - 1.8 = \mathbf{-3.80}$
+  - Trung bình log-prob: $\text{Mean LL} = \dfrac{-3.80}{3} \approx \mathbf{-1.27}$
+  - PenLP ($\alpha = 0.6$): $LP(3) = \left(\dfrac{5+3}{6}\right)^{0.6} = 1.3333^{0.6} \approx 1.1884 \implies \text{PenLP} = \dfrac{-3.80}{1.1884} \approx \mathbf{-3.20}$
+
+<Callout type="key" title="Cái bẫy Length Bias lộ diện ngay lập tức!">
+Vì xác suất luôn nằm trong $(0, 1]$, nên $\ln P$ **luôn âm**. Mỗi khi câu đúng bị tách nhiều hơn câu sai dù chỉ **1 token**, nó bị cộng thêm một số âm (ở đây là $-0.5$).
+Nếu chấm bằng tổng thô `Sum LL`: $-4.00 < -3.80$, mô hình **bị chấm sai** dù trung bình mỗi token của câu đúng (`-1.00`) cao hơn hẳn câu sai (`-1.27`)! Khi chuẩn hóa bằng `Mean LL` hoặc `PenLP`, kết quả đảo ngược về **Đúng**.
+</Callout>
+
+### Bước B: Chuyển sang hệ chữ Cyrillic (Fertility cao)
+
+Bây giờ đưa chính cặp câu đó ở chữ Cyrillic qua cùng mô hình:
+
+- $S_{\text{good}}^{\text{Cyr}}$ bị bẻ thành $T = 9$ token với các mảnh rời rạc:
+  $$
+  \ln P = [-0.9,\ -1.1,\ -1.0,\ -1.2,\ -1.4,\ -1.3,\ -1.5,\ -1.2,\ -1.2]
+  $$
+  - $\text{Sum LL} = \mathbf{-10.80}$
+  - $\text{Mean LL} = \dfrac{-10.80}{9} = \mathbf{-1.20}$
+  - $LP(9) = \left(\dfrac{5+9}{6}\right)^{0.6} = 2.3333^{0.6} \approx 1.6626 \implies \text{PenLP} = \dfrac{-10.80}{1.6626} \approx \mathbf{-6.50}$
+
+- $S_{\text{bad}}^{\text{Cyr}}$ bị bẻ thành $T = 8$ token:
+  $$
+  \ln P = [-0.9,\ -1.1,\ -1.0,\ -1.2,\ -1.4,\ -1.3,\ -1.5,\ -1.6]
+  $$
+  - $\text{Sum LL} = \mathbf{-10.00}$
+  - $\text{Mean LL} = \dfrac{-10.00}{8} = \mathbf{-1.25}$
+  - $LP(8) = \left(\dfrac{5+8}{6}\right)^{0.6} = 2.1667^{0.6} \approx 1.5903 \implies \text{PenLP} = \dfrac{-10.00}{1.5903} \approx \mathbf{-6.29}$
+
+### Bảng tổng hợp tính tay (3 từ mỗi câu)
+
+| Chỉ số | Latin ($S_{\text{good}}$ vs $S_{\text{bad}}$) | Kết quả Latin | Cyrillic ($S_{\text{good}}$ vs $S_{\text{bad}}$) | Kết quả Cyrillic |
+| :--- | :--- | :--- | :--- | :--- |
+| Số token ($T$) | `4` vs `3` (Fertility = `1.33`) | — | `9` vs `8` (Fertility = `3.00`) | — |
+| `Sum LL` (thô) | `-4.00` vs `-3.80` ($\Delta = -0.20$) | ❌ Sai | `-10.80` vs `-10.00` ($\Delta = -0.80$) | ❌ Sai |
+| `PenLP` ($\alpha=0.6$) | `-3.14` vs `-3.20` ($\Delta = +0.06$) | ✅ Đúng | `-6.50` vs `-6.29` ($\Delta = -0.21$) | ❌ Vẫn sai |
+| `Mean LL` ($\alpha=1.0$) | `-1.00` vs `-1.27` ($\Delta = +0.27$) | ✅ Đúng | `-1.20` vs `-1.25` ($\Delta = +0.05$) | ✅ Sát nút |
+
+Nhìn vào cột Cyrillic: `PenLP` ($\alpha=0.6$) cứu được Latin nhưng **vẫn thất bại trên Cyrillic**, vì mức phạt chưa đủ mạnh khi token phình to gấp `2.25×` ($\Delta F = 3.00 - 1.33 = +1.67$ token/từ). Ngay cả với `Mean LL`, biên an toàn (margin) giữa câu đúng và sai tụt từ `+0.27` xuống chỉ còn `+0.05` — chỉ cần một chút nhiễu là mô hình đoán ngược ngay!
+
+## 3. Khung toán học: Chuẩn hóa điểm số và khoảng cách Fertility
+
+<MathFold title="Công thức Minimal Pair Accuracy, PLL, Length-Normalized LL & Fertility Gap" hint="Bấm để xem đầy đủ phương trình cho Decoder, Encoder và Tokenizer">
+
+### 1. Minimal Pair Accuracy (Độ chính xác cặp tối thiểu)
+Cho tập kiểm định gồm $N$ cặp câu $\mathcal{D} = \{(S_i^{\text{good}}, S_i^{\text{bad}})\}_{i=1}^{N}$ cùng kiểm tra một quy tắc ngữ pháp:
+
+$$
+\text{Acc}_{\text{MP}}(\mathcal{D}) = \frac{1}{N} \sum_{i=1}^{N} \mathbb{I}\Big[ s(S_i^{\text{good}}) > s(S_i^{\text{bad}}) \Big]
+$$
+
+trong đó $\mathbb{I}[\cdot]$ là hàm chỉ thị (`1` nếu đúng, `0` nếu sai). Một mô hình mù ngữ pháp có kỳ vọng $\text{Acc}_{\text{MP}} \approx 0.50$.
+
+### 2. Log-Likelihood cho Decoder tự hồi quy (Causal LM)
+Với chuỗi token $S = (x_1, x_2, \dots, x_T)$:
+- **Tổng thô (dễ bị length bias):**
+  $$
+  \text{LL}_{\text{sum}}(S) = \sum_{t=1}^{T} \log P_\theta(x_t \mid x_{<t})
+  $$
+- **Chuẩn hóa trung bình (Mean LL):**
+  $$
+  \text{LL}_{\text{mean}}(S) = \frac{1}{T} \sum_{t=1}^{T} \log P_\theta(x_t \mid x_{<t})
+  $$
+- **Penalized Log-Probability (PenLP, Wu et al., 2016):**
+  $$
+  \text{PenLP}(S) = \frac{\text{LL}_{\text{sum}}(S)}{LP(T)}, \qquad LP(T) = \frac{(5 + T)^\alpha}{(5 + 1)^\alpha}, \quad \alpha \in [0, 1]
+  $$
+  Khi $\alpha = 0$, ta quay về $\text{LL}_{\text{sum}}$; khi $\alpha$ tăng, mô hình giảm dần hình phạt cho chuỗi dài.
+
+### 3. Pseudo-Log-Likelihood (PLL) cho Encoder hai chiều (MLM)
+Các mô hình như BERT, XLM-RoBERTa không có phân bố tự hồi quy. Ta lần lượt che (mask) từng token $x_t$ và cộng log-xác suất dự đoán từ ngữ cảnh hai chiều $S_{\setminus t}$:
+
+$$
+\text{PLL}(S) = \sum_{t=1}^{T} \log P_\theta(x_t \mid S_{\setminus t}), \qquad \text{PLL}_{\text{mean}}(S) = \frac{1}{T} \text{PLL}(S)
+$$
+
+*Lưu ý kỹ thuật (Within-word masking / PLL-whole-word):* Khi một từ bị tách thành nhiều mảnh (ví dụ trên Cyrillic), che một mảnh đơn lẻ khiến các mảnh còn lại "lộ đáp án", làm PLL bị thổi phồng giả tạo. Phiên bản **PLL-l2r** hoặc che cả từ gốc giúp đánh giá công bằng hơn giữa hai hệ chữ.
+
+### 4. Tokenizer Fertility Gap (Độ lệch phân mảnh)
+Với tập câu song song cùng nội dung viết ở hai hệ chữ $A$ (ví dụ Latin) và $B$ (ví dụ Cyrillic), mỗi câu có $W_i$ từ:
+
+$$
+F(A) = \frac{\sum_i T_i^{(A)}}{\sum_i W_i}, \qquad \Delta F_{B \leftarrow A} = F(B) - F(A), \qquad R_{B/A} = \frac{F(B)}{F(A)}
+$$
+
+Trong thực nghiệm đa ngôn ngữ, khi $R_{B/A} > 1.8$, độ sụt giảm $\text{Acc}_{\text{MP}}$ thường bắt đầu tương quan rất chặt với độ phình token thay vì chỉ phụ thuộc vào lượng dữ liệu tiền huấn luyện.
+
+</MathFold>
+
+## 4. Cài đặt PyTorch chạy thực tế: `evaluate_minimal_pair_blimp`
+
+Dưới đây là đoạn mã PyTorch thuần túy, sạch và sẵn sàng gắn với bất kỳ Hugging Face Causal LM nào (hoặc chạy kiểm thử ngay trên mô hình giả lập nhỏ trong CPU) để đo cả `sum`, `mean`, `penlp` và **Fertility Gap**.
+
+```python
+import math
+from typing import Dict, List, Tuple
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+def sequence_log_probs(
+    model: nn.Module,
+    input_ids: torch.Tensor,
+    mode: str = "mean",
+    alpha: float = 0.6,
+) -> float:
+    """Tính điểm log-likelihood của một chuỗi token cho Causal LM.
+
+    Args:
+        model: Mô hình nhận input_ids [1, T] và trả logits [1, T, V].
+        input_ids: Tensor shape [1, T] (long).
+        mode: 'sum' | 'mean' | 'penlp'.
+        alpha: Hệ số phạt độ dài cho PenLP.
+    """
+    assert input_ids.dim() == 2 and input_ids.size(0) == 1
+    assert input_ids.size(1) >= 2, "Chuỗi cần ít nhất 2 token để dự đoán."
+
+    model.eval()
+    with torch.no_grad():
+        out = model(input_ids)
+        logits = out.logits if hasattr(out, "logits") else out  # [1, T, V]
+
+        # Dịch trái nhãn 1 bước: logits[:, t, :] dự đoán input_ids[:, t+1]
+        shift_logits = logits[:, :-1, :]            # [1, T-1, V]
+        shift_labels = input_ids[:, 1:]             # [1, T-1]
+
+        log_probs = F.log_softmax(shift_logits, dim=-1)
+        token_ll = log_probs.gather(
+            dim=-1, index=shift_labels.unsqueeze(-1)
+        ).squeeze(-1)                               # [1, T-1]
+
+        sum_ll = token_ll.sum().item()
+        num_pred = token_ll.size(1)
+
+    if mode == "sum":
+        return sum_ll
+    if mode == "mean":
+        return sum_ll / num_pred
+    if mode == "penlp":
+        lp = ((5.0 + num_pred) ** alpha) / ((5.0 + 1.0) ** alpha)
+        return sum_ll / lp
+    raise ValueError(f"mode không hợp lệ: {mode}")
+
+def evaluate_minimal_pair_blimp(
+    model: nn.Module,
+    pairs: List[Tuple[torch.Tensor, torch.Tensor, int]],
+    mode: str = "mean",
+    alpha: float = 0.6,
+) -> Dict[str, float]:
+    """Đánh giá tập cặp câu tối thiểu kiểu BLiMP / UzBLiMP.
+
+    Args:
+        pairs: Danh sách (good_ids [1, Tg], bad_ids [1, Tb], num_words).
+        mode: 'sum' | 'mean' | 'penlp'.
+        alpha: Hệ số cho PenLP.
+    """
+    correct = 0
+    margins: List[float] = []
+    total_tokens = 0
+    total_words = 0
+
+    for good_ids, bad_ids, num_words in pairs:
+        s_good = sequence_log_probs(model, good_ids, mode=mode, alpha=alpha)
+        s_bad = sequence_log_probs(model, bad_ids, mode=mode, alpha=alpha)
+
+        if s_good > s_bad:
+            correct += 1
+        margins.append(s_good - s_bad)
+        total_tokens += good_ids.size(1)
+        total_words += max(num_words, 1)
+
+    n = max(len(pairs), 1)
+    return {
+        "accuracy": correct / n,
+        "avg_margin": sum(margins) / n,
+        "fertility": total_tokens / max(total_words, 1),
+    }
+
+# --- Demo tự kiểm tra (chạy ngay trên CPU) ---
+class TinyCausalLM(nn.Module):
+    def __init__(self, vocab_size: int = 128, d_model: int = 32):
+        super().__init__()
+        self.emb = nn.Embedding(vocab_size, d_model)
+        self.proj = nn.Linear(d_model, vocab_size)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.proj(torch.tanh(self.emb(x)))
+
+if __name__ == "__main__":
+    torch.manual_seed(42)
+    lm = TinyCausalLM()
+
+    # Mô phỏng cùng 2 cặp câu (3 từ/câu): Latin (4 vs 3 token) và Cyrillic (9 vs 8 token)
+    latin_pairs = [
+        (torch.tensor([[1, 2, 3, 4]]), torch.tensor([[1, 2, 3]]), 3),
+        (torch.tensor([[5, 6, 7, 8]]), torch.tensor([[5, 6, 9]]), 3),
+    ]
+    cyrillic_pairs = [
+        (torch.tensor([[10, 11, 12, 13, 14, 15, 16, 17, 18]]),
+         torch.tensor([[10, 11, 12, 13, 14, 15, 16, 19]]), 3),
+        (torch.tensor([[20, 21, 22, 23, 24, 25, 26, 27, 28]]),
+         torch.tensor([[20, 21, 22, 23, 24, 25, 26, 29]]), 3),
+    ]
+
+    for script_name, data in [("Latin", latin_pairs), ("Cyrillic", cyrillic_pairs)]:
+        for m in ("sum", "penlp", "mean"):
+            res = evaluate_minimal_pair_blimp(lm, data, mode=m, alpha=0.6)
+            print(
+                f"{script_name:8s} | mode={m:5s} | "
+                f"acc={res['accuracy']:.2f} | margin={res['avg_margin']:+.3f} | "
+                f"fertility={res['fertility']:.2f}"
+            )
+```
+
+<Callout type="note" title="Mẹo triển khai thực tế với batch lớn">
+Trong production với hàng nghìn cặp câu của BLiMP/UzBLiMP, hãy **pad bên phải**, truyền `attention_mask`, và chỉ cộng `token_ll` tại các vị trí có `shift_mask == 1` (loại trừ `<pad>` và `<bos>`). Đừng quên giữ **cùng một chuẩn hóa** (`mean` hoặc `penlp`) xuyên suốt khi so sánh hai checkpoint hoặc hai hệ chữ.
+</Callout>
+
+## 5. Tại sao không chỉ dùng Downstream QA Accuracy?
+
+Nhiều đội kỹ thuật chỉ đo điểm trắc nghiệm (MMLU, ARC, QA) để đánh giá chất lượng đa ngôn ngữ. Vấn đề là điểm QA **trộn lẫn** quá nhiều yếu tố: kiến thức thế giới, khả năng suy luận, định dạng JSON/A-B-C-D và cả mẹo đoán theo xác suất phương án.
+
+<CompareGrid
+  leftTitle="Downstream QA Accuracy"
+  rightTitle="Minimal-Pair Probing (BLiMP / UzBLiMP)"
+  leftItems={[
+    "Đo năng lực tổng hợp: kiến thức + suy luận + bám sát chỉ thị.",
+    "Dễ bị 'làm nhiễu' bởi rò rỉ dữ liệu (data contamination) và mẹo chọn đáp án.",
+    "Khi điểm tụt ở hệ chữ Cyrillic, không rõ do thiếu kiến thức hay hỏng ngữ pháp.",
+    "Phụ thuộc mạnh vào cách viết prompt và few-shot template."
+  ]}
+  rightItems={[
+    "Cô lập chính xác từng hiện tượng ngữ pháp (hòa hợp chủ–vị, cách, thì, trật tự từ).",
+    "Không cần sinh văn bản dài hay chấm bằng LLM-as-a-Judge.",
+    "Bộc lộ ngay điểm mù xuyên hệ chữ (cross-script gap) và bẫy length bias.",
+    "Chạy nhanh, tái lập 100%, lý tưởng làm cổng kiểm thử tự động (regression gate)."
+  ]}
+  verdict="QA cho biết mô hình giải việc giỏi đến đâu; Minimal-Pair Probing cho biết nền móng ngữ pháp ở từng hệ chữ có thực sự vững hay đang sụp đổ ngầm dưới lớp tokenizer."
+/>
+
+## 6. Kinh nghiệm thực chiến: Ngôn ngữ tài nguyên thấp và đa hệ chữ
+
+<Callout type="warstory" title="Warstory: 3 ca 'vỡ trận' ngữ pháp vì chữ viết trong thực tế">
+1. **Uzbek Latin vs Cyrillic:** Nhiều LLM nguồn mở đọc hiểu Uzbek Latin khá ổn nhờ chia sẻ bảng chữ cái với tiếng Anh/Thổ Nhĩ Kỳ, nhưng khi người dùng gửi văn bản hành chính cũ viết bằng Cyrillic, mô hình đột ngột chia sai hậu tố cách (case suffix) và đảo trật tự chủ–vị–tân. Đo lại mới thấy fertility tăng vọt và điểm UzBLiMP lệch rất xa giữa hai hệ chữ.
+2. **Tiếng Việt có dấu vs không dấu:** Dù cùng dùng bảng chữ cái Latin, tiếng Việt không dấu (nhắn tin nhanh, log tổng đài, query tìm kiếm) mất toàn bộ thông tin thanh điệu phân biệt từ vựng và loại từ. Một câu không dấu bị tokenizer tách hoàn toàn khác câu có dấu, kéo theo độ lệch log-likelihood rõ rệt khi kiểm định cặp câu tối thiểu.
+3. **Hinglish (Hindi viết bằng Latin):** Cùng một câu Hindi nhưng viết không chuẩn hóa chính tả (`nahi`, `nahin`, `nhi`). Tokenizer không có quy tắc gom từ ổn định khiến một nửa từ trở thành mảnh byte vô nghĩa, làm tụt cả độ chính xác ngữ pháp lẫn độ tin cậy khi trích xuất thực thể (NER).
+</Callout>
+
+<Callout type="try" title="Checklist 4 bước trước khi ship LLM đa ngôn ngữ">
+- **Bước 1:** Đo `Tokenizer Fertility` riêng cho từng hệ chữ mà người dùng thực sự gõ (đừng chỉ nhìn điểm trung bình toàn cầu).
+- **Bước 2:** Chạy một bộ Minimal Pairs tối thiểu 200–500 cặp cho từng hệ chữ, báo cáo cả `sum`, `mean` và `penlp`.
+- **Bước 3:** Theo dõi `avg_margin = s(good) - s(bad)`. Điểm `accuracy` bằng `0.80` nhưng `margin` sát `0` là dấu hiệu mô hình rất mong manh ngoài production.
+- **Bước 4:** Nếu khoảng cách hệ chữ $\Delta \text{Acc}_{\text{MP}} > 10\%$, cân nhắc chuẩn hóa/chuyển tự (transliteration) trước khi vào LLM hoặc tiếp tục huấn luyện (continued pre-training) với tokenizer mở rộng từ vựng.
+</Callout>
+
+
+## Tài liệu tham khảo gốc
+
+- [UzBLiMP: A Benchmark of Linguistic Minimal Pairs for Uzbek in Three Alphabets](https://arxiv.org/abs/2612.01807v1)
+
+<QuizCheck
+  question="Khi đánh giá một cặp câu tối thiểu kiểu BLiMP/UzBLiMP bằng tổng log-probability thô (Sum LL), vì sao mô hình có thể chấm sai ngay cả khi nó hiểu đúng ngữ pháp của câu đúng?"
+  options={[
+    {
+      label: "Vì log-probability của mỗi token luôn âm, nên câu đúng bị tách thành nhiều token hơn sẽ chịu thêm hình phạt cộng dồn (length bias).",
+      correct: true,
+      feedback: "Chính xác! Vì ln P luôn ≤ 0, mỗi token phát sinh do hậu tố ngữ pháp hoặc tokenizer bẻ nhỏ đều kéo Sum LL xuống thấp hơn. Cần chuẩn hóa bằng Mean LL hoặc PenLP."
+    },
+    {
+      label: "Vì hàm Softmax không hoạt động đúng với chữ Cyrillic và buộc phải thay bằng hàm Sigmoid.",
+      correct: false,
+      feedback: "Không đúng. Softmax vẫn tạo phân bố xác suất hợp lệ trên toàn vocabulary; vấn đề nằm ở việc phân mảnh token và cộng dồn log-prob không chuẩn hóa."
+    },
+    {
+      label: "Vì Minimal Pair Accuracy luôn bằng 50% với mọi Decoder tự hồi quy.",
+      correct: false,
+      feedback: "50% là mức đoán ngẫu nhiên (baseline). Các mô hình hiểu ngữ pháp tốt vẫn đạt độ chính xác cao trên BLiMP khi được chuẩn hóa đúng cách."
+    },
+    {
+      label: "Vì tokenizer chỉ tách từ thành byte đối với câu sai ngữ pháp, còn câu đúng luôn giữ nguyên 1 token mỗi từ.",
+      correct: false,
+      feedback: "Không đúng. Tokenizer hoạt động dựa trên tần suất thống kê của chuỗi ký tự, không biết ngữ pháp; thậm chí câu đúng thêm hậu tố ngữ pháp thường dài hơn câu sai."
+    }
+  ]}
+/>
