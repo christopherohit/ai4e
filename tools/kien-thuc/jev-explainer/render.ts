@@ -140,7 +140,7 @@ const chapter3: Scene = {
     data.hidden.forEach((v, i) => {
       if (i / data.hidden.length > reveal) return;
       const k = Math.min(1, Math.abs(v) / max);
-      g.ctx.fillStyle = v >= 0 ? `rgba(255,182,72,${k})` : `rgba(79,214,255,${k})`;
+      g.ctx.fillStyle = v >= 0 ? alpha(C.amber, k) : alpha(C.cyan, k);
       g.ctx.fillRect(a.x + 16 + (i % cols) * cs, a.y + 50 + Math.floor(i / cols) * cs, cs - 0.3, cs - 0.3);
     });
     paragraph(f, `cache + ${data.suffixTokens.map(tk).join(' ')}`, a.x + 16, a.y + 60 + rows * cs, a.w - 32, 11.5, color, 2);

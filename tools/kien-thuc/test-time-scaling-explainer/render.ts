@@ -123,7 +123,7 @@ const chapter1: Scene = {
       g.text(row.name, right.x + pad, ry + 8, { size: 11.5, color: row.col, weight: 700, alpha: a });
       g.text(`${vn(row.val, 1)}%`, right.x + right.w - pad, ry + 8, { size: 12, color: C.ink, align: 'right', mono: true, weight: 700, alpha: a });
       // Track
-      g.ctx.fillStyle = 'rgba(140,165,215,0.14)';
+      g.ctx.fillStyle = alpha(C.cyan, 0.14);
       g.ctx.beginPath();
       g.ctx.roundRect(right.x + pad, ry + 20, barW, 12, 6);
       g.ctx.fill();
@@ -260,7 +260,7 @@ const chapter2: Scene = {
       const score = isPrm ? node.prmScore : node.ormLeafScore ?? 0;
 
       const r = node.depth === 0 ? 14 : isLeaf ? 12 : 11;
-      const fill = pruned ? 'rgba(255,107,107,0.16)' : win ? alpha(C.lime, 0.28) : alpha(C.cyan, 0.18);
+      const fill = pruned ? alpha(C.red, 0.16) : win ? alpha(C.lime, 0.28) : alpha(C.cyan, 0.18);
       const stroke = pruned ? alpha(C.red, 0.55) : win ? C.lime : C.cyan;
 
       g.circle(nx, ny, r, fill, { stroke, width: win ? 2 : 1.3, alpha: a, glow: win ? 10 : 0 });

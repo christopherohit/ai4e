@@ -32,8 +32,8 @@ export function lossMap(f: Frame, rect: Rect, p: LinearProblem, view: View, heig
   // Same data units per pixel on both axes, so a round bowl looks round.
   if (equal) [xr, yr] = fitEqual(rect, pad, xr, yr);
   const plot = new Plot(g, rect, xr, yr, pad);
-  plot.heat((w, b) => height([w, b]), v => { const m = ramp(v).match(/\d+/g)!.map(Number); return [m[0] * 0.62, m[1] * 0.62, m[2] * 0.64, 225]; }, 80);
-  plot.contours((w, b) => height([w, b]), [0.06, 0.14, 0.24, 0.35, 0.47, 0.6, 0.73, 0.86], v => ramp(v + 0.14, 0.72), { width: 1.05 });
+  plot.heat((w, b) => height([w, b]), v => { const m = ramp(v * 0.72).match(/\d+/g)!.map(Number); return [m[0], m[1], m[2], 235]; }, 80);
+  plot.contours((w, b) => height([w, b]), [0.06, 0.14, 0.24, 0.35, 0.47, 0.6, 0.73, 0.86], () => alpha(C.ink, 0.28), { width: 1.05 });
   const xt = ticks(xr), yt = ticks(yr);
   plot.axes({ xTicks: xt, yTicks: yt, xLabel: labels[0], yLabel: labels[1], fx: tickText(xt[1] - xt[0]), fy: tickText(yt[1] - yt[0]) });
   const [ox, oy] = plot.p(p.optimum);

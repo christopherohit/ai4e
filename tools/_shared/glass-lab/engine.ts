@@ -1,5 +1,5 @@
-// Glass lab runtime: each chapter is a short animated scene with a timeline (play, pause, scrub, replay), subtitles
-// that follow the timeline, live metrics and a data table. Labs only describe scenes and wire their controls.
+// Each chapter is a short animated scene cut into beats. The reader moves one beat at a time: "Tiếp" plays exactly that
+// part of the animation and stops. Labs only describe scenes and wire their controls.
 import { Gfx } from './gfx';
 
 export interface Beat { at: number; text: string }
@@ -39,7 +39,6 @@ export interface LabApi {
 }
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 export function glassLab(id: string, scenes: Scene[], setup: (lab: LabApi) => void) {
   const run = () => document.querySelectorAll<HTMLElement>(`[data-glass-lab="${id}"]`).forEach(root => {
@@ -53,16 +52,15 @@ export function glassLab(id: string, scenes: Scene[], setup: (lab: LabApi) => vo
 
 function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void) {
   const $ = <T extends Element = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
-  const guided = root.dataset.guidedStart === 'true';
   const canvas = $<HTMLCanvasElement>('[data-canvas]');
   const screen = $('[data-screen]');
   const ctx = canvas.getContext('2d')!;
   const play = $<HTMLButtonElement>('[data-play]');
   const scrub = $<HTMLInputElement>('[data-scrub]');
-  const time = $('[data-time]');
-  const speedButton = $<HTMLButtonElement>('[data-speed]');
+  const next = $<HTMLButtonElement>('[data-next]');
+  const prev = $<HTMLButtonElement>('[data-prev]');
   const chapters = [...root.querySelectorAll<HTMLButtonElement>('[data-chapter]')];
-  const state = { chapter: 0, t: 0, playing: false, speed: 1, dirty: true, visible: true, width: 0, height: 0, last: 0, drag: false, px: 0, py: 0, moved: 0, beat: -1, ready: false };
+  const state = { chapter: 0, t: 0, playing: false, stopAt: Infinity, dirty: true, visible: true, width: 0, height: 0, last: 0, drag: false, px: 0, py: 0, moved: 0, beat: -1, ready: false };
   let g = new Gfx(ctx, 1, 1);
 
   const scene = () => scenes[state.chapter];
@@ -105,15 +103,16 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     if (active !== state.beat || hudCache === '') {
       state.beat = active;
       $('[data-subtitle]').textContent = beats[active]?.text ?? '';
+      $('[data-count]').textContent = `${active + 1}/${beats.length}`;
+      prev.disabled = active === 0 && state.chapter === 0;
+      next.disabled = active === beats.length - 1 && state.chapter === scenes.length - 1;
+      next.textContent = active === beats.length - 1 && state.chapter < scenes.length - 1 ? 'Phần sau' : 'Tiếp';
       root.querySelectorAll('[data-beats] li').forEach((li, index) => li.classList.toggle('active', index === active));
     }
     const metrics = s.metrics?.() ?? [];
     const html = metrics.map(m => `<li class="tone-${m.tone ?? 'cyan'}"><span>${m.label}</span><b>${m.value}</b></li>`).join('');
     if (html !== hudCache) { $('[data-metrics]').innerHTML = html; hudCache = html || ' '; }
-    const duration = s.duration;
-    time.textContent = `${clock(state.t)} / ${clock(duration)}`;
-    scrub.value = String(Math.round(state.t / duration * 1000));
-    chapters.forEach((button, index) => button.querySelector<HTMLElement>('[data-progress]')!.style.width = `${index < state.chapter ? 100 : index === state.chapter ? state.t / duration * 100 : 0}%`);
+    scrub.value = String(Math.round(state.t / s.duration * 1000));
   }
 
   function loop(now: number) {
@@ -121,19 +120,33 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     state.last = now;
     const s = scene();
     if (state.playing) {
-      state.t = Math.min(s.duration, state.t + dt * state.speed);
-      if (state.t >= s.duration) setPlaying(false);
+      state.t = Math.min(s.duration, state.stopAt, state.t + dt);
+      if (state.t >= Math.min(s.duration, state.stopAt)) setPlaying(false);
       state.dirty = true;
     }
-    if (state.visible && (state.dirty || (s.idle && !reduced() && (!guided || state.playing)))) { state.dirty = false; draw(now); }
+    if (state.visible && (state.dirty || (s.idle && !reduced() && state.playing))) { state.dirty = false; draw(now); }
     requestAnimationFrame(loop);
   }
 
   function setPlaying(on: boolean) {
     state.playing = on;
-    play.textContent = on ? '❚❚' : '▶';
+    if (!on) state.stopAt = Infinity;
+    play.textContent = on ? 'Dừng' : 'Chạy cả phần';
     play.setAttribute('aria-label', on ? 'Tạm dừng' : 'Phát');
     play.setAttribute('aria-pressed', String(on));
+  }
+
+  /** Chạy đúng một nhịp rồi dừng ngay trước nhịp sau, để câu dẫn vẫn khớp với hình. */
+  function playBeat(index: number) {
+    const s = scene(), beats = s.beats();
+    if (index >= beats.length) { if (state.chapter < scenes.length - 1) enterChapter(state.chapter + 1); return; }
+    if (index < 0) { if (state.chapter > 0) { enterChapter(state.chapter - 1, true); } return; }
+    const end = beats[index + 1] ? beats[index + 1].at - 0.02 : s.duration;
+    state.t = beats[index].at;
+    state.dirty = true;
+    if (reduced()) { state.t = end; setPlaying(false); return; }
+    setPlaying(true);
+    state.stopAt = end;
   }
 
   function enterChapter(index: number, finalSnapshot = false) {
@@ -141,11 +154,10 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     const s = scene();
     s.enter?.();
     chapters.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
-    $('[data-title]').textContent = `${index + 1}. ${s.title}`;
-    $('[data-chapter-label]').textContent = `Chương ${index + 1} / ${scenes.length} · ${s.title}`;
+    $('[data-title]').textContent = s.title;
     root.querySelectorAll<HTMLElement>('[data-chapters]').forEach(element => { element.hidden = !element.dataset.chapters!.split(/[ ,]+/).map(Number).includes(index); });
     refreshText();
-    if (finalSnapshot || reduced()) { state.t = s.duration; setPlaying(false); } else { state.t = 0; setPlaying(true); }
+    if (finalSnapshot || reduced()) { state.t = s.duration; setPlaying(false); } else playBeat(0);
     fillTable();
     state.dirty = true;
   }
@@ -163,8 +175,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   function fillTable() {
     const table = scene().table?.();
     const element = $<HTMLTableElement>('[data-table]');
-    const details = element.closest('details') as HTMLElement | null;
-    if (details) details.hidden = !table;
+    $('[data-table-box]').hidden = !table;
     element.replaceChildren();
     if (!table) return;
     if (table.caption) element.createCaption().textContent = table.caption;
@@ -176,9 +187,9 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
 
   // Player
   play.addEventListener('click', () => { if (state.playing) setPlaying(false); else { if (state.t >= scene().duration) state.t = 0; setPlaying(true); } });
-  $('[data-replay]').addEventListener('click', () => { state.t = 0; setPlaying(true); state.dirty = true; });
+  next.addEventListener('click', () => playBeat(state.playing && state.stopAt === Infinity ? state.beat : state.beat + 1));
+  prev.addEventListener('click', () => playBeat(state.beat - 1));
   scrub.addEventListener('input', () => { state.t = Number(scrub.value) / 1000 * scene().duration; setPlaying(false); state.dirty = true; });
-  speedButton.addEventListener('click', () => { state.speed = state.speed === 1 ? 2 : state.speed === 2 ? 0.5 : 1; speedButton.textContent = `${String(state.speed).replace('.', ',')}×`; });
   chapters.forEach((button, index) => button.addEventListener('click', () => enterChapter(index)));
   root.querySelectorAll<HTMLElement>('[data-beats]').forEach(list => list.addEventListener('click', event => {
     const li = (event.target as HTMLElement).closest('li');
@@ -195,6 +206,8 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
 
   new ResizeObserver(() => resize()).observe(screen);
   new IntersectionObserver(entries => { state.visible = entries[0].isIntersecting; if (state.visible) state.dirty = true; }).observe(screen);
+  document.addEventListener('themechange', () => { state.dirty = true; hudCache = ''; });
+  document.fonts?.ready.then(() => { state.dirty = true; });
   document.addEventListener('astro:before-swap', () => setPlaying(false), { once: true });
 
   const api: LabApi = {
@@ -216,7 +229,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   };
   setup(api);
   resize();
-  enterChapter(0, guided);
+  enterChapter(0, true);
   state.ready = true;
   draw(performance.now());
   state.dirty = false;

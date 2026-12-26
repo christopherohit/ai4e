@@ -73,7 +73,7 @@ const chapter1: Scene = {
           const cy = oy + i * cell + 1;
           const cw = Math.max(4, cell - 2);
           if (j > i) {
-            g.ctx.fillStyle = 'rgba(255,255,255,0.02)';
+            g.ctx.fillStyle = alpha(C.ink, 0.02);
             g.ctx.fillRect(cx, cy, cw, cw);
             continue;
           }

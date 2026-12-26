@@ -4,10 +4,17 @@
 export type Point = readonly [number, number];
 export type Point3 = readonly [number, number, number];
 
-export const C = {
-  bg0: '#141518', bg1: '#1A1C20', ink: '#F2EFE9', muted: '#9A968D', faint: 'rgba(240,235,225,0.09)', glass: 'rgba(245,242,235,0.035)', edge: 'rgba(245,242,235,0.12)',
-  cyan: '#66A7DB', magenta: '#DA7E94', amber: '#E4A951', lime: '#69C292', violet: '#A89CDF', red: '#DF6D62', white: '#F5F2EB',
-} as const;
+const LIGHT = {
+  bg0: '#FFFFFF', bg1: '#F7F7FD', ink: '#1E1A3C', muted: '#5F5B80', faint: 'rgba(79,45,156,0.10)', glass: 'rgba(79,45,156,0.04)', edge: '#D3D5F0',
+  cyan: '#1456BE', magenta: '#B4307F', amber: '#A96A00', lime: '#0B7A53', violet: '#7A3FD0', red: '#C9400E', white: '#1E1A3C',
+};
+const DARK: typeof LIGHT = {
+  bg0: '#17302A', bg1: '#1F3D35', ink: '#F3F7F0', muted: '#B4C5BA', faint: 'rgba(243,247,240,0.09)', glass: 'rgba(243,247,240,0.05)', edge: 'rgba(243,247,240,0.24)',
+  cyan: '#6DAEFA', magenta: '#F58FC4', amber: '#DDB044', lime: '#4CC495', violet: '#B798F7', red: '#F4935F', white: '#F3F7F0',
+};
+export const isDark = () => document.documentElement.dataset.theme === 'dark';
+/** Màu mực theo nền đang dùng (vở hoặc bảng). Đọc C.x lúc vẽ để đổi nền là đổi màu ngay. */
+export const C = Object.defineProperties({}, Object.fromEntries(Object.keys(LIGHT).map(key => [key, { enumerable: true, get: () => (typeof document !== 'undefined' && isDark() ? DARK : LIGHT)[key as keyof typeof LIGHT] }]))) as Readonly<typeof LIGHT>;
 export type Tone = 'cyan' | 'magenta' | 'amber' | 'lime' | 'violet' | 'red' | 'white';
 
 export const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low, value));
@@ -17,18 +24,23 @@ export const ease = (t: number) => { const x = clamp(t); return x < 0.5 ? 4 * x 
 export const seg = (t: number, from: number, to: number) => ease((t - from) / (to - from));
 
 export function alpha(color: string, a: number) {
-  const hex = color.replace('#', '');
+  if (!color.startsWith('#')) return color;
+  const hex = color.slice(1);
   const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
   return `rgba(${r},${g},${b},${clamp(a)})`;
 }
 
-const RAMP = [[0, [34, 42, 62]], [0.28, [56, 84, 114]], [0.55, [76, 134, 144]], [0.8, [152, 174, 118]], [1, [228, 178, 96]]] as const;
-/** Height / value colour ramp: deep slate → steel blue → muted teal → sage → archival ochre. */
+const RAMPS = {
+  light: [[0, [247, 245, 253]], [0.3, [221, 208, 246]], [0.6, [171, 137, 225]], [0.85, [113, 74, 188]], [1, [79, 45, 156]]],
+  dark: [[0, [27, 56, 48]], [0.3, [42, 96, 82]], [0.6, [92, 158, 128]], [0.85, [184, 201, 126]], [1, [244, 220, 120]]],
+} as const;
+/** Thang độ lớn một màu: nhạt là nhỏ, đậm là lớn (nền bảng thì ngược độ sáng). */
 export function ramp(t: number, a = 1) {
+  const stops = typeof document !== 'undefined' && isDark() ? RAMPS.dark : RAMPS.light;
   const x = clamp(t);
   let i = 0;
-  while (i < RAMP.length - 2 && x > RAMP[i + 1][0]) i++;
-  const [t0, c0] = RAMP[i], [t1, c1] = RAMP[i + 1];
+  while (i < stops.length - 2 && x > stops[i + 1][0]) i++;
+  const [t0, c0] = stops[i], [t1, c1] = stops[i + 1];
   const k = (x - t0) / (t1 - t0);
   return `rgba(${c0.map((v, j) => Math.round(lerp(v, c1[j], k))).join(',')},${a})`;
 }
@@ -36,8 +48,9 @@ export function ramp(t: number, a = 1) {
 export interface LineStyle { width?: number; glow?: number; alpha?: number; dash?: number[]; cap?: CanvasLineCap }
 export interface TextStyle { size?: number; color?: string; align?: CanvasTextAlign; base?: CanvasTextBaseline; weight?: number; mono?: boolean; alpha?: number; shadow?: boolean }
 
-const SANS_STACK = "'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif";
-const MONO_STACK = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
+const FONT = "'Be Vietnam Pro', system-ui, -apple-system, sans-serif";
+/** Chữ trong hình không bao giờ nhỏ hơn 12,5px. */
+const px = (size: number) => Math.max(12.5, size * 1.1);
 
 export class Gfx {
   constructor(readonly ctx: CanvasRenderingContext2D, readonly w: number, readonly h: number) {}
@@ -46,14 +59,6 @@ export class Gfx {
     const { ctx, w, h } = this;
     ctx.fillStyle = C.bg0;
     ctx.fillRect(0, 0, w, h);
-    ctx.save();
-    ctx.strokeStyle = 'rgba(240,235,225,0.04)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 24.5; x < w; x += 32) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
-    for (let y = 24.5; y < h; y += 32) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
-    ctx.stroke();
-    ctx.restore();
   }
 
   line(points: readonly Point[], color: string, style: LineStyle = {}) {
@@ -115,41 +120,34 @@ export class Gfx {
     const { ctx } = this;
     ctx.save();
     ctx.globalAlpha = style.alpha ?? 1;
-    ctx.font = `${style.weight ?? 500} ${style.size ?? 13}px ${style.mono ? MONO_STACK : SANS_STACK}`;
+    ctx.font = `${style.weight ?? 500} ${px(style.size ?? 13)}px ${FONT}`;
     ctx.textAlign = style.align ?? 'left'; ctx.textBaseline = style.base ?? 'middle';
-    if (style.shadow === true) { ctx.shadowColor = 'rgba(12,13,16,0.75)'; ctx.shadowBlur = 3; }
+    if (style.shadow === true) { ctx.shadowColor = C.bg0; ctx.shadowBlur = 4; }
     ctx.fillStyle = style.color ?? C.ink; ctx.fillText(value, x, y);
     ctx.restore();
   }
 
   measure(value: string, size = 13, weight = 500) {
-    this.ctx.font = `${weight} ${size}px ${SANS_STACK}`;
+    this.ctx.font = `${weight} ${px(size)}px ${FONT}`;
     return this.ctx.measureText(value).width;
   }
 
-  /** Matte architectural panel with crisp 1px hairline border and optional title, the frame for every sub-plot. */
+  /** Một phần của hình: tựa đề ở trên, nét kẻ mảnh phía dưới tựa đề. Không đóng hộp. */
   panel(x: number, y: number, w: number, h: number, title?: string, accent: string = C.cyan) {
-    const { ctx } = this;
-    ctx.save();
-    ctx.fillStyle = '#1D1F24';
-    ctx.strokeStyle = C.edge;
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke();
-    ctx.restore();
-    if (title) {
-      this.circle(x + 15, y + 17, 3, accent);
-      this.text(title, x + 25, y + 17, { size: 12, weight: 600, color: C.ink });
-    }
+    if (!title) return;
+    this.text(title, x + 4, y + 13, { size: 13.5, weight: 700, color: C.ink });
+    this.line([[x + 4, y + 27], [x + w - 4, y + 27]], C.edge, { width: 1 });
+    this.line([[x + 4, y + 27], [x + 34, y + 27]], accent, { width: 3, cap: 'butt' });
   }
 
   /** A crisp rectangular data annotation drawn on the canvas (for in-scene callouts). */
   tag(value: string, x: number, y: number, color: string = C.cyan, align: 'left' | 'center' | 'right' = 'center') {
-    const width = this.measure(value, 11.5, 600) + 14;
+    const width = this.measure(value, 11.5, 600) + 20;
     const left = align === 'left' ? x : align === 'right' ? x - width : x - width / 2;
     const { ctx } = this;
     ctx.save();
-    ctx.fillStyle = 'rgba(20,21,24,0.92)'; ctx.strokeStyle = alpha(color, 0.55); ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.roundRect(left, y - 10.5, width, 21, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = C.bg0; ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(left, y - 12, width, 24, 12); ctx.fill(); ctx.stroke();
     ctx.restore();
     this.text(value, left + width / 2, y, { size: 11.5, weight: 600, color, align: 'center', shadow: false });
   }
@@ -309,7 +307,7 @@ export function surface(g: Gfx, cam: Camera, fn: (u: number, v: number) => numbe
     for (let k = 1; k < 4; k++) ctx.lineTo(pts[k][0], pts[k][1]);
     ctx.closePath();
     ctx.fillStyle = shade(h, light, opacity); ctx.fill();
-    ctx.strokeStyle = `rgba(245,242,235,${0.05 + 0.08 * light})`; ctx.stroke();
+    ctx.strokeStyle = alpha(C.ink, 0.06 + 0.05 * light); ctx.stroke();
   }
   ctx.restore();
 }
@@ -321,7 +319,7 @@ function shade(h: number, light: number, a: number) {
 /** Floor plane frame of the 3D box with optional axis names. */
 export function floor(g: Gfx, cam: Camera, labels?: [string, string]) {
   const corners: Point3[] = [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]];
-  g.polygon(corners.map(c => cam.project(c).slice(0, 2) as unknown as Point), 'rgba(245,242,235,0.03)', 'rgba(245,242,235,0.16)', 1);
+  g.polygon(corners.map(c => cam.project(c).slice(0, 2) as unknown as Point), C.glass, C.edge, 1);
   if (labels) {
     const a = cam.project([0, -1.18, 0]), b = cam.project([1.18, 0, 0]);
     g.text(labels[0], a[0], a[1], { size: 11.5, color: C.muted, align: 'center' });

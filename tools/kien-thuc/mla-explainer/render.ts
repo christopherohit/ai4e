@@ -119,8 +119,8 @@ const chapter1: Scene = {
 
       // Bottom input h_t
       const hY = box.y + box.h - 24;
-      g.ctx.fillStyle = 'rgba(255,255,255,0.06)';
-      g.ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+      g.ctx.fillStyle = alpha(C.ink, 0.06);
+      g.ctx.strokeStyle = alpha(C.ink, 0.25);
       g.ctx.beginPath(); g.ctx.roundRect(box.x + 16, hY - 9, box.w - 32, 18, 5); g.ctx.fill(); g.ctx.stroke();
       g.text('Hidden hₜ (d=7168)', box.x + box.w / 2, hY, { size: 9.5, color: C.muted, align: 'center', mono: true, alpha: a });
     };
@@ -146,7 +146,7 @@ const chapter1: Scene = {
       g.text(it.label, right.x + padX, y, { size: 11.5, color: C.ink, weight: 650 });
       g.text(`${vn(it.kb, 2)} KB`, right.x + right.w - padX, y, { size: 11.5, color: it.col, align: 'right', weight: 700, mono: true });
       const bw = (right.w - padX * 2) * frac;
-      g.ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      g.ctx.fillStyle = alpha(C.ink, 0.06);
       g.ctx.beginPath(); g.ctx.roundRect(right.x + padX, y + 12, right.w - padX * 2, 16, 6); g.ctx.fill();
       g.ctx.fillStyle = alpha(it.col, 0.85);
       g.ctx.beginPath(); g.ctx.roundRect(right.x + padX, y + 12, bw, 16, 6); g.ctx.fill();

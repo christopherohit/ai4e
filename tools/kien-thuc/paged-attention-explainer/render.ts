@@ -7,7 +7,7 @@ import { BLOCK, BLOCKS, COLS, INFER, MAX_LEN, ROWS, STEPS, STRATEGIES, sharing, 
 
 export const explainerKind = 'educational-simulation';
 
-const PALETTE = ['#4fd6ff', '#7af0a0', '#ffb648', '#a98bff', '#ff5fa8', '#5b8cff', '#ff9e6b', '#c8f06b'];
+const PALETTE = [C.cyan, C.lime, C.amber, C.violet, C.magenta, C.cyan, C.red, C.lime];
 const runs: Partial<Record<Strategy, Run>> = {};
 const run = (s: Strategy) => (runs[s] ??= simulate(s));
 const state = { step: null as number | null, samples: 4 };
@@ -24,7 +24,7 @@ function memory(f: Frame, rect: Rect, r: Run, step: number, title: string, accen
   const own = r.owner[step], fl = r.fill[step];
   for (let i = 0; i < BLOCKS; i++) {
     const x = ox + (i % COLS) * cell, y = oy + Math.floor(i / COLS) * cell, o = own[i];
-    if (o < 0) { g.ctx.fillStyle = 'rgba(255,255,255,0.05)'; g.ctx.fillRect(x + 0.6, y + 0.6, cell - 1.2, cell - 1.2); continue; }
+    if (o < 0) { g.ctx.fillStyle = alpha(C.ink, 0.05); g.ctx.fillRect(x + 0.6, y + 0.6, cell - 1.2, cell - 1.2); continue; }
     const color = PALETTE[o % PALETTE.length], k = fl[i] / BLOCK;
     if (k > 0) { g.ctx.fillStyle = alpha(color, 0.35 + 0.6 * k); g.ctx.fillRect(x + 0.6, y + 0.6, cell - 1.2, cell - 1.2); }
     else { g.ctx.fillStyle = alpha(color, 0.1); g.ctx.fillRect(x + 0.6, y + 0.6, cell - 1.2, cell - 1.2); g.ctx.strokeStyle = alpha(color, 0.55); g.ctx.lineWidth = 1; g.ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2); }
@@ -38,7 +38,7 @@ function legend(f: Frame, x: number, y: number) {
   const { g } = f;
   g.ctx.fillStyle = alpha(PALETTE[0], 0.9); g.ctx.fillRect(x, y - 5, 10, 10); g.text('chứa token', x + 15, y, { size: 11, color: C.muted });
   g.ctx.strokeStyle = alpha(PALETTE[0], 0.5); g.ctx.strokeRect(x + 92, y - 5, 10, 10); g.text('đã giữ nhưng trống', x + 107, y, { size: 11, color: C.muted });
-  g.ctx.fillStyle = 'rgba(255,255,255,0.08)'; g.ctx.fillRect(x + 232, y - 5, 10, 10); g.text('trống', x + 247, y, { size: 11, color: C.muted });
+  g.ctx.fillStyle = alpha(C.ink, 0.08); g.ctx.fillRect(x + 232, y - 5, 10, 10); g.text('trống', x + 247, y, { size: 11, color: C.muted });
 }
 
 // ---------- Chapter 1: KV cache size ----------
@@ -117,7 +117,7 @@ const chapter3: Scene = {
       g.text(`logic ${k}`, right.x + 16, y + rowH / 2, { size: 11.5, color: C.ink, mono: true });
       g.text(`→ vật lý ${b}`, right.x + 92, y + rowH / 2, { size: 11.5, color: PALETTE[table.id % PALETTE.length], mono: true });
       const filled = r.fill[step][b];
-      g.ctx.fillStyle = 'rgba(255,255,255,0.08)'; g.ctx.fillRect(right.x + right.w - 86, y + 4, 70, rowH - 8);
+      g.ctx.fillStyle = alpha(C.ink, 0.08); g.ctx.fillRect(right.x + right.w - 86, y + 4, 70, rowH - 8);
       g.ctx.fillStyle = alpha(PALETTE[table.id % PALETTE.length], 0.85); g.ctx.fillRect(right.x + right.w - 86, y + 4, 70 * filled / BLOCK, rowH - 8);
       if (t > 3 && k < 4) { const x = m.ox + (b % COLS) * m.cell + m.cell / 2, yy = m.oy + Math.floor(b / COLS) * m.cell + m.cell / 2; g.line([[right.x + 2, y + rowH / 2], [x, yy]], alpha(C.white, 0.25 * seg(t, 3, 4)), { width: 1 }); }
     });
@@ -181,8 +181,8 @@ const chapter5: Scene = {
         if (shared && k > 0 && share > 0.98) continue;
         g.ctx.fillStyle = alpha(color, shared ? 0.75 : b === s.full ? 0.4 + 0.5 * cow : 0.7);
         g.ctx.fillRect(x, yy, cell, cell);
-        if (b === s.full && cow > 0.5) g.text('CoW', x + cell / 2, yy + cell / 2, { size: 9, color: '#081022', align: 'center', weight: 700 });
-        if (shared && share > 0.98) g.text(`×${n}`, x + cell / 2, yy + cell / 2, { size: 10, color: '#081022', align: 'center', weight: 700 });
+        if (b === s.full && cow > 0.5) g.text('CoW', x + cell / 2, yy + cell / 2, { size: 9, color: C.bg0, align: 'center', weight: 700 });
+        if (shared && share > 0.98) g.text(`×${n}`, x + cell / 2, yy + cell / 2, { size: 10, color: C.bg0, align: 'center', weight: 700 });
       }
     }
     if (share > 0.98) g.text('khối chung (đếm tham chiếu)', x0, y0 - 10, { size: 11.5, color: C.cyan });

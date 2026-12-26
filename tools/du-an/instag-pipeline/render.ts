@@ -10,7 +10,7 @@ export const explainerKind = 'educational-simulation';
 
 const state = { n: 10 };
 let currentT = 0;
-const ID_COLORS = [C.cyan, C.violet, C.amber, C.magenta, '#5b8cff'];
+const ID_COLORS = [C.cyan, C.violet, C.amber, C.magenta, C.cyan];
 
 // ---------- Chapter 1: splatting one pixel ----------
 function splats(f: Frame, rect: Rect, px: number, py: number, show: number) {
@@ -124,7 +124,7 @@ const chapter3: Scene = {
 function mouthView(f: Frame, cx: number, cy: number, w: number, lip: number, inner: number, label: string, color: string) {
   const { g } = f, gap = 6 + lip * w * 0.32, inGap = 6 + inner * w * 0.32;
   g.ctx.save(); g.ctx.fillStyle = 'rgba(60,10,25,0.9)'; g.ctx.beginPath(); g.ctx.ellipse(cx, cy, w * 0.42, inGap / 2 + 2, 0, 0, Math.PI * 2); g.ctx.fill();
-  g.ctx.fillStyle = '#f2efe6'; g.ctx.fillRect(cx - w * 0.28, cy - inGap / 2, w * 0.56, Math.min(10, inGap * 0.35)); g.ctx.fillRect(cx - w * 0.26, cy + inGap / 2 - Math.min(9, inGap * 0.3), w * 0.52, Math.min(9, inGap * 0.3));
+  g.ctx.fillStyle = C.ink; g.ctx.fillRect(cx - w * 0.28, cy - inGap / 2, w * 0.56, Math.min(10, inGap * 0.35)); g.ctx.fillRect(cx - w * 0.26, cy + inGap / 2 - Math.min(9, inGap * 0.3), w * 0.52, Math.min(9, inGap * 0.3));
   g.ctx.fillStyle = '#d9727f'; g.ctx.strokeStyle = '#ffb3be'; g.ctx.lineWidth = 1.5;
   g.ctx.beginPath(); g.ctx.ellipse(cx, cy - gap / 2 - 7, w * 0.46, 9, 0, 0, Math.PI * 2); g.ctx.fill(); g.ctx.stroke();
   g.ctx.beginPath(); g.ctx.ellipse(cx, cy + gap / 2 + 8, w * 0.44, 10, 0, 0, Math.PI * 2); g.ctx.fill(); g.ctx.stroke(); g.ctx.restore();

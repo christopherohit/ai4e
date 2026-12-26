@@ -23,7 +23,7 @@ const state = {
   corpusM: 10,
 };
 
-const CLUSTER_COLORS = [C.cyan, C.amber, C.lime, C.violet, C.magenta, C.red, '#6ee7b7'] as const;
+const CLUSTER_COLORS = [C.cyan, C.amber, C.lime, C.violet, C.magenta, C.red, C.lime] as const;
 
 function clusterOf(node: (typeof GRAPH_NODES)[number], level: LeidenLevel): number {
   return level === 0 ? node.c0 : level === 1 ? node.c1 : node.c2;
@@ -147,7 +147,7 @@ const chapter1: Scene = {
     const boxY = right.y + 42 + 3 * (cardH + 8) + 4;
     const boxH = Math.max(48, right.y + right.h - boxY - 12);
     g.ctx.save();
-    g.ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    g.ctx.fillStyle = alpha(C.ink, 0.04);
     g.ctx.strokeStyle = alpha(C.lime, 0.5);
     g.ctx.beginPath();
     g.ctx.roundRect(right.x + pad, boxY, right.w - pad * 2, boxH, 9);

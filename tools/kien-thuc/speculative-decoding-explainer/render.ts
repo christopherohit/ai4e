@@ -332,7 +332,7 @@ const chapter2: Scene = {
 
       // Residual probability bar
       const bx = right.x + pad + 56;
-      g.ctx.fillStyle = 'rgba(140,165,215,0.12)';
+      g.ctx.fillStyle = alpha(C.cyan, 0.12);
       g.ctx.beginPath();
       g.ctx.roundRect(bx, ry + 4, barMaxW, 11, 5);
       g.ctx.fill();
@@ -519,7 +519,7 @@ const chapter3: Scene = {
 
         g.ctx.fillStyle = allow
           ? alpha(onWin ? C.lime : C.violet, (onWin ? 0.82 : 0.56) * rev)
-          : 'rgba(130,150,200,0.08)';
+          : alpha(C.cyan, 0.08);
         g.ctx.fillRect(cx, cy, cs, cs);
         if (allow) {
           g.ctx.strokeStyle = alpha(onWin ? C.lime : C.violet, 0.9);

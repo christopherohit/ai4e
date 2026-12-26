@@ -54,7 +54,7 @@ const chapter1: Scene = {
 // ---------- Chapter 2: separate lip and expression controls ----------
 function face(f: Frame, rect: Rect, frame: number, show: number) {
   const { g } = f, cx = rect.x + rect.w / 2, cy = rect.y + rect.h * 0.55, rx = Math.min(rect.w * 0.26, rect.h * 0.3), ry = rx * 1.3;
-  g.ctx.save(); g.ctx.fillStyle = 'rgba(255,214,180,0.10)'; g.ctx.strokeStyle = 'rgba(255,255,255,0.35)'; g.ctx.lineWidth = 1.5;
+  g.ctx.save(); g.ctx.fillStyle = 'rgba(255,214,180,0.10)'; g.ctx.strokeStyle = alpha(C.ink, 0.35); g.ctx.lineWidth = 1.5;
   g.ctx.beginPath(); g.ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.ctx.fill(); g.ctx.stroke(); g.ctx.restore();
   // masks
   g.ctx.save(); g.ctx.globalAlpha = 0.18 * show;

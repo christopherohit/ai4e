@@ -71,7 +71,7 @@ const chapter1: Scene = {
       const rad = Math.max(28, Math.min(box.w * 0.3, box.h * 0.34));
 
       // Polar dial circle & crosshair
-      g.circle(cx, cy, rad, 'rgba(255,255,255,0.03)', { stroke: alpha(spec.col, 0.35), width: 1.2 });
+      g.circle(cx, cy, rad, alpha(C.ink, 0.03), { stroke: alpha(spec.col, 0.35), width: 1.2 });
       g.line([[cx - rad - 6, cy], [cx + rad + 6, cy]], C.faint, { width: 1 });
       g.line([[cx, cy - rad - 6], [cx, cy + rad + 6]], C.faint, { width: 1 });
 

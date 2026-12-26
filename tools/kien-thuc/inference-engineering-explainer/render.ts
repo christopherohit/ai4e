@@ -170,10 +170,10 @@ const chapter5: Scene = {
     const draw = (rect: typeof top, r: typeof s, title: string, accent: string, from: number) => {
       g.panel(rect.x, rect.y, rect.w, rect.h, title, accent);
       const x0 = rect.x + 16, w = rect.w - 32, y0 = rect.y + 44, lh = (rect.h - 64) / state.slots, now = seg(t, from, from + 3.5) * max;
-      g.ctx.fillStyle = 'rgba(255,255,255,0.04)'; g.ctx.fillRect(x0, y0, w * Math.min(now, r.makespan) / max, lh * state.slots);
+      g.ctx.fillStyle = alpha(C.ink, 0.04); g.ctx.fillRect(x0, y0, w * Math.min(now, r.makespan) / max, lh * state.slots);
       r.lanes.forEach(l => {
         if (l.start > now) return;
-        const end = Math.min(l.end, now), color = ['#4fd6ff', '#7af0a0', '#ffb648', '#a98bff', '#ff5fa8', '#5b8cff'][l.id % 6];
+        const end = Math.min(l.end, now), color = [C.cyan, C.lime, C.amber, C.violet, C.magenta, C.cyan][l.id % 6];
         g.ctx.fillStyle = alpha(color, 0.75); g.ctx.fillRect(x0 + w * l.start / max + 0.5, y0 + l.slot * lh + 2, Math.max(1, w * (end - l.start) / max - 1), lh - 4);
       });
       g.text(`${r.makespan} bước`, x0 + w * r.makespan / max - 4, y0 - 8, { size: 11, color: C.ink, align: 'right' });

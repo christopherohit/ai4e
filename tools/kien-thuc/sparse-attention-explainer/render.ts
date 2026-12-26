@@ -24,7 +24,7 @@ function heat(f: Frame, rect: Rect, map: number[][], reveal: number) {
     g.ctx.fillStyle = `rgba(${Math.round(80 + 175 * v)},${Math.round(60 + 150 * v)},${Math.round(255 - 120 * v)},${0.08 + 0.92 * v})`;
     g.ctx.fillRect(ox + j * cell, oy + i * cell, cell + 0.4, cell + 0.4);
   }
-  g.ctx.strokeStyle = 'rgba(255,255,255,0.18)'; g.ctx.strokeRect(ox, oy, s, s);
+  g.ctx.strokeStyle = alpha(C.ink, 0.18); g.ctx.strokeRect(ox, oy, s, s);
   g.text('key (token được đọc) →', ox + s, oy + s + 16, { size: 11, color: C.muted, align: 'right' });
   g.text('query ↓', ox - 6, oy + 8, { size: 11, color: C.muted, align: 'right' });
   return { ox, oy, s };

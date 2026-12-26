@@ -8,14 +8,14 @@ import { MODELS, MOE, touched } from './model';
 
 export const explainerKind = 'educational-simulation';
 
-const EXPERT = ['#4fd6ff', '#7af0a0', '#ffb648', '#a98bff', '#ff5fa8', '#5b8cff', '#ff9e6b', '#c8f06b'];
+const EXPERT = [C.cyan, C.lime, C.amber, C.violet, C.magenta, C.cyan, C.red, C.lime];
 const state = { sample: 3 };
 let currentT = 0;
 
 function digit(f: Frame, x: number, y: number, size: number, pixels: number[]) {
   const c = size / 8;
   pixels.forEach((v, i) => { const k = v / 16; f.g.ctx.fillStyle = `rgb(${Math.round(10 + 235 * k)},${Math.round(14 + 236 * k)},${Math.round(30 + 225 * k)})`; f.g.ctx.fillRect(x + (i % 8) * c, y + Math.floor(i / 8) * c, c + 0.5, c + 0.5); });
-  f.g.ctx.strokeStyle = 'rgba(255,255,255,0.2)'; f.g.ctx.strokeRect(x, y, size, size);
+  f.g.ctx.strokeStyle = alpha(C.ink, 0.2); f.g.ctx.strokeRect(x, y, size, size);
 }
 function node(f: Frame, x: number, y: number, w: number, h: number, label: string, color: string, on: number, sub = '') {
   const { g } = f;
@@ -104,7 +104,7 @@ function heatmap(f: Frame, rect: Rect, heat: number[][], title: string, accent: 
     if ((d * 8 + e) / 80 > reveal) return;
     g.ctx.fillStyle = alpha(EXPERT[e], Math.min(1, v * 2));
     g.ctx.fillRect(ox + e * cw + 1, oy + d * cw + 1, cw - 2, cw - 2);
-    if (v >= 0.2 && cw > 26) g.text(vn(v * 100, 0), ox + e * cw + cw / 2, oy + d * cw + cw / 2, { size: 10, color: '#081022', align: 'center', weight: 700 });
+    if (v >= 0.2 && cw > 26) g.text(vn(v * 100, 0), ox + e * cw + cw / 2, oy + d * cw + cw / 2, { size: 10, color: C.bg0, align: 'center', weight: 700 });
   }));
   for (let d = 0; d < 10; d++) g.text(String(d), ox - 10, oy + d * cw + cw / 2, { size: 12, color: C.ink, align: 'right', weight: 650 });
   for (let e = 0; e < 8; e++) g.text(`E${e + 1}`, ox + e * cw + cw / 2, oy - 10, { size: 11, color: EXPERT[e], align: 'center', weight: 650 });
@@ -128,7 +128,7 @@ const chapter3: Scene = {
     s.forEach((smp, i) => {
       const x = right.x + 20 + (i % cols) * (right.w / 2 - 10), y = right.y + 50 + Math.floor(i / cols) * (cell + 8);
       digit(f, x, y, cell, smp.pixels);
-      smp.experts.forEach((e, k) => { f.g.ctx.fillStyle = EXPERT[e]; f.g.ctx.fillRect(x + cell + 10 + k * 40, y + cell / 2 - 10, 34, 20); f.g.text(`E${e + 1}`, x + cell + 27 + k * 40, y + cell / 2, { size: 11, color: '#081022', align: 'center', weight: 700 }); });
+      smp.experts.forEach((e, k) => { f.g.ctx.fillStyle = EXPERT[e]; f.g.ctx.fillRect(x + cell + 10 + k * 40, y + cell / 2 - 10, 34, 20); f.g.text(`E${e + 1}`, x + cell + 27 + k * 40, y + cell / 2, { size: 11, color: C.bg0, align: 'center', weight: 700 }); });
     });
   },
   metrics: () => [{ label: 'Độ chính xác MoE', value: `${vn(MOE.balanced.accuracy * 100, 1)}%`, tone: 'lime' }, { label: 'Expert', value: `${MOE.experts}, chọn ${MOE.topK}`, tone: 'violet' }],

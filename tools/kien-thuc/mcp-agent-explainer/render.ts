@@ -307,7 +307,7 @@ const chapter3: Scene = {
     const boxY = Math.min(left.y + left.h - 74, y2 + 64);
     const boxH = Math.max(54, left.y + left.h - boxY - 14);
     g.ctx.save();
-    g.ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    g.ctx.fillStyle = alpha(C.ink, 0.04);
     g.ctx.strokeStyle = alpha(C.cyan, 0.45);
     g.ctx.beginPath();
     g.ctx.roundRect(left.x + pad, boxY, barW, boxH, 9);
@@ -404,7 +404,7 @@ const chapter4: Scene = {
       const gw = w - 18;
       const gx = x - gw / 2;
       const gy = y + 5;
-      g.ctx.fillStyle = 'rgba(255,255,255,0.1)';
+      g.ctx.fillStyle = alpha(C.ink, 0.1);
       g.ctx.fillRect(gx, gy, gw, 7);
       const gaugeCol = fillPct > 75 ? C.red : fillPct > 50 ? C.amber : C.lime;
       g.ctx.fillStyle = alpha(gaugeCol, 0.9);
@@ -478,7 +478,7 @@ const chapter4: Scene = {
       const a = vis(t, 0.4 + i * 0.35, 1.5 + i * 0.35);
       g.text(b.label, rx, y, { size: 9.8, color: C.ink, weight: 600, alpha: a });
       g.text(`${b.val}/100`, rx + rw, y, { size: 10, color: b.col, align: 'right', mono: true, weight: 700, alpha: a });
-      g.ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      g.ctx.fillStyle = alpha(C.ink, 0.08);
       g.ctx.fillRect(rx, y + 11, rw, 10);
       g.ctx.fillStyle = alpha(b.col, 0.85 * a);
       g.ctx.fillRect(rx, y + 11, rw * (b.val / 100) * rev, 10);
@@ -487,7 +487,7 @@ const chapter4: Scene = {
     const noteY = right.y + 178;
     const noteH = Math.max(82, right.y + right.h - noteY - 14);
     g.ctx.save();
-    g.ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    g.ctx.fillStyle = alpha(C.ink, 0.04);
     g.ctx.strokeStyle = alpha(topCol, 0.55);
     g.ctx.beginPath();
     g.ctx.roundRect(rx, noteY, rw, noteH, 9);

@@ -8,7 +8,7 @@ import { COV, DIGITS, EIG, MPG, NAMES, PC1_ANGLE, RAW, STD, cumulative, dot, mse
 
 export const explainerKind = 'educational-simulation';
 
-const DIGIT_COLORS = [C.cyan, C.amber, C.magenta, C.lime, C.violet, C.red, '#ffffff', '#5b8cff', '#ff9e6b', '#c8f06b'];
+const DIGIT_COLORS = [C.cyan, C.amber, C.magenta, C.lime, C.violet, C.red, C.ink, C.cyan, C.red, C.lime];
 const state = { angle: null as number | null, k: null as number | null, sample: 3 };
 let currentT = 0;
 const PAD = { l: 44, r: 16, t: 40, b: 34 };
@@ -200,11 +200,11 @@ function image(f: Frame, x: number, y: number, size: number, pixels: number[], s
   const max = signed ? Math.max(...pixels.map(Math.abs)) : 16;
   pixels.forEach((v, i) => {
     const px = x + (i % 8) * c, py = y + Math.floor(i / 8) * c;
-    if (signed) { const k = Math.min(1, Math.abs(v) / max); g.ctx.fillStyle = v >= 0 ? `rgba(255,182,72,${k})` : `rgba(79,214,255,${k})`; }
+    if (signed) { const k = Math.min(1, Math.abs(v) / max); g.ctx.fillStyle = v >= 0 ? alpha(C.amber, k) : alpha(C.cyan, k); }
     else { const k = Math.max(0, Math.min(1, v / max)); g.ctx.fillStyle = `rgb(${Math.round(10 + 235 * k)},${Math.round(14 + 236 * k)},${Math.round(30 + 225 * k)})`; }
     g.ctx.fillRect(px, py, c + 0.5, c + 0.5);
   });
-  g.ctx.strokeStyle = 'rgba(255,255,255,0.15)'; g.ctx.strokeRect(x, y, size, size);
+  g.ctx.strokeStyle = alpha(C.ink, 0.15); g.ctx.strokeRect(x, y, size, size);
   if (label) g.text(label, x + size / 2, y + size + 13, { size: 10.5, color: C.muted, align: 'center' });
 }
 const chapter5: Scene = {

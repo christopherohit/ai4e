@@ -10,7 +10,7 @@ export const explainerKind = 'educational-simulation';
 
 const state = { lam2d: null as number | null, shrink: null as number | null, index: null as number | null };
 let currentT = 0;
-const COLORS = [C.muted, C.violet, C.amber, C.lime, C.magenta, C.red, C.cyan, '#8fa3ff', '#ffd27a', '#6fe7d2'];
+const COLORS = [C.muted, C.violet, C.amber, C.lime, C.magenta, C.red, C.cyan, C.violet, C.amber, C.lime];
 
 // ---------- Chapter 1: geometry on BMI and blood pressure ----------
 const PAIR = design(ALL, [2, 3]);

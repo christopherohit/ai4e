@@ -276,7 +276,7 @@ const chapter2: Scene = {
       const barX = left.x + pad + 10;
       const barW = left.w - pad * 2 - 20;
       const barY = y + 27;
-      g.ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      g.ctx.fillStyle = alpha(C.ink, 0.08);
       g.ctx.fillRect(barX, barY, barW, 6);
       g.ctx.fillStyle = alpha(col, 0.88 * a);
       g.ctx.fillRect(barX, barY, barW * Math.min(1, item.score / maxScore) * rev, 6);
@@ -301,7 +301,7 @@ const chapter2: Scene = {
     // Gate meter
     g.text('Cổng [Retrieve] (P_query = 0,72 vs ngưỡng):', rx, right.y + 46, { size: 10.5, color: C.ink, weight: 650 });
     const meterY = right.y + 62;
-    g.ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    g.ctx.fillStyle = alpha(C.ink, 0.08);
     g.ctx.fillRect(rx, meterY, rw, 14);
     g.ctx.fillStyle = alpha(retrOn ? C.lime : C.amber, 0.78);
     g.ctx.fillRect(rx, meterY, rw * retrieveProb, 14);
@@ -432,7 +432,7 @@ const chapter3: Scene = {
       g.text(st.label, barAreaX, y + 9, { size: 9.8, color: st.ms > 0 ? C.ink : C.muted, weight: 600 });
       g.text(`${st.ms} ms`, barAreaX + barAreaW, y + 9, { size: 9.6, color: st.ms > 0 ? col : C.muted, align: 'right', mono: true });
 
-      g.ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      g.ctx.fillStyle = alpha(C.ink, 0.06);
       g.ctx.fillRect(barAreaX, y + 17, barAreaW, 9);
       if (sw > 0) {
         g.ctx.fillStyle = alpha(col, 0.85);

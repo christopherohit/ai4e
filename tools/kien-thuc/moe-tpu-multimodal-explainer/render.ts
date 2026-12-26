@@ -62,7 +62,7 @@ const chapter1: Scene = {
         const on = activeSet.has(idx);
         const cx = left.x + padX + c * cellW + 1;
         const cy = topY + r * cellH + 1;
-        g.ctx.fillStyle = on ? alpha(C.lime, 0.92) : 'rgba(130,155,210,0.12)';
+        g.ctx.fillStyle = on ? alpha(C.lime, 0.92) : alpha(C.cyan, 0.12);
         g.ctx.fillRect(cx, cy, Math.max(2, cellW - 2.2), Math.max(2, cellH - 2.2));
       }
     }
@@ -258,8 +258,8 @@ const chapter4: Scene = {
     const sceneBox = { x: left.x + 16, y: left.y + 42, w: left.w - 32, h: Math.max(90, left.h * 0.44) };
     // Mini rendered SVG scene canvas
     const grad = g.ctx.createLinearGradient(sceneBox.x, sceneBox.y, sceneBox.x + sceneBox.w, sceneBox.y + sceneBox.h);
-    grad.addColorStop(0, 'rgba(30,48,108,0.65)');
-    grad.addColorStop(1, 'rgba(110,48,142,0.45)');
+    grad.addColorStop(0, alpha(C.cyan, 0.65));
+    grad.addColorStop(1, alpha(C.magenta, 0.45));
     g.ctx.fillStyle = grad;
     g.ctx.strokeStyle = alpha(C.cyan, 0.4);
     g.ctx.beginPath(); g.ctx.roundRect(sceneBox.x, sceneBox.y, sceneBox.w, sceneBox.h, 10); g.ctx.fill(); g.ctx.stroke();
