@@ -1,102 +1,149 @@
 ---
 import { getCollection } from 'astro:content';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import PostCard from '../components/PostCard.astro';
+import ProverbModel from '../components/ProverbModel.astro';
+import { LEARNING_PATH } from '../lib/path';
+import { MODES, articleModes } from '../lib/modes';
 import { postHref, postReadingTime } from '../lib/posts';
-import { readingTimeLabel } from '../lib/reading-time';
-import { TOPICS } from '../lib/topics';
 import { isNewsPost } from '../lib/news';
 
 const posts = await getCollection('posts');
-const starters = [
-  { id: 'gradient-descent', label: 'Học từ sai số', question: 'Máy sửa một lần đoán sai như thế nào?', hint: 'Theo dõi một con số và xem sai số giảm sau từng bước.' },
-  { id: 'cnn-explainer', label: 'Nhận dạng ảnh', question: 'Máy tìm cạnh trong một bức ảnh ra sao?', hint: 'Quan sát một bộ lọc nhỏ đi qua từng vùng của ảnh.' },
-  { id: 'danh-gia-bo-phan-loai', label: 'Kiểm tra kết quả', question: 'Một mô hình đoán đúng nhiều có luôn tốt?', hint: 'So sánh lỗi bỏ sót với những lần báo động nhầm.' },
-].flatMap(pick => {
-  const post = posts.find(p => p.data.category === 'kien-thuc' && p.id === pick.id);
-  return post ? [{ ...pick, post }] : [];
-});
-const news = posts.filter(isNewsPost)
-  .sort((a, b) => b.data.date.getTime() - a.data.date.getTime() || a.data.order - b.data.order);
-const example = starters.find(p => p.id === 'gradient-descent');
+const find = (id: string) => {
+  const post = posts.find((entry) => entry.id === id);
+  if (!post) throw new Error(`Lộ trình: không có bài "${id}"`);
+  return post;
+};
+const chapters = LEARNING_PATH.map((chapter) => ({
+  ...chapter,
+  lessons: chapter.lessons.map(find).map((post) => ({
+    href: postHref(post), name: post.data.short ?? post.data.title.split(':')[0], modes: articleModes(post.body), minutes: postReadingTime(post),
+  })),
+}));
+const first = chapters[0].lessons[0];
+const projects = ['ban-do-co-the-nguoi', 'synctalk', 'fairvis'].map(find);
+const news = posts.filter(isNewsPost).sort((a, b) => b.data.date.getTime() - a.data.date.getTime() || a.data.order - b.data.order).slice(0, 3);
+
+const samples = {
+  beginner: 'Đọc câu “Con mèo ngủ vì nó mệt”, em biết ngay “nó” là con mèo. Máy cũng phải tìm xem “nó” chỉ ai. Nó nhìn lại từng từ, chấm điểm từng từ, rồi lấy nhiều ý nhất từ chữ được điểm cao nhất.',
+  engineer: 'Attention(Q, K, V) = softmax(QKᵀ / √d) · V. Câu dài T token cho bảng điểm T × T ô, nên thời gian và bộ nhớ của bước này tăng theo bình phương độ dài câu.',
+  expert: 'Softmax buộc các trọng số cộng lại đúng bằng 1, kể cả khi chẳng có gì đáng nhìn. Phần thừa hay dồn vào token đầu câu, gọi là attention sink. Muốn chữa, phải cho mỗi head quyền không nhìn ai cả.',
+};
 ---
+
 <BaseLayout>
-  <div class="home container">
-    <header class="intro">
-      <div class="intro-text">
-        <p class="eyebrow">AI4E / Học AI bằng tiếng Việt</p>
-        <h1>Hiểu AI qua <em>một ví dụ.</em></h1>
-        <p class="intro-copy">Bắt đầu bằng một câu hỏi, nhìn điều xảy ra, rồi mới đọc đến công thức. Không cần viết mã để thử.</p>
-        <nav class="intro-links" aria-label="Chọn điểm bắt đầu">
-          <a class="btn btn--primary" href="#bat-dau">Chọn bài đầu tiên <span aria-hidden="true">↓</span></a>
-          <a class="plain-link" href="/kien-thuc/">Xem thư viện kiến thức <span aria-hidden="true">→</span></a>
-        </nav>
+  <div class="hero">
+    <header class="wrap hero__head">
+      <h1>Học AI bằng cách nhìn nó tính</h1>
+      <div>
+        <p>Mỗi bài có một hình chạy thật để bạn bấm vào từng con số, và ba cách đọc cho cùng một kiến thức.</p>
+        <p class="hero__go"><a class="btn btn--primary" href={first.href}>Vào bài đầu tiên</a> <a class="btn btn--secondary" href="#lo-trinh">Xem lộ trình</a></p>
       </div>
-      {example && <figure class="example">
-        <div class="example-top"><span class="eyebrow">Ví dụ trong 30 giây</span><span class="figure-no">Hình 01</span></div>
-        <h2>Đoán gần hơn, sai số nhỏ hơn</h2>
-        <p>Giá trị đúng là <strong>4</strong>. Nếu bình phương khoảng cách tới 4, ba lần đoán sẽ cho:</p>
-        <div class="example-rows" aria-label="Ba dự đoán và sai số bình phương tương ứng">
-          {[{guess:1,loss:9},{guess:2,loss:4},{guess:3,loss:1}].map(({guess,loss}) => <div class="bar-row"><span>Đoán {guess}</span><span class="bar" aria-hidden="true"><i style={`width:${loss/9*100}%`}></i></span><span>Sai số <b>{loss}</b></span></div>)}
-        </div>
-        <figcaption>Thanh ngắn hơn nghĩa là đoán gần đúng hơn.</figcaption>
-        <a class="plain-link" href={postHref(example.post)}>Xem cách máy chọn bước tiếp theo <span aria-hidden="true">→</span></a>
-      </figure>}
     </header>
-    {starters.length > 0 && <section id="bat-dau" class="block" aria-labelledby="starter-title">
-      <p class="eyebrow">Dành cho người mới</p>
-      <h2 id="starter-title">Bạn muốn hiểu điều gì?</h2>
-      <div class="starter-grid">
-        {starters.map(({post,label,question,hint},i) => <article class="starter">
-          <p class="starter-label"><span aria-hidden="true">0{i+1}</span> {label}</p>
-          <h3><a href={postHref(post)}>{question}</a></h3><p>{hint}</p>
-          <span class="starter-meta">{readingTimeLabel(postReadingTime(post))} <span aria-hidden="true">↗</span></span>
-        </article>)}
-      </div>
-    </section>}
-    <section class="block shelf" aria-labelledby="research-title">
-      <div class="shelf-intro"><p class="eyebrow">Đọc chuyên sâu</p><h2 id="research-title">Từ nghiên cứu đến ứng dụng</h2>
-        <p>Đã biết nền tảng? Chọn một bài về cách xây dựng, huấn luyện hoặc chạy mô hình.</p>
-        <a class="plain-link" href="/ai-news/">Tất cả bản tin nghiên cứu <span aria-hidden="true">→</span></a>
-      </div>
-      <ul class="dispatch">{news.slice(0,3).map(p => <li><span>{TOPICS[p.data.topic].label}</span><h3><a href={postHref(p)}>{p.data.title}</a></h3></li>)}</ul>
-    </section>
-    <nav class="directory" aria-label="Khám phá toàn bộ thư viện">
-      <h2>Khám phá thêm</h2><ul><li><a href="/kien-thuc/">Tất cả bài kiến thức</a></li><li><a href="/du-an/">Dự án và công cụ</a></li><li><a href="/chu-de/">Tra cứu theo chủ đề</a></li></ul>
-    </nav>
+    <ProverbModel />
   </div>
+
+  <section class="wrap pens" aria-labelledby="pens-title">
+    <h2 id="pens-title">Một ý, ba cây bút</h2>
+    <p class="lede">Cùng nói về attention. Chọn cây bút hợp với bạn, mọi bài sẽ mở ra bằng cách đọc đó. Đổi lúc nào cũng được.</p>
+    <div class="pens__row" role="group" aria-label="Chọn cách đọc mặc định">
+      {MODES.map((mode) => (
+        <article class:list={['pen', `pen--${mode.id}`]} style={`--own: var(--pen-${mode.id})`}>
+          <h3>{mode.label}</h3>
+          <p>{samples[mode.id]}</p>
+          <button type="button" data-pick={mode.id} aria-pressed="false"><span class="on">Đang dùng bút này</span><span class="off">Dùng bút này</span></button>
+        </article>
+      ))}
+    </div>
+  </section>
+
+  <section class="wrap" id="lo-trinh" aria-labelledby="path-title">
+    <h2 id="path-title">Lộ trình</h2>
+    <p class="lede">Sáu chương, đọc từ trên xuống. Chương sau dùng lại điều chương trước đã nói.</p>
+    <ol class="chapters">
+      {chapters.map((chapter, c) => (
+        <li>
+          <h3><span>Chương {c + 1}</span> {chapter.title}</h3>
+          <p>{chapter.intro}</p>
+          <ol>
+            {chapter.lessons.map((lesson) => (
+              <li><a href={lesson.href}><b>{lesson.name}</b><i aria-hidden="true"></i>
+                {lesson.modes.length === 3 ? lesson.modes.map((mode) => <span data-for={mode.id}>{mode.minutes} phút</span>) : <span>{lesson.minutes} phút</span>}
+              </a></li>
+            ))}
+          </ol>
+        </li>
+      ))}
+    </ol>
+    <p class="more"><a href="/kien-thuc/">Toàn bộ bài kiến thức</a></p>
+  </section>
+
+  <section class="wrap" aria-labelledby="project-title">
+    <h2 id="project-title">Dự án</h2>
+    <p class="lede">Mang những ý trên ra dùng: bản đồ cơ thể người, nhân vật biết nói, công cụ soi thiên lệch.</p>
+    <div class="grid">{projects.map((post) => <PostCard post={post} />)}</div>
+    <p class="more"><a href="/du-an/">Tất cả dự án</a></p>
+  </section>
+
+  <section class="wrap" aria-labelledby="news-title">
+    <h2 id="news-title">Đọc cùng nghiên cứu mới</h2>
+    <div class="grid">{news.map((post) => <PostCard post={post} />)}</div>
+    <p class="more"><a href="/ai-news/">Tất cả tin nghiên cứu</a></p>
+  </section>
 </BaseLayout>
+
+<script>
+  import { MODE_STORAGE_KEY, MODE_IDS, type ModeId } from '../lib/modes';
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-pick]')];
+  const show = () => buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.pick === document.documentElement.dataset.mode)));
+  for (const button of buttons) button.addEventListener('click', () => {
+    const mode = button.dataset.pick as ModeId;
+    if (!MODE_IDS.includes(mode)) return;
+    document.documentElement.dataset.mode = mode;
+    try { localStorage.setItem(MODE_STORAGE_KEY, mode); } catch { /* chỉ áp dụng cho trang này */ }
+    show();
+  });
+  show();
+</script>
+
 <style>
-.home{padding-bottom:clamp(3rem,6vw,6rem)}
-.intro,.shelf{display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);gap:clamp(2rem,6vw,5rem);align-items:center}
-.intro{padding-block:clamp(2rem,6vw,5rem)}
-.eyebrow,.figure-no,.starter-label,.starter-meta,.dispatch li>span{font:600 .78rem/1.5 var(--font-sans);color:var(--color-muted)}
-.eyebrow{color:var(--color-primary-soft-text);margin:0 0 .6rem}
-h1,h2,h3{margin:0;text-wrap:balance}
-h1{font:500 clamp(2.5rem,5.6vw,4.55rem)/1.07 var(--font-serif);letter-spacing:-.035em;max-width:13ch}
-h1 em{color:var(--color-primary)}
-.intro-copy,.shelf-intro>p:not(.eyebrow){color:var(--color-text-2);max-width:46ch;line-height:1.65;margin:.9rem 0}
-.intro-copy{font-size:clamp(1.05rem,1.8vw,1.24rem)}
-.intro-links,.directory ul{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem 1.15rem}
-.intro-links{margin-top:1.4rem}
-.plain-link,.directory a{display:inline-flex;gap:.4rem;align-items:center;min-height:44px;color:var(--color-link);font-weight:600;text-decoration:underline;text-underline-offset:.22em;text-decoration-thickness:1px}
-.example{margin:0;padding:clamp(1.15rem,3vw,1.85rem);border:1px solid var(--color-border-strong);border-radius:var(--radius-xl);background:var(--color-surface)}
-.example-top{display:flex;justify-content:space-between;gap:.75rem;border-bottom:1px solid var(--color-border);margin-bottom:1rem}
-.example-top .eyebrow,.figure-no{padding-bottom:.5rem;margin:0}
-.example h2,.starter h3,.dispatch h3{font:600 clamp(1.2rem,2vw,1.5rem)/1.32 var(--font-serif)}
-.example>p,.example figcaption,.starter>p:not(.starter-label){color:var(--color-text-2);font-size:.95rem;line-height:1.6;margin:.4rem 0}
-.example figcaption{font-size:.86rem}
-.example-rows{display:grid;gap:.5rem;margin:.9rem 0}
-.bar-row{display:grid;grid-template-columns:3.7rem minmax(0,1fr) 4.2rem;align-items:center;gap:.65rem;font-size:.85rem;font-variant-numeric:tabular-nums}
-.bar{background:var(--color-surface-2);height:.6rem;border-radius:3px}.bar i{display:block;background:var(--color-primary);height:100%;border-radius:inherit}
-.block,.directory{border-top:1px solid var(--color-border-strong);padding-block:clamp(1.75rem,4vw,3rem)}
-.block>h2,.shelf-intro h2,.directory h2{font:500 clamp(1.8rem,3.5vw,2.55rem)/1.16 var(--font-serif)}
-.starter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin-top:1.25rem}
-.starter{position:relative;display:flex;flex-direction:column;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);padding:clamp(1rem,2.4vw,1.5rem)}
-.starter a,.dispatch a{color:var(--color-text)}.starter a:after{content:'';position:absolute;inset:0}
-.starter:focus-within,.starter:hover{border-color:var(--color-primary)}.starter:focus-within{outline:2px solid var(--color-focus);outline-offset:2px}
-.starter-label{margin:0 0 .65rem;color:var(--color-primary-soft-text)}.starter-label span{margin-right:.4rem;font-family:var(--font-mono)}
-.starter-meta{margin-top:auto;padding-top:1rem;display:flex;justify-content:space-between}
-.shelf{align-items:start}.dispatch,.directory ul{padding:0;margin:0;list-style:none}.dispatch li{padding:.8rem 0;border-bottom:1px solid var(--color-border)}.dispatch li:first-child{padding-top:0}
-.dispatch h3{font-size:1.14rem;margin-top:.15rem}.directory ul{margin-top:.65rem}
-@media(max-width:760px){.intro,.shelf,.starter-grid{grid-template-columns:1fr}.intro,.shelf{gap:1.35rem}.intro-copy{max-width:44ch}.starter-grid{gap:.65rem}.starter{padding:1rem}.starter-meta{padding-top:.6rem}.intro h1{max-width:17ch}}
+  .wrap { width: 100%; max-width: 1240px; margin-inline: auto; padding-inline: var(--container-pad); }
+  .hero { background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
+  .hero__head { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.4rem 3.5rem; align-items: end; padding-block: clamp(2.4rem, 5vw, 4.2rem) clamp(1.8rem, 3vw, 2.6rem); }
+  h1 { font-size: clamp(2.35rem, 5.3vw, 4.1rem); max-width: 11em; }
+  .hero__head p { font-size: 1.14rem; line-height: 1.6; color: var(--color-text-2); }
+  .hero__go { display: flex; flex-wrap: wrap; gap: 0.7rem; margin-top: 1.1rem; }
+  section.wrap { padding-block: 4rem 0; }
+  h2 { font-size: clamp(1.7rem, 3vw, 2.4rem); font-weight: 800; }
+  .lede { margin: 0.6rem 0 1.7rem; max-width: 44rem; font-size: 1.08rem; color: var(--color-text-2); }
+  .more { margin-top: 1.4rem; }
+  .more a { font-weight: 650; text-decoration: underline; text-underline-offset: 4px; }
+
+  .pens__row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; background: var(--color-surface); border: 1px solid var(--color-border); }
+  .pen { display: flex; flex-direction: column; gap: 0.8rem; padding: 1.7rem 1.7rem 1.6rem; box-shadow: inset 0 4px 0 var(--own); }
+  .pen + .pen { border-left: 1px solid var(--color-border); }
+  .pen h3 { font-size: 1.4rem; font-weight: 750; color: var(--own); }
+  .pen--beginner h3 { font-family: var(--font-hand); font-weight: 400; letter-spacing: 0; line-height: 1.32; }
+  .pen p { line-height: 1.7; color: var(--color-text-2); }
+  .pen--beginner p { font-size: 1.06rem; color: var(--color-text); }
+  .pen button { margin-top: auto; align-self: flex-start; min-height: 42px; padding: 0 1.1rem; border: 2px solid var(--own); border-radius: 999px; background: transparent; color: var(--own); font-weight: 650; }
+  .pen button[aria-pressed='true'] { background: var(--own); color: var(--color-primary-contrast); }
+  .pen button[aria-pressed='true'] .off, .pen button[aria-pressed='false'] .on { display: none; }
+
+  .chapters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.6rem 4rem; list-style: none; margin: 0; padding: 0; }
+  .chapters h3 { font-size: 1.32rem; font-weight: 750; }
+  .chapters h3 span { display: block; font-family: var(--font-hand); font-weight: 400; font-size: 1.05rem; line-height: 1.9; letter-spacing: 0; color: var(--pen); }
+  .chapters p { margin: 0.2rem 0 0.6rem; color: var(--color-text-2); }
+  .chapters ol { list-style: none; margin: 0; padding: 0; }
+  .chapters ol a { display: flex; align-items: baseline; gap: 0.6rem; min-height: 44px; padding-block: 0.6rem; color: var(--color-text); }
+  .chapters ol b { font-weight: 550; }
+  .chapters ol i { flex: 1; min-width: 1.5rem; border-bottom: 2px dotted var(--color-border-strong); transform: translateY(-3px); }
+  .chapters ol span { white-space: nowrap; color: var(--color-muted); font-size: 0.94rem; font-variant-numeric: tabular-nums; }
+  .chapters ol a:hover b { color: var(--pen); text-decoration: underline; text-underline-offset: 4px; }
+
+  @media (max-width: 860px) {
+    .hero__head, .pens__row, .chapters { grid-template-columns: minmax(0, 1fr); }
+    .pen + .pen { border-left: 0; border-top: 1px solid var(--color-border); }
+    section.wrap { padding-top: 3rem; }
+  }
 </style>

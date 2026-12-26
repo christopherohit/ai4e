@@ -1,272 +1,70 @@
 ---
 /**
- * Table of contents from render() headings (depth 2–3).
- *   variant="sidebar"  → sticky list for the desktop right column (scrollspy).
- *   variant="inline"   → collapsible "Mục lục" disclosure for mobile/tablet.
- * Scrollspy uses IntersectionObserver and marks the active link with aria-current="location".
+ * Mục lục đặt ở lề trang vở. Mỗi cách đọc có mục lục riêng: headings come from render(), and `meta` (from
+ * remark-modes) says which mode each one belongs to and gives a clean text for headings that contain formulas.
  */
 import type { MarkdownHeading } from 'astro';
-import Icon from './Icon.astro';
-
-interface Props {
-  headings: MarkdownHeading[];
-  variant?: 'sidebar' | 'inline';
-  minDepth?: number;
-  maxDepth?: number;
-}
-
-const { headings, variant = 'sidebar', minDepth = 2, maxDepth = 3 } = Astro.props;
-const items = headings.filter((h) => h.depth >= minDepth && h.depth <= maxDepth && h.slug);
-const titleId = `toc-title-${variant}`;
+interface HeadingMeta { mode: string | null; text: string }
+interface Props { headings: MarkdownHeading[]; meta?: HeadingMeta[]; variant?: 'sidebar' | 'inline' }
+const { headings, meta = [], variant = 'sidebar' } = Astro.props;
+const aligned = meta.length === headings.length;
+const items = headings
+  .map((heading, index) => ({ ...heading, text: (aligned && meta[index].text) || heading.text, mode: aligned ? meta[index].mode : null }))
+  .filter((heading) => heading.depth === 2 || (heading.depth === 3 && variant === 'sidebar'));
 ---
 
-{
-  items.length > 0 &&
-    (variant === 'sidebar' ? (
-      <nav class="toc toc--sidebar" aria-labelledby={titleId} data-toc>
-        <div class="toc__hud" aria-label="Tiện ích đọc bài">
-          <div class="toc__progress">
-            <span>Tiến độ</span>
-            <strong data-reading-pct>0%</strong>
-          </div>
-          <div class="toc__scale" role="group" aria-label="Cỡ chữ bài viết">
-            <button type="button" data-font-scale="0.95" aria-pressed="false" title="Chữ gọn">A-</button>
-            <button type="button" data-font-scale="1" aria-pressed="true" title="Chữ chuẩn">A</button>
-            <button type="button" data-font-scale="1.1" aria-pressed="false" title="Chữ lớn dễ đọc">A+</button>
-          </div>
-        </div>
-        <p class="toc__title" id={titleId}>
-          <Icon name="list" size={16} /> Mục lục
-        </p>
-        <ol class="toc__list">
-          {items.map((h) => (
-            <li class:list={['toc__item', `toc__item--d${h.depth}`]}>
-              <a href={`#${h.slug}`} data-toc-link={h.slug}>{h.text}</a>
-            </li>
-          ))}
-        </ol>
-      </nav>
-    ) : (
-      <details class="toc toc--inline" data-toc>
-        <summary class="toc__summary">
-          <span id={titleId}>
-            <Icon name="list" size={16} /> Mục lục
-          </span>
-          <Icon name="chevron-down" size={18} class="toc__chevron" />
-        </summary>
-        <nav aria-labelledby={titleId}>
-          <ol class="toc__list">
-            {items.map((h) => (
-              <li class:list={['toc__item', `toc__item--d${h.depth}`]}>
-                <a href={`#${h.slug}`} data-toc-link={h.slug}>{h.text}</a>
-              </li>
-            ))}
-          </ol>
-        </nav>
-      </details>
-    ))
-}
-
-<style>
-  .toc {
-    font-size: var(--text-sm);
-  }
-  .toc__hud {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    margin-bottom: 1rem;
-    padding: 0.55rem 0.7rem;
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-  }
-  .toc__progress {
-    display: flex;
-    align-items: baseline;
-    gap: 0.35rem;
-    font-size: 0.74rem;
-    color: var(--color-muted);
-  }
-  .toc__progress strong {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--color-primary);
-    font-variant-numeric: tabular-nums;
-  }
-  .toc__scale {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 2px;
-    border-radius: var(--radius-md);
-    background: var(--color-surface-2);
-    border: 1px solid var(--color-border);
-  }
-  .toc__scale button {
-    border: 0;
-    background: transparent;
-    color: var(--color-text-2);
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    font-weight: 600;
-    padding: 0.18rem 0.42rem;
-    border-radius: var(--radius-sm);
-    transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
-  }
-  .toc__scale button:hover {
-    color: var(--color-text);
-  }
-  .toc__scale button[aria-pressed='true'] {
-    background: var(--color-surface);
-    color: var(--color-primary);
-    box-shadow: var(--shadow-sm);
-  }
-  .toc__title,
-  .toc__summary span {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-weight: 700;
-    font-size: var(--text-xs);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--color-text);
-  }
-  .toc__list {
-    margin: var(--space-3) 0 0;
-    padding: 0;
-    list-style: none;
-    border-left: 2px solid var(--color-border);
-  }
-  .toc__item a {
-    display: block;
-    margin-left: -2px;
-    padding: 0.3rem 0.75rem;
-    border-left: 2px solid transparent;
-    color: var(--color-text-2);
-    line-height: 1.45;
-    transition:
-      color var(--dur) var(--ease),
-      border-color var(--dur) var(--ease);
-  }
-  .toc__item--d3 a {
-    padding-left: 1.6rem;
-    font-size: 0.8125rem;
-  }
-  .toc__item a:hover {
-    color: var(--color-link);
-  }
-  .toc__item a[aria-current='location'] {
-    color: var(--color-primary-soft-text);
-    border-left-color: var(--color-primary);
-    font-weight: 600;
-  }
-
-  /* Sidebar */
-  .toc--sidebar {
-    position: sticky;
-    top: calc(var(--header-h) + var(--space-6));
-    max-height: calc(100vh - var(--header-h) - var(--space-12));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-right: var(--space-2);
-  }
-
-  /* Inline (mobile) */
-  .toc--inline {
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-sm);
-  }
-  .toc__summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    min-height: 44px;
-    padding: var(--space-2) var(--space-4);
-    cursor: pointer;
-    list-style: none;
-    border-radius: var(--radius-lg);
-  }
-  .toc__summary::-webkit-details-marker {
-    display: none;
-  }
-  .toc__summary :global(.toc__chevron) {
-    color: var(--color-muted);
-    transition: transform var(--dur) var(--ease);
-  }
-  .toc--inline[open] .toc__summary :global(.toc__chevron) {
-    transform: rotate(180deg);
-  }
-  .toc--inline nav {
-    padding: 0 var(--space-4) var(--space-4);
-  }
-  .toc--inline .toc__list {
-    margin-top: 0;
-  }
-</style>
+{items.length > 0 && (variant === 'sidebar' ? (
+  <nav class="toc" aria-label="Mục lục" data-toc>
+    <p class="toc__title">Trong bài</p>
+    <ol>{items.map((item) => <li class={`d${item.depth}`} data-for={item.mode ?? undefined}><a href={`#${item.slug}`} data-toc-link={item.slug}>{item.text}</a></li>)}</ol>
+  </nav>
+) : (
+  <details class="toc toc--inline">
+    <summary>Trong bài</summary>
+    <ol>{items.map((item) => <li data-for={item.mode ?? undefined}><a href={`#${item.slug}`}>{item.text}</a></li>)}</ol>
+  </details>
+))}
 
 <script>
-  function initToc() {
-    const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-toc-link]'));
-    if (links.length === 0 || !('IntersectionObserver' in window)) return;
-
-    const slugs = [...new Set(links.map((a) => a.dataset.tocLink!))];
-    const targets = slugs
-      .map((slug) => document.getElementById(slug))
-      .filter((el): el is HTMLElement => el !== null);
-    if (targets.length === 0) return;
-
-    const visible = new Set<string>();
-    let active = '';
-
-    const setActive = (slug: string) => {
-      if (slug === active) return;
-      active = slug;
-      for (const a of links) {
-        if (a.dataset.tocLink === slug) a.setAttribute('aria-current', 'location');
-        else a.removeAttribute('aria-current');
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc-link]')];
+  if (links.length) {
+    const byId = new Map(links.map((link) => [link.dataset.tocLink!, link]));
+    const now = document.querySelector<HTMLElement>('[data-now-reading]');
+    const title = now?.textContent ?? '';
+    let shown = '';
+    const update = () => {
+      let current = '';
+      for (const id of byId.keys()) {
+        const heading = document.getElementById(id);
+        if (heading?.offsetParent && heading.getBoundingClientRect().top < 160) current = id;
       }
-      // Keep the active sidebar link in view without moving the page.
-      const sidebarLink = document.querySelector<HTMLElement>(`.toc--sidebar [data-toc-link="${CSS.escape(slug)}"]`);
-      const sidebar = sidebarLink?.closest<HTMLElement>('.toc--sidebar');
-      if (sidebarLink && sidebar) {
-        const top = sidebarLink.offsetTop - sidebar.clientHeight / 2;
-        sidebar.scrollTo({ top: Math.max(0, top) });
+      if (current === shown) return;
+      shown = current;
+      for (const [id, link] of byId) {
+        if (id === current) link.setAttribute('aria-current', 'location'); else link.removeAttribute('aria-current');
       }
+      const active = byId.get(current);
+      if (now) now.textContent = active?.textContent || title;
+      const box = active?.closest<HTMLElement>('[data-toc]');
+      if (active && box && box.scrollHeight > box.clientHeight) box.scrollTop = active.offsetTop - box.clientHeight / 2;
     };
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) visible.add(entry.target.id);
-          else visible.delete(entry.target.id);
-        }
-        // Topmost visible heading wins; otherwise the last heading above the viewport.
-        const firstVisible = targets.find((t) => visible.has(t.id));
-        if (firstVisible) {
-          setActive(firstVisible.id);
-          return;
-        }
-        const above = targets.filter((t) => t.getBoundingClientRect().top < 0);
-        const last = above[above.length - 1];
-        if (last) setActive(last.id);
-      },
-      { rootMargin: '-72px 0px -60% 0px', threshold: 0 },
-    );
-    targets.forEach((t) => observer.observe(t));
-
-    // Close the mobile disclosure after choosing a section.
-    document.querySelectorAll<HTMLDetailsElement>('details.toc--inline').forEach((details) => {
-      details.addEventListener('click', (e) => {
-        if ((e.target as HTMLElement).closest('a[data-toc-link]')) details.open = false;
-      });
-    });
+    let queued = false;
+    const queue = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; update(); }); } };
+    addEventListener('scroll', queue, { passive: true });
+    document.addEventListener('modechange', () => { shown = '-'; queue(); });
+    update();
   }
-
-  initToc();
 </script>
+
+<style>
+  .toc { font-size: 0.94rem; line-height: 1.45; }
+  .toc__title { font-weight: 700; margin-bottom: 0.55rem; }
+  .toc ol { list-style: none; margin: 0; padding: 0; }
+  .toc a { display: block; padding: 0.36rem 0; color: var(--color-muted); }
+  .toc .d3 a { padding-left: 0.9rem; font-size: 0.9rem; }
+  .toc a:hover { color: var(--pen); }
+  .toc a[aria-current] { color: var(--pen); font-weight: 650; }
+  .toc--inline { border-block: 1px solid var(--color-border); font-size: 1rem; }
+  .toc--inline summary { min-height: 50px; padding: 0.8rem 0; font-weight: 650; cursor: pointer; }
+  .toc--inline ol { padding-bottom: 0.8rem; }
+</style>

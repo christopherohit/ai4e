@@ -58,7 +58,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Trang chủ', href: '/' },
   { label: 'Kiến thức', href: '/kien-thuc/' },
   { label: 'Dự án', href: '/du-an/' },
-  { label: 'AI News', href: '/ai-news/' },
+  { label: 'Tin nghiên cứu', href: '/ai-news/' },
   { label: 'Chủ đề', href: '/chu-de/' },
   { label: 'Giới thiệu', href: '/gioi-thieu/' },
 ];

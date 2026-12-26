@@ -35,9 +35,8 @@ export default {
     { file: "public/index.html", from: 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js', to: './vendor/mathjax-tex-svg.js' },
     { file: "public/index.html", from: '    <script\n      type="module"\n      src="https://unpkg.com/recommender-overlay/dist/recommender-overlay.es.js"\n    ></script>', to: '' },
   ],
-  install: "npm install --no-audit --no-fund",
-  env: { NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt" },
-  build: "mkdir -p public/vendor && curl -fsSL --retry 2 --max-time 60 https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js -o public/vendor/mathjax-tex-svg.js && npm run build",
+  install: "npm install --no-audit --no-fund && npm install --no-save --no-audit --no-fund mathjax@3.2.2",
+  build: "mkdir -p public/vendor && cp node_modules/mathjax/es5/tex-svg.js public/vendor/mathjax-tex-svg.js && npm run build",
   out: "public",
   verified: true,
   notes: "Verified 2026-10-05: Svelte 3 + rollup 1; assets under /viz/cnn-explainer/. D3, TensorFlow.js, Bulma, Font Awesome and smooth-scroll use the blog's local vendor assets; pinned MathJax is downloaded into the build copy. Removed obsolete polyfill and recommender startup scripts. Embedded/native lessons link to the optional YouTube video without loading a third-party player; standalone video playback is preserved with a timestamp-link fallback. System CA bundle required for npm behind this environment's proxy. Optional Google Fonts remain external."

@@ -4,6 +4,7 @@ import sitemap from '@astrojs/sitemap';
 import { unified } from '@astrojs/markdown-remark';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+import { remarkModes } from './src/lib/remark-modes.mjs';
 
 export default defineConfig({
   // GitHub Pages: SITE_URL=https://<user>.github.io BASE_PATH=/<repo> (see .github/workflows/deploy.yml).
@@ -12,8 +13,9 @@ export default defineConfig({
   trailingSlash: 'always',
   integrations: [mdx(), sitemap()],
   markdown: {
+    shikiConfig: { themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false },
     processor: unified({
-      remarkPlugins: [remarkMath],
+      remarkPlugins: [remarkMath, remarkModes],
       rehypePlugins: [rehypeKatex],
     }),
   },
