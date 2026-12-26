@@ -21,7 +21,7 @@ explorer('cross-entropy-explainer', (ex) => {
     {
       id: 'p', tone: 'q', title: { beginner: 'Tin đáp án đúng mấy phần?', engineer: 'p(token đúng)', expert: 'p(token đúng)' }, note: { beginner: 'các chữ khác không cần xem', engineer: 'chỉ lấy một phần tử của softmax', expert: 'mọi token khác chỉ góp qua mẫu số' },
       rows: () => words, cols: () => 1, value: (i) => p[i], text: (_, __, v) => pct(v), shade: (v) => v, edit: (i, _, v) => { p[i] = Math.min(1, Math.max(0.005, v > 1 ? v / 100 : v)); },
-      trace: (i) => ({ calc: { beginner: `Đáp án đúng ở đây là “${words[i]}”. Máy đặt vào đó <mark>${pct(p[i])}</mark> niềm tin. Phần còn lại nó chia cho các chữ sai.`, engineer: `p = <mark>${vn(p[i], 3)}</mark>. Bấm đúp để sửa, ví dụ gõ 0,9 hoặc 90.`, expert: 'Loss chỉ nhìn đúng một số trong cả từ điển. Hai mô hình phân phối phần sai rất khác nhau vẫn có loss y hệt.' } }),
+      trace: (i) => ({ calc: { beginner: `Đáp án đúng ở đây là “${words[i]}”. Máy đặt vào đó <mark>${pct(p[i])}</mark> niềm tin. Phần còn lại nó chia cho các chữ sai.`, engineer: `p = <mark>${vn(p[i], 3)}</mark>. Bấm hai lần để sửa, ví dụ gõ 0,9 hoặc 90.`, expert: 'Loss chỉ nhìn đúng một số trong cả từ điển. Hai mô hình phân phối phần sai rất khác nhau vẫn có loss y hệt.' } }),
     },
     {
       id: 'l', tone: 'k', title: { beginner: 'Điểm phạt', engineer: '−ln p', expert: '−ln p (nat)' }, note: { beginner: '0 là hoàn hảo', engineer: 'loss của từng vị trí', expert: 'chia ln 2 để ra bit' },

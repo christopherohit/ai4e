@@ -1,5 +1,5 @@
 import { glassLab, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Plot, alpha, clamp, ramp, seg, split, vn, type Point } from '../../_shared/glass-lab/gfx';
+import { C, Plot, alpha, clamp, ramp, seg, split, vn, type Point, rampRgb } from '../../_shared/glass-lab/gfx';
 import {
   DIT_PATCH_SPECS,
   TRANSPORT_PAIRS,
@@ -219,10 +219,7 @@ const chapter2: Scene = {
     const peakEst = Math.max(0.4, marginalDensity(-2.1 * (1 - tau) + 2.1 * tau, 1.35 * tau, tau) * 1.12);
     p2.heat(
       (x, y) => clamp(marginalDensity(x, y, tau) / peakEst),
-      v => {
-        const m = ramp(v).match(/\d+/g)!.map(Number);
-        return [m[0]! * 0.72, m[1]! * 0.72, m[2]! * 0.76, 238];
-      },
+      v => rampRgb(v * 0.8),
       70,
     );
     p2.contours(

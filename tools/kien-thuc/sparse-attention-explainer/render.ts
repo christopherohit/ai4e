@@ -34,7 +34,7 @@ const chapter1: Scene = {
   duration: 10,
   beats: () => [
     { at: 0, text: `Bản đồ attention thật của ${REAL.model} trên ${REAL.seq} token văn bản Wikipedia (layer ${pic().layer + 1}, head ${pic().head + 1}), gộp 16×16 token mỗi ô. Hàng là token đang hỏi, cột là token được đọc.` },
-    { at: 3, text: 'Dense attention tính đủ mọi ô dưới đường chéo: 1 024 token là ~525 nghìn cặp mỗi head, mỗi layer; 128K token là 8,6 tỷ cặp.' },
+    { at: 3, text: 'Dense attention tính đủ mọi ô dưới đường chéo: 1.024 token là ~525 nghìn cặp mỗi head, mỗi layer; 128K token là 8,6 tỷ cặp.' },
     { at: 6, text: 'Nhưng khối lượng không trải đều: một cột sáng ở token đầu tiên (attention sink), một dải sáng sát đường chéo (token gần), vài điểm rải rác ở xa. Phần lớn các ô gần như bằng 0.' },
     { at: 8.5, text: 'Sparse attention dựa vào điều đó: chỉ tính những ô có khả năng lớn. Câu hỏi là chọn ô nào mà không phải tính hết trước.' },
   ],
@@ -143,7 +143,7 @@ const chapter4: Scene = {
     { at: 0, text: 'Ví dụ nhỏ 32 token code (def area(r): return PI*r*r …). Qwen Sparse Attention không chấm từng token mà gộp key thành micro-block 4 token.' },
     { at: 2, text: 'Bước 1: indexer (vài head nhỏ, ReLU) chấm điểm mỗi block hoàn chỉnh bằng tích vô hướng với key trung bình của block. Rẻ: số block ít hơn số token 4 lần, head nhỏ hơn.' },
     { at: 4.5, text: `Bước 2: giữ ${state.toyBudget} block điểm cao nhất (khung xanh) cùng block đang dở của chính query. Token ngoài block bị bỏ qua hoàn toàn.` },
-    { at: 7, text: `Bước 3: attention đầy đủ chỉ trên các token đã chọn (cột vàng). Độ phủ so với dense: ${pct(coverage('qsa', Q, state.toyBudget))}. Qwen3.8 dùng ngân sách 2 048 token mỗi query.` },
+    { at: 7, text: `Bước 3: attention đầy đủ chỉ trên các token đã chọn (cột vàng). Độ phủ so với dense: ${pct(coverage('qsa', Q, state.toyBudget))}. Qwen3.8 dùng ngân sách 2.048 token mỗi query.` },
   ],
   formula: 'điểm(b) = Σ_h ReLU(q_hᴵ · k̄_b),   k̄_b = trung bình 4 key của block b,   tập đọc = top-k block ∪ block hiện tại',
   render(f) {
@@ -163,7 +163,7 @@ const chapter5: Scene = {
     return [
       { at: 0, text: `Cùng phép đo trên Qwen2.5-0.5B, chọn block 4 token theo điểm q · key trung bình như QSA (chưa huấn luyện indexer riêng), ngân sách ${B} token mỗi query.` },
       { at: 3, text: `Chọn theo nội dung giữ ${pct(O[`index${B}`])} khối lượng; chọn hoàn hảo theo khối lượng thật (giới hạn trên) ${pct(O[`oracle${B}`])}; sink + cửa sổ cùng ngân sách ${pct(O[`sink${B}`])}.` },
-      { at: 6.5, text: `Ngân sách 256 token (25% chuỗi 1 024): chọn theo nội dung đạt ${pct(O.index256)}. Ở chuỗi dài, cùng ngân sách là một phần rất nhỏ, nên chất lượng indexer quyết định tất cả: QSA huấn luyện riêng indexer để bắt chước attention dense.` },
+      { at: 6.5, text: `Ngân sách 256 token (25% chuỗi 1.024): chọn theo nội dung đạt ${pct(O.index256)}. Ở chuỗi dài, cùng ngân sách là một phần rất nhỏ, nên chất lượng indexer quyết định tất cả: QSA huấn luyện riêng indexer để bắt chước attention dense.` },
       { at: 9.5, text: 'Theo layer: hai layer cuối khó làm thưa nhất (attention trải rộng), các layer giữa phần lớn là sink + vài block. Mô hình hybrid chỉ dùng attention ở 1/4 số layer.' },
     ];
   },

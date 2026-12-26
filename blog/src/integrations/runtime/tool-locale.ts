@@ -51,7 +51,7 @@ const labels: Record<string, string> = {
   'Examples': 'Ví dụ',
   'Multi-head Self Attention': 'Tự chú ý đa đầu', 'Probabilities': 'Xác suất',
   'Residual': 'Kết nối dư', 'Key': 'Khóa', 'Query': 'Truy vấn', 'Value': 'Giá trị',
-  '11 more identical': '11 khối tương tự nữa', 'Blocks': 'Các khối',
+  '11 more identical': '11 khối giống hệt', 'Blocks': 'nối tiếp',
   'Test your own input text': 'Nhập văn bản của bạn',
   'Try the examples while GPT-2 model is being downloaded (600MB)': 'Thử các ví dụ trong lúc mô hình GPT-2 đang được tải (600 MB)',
   'Try the examples. Please use a desktop computer to input GPT-2 prompts directly.': 'Thử các ví dụ. Dùng máy tính để nhập mô tả trực tiếp cho GPT-2.',
@@ -77,7 +77,7 @@ const labels: Record<string, string> = {
   'Dependency': 'Quan hệ phụ thuộc', 'Instance': 'Mẫu dữ liệu',
   'Text Representation Generator': 'Bộ tạo vector văn bản',
   'Image Representation Refiner': 'Bộ khử nhiễu ảnh',
-  'Refined': 'Đã tinh chỉnh', 'Representation': 'Biểu diễn', 'Upscale': 'Phóng lớn',
+  'Refined': 'Đã tinh chỉnh', 'Representation': 'Biểu diễn', 'Upscale': 'Phóng',
   'Random noise': 'Nhiễu ngẫu nhiên', 'at timestep 0': 'tại bước 0',
   'Select another prompt': 'Chọn mô tả khác',
   'Ground Truth': 'Nhãn thật', 'Pred': 'Dự đoán',
@@ -127,7 +127,7 @@ const labels: Record<string, string> = {
   'Click to see how modifying this phrase changes generated image': 'Nhấn để xem thay đổi cụm từ này ảnh hưởng đến ảnh được sinh như thế nào',
   'Dropout': 'Loại bỏ ngẫu nhiên', 'Layer Normalization': 'Chuẩn hóa lớp',
   'Dot product': 'Tích vô hướng', 'Scaling · Mask': 'Điều chỉnh · Mặt nạ',
-  'Out': 'Đầu ra', 'more identical': 'khối tương tự nữa',
+  'Out': 'Ra', 'more identical': 'khối giống hệt',
 };
 
 export function translateToolLabel(value: string): string {

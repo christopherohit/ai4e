@@ -37,8 +37,8 @@ export function attention(ex: Explorer, setup: AttentionSetup) {
   const card = (letter: 'Q' | 'K' | 'V', tone: 'q' | 'k' | 'v', name: string, heads: [string, string], meaning: string) => (who: string, dim: number, value: number) => ({
     calc: {
       beginner: `Thẻ ${name} của chữ ${word(tone, who)}, mục “${heads[dim].replace('<br>', ' ')}”, ghi số ${num(tone, value)}. ${meaning}`,
-      engineer: `Một phần tử của ${letter}. Trong mô hình thật ${letter} = X·W<sub>${letter}</sub> với W được học; ở đây số cho sẵn. Bấm đúp vào ô để sửa rồi xem cả hình đổi theo.`,
-      expert: `${letter} là phép chiếu tuyến tính, nên head chỉ thấy điều gì đọc ra được một cách tuyến tính từ trạng thái ẩn. Bấm đúp để sửa số và thử làm phân phối gãy.`,
+      engineer: `Một phần tử của ${letter}. Trong mô hình thật ${letter} = X·W<sub>${letter}</sub> với W được học; ở đây số cho sẵn. Bấm hai lần vào ô để sửa rồi xem cả hình đổi theo.`,
+      expert: `${letter} là phép chiếu tuyến tính, nên head chỉ thấy điều gì đọc ra được một cách tuyến tính từ trạng thái ẩn. Bấm hai lần để sửa số và thử làm phân phối gãy.`,
     },
   });
   const Q = card('Q', 'q', 'hỏi', setup.match, 'Số càng lớn, chữ này càng muốn tìm điều đó.');

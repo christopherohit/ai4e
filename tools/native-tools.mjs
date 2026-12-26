@@ -1,4 +1,6 @@
 export const nativeTools = {
+  // Hình tự dựng đi kèm một công cụ gốc: đứng trên, công cụ gốc nằm trong phần mở ra (xem [slug].astro).
+  'diffusion-steps-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/diffusion-steps-explainer', article: 'diffusion-explainer', companionOf: 'diffusion-explainer' },
   'contrastive-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/contrastive-explainer', article: 'contrastive-learning-hoc-tu-cap' },
   'vit-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/vit-explainer', article: 'vit-anh-thanh-token' },
   'distillation-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/distillation-explainer', article: 'distillation-hoc-phan-phoi' },

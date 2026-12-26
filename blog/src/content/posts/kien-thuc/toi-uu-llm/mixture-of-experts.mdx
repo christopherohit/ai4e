@@ -35,7 +35,7 @@ Cách chấm rất đơn giản. Người gác cửa có một quyển sổ ghi 
 
 Vậy gọi thầy Kể chuyện và thầy Vẽ. Nghe thầy Kể chuyện nhiều hơn một chút: **57%** và **43%**.
 
-<Try step={3}>Rê vào từng ô để xem chữ nào gọi thầy nào. Ô gạch chéo là thầy được nghỉ.</Try>
+<Try step={3}>Chỉ vào từng ô để xem chữ nào gọi thầy nào. Ô gạch chéo là thầy được nghỉ.</Try>
 
 Cả trường vẫn có bốn thầy, vẫn biết bốn môn. Nhưng mỗi chữ chỉ tốn công của hai thầy. Mô hình thật còn đi xa hơn: có loại có **256 thầy** ở mỗi tầng, mỗi chữ gọi **8 thầy**.
 
@@ -113,14 +113,16 @@ class MoE(nn.Module):
     def __init__(self, d=64, hidden=256, experts=8, k=2):
         super().__init__()
         self.k, self.router = k, nn.Linear(d, experts, bias=False)
-        self.experts = nn.ModuleList(nn.Sequential(nn.Linear(d, hidden), nn.GELU(), nn.Linear(hidden, d)) for _ in range(experts))
+        expert = lambda: nn.Sequential(nn.Linear(d, hidden), nn.GELU(), nn.Linear(hidden, d))
+        self.experts = nn.ModuleList(expert() for _ in range(experts))
 
     def forward(self, x):                                            # x: (n, d)
         score, chosen = self.router(x).topk(self.k, dim=-1)          # (n, k)
         gate = score.softmax(-1)
         out = torch.zeros_like(x)
         for e, expert in enumerate(self.experts):
-            token, slot = (chosen == e).nonzero(as_tuple=True)       # token nào gọi chuyên gia e
+            # token nào gọi chuyên gia e
+            token, slot = (chosen == e).nonzero(as_tuple=True)
             if len(token): out.index_add_(0, token, gate[token, slot, None] * expert(x[token]))
         return out, chosen
 
@@ -130,7 +132,8 @@ y, chosen = layer(torch.randn(1000, 64))
 print(tuple(y.shape), torch.bincount(chosen.flatten(), minlength=8).tolist())
 # (1000, 64) [248, 251, 240, 235, 228, 281, 252, 265]
 one = sum(p.numel() for p in layer.experts[0].parameters())
-print(8 * one, 2 * one)                                              # 264704 trong bộ nhớ, 66176 chạy mỗi token
+print(8 * one, 2 * one)
+# 264704 trong bộ nhớ, 66176 chạy mỗi token
 
 def touched(experts, k, tokens):
     """Tỉ lệ chuyên gia phải đọc ra trong một bước, nếu router chọn đều."""

@@ -47,7 +47,7 @@ export const ORGANS: Record<string, OrganText> = {
     description: 'Tim là một khối cơ rỗng gồm hai tâm nhĩ và hai tâm thất. Nửa phải đẩy máu nghèo oxy lên phổi, nửa trái đẩy máu giàu oxy đi khắp cơ thể.',
     function: 'Co bóp nhịp nhàng để duy trì tuần hoàn; bốn van (ba lá, hai lá, động mạch phổi, động mạch chủ) giữ máu đi một chiều.',
     location: 'Trong trung thất giữa của lồng ngực, sau xương ức, mỏm tim lệch sang trái, nằm trên cơ hoành.',
-    fact: 'Ở người trưởng thành lúc nghỉ, tim đập khoảng 60–100 lần mỗi phút, tức hơn 100 000 nhịp mỗi ngày.',
+    fact: 'Ở người trưởng thành lúc nghỉ, tim đập khoảng 60–100 lần mỗi phút, tức hơn 100.000 nhịp mỗi ngày.',
   },
   brain: {
     name: 'Não', latin: 'encephalon', system: 'nervous', card: true,

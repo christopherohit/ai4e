@@ -5,33 +5,41 @@ import { resolve } from 'node:path';
 import ToolMissing from './ToolMissing.astro';
 import { starterFor } from './adapter-starters';
 
-interface Props { post: CollectionEntry<'posts'>; }
-const { post } = Astro.props;
+interface Props { post: CollectionEntry<'posts'>; /** Đứng dưới một hình tự dựng: thu vào một dòng, chỉ tải khi mở. */ folded?: boolean }
+const { post, folded = false } = Astro.props;
 const { viz, title } = post.data;
 const name = title.split(':')[0];
 const starter = viz ? starterFor(viz) : undefined;
 const heading = starter?.[0] ?? name;
+const hint = starter?.[1] ?? `Thử thay đổi một thứ trong ${name} rồi nhìn xem điều gì đổi theo.`;
 const ready = existsSync(resolve(`public/native/${viz}/adapter.json`));
+const Frame = folded ? 'details' : 'section';
 ---
-<section class="tool-workspace" aria-labelledby="cong-cu">
-  <header class="tool-heading">
-    <h2 id="cong-cu">{heading}</h2>
-    <p>{starter ? starter[3] : `Thử thay đổi một thứ trong ${name} rồi nhìn xem điều gì đổi theo.`}</p>
-  </header>
+<Frame class:list={['tool-workspace', folded && 'tool-fold']} aria-labelledby={folded ? 'cong-cu-goc' : 'cong-cu'} data-native-fold={folded ? '' : undefined}>
+  {folded
+    ? <summary id="cong-cu-goc"><b>{heading}</b> <span>{hint}</span></summary>
+    : <header class="tool-heading"><h2 id="cong-cu">{heading}</h2><p>{hint}</p></header>}
+  {ready && <p class="native-wide">Hình này rộng hơn màn hình của bạn. Kéo ngang để xem phần bên phải.</p>}
   {ready ? (
     <Fragment>
       <p class="native-status" id="native-tool-status" role="status">Đang tải công cụ và dữ liệu…</p>
       <section id="native-tool-root" data-native-slug={viz} aria-label={`Công cụ ${name}`} aria-busy="true" tabindex="0"></section>
     </Fragment>
   ) : <ToolMissing slug={viz!} />}
-</section>
+</Frame>
 <script>
   import { mountNativeTool } from './runtime/native-tool';
   const root = document.getElementById('native-tool-root');
   const status = document.getElementById('native-tool-status');
-  if (root?.dataset.nativeSlug && status) mountNativeTool(root, root.dataset.nativeSlug, status);
+  const fold = document.querySelector<HTMLDetailsElement>('[data-native-fold]');
+  if (root?.dataset.nativeSlug && status) {
+    const mount = () => mountNativeTool(root, root.dataset.nativeSlug!, status);
+    if (fold && !fold.open) fold.addEventListener('toggle', mount, { once: true }); else mount();
+  }
 </script>
 <style>
+  .native-wide { display: none; padding: 0.7rem clamp(1.1rem, 2.6vw, 2.2rem); font-size: 0.95rem; color: var(--color-text-2); border-bottom: 1px solid var(--color-border); }
+  @media (max-width: 1240px) { .native-wide { display: block; } }
   .native-status { padding: 1rem clamp(1.1rem, 2.6vw, 2.2rem); color: var(--color-text-2); }
   #native-tool-root { position: relative; isolation: isolate; transform: translateZ(0); color-scheme: light; background: #fff; color: #222; min-height: 600px; min-width: 0 !important; width: 100% !important; max-width: 100%; overflow: auto; font-family: var(--font-sans); }
   #native-tool-root :global(.native-content) { min-width: 1200px; position: relative; }
@@ -39,6 +47,8 @@ const ready = existsSync(resolve(`public/native/${viz}/adapter.json`));
   #native-tool-root :global(recommender-overlay), #native-tool-root :global(#description), #native-tool-root :global(.description), #native-tool-root :global(#top-bar) { display: none !important; }
   #native-tool-root[data-native-slug="dodrio"] :global(.header) { display: none; }
   #native-tool-root[data-native-slug="diffusion-explainer"] :global(#header) { display: none; }
+  /* Công cụ này đặt chữ theo toạ độ cố định cho phông hẹp, và chỉ cao chừng 300px khi chưa mở khối nào. */
+  #native-tool-root[data-native-slug="diffusion-explainer"] { min-height: 320px; font-family: Arial, Helvetica, sans-serif; line-height: normal; }
   #native-tool-root[data-native-slug="dodrio"] :global(#header) { display: none; }
   #native-tool-root[data-native-slug="energyvis"] :global(.MuiAppBar-root) { display: none; }
   #native-tool-root[data-native-slug="transformer-explainer"] :global(.top-bar .logo), #native-tool-root[data-native-slug="transformer-explainer"] :global(.top-bar .icons) { display: none; }

@@ -49,7 +49,7 @@ const chapter1: Scene = {
   beats: () => [
     { at: 0, text: 'Mỗi token đã xử lý để lại một key và một value ở mỗi lớp, để các token sau không phải tính lại. Đó là KV cache.' },
     { at: 2.5, text: `Kích thước mỗi token = 2 × số lớp × số đầu KV × số chiều mỗi đầu × số byte. Đo thật trên Qwen2.5-0.5B (float32): ${vn(INFER.kvBytesPerTokenFp32, 0)} byte/token, khớp công thức.` },
-    { at: 5.5, text: `Llama-2-13B không dùng GQA: ${mb(REF[3].kvBytesPerTokenFp16)} mỗi token ở fp16. Một cuộc hội thoại 2 048 token chiếm ${vn(REF[3].kvBytesPerTokenFp16 * 2048 / 1e9, 2)} GB.` },
+    { at: 5.5, text: `Llama-2-13B không dùng GQA: ${mb(REF[3].kvBytesPerTokenFp16)} mỗi token ở fp16. Một cuộc hội thoại 2.048 token chiếm ${vn(REF[3].kvBytesPerTokenFp16 * 2048 / 1e9, 2)} GB.` },
     { at: 8, text: 'Cache lớn lên theo từng token sinh ra và độ dài cuối thì không biết trước. Cấp phát nó thế nào quyết định phục vụ được bao nhiêu người.' },
   ],
   formula: `byte/token = 2 (K, V) × L × H_kv × d_head × byte\nQwen2.5-0.5B fp32: 2 × 24 × 2 × 64 × 4 = ${vn(2 * 24 * 2 * 64 * 4, 0)} byte (đo được ${vn(INFER.kvBytesPerTokenFp32, 0)})`,
@@ -58,10 +58,10 @@ const chapter1: Scene = {
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1.1, 1], narrow);
     const names = REF.map(r => r.name.replace('Qwen2.5-', 'Qwen ').replace('Llama-', 'Llama '));
     barChart(f, left, 'KV cache mỗi token (fp16)', names, REF.map(r => r.kvBytesPerTokenFp16 / 1000), { highlight: 3, reveal: seg(t, 2.5, 6), format: v => `${vn(v, 0)} KB` });
-    barChart(f, right, 'Một chuỗi 2 048 token chiếm (fp16)', names, REF.map(r => r.kvBytesPerTokenFp16 * 2048 / 1e9), { highlight: 3, reveal: seg(t, 5.5, 8), format: v => `${vn(v, 2)} GB`, color: C.magenta, accent: C.magenta });
+    barChart(f, right, 'Một chuỗi 2.048 token chiếm (fp16)', names, REF.map(r => r.kvBytesPerTokenFp16 * 2048 / 1e9), { highlight: 3, reveal: seg(t, 5.5, 8), format: v => `${vn(v, 2)} GB`, color: C.magenta, accent: C.magenta });
   },
   metrics: () => [{ label: 'Đo (Qwen 0,5B fp32)', value: `${vn(INFER.kvBytesPerTokenFp32 / 1000, 1)} KB/token`, tone: 'cyan' }, { label: 'Llama-2-13B fp16', value: `${vn(REF[3].kvBytesPerTokenFp16 / 1000, 0)} KB/token`, tone: 'amber' }],
-  table: () => ({ headers: ['Mô hình', 'Lớp', 'Đầu KV', 'd_head', 'Byte/token (fp16)', '2 048 token'], rows: REF.map(r => [r.name, r.layers, r.kvHeads, r.headDim, vn(r.kvBytesPerTokenFp16, 0), `${vn(r.kvBytesPerTokenFp16 * 2048 / 1e9, 3)} GB`]) }),
+  table: () => ({ headers: ['Mô hình', 'Lớp', 'Đầu KV', 'd_head', 'Byte/token (fp16)', '2.048 token'], rows: REF.map(r => [r.name, r.layers, r.kvHeads, r.headDim, vn(r.kvBytesPerTokenFp16, 0), `${vn(r.kvBytesPerTokenFp16 * 2048 / 1e9, 3)} GB`]) }),
 };
 
 // ---------- Chapter 2: contiguous reservation ----------
@@ -73,18 +73,18 @@ const chapter2: Scene = {
     { at: 0, text: `Cách cũ: mỗi yêu cầu giữ trước một vùng liền mạch đủ cho độ dài tối đa ${vn(MAX_LEN, 0)} token, vì không biết câu trả lời dài bao nhiêu.` },
     { at: 3, text: `Độ dài thật lấy từ Dolly-15k: trung vị câu hỏi ${INFER.workload.prompt['50']} token, câu trả lời ${INFER.workload.output['50']} token. Phần lớn vùng giữ trước để trống (ô viền).` },
     { at: 6.5, text: 'Ô bên phải biết trước đúng độ dài nên giữ vừa đủ, nhưng khi các yêu cầu xong ở thời điểm khác nhau, bộ nhớ trống bị cắt vụn thành các khe không đủ liền mạch.' },
-    { at: 9.5, text: `Kết quả: chỉ ${vn(avgRunning('reserve'), 1)} yêu cầu chạy cùng lúc khi giữ 2 048 token, ${vn(avgRunning('exact'), 1)} khi biết trước độ dài.` },
+    { at: 9.5, text: `Kết quả: chỉ ${vn(avgRunning('reserve'), 1)} yêu cầu chạy cùng lúc khi giữ 2.048 token, ${vn(avgRunning('exact'), 1)} khi biết trước độ dài.` },
   ],
   formula: 'lãng phí trong (internal) = giữ trước nhưng chưa dùng · lãng phí ngoài (external) = khe trống quá nhỏ để cấp',
   render(f) {
     const { t, narrow } = f; currentT = t;
     const [left, right] = split(f.safe, [1, 1], narrow);
     const step = stepNow(1, 11);
-    memory(f, left, run('reserve'), step, `Giữ trước 2 048 token · bước ${step}`, C.red);
+    memory(f, left, run('reserve'), step, `Giữ trước 2.048 token · bước ${step}`, C.red);
     memory(f, right, run('exact'), step, `Giữ đúng độ dài (biết trước) · bước ${step}`, C.amber);
     legend(f, left.x + 14, left.y + left.h - 14);
   },
-  metrics: () => { const i = stepNow(1, 11); return [{ label: 'Bước giải mã', value: String(i), tone: 'violet' }, { label: 'Giữ 2 048: dùng thật', value: `${vn(utilization(run('reserve'), i) * 100, 0)}%`, tone: 'red' }, { label: 'Biết trước: dùng thật', value: `${vn(utilization(run('exact'), i) * 100, 0)}%`, tone: 'amber' }]; },
+  metrics: () => { const i = stepNow(1, 11); return [{ label: 'Bước giải mã', value: String(i), tone: 'violet' }, { label: 'Giữ 2.048: dùng thật', value: `${vn(utilization(run('reserve'), i) * 100, 0)}%`, tone: 'red' }, { label: 'Biết trước: dùng thật', value: `${vn(utilization(run('exact'), i) * 100, 0)}%`, tone: 'amber' }]; },
 };
 function avgRunning(s: Strategy) { const r = run(s); return r.steps.slice(100).reduce((a, x) => a + x.running, 0) / (r.steps.length - 100); }
 function avgUtil(s: Strategy) { const r = run(s); let a = 0; for (let i = 100; i < r.steps.length; i++) a += utilization(r, i); return a / (r.steps.length - 100); }
@@ -141,10 +141,10 @@ const chapter4: Scene = {
     const cursor = Math.min(STEPS - 1, Math.floor(seg(t, 0.5, 6) * (STEPS - 1)));
     const colors = [C.red, C.amber, C.lime];
     lossChart(f, left, STRATEGIES.map((s, k) => ({ values: run(s.key).steps.map(x => x.running).slice(0, cursor + 1), color: colors[k] })), cursor, 100, null, 'Số yêu cầu chạy cùng lúc theo bước', 'bước giải mã', STEPS - 1);
-    barChart(f, right, `Token sinh ra sau ${STEPS} bước`, ['giữ 2 048', 'biết trước', 'paged'], STRATEGIES.map(s => run(s.key).steps.at(-1)!.generated), { colors: colors, reveal: seg(t, 6, 8), format: v => vn(v, 0), accent: C.lime });
-    f.g.text('đỏ: giữ 2 048 · cam: biết trước · xanh: paged', left.x + 14, left.y + left.h - 12, { size: 11, color: C.muted });
+    barChart(f, right, `Token sinh ra sau ${STEPS} bước`, ['giữ 2.048', 'biết trước', 'paged'], STRATEGIES.map(s => run(s.key).steps.at(-1)!.generated), { colors: colors, reveal: seg(t, 6, 8), format: v => vn(v, 0), accent: C.lime });
+    f.g.text('đỏ: giữ 2.048 · cam: biết trước · xanh: paged', left.x + 14, left.y + left.h - 12, { size: 11, color: C.muted });
   },
-  metrics: () => STRATEGIES.map((s, k) => ({ label: s.key === 'reserve' ? 'Giữ 2 048' : s.key === 'exact' ? 'Biết trước' : 'Paged', value: `${vn(avgRunning(s.key), 0)} yêu cầu`, tone: (['red', 'amber', 'lime'] as const)[k] })),
+  metrics: () => STRATEGIES.map((s, k) => ({ label: s.key === 'reserve' ? 'Giữ 2.048' : s.key === 'exact' ? 'Biết trước' : 'Paged', value: `${vn(avgRunning(s.key), 0)} yêu cầu`, tone: (['red', 'amber', 'lime'] as const)[k] })),
   table: () => ({ headers: ['Cách cấp phát', 'TB yêu cầu đồng thời', 'Bộ nhớ đã cấp chứa token', 'Token sinh ra', 'Yêu cầu xong', 'Bị ưu tiên lại'], rows: STRATEGIES.map(s => { const r = run(s.key), last = r.steps.at(-1)!; return [s.label, vn(avgRunning(s.key), 1), `${vn(avgUtil(s.key) * 100, 1)}%`, vn(last.generated, 0), last.finished, last.preempted]; }) }),
 };
 

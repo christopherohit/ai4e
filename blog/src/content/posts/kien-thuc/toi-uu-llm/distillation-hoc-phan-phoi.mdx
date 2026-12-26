@@ -114,11 +114,13 @@ Khi $T \to \infty$ và logit đã trừ trung bình, tối thiểu KL tương đ
 import torch
 import torch.nn.functional as F
 
-teacher = torch.tensor([[6., 5, 3, -1, -2]])                  # chó, sói, mèo, ô tô, bông hoa
+# chó, sói, mèo, ô tô, bông hoa
+teacher = torch.tensor([[6., 5, 3, -1, -2]])
 label = torch.tensor([0])
 
 def kd_loss(s, t, y, T=4.0, alpha=0.5):
-    soft = F.kl_div(F.log_softmax(s / T, -1), F.log_softmax(t / T, -1), log_target=True, reduction="batchmean")
+    student, teacher = F.log_softmax(s / T, -1), F.log_softmax(t / T, -1)
+    soft = F.kl_div(student, teacher, log_target=True, reduction="batchmean")
     return alpha * T * T * soft + (1 - alpha) * F.cross_entropy(s, y)
 
 def fit(loss_fn, steps=400):
@@ -128,8 +130,10 @@ def fit(loss_fn, steps=400):
         opt.zero_grad(); loss_fn(z).backward(); opt.step()
     return [round(v, 3) for v in z.detach().softmax(-1)[0].tolist()]
 
-print(fit(lambda z: F.cross_entropy(z, label)))               # [0.998, 0.001, 0.001, 0.001, 0.001]
-print(fit(lambda z: kd_loss(z, teacher, label, alpha=1.0)))   # [0.705, 0.259, 0.035, 0.001, 0.0]
+print(fit(lambda z: F.cross_entropy(z, label)))
+# [0.998, 0.001, 0.001, 0.001, 0.001]
+print(fit(lambda z: kd_loss(z, teacher, label, alpha=1.0)))
+# [0.705, 0.259, 0.035, 0.001, 0.0]
 ```
 
 `F.kl_div(input, target)` tính $KL(\text{target} \Vert \text{input})$ và cần `input` ở dạng log. `reduction="mean"` chia cho cả số lớp, sai với định nghĩa; phải dùng `"batchmean"`.

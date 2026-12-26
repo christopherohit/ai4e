@@ -31,10 +31,10 @@ const chapter1: Scene = {
   duration: 12,
   idle: true,
   beats: () => [
-    { at: 0, text: 'Token được tra embedding 2 560 chiều (từ vocabulary 248 320). Ở layer 2, một bảng n-gram cộng thêm biểu diễn của cụm 2–3 token gần nhất.' },
+    { at: 0, text: 'Token được tra embedding 2.560 chiều (từ vocabulary 248.320). Ở layer 2, một bảng n-gram cộng thêm biểu diễn của cụm 2–3 token gần nhất.' },
     { at: 2.5, text: 'Mỗi layer gồm hai sublayer: một token mixer (trao đổi thông tin giữa các vị trí) và một MoE (biến đổi đặc trưng của chính token).' },
     { at: 5, text: 'Lịch token mixer: ba Gated DeltaNet (GDN, bộ nhớ trạng thái) rồi một Qwen Sparse Attention (QSA, truy xuất chính xác), lặp 12 lần: 36 GDN + 12 QSA.' },
-    { at: 8, text: 'Giữa các sublayer, residual stream không phải một vector mà bốn nhánh 2 560 chiều (Gated Residual). Cuối cùng đầu ra chiếu thành 248 320 logits; module MTP đề xuất thêm token nháp.' },
+    { at: 8, text: 'Giữa các sublayer, residual stream không phải một vector mà bốn nhánh 2.560 chiều (Gated Residual). Cuối cùng đầu ra chiếu thành 248.320 logits; module MTP đề xuất thêm token nháp.' },
   ],
   formula: 'layer ℓ: mixer = QSA nếu ℓ chia hết cho 4, ngược lại GDN;  R ← R + GR_write(mixer(GR_read(R)));  R ← R + GR_write(MoE(GR_read(R)))',
   render(f) {
@@ -52,7 +52,7 @@ const chapter1: Scene = {
     g.text('embedding + n-gram (layer 2) → 48 × [mixer → MoE] → logits + MTP', area.x + 20, area.y + 48, { size: 12, color: C.muted });
   },
   metrics: () => [{ label: 'GDN / QSA', value: '36 / 12', tone: 'cyan' }, { label: 'Hidden', value: String(CONFIG.hidden), tone: 'violet' }],
-  table: () => ({ headers: ['Thành phần', 'Cấu hình'], rows: [['Layer', '48 (36 GDN + 12 QSA, mỗi layer có MoE)'], ['Hidden size', CONFIG.hidden], ['Vocabulary', '248 320'], ['GDN', '16 head Q/K, 48 head V, 128 chiều, conv 4'], ['QSA', 'indexer 4 head × 128; core 24 head, 2 KV head × 256; ngân sách 2 048, block 4'], ['MoE', '512 expert, chọn 10 + 1 shared, intermediate 640'], ['Gated Residual', '4 nhánh, rank 320'], ['Ngữ cảnh', '262 144 native (tới 1M)']] }),
+  table: () => ({ headers: ['Thành phần', 'Cấu hình'], rows: [['Layer', '48 (36 GDN + 12 QSA, mỗi layer có MoE)'], ['Hidden size', CONFIG.hidden], ['Vocabulary', '248.320'], ['GDN', '16 head Q/K, 48 head V, 128 chiều, conv 4'], ['QSA', 'indexer 4 head × 128; core 24 head, 2 KV head × 256; ngân sách 2 048, block 4'], ['MoE', '512 expert, chọn 10 + 1 shared, intermediate 640'], ['Gated Residual', '4 nhánh, rank 320'], ['Ngữ cảnh', '262.144 native (tới 1M)']] }),
 };
 
 // ---------- Chapter 2: where the parameters are ----------
@@ -62,7 +62,7 @@ const chapter2: Scene = {
   title: '125 tỷ tham số, mỗi token dùng khoảng 6 tỷ',
   duration: 10,
   beats: () => [
-    { at: 0, text: `Một expert là FFN 2 560 → 640 → 2 560 với cổng SiLU: 3 × 2 560 × 640 = ${vn(expertParams / 1e6, 2)} triệu tham số.` },
+    { at: 0, text: `Một expert là FFN 2.560 → 640 → 2.560 với cổng SiLU: 3 × 2.560 × 640 = ${vn(expertParams / 1e6, 2)} triệu tham số.` },
     { at: 2.5, text: `512 expert × 48 layer = ${vn(ROUTED / 1e9, 1)} tỷ tham số: gần như toàn bộ backbone 125B nằm trong các expert.` },
     { at: 5, text: `Mỗi token chỉ chạy 10 expert được chọn + 1 shared mỗi layer: ${vn(ACTIVE_EXPERT / 1e9, 2)} tỷ; cộng attention, GDN, embedding, router thành khoảng 6B kích hoạt.` },
     { at: 7.5, text: 'Ngoài backbone còn bảng n-gram 51B (mỗi token chỉ đọc vài hàng) và MTP 4B. Tổng trọng số phải lưu ~180B (≈360 GB ở bf16): “6B active” là phép tính, không phải bộ nhớ.' },
@@ -85,7 +85,7 @@ const chapter3: Scene = {
     const m = memory(state.context);
     return [
       { at: 0, text: `Bộ nhớ mỗi chuỗi ở ${ctx(state.context)} token (bf16): nếu cả 48 layer là attention cần ${fmtGB(GB(m.allAttention))}; hybrid chỉ giữ KV cache ở 12 layer QSA cộng trạng thái cố định của 36 GDN: ${fmtGB(GB(m.hybrid))}.` },
-      { at: 4, text: `Phép tính cũng có ngân sách: mỗi query của QSA chỉ đọc ${coreReads(state.context).toLocaleString('vi-VN')} token (2 048 + phần đuôi block) thay vì ${state.context.toLocaleString('vi-VN')}.` },
+      { at: 4, text: `Phép tính cũng có ngân sách: mỗi query của QSA chỉ đọc ${coreReads(state.context).toLocaleString('vi-VN')} token (2.048 + phần đuôi block) thay vì ${state.context.toLocaleString('vi-VN')}.` },
       { at: 7.5, text: 'GDN tóm tắt rẻ nhưng xấp xỉ; QSA truy xuất chính xác nhưng tốn KV cache. Tỷ lệ 3 : 1 cân bằng hai thứ. Kéo Độ dài ngữ cảnh để xem.' },
     ];
   },
@@ -149,9 +149,9 @@ const chapter5: Scene = {
   title: 'Gated Residual: bốn nhánh, đọc theo kênh, ghi theo nhánh',
   duration: 12,
   beats: () => [
-    { at: 0, text: 'Transformer thường có một residual stream. Qwen3.8 giữ bốn nhánh R₁…R₄, mỗi nhánh 2 560 chiều (ở đây 8 kênh để dễ nhìn, giá trị minh họa).' },
+    { at: 0, text: 'Transformer thường có một residual stream. Qwen3.8 giữ bốn nhánh R₁…R₄, mỗi nhánh 2.560 chiều (ở đây 8 kênh để dễ nhìn, giá trị minh họa).' },
     { at: 3, text: 'Đọc: chuẩn hóa từng nhánh, nhân với cổng sigmoid riêng cho từng cặp nhánh × kênh (do một bottleneck rank 320 dự đoán), lấy trung bình thành một vector x cho sublayer.' },
-    { at: 6.5, text: 'Sublayer (GDN, QSA hoặc MoE) tính y = F(x) như bình thường, chỉ trên một vector 2 560 chiều.' },
+    { at: 6.5, text: 'Sublayer (GDN, QSA hoặc MoE) tính y = F(x) như bình thường, chỉ trên một vector 2.560 chiều.' },
     { at: 9, text: `Ghi: cùng y được cộng vào mỗi nhánh với một hệ số vô hướng sᵢ ∈ (0, 2): ở đây s = ${WRITE.map(v => vn(v, 1)).join(', ')}. Mỗi nhánh tích lũy theo nhịp riêng.` },
   ],
   formula: 'x = ¼ Σᵢ Gᵢ ⊙ RMSNorm(Rᵢ),  Gᵢ ∈ (0,1)^2560     y = F(x)     Rᵢ ← Rᵢ + sᵢ·y,  sᵢ = 2σ(·) ∈ (0, 2)',
@@ -171,7 +171,7 @@ const chapter5: Scene = {
     if (s2 > 0) vecRow(f, x0, area.y + 60 + 5.4 * rowH, w, res.y, C.violet, 'y = F(x)', 1);
     if (s3 > 0) res.updated.forEach((b, i) => vecRow(f, x0 + w + 90, area.y + 60 + (4.4 + i) * rowH, w * 0.7, b, colors[i], `R${i + 1}′ (s=${vn(WRITE[i], 1)})`));
   },
-  metrics: () => [{ label: 'Nhánh', value: '4 × 2 560', tone: 'violet' }, { label: 'Rank cổng', value: String(CONFIG.grRank), tone: 'cyan' }],
+  metrics: () => [{ label: 'Nhánh', value: '4 × 2.560', tone: 'violet' }, { label: 'Rank cổng', value: String(CONFIG.grRank), tone: 'cyan' }],
 };
 
 // ---------- Chapter 6: n-gram table and MTP ----------

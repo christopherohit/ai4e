@@ -2,7 +2,7 @@
 // the famous Lasso path with 10-fold cross-validation, and the bootstrap instability of two correlated cholesterol
 // measures.
 import { glassLab, type Frame, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Plot, alpha, clamp, fitEqual, lerp, seg, split, vn, type Point, type Rect } from '../../_shared/glass-lab/gfx';
+import { C, Plot, alpha, clamp, fitEqual, lerp, seg, split, vn, type Point, type Rect, rampRgb } from '../../_shared/glass-lab/gfx';
 import { ticks } from '../../_shared/glass-lab/views';
 import { FULL, LAMBDAS, SHORT, bootstrap, crossValidate, design, lasso, lassoPath, ols, ridge, ridgePath, softThreshold, ALL } from './model';
 
@@ -28,7 +28,7 @@ function geometry(f: Frame, rect: Rect, kind: 'l2' | 'l1') {
   const pad = { l: 44, r: 14, t: 40, b: 34 }, [xr, yr] = fitEqual(rect, pad, [-12, 46], [-12, 34]);
   const plot = new Plot(g, rect, xr, yr, pad);
   const base = loss2(OLS2);
-  plot.heat((a, b) => loss2([a, b]) - base, v => { const k = 1 - clamp(Math.log1p(v / 8) / Math.log1p(900 / 8)); return [14 + 40 * k * k, 18 + 70 * k * k, 44 + 120 * k * k, 255]; }, 70);
+  plot.heat((a, b) => loss2([a, b]) - base, v => rampRgb(0.36 * clamp(Math.log1p(v / 8) / Math.log1p(900 / 8))), 70);
   plot.contours((a, b) => loss2([a, b]) - base, [5, 30, 90, 200, 400, 700], () => alpha(C.violet, 0.45), { width: 1 });
   plot.axes({ xTicks: ticks(xr), yTicks: ticks(yr), xLabel: 'β BMI', yLabel: 'β huyết áp', fx: v => vn(v, 0), fy: v => vn(v, 0) });
   plot.line([[xr[0], 0], [xr[1], 0]], alpha(C.white, 0.35), { width: 1 });

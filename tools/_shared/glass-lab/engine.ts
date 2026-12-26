@@ -137,19 +137,20 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   }
 
   /** Chạy đúng một nhịp rồi dừng ngay trước nhịp sau, để câu dẫn vẫn khớp với hình. */
-  function playBeat(index: number) {
+  function playBeat(index: number, still = false) {
     const s = scene(), beats = s.beats();
     if (index >= beats.length) { if (state.chapter < scenes.length - 1) enterChapter(state.chapter + 1); return; }
-    if (index < 0) { if (state.chapter > 0) { enterChapter(state.chapter - 1, true); } return; }
+    if (index < 0) { if (state.chapter > 0) { enterChapter(state.chapter - 1, 'last'); } return; }
     const end = beats[index + 1] ? beats[index + 1].at - 0.02 : s.duration;
     state.t = beats[index].at;
     state.dirty = true;
-    if (reduced()) { state.t = end; setPlaying(false); return; }
+    if (still || reduced()) { state.t = end; setPlaying(false); return; }
     setPlaying(true);
     state.stopAt = end;
   }
 
-  function enterChapter(index: number, finalSnapshot = false) {
+  /** `first`: đứng yên ở cuối nhịp 1 (lúc mới mở trang). `last`: đứng ở hình cuối (khi lùi từ phần sau). */
+  function enterChapter(index: number, still?: 'first' | 'last') {
     state.chapter = index;
     const s = scene();
     s.enter?.();
@@ -157,7 +158,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     $('[data-title]').textContent = s.title;
     root.querySelectorAll<HTMLElement>('[data-chapters]').forEach(element => { element.hidden = !element.dataset.chapters!.split(/[ ,]+/).map(Number).includes(index); });
     refreshText();
-    if (finalSnapshot || reduced()) { state.t = s.duration; setPlaying(false); } else playBeat(0);
+    if (still === 'last') { state.t = s.duration; setPlaying(false); } else playBeat(0, still === 'first');
     fillTable();
     state.dirty = true;
   }
@@ -231,7 +232,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   };
   setup(api);
   resize();
-  enterChapter(0, true);
+  enterChapter(0, 'first');
   state.ready = true;
   draw(performance.now());
   state.dirty = false;

@@ -1,5 +1,5 @@
 // Batch / mini-batch / stochastic gradient descent on California Housing: predict the median house value of a census
-// block group ($100k) from its median income ($10k) over all 20 640 block groups. Shuffles are seeded.
+// block group ($100k) from its median income ($10k) over all 20.640 block groups. Shuffles are seeded.
 import data from './data/california-housing.json';
 import { LinearProblem, type Theta } from '../../_shared/glass-lab/regression';
 
@@ -27,7 +27,7 @@ export function permutation(n: number, seed: number) {
 
 export interface Run { batch: number; lr: number; points: Theta[]; samples: number[]; lastBatch: Uint32Array[] }
 /**
- * θ ← θ − η ∇L_B(θ) over shuffled mini-batches. Records every `every`-th point (and the last) so a 60 000-step SGD run
+ * θ ← θ − η ∇L_B(θ) over shuffled mini-batches. Records every `every`-th point (and the last) so a 60.000-step SGD run
  * stays light, together with the number of samples processed so far and the most recent batches.
  */
 export function train(batch: number, lr: number, epochs: number, seed = 7, every = 1, keep = 0): Run {

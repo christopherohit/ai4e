@@ -212,7 +212,7 @@ const chapter5: Scene = {
   duration: 15,
   idle: false,
   beats: () => [
-    { at: 0, text: `1 797 ảnh chữ số 8×8: mỗi ảnh là một điểm trong không gian 64 chiều. Chiếu lên PC1 và PC2 (giữ ${vn((DIGITS.explained[0] + DIGITS.explained[1]) * 100, 1)}% phương sai), các chữ số đã tự tụ thành cụm.` },
+    { at: 0, text: `1.797 ảnh chữ số 8×8: mỗi ảnh là một điểm trong không gian 64 chiều. Chiếu lên PC1 và PC2 (giữ ${vn((DIGITS.explained[0] + DIGITS.explained[1]) * 100, 1)}% phương sai), các chữ số đã tự tụ thành cụm.` },
     { at: 3, text: 'Mỗi thành phần chính cũng là một “ảnh” 64 điểm: vàng là cộng thêm sáng, xanh là trừ bớt. Đó là các eigen-digit.' },
     { at: 5, text: 'Một ảnh = ảnh trung bình + c₁·PC1 + c₂·PC2 + … Thêm dần thành phần, ảnh tái tạo nét dần.' },
     { at: 11, text: `${DIGITS.k95} thành phần giữ 95% phương sai: nén 64 con số xuống ${DIGITS.k95} mà ảnh vẫn đọc được.` },

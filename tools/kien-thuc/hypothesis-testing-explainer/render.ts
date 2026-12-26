@@ -62,15 +62,15 @@ const chapter2: Scene = {
   duration: 12,
   beats: () => [
     { at: 0, text: 'Nếu hai thuốc như nhau thì nhãn “thuốc 1/thuốc 2” của mỗi bệnh nhân hoán đổi được: dấu của mỗi chênh lệch là may rủi.' },
-    { at: 3, text: 'Đổi dấu mọi cách có thể: 2¹⁰ = 1 024 tổ hợp, mỗi tổ hợp cho một d̄. Đó là phân phối chính xác của d̄ dưới H₀.' },
-    { at: 7, text: `Chỉ ${FLIPS.filter(m => Math.abs(m) >= Math.abs(OBS) - 1e-9).length} trên 1 024 tổ hợp cho |d̄| ≥ ${vn(OBS, 2)}: p-value = ${vn(EXACT_P, 4)}.` },
+    { at: 3, text: 'Đổi dấu mọi cách có thể: 2¹⁰ = 1.024 tổ hợp, mỗi tổ hợp cho một d̄. Đó là phân phối chính xác của d̄ dưới H₀.' },
+    { at: 7, text: `Chỉ ${FLIPS.filter(m => Math.abs(m) >= Math.abs(OBS) - 1e-9).length} trên 1.024 tổ hợp cho |d̄| ≥ ${vn(OBS, 2)}: p-value = ${vn(EXACT_P, 4)}.` },
     { at: 9.5, text: `Kiểm định t dùng công thức thay vì đếm: t = ${vn(PT.t, 2)}, p = ${vn(S.sleep.p, 4)}. Hai cách cho cùng kết luận.` },
   ],
-  formula: `p-value = P(|d̄*| ≥ |d̄_obs| | H₀) = ${FLIPS.filter(m => Math.abs(m) >= Math.abs(OBS) - 1e-9).length} / 1 024 = ${vn(EXACT_P, 4)}`,
+  formula: `p-value = P(|d̄*| ≥ |d̄_obs| | H₀) = ${FLIPS.filter(m => Math.abs(m) >= Math.abs(OBS) - 1e-9).length} / 1.024 = ${vn(EXACT_P, 4)}`,
   render(f) {
     const { g, t } = f; currentT = t;
     const area = f.safe;
-    g.panel(area.x, area.y, area.w, area.h, 'Phân phối của d̄ khi đổi dấu ngẫu nhiên (1 024 tổ hợp)', C.violet);
+    g.panel(area.x, area.y, area.w, area.h, 'Phân phối của d̄ khi đổi dấu ngẫu nhiên (1.024 tổ hợp)', C.violet);
     const plot = new Plot(g, area, [-2, 2], [0, 1], { l: 30, r: 20, t: 40, b: 34 });
     plot.axes({ xTicks: [-2, -1.58, -1, 0, 1, 1.58, 2], yTicks: [], fx: v => vn(v, 2), xLabel: 'd̄ (giờ)' });
     const bins = 60, counts = new Array(bins).fill(0), shown = Math.floor(seg(t, 3, 7) * FLIPS.length);
@@ -86,7 +86,7 @@ const chapter2: Scene = {
     g.tag(`d̄ quan sát = ${vn(OBS, 2)}`, plot.px(OBS), plot.py(0.95) - 10, C.lime);
     if (t > 7) g.tag(`p = ${vn(EXACT_P, 4)}`, plot.px(0), plot.py(0.95) - 10, C.red);
   },
-  metrics: () => [{ label: 'Tổ hợp', value: '1 024', tone: 'violet' }, { label: 'p (chính xác)', value: vn(EXACT_P, 4), tone: 'red' }, { label: 'p (t-test)', value: vn(S.sleep.p, 4), tone: 'amber' }],
+  metrics: () => [{ label: 'Tổ hợp', value: '1.024', tone: 'violet' }, { label: 'p (chính xác)', value: vn(EXACT_P, 4), tone: 'red' }, { label: 'p (t-test)', value: vn(S.sleep.p, 4), tone: 'amber' }],
 };
 
 // ---------- Chapter 3: t distribution, alpha and p ----------

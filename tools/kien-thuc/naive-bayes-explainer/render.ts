@@ -1,4 +1,4 @@
-// Naive Bayes lab on the SMS Spam Collection: count words in 4 457 training messages, map every word by its two
+// Naive Bayes lab on the SMS Spam Collection: count words in 4.457 training messages, map every word by its two
 // likelihoods, add up the evidence of a message token by token, then check the real test-set results and calibration.
 import { glassLab, type Frame, type Scene } from '../../_shared/glass-lab/engine';
 import { C, Plot, alpha, clamp, ease, seg, split, vn, type Rect } from '../../_shared/glass-lab/gfx';
@@ -31,12 +31,12 @@ const chapter1: Scene = {
   title: 'Huấn luyện là đếm',
   duration: 11,
   beats: () => [
-    { at: 0, text: `4 457 tin nhắn huấn luyện đã gán nhãn: ${nf(TRAIN.spam)} spam và ${nf(TRAIN.ham)} tin thường. Prior P(spam) = ${vn(PRIOR_SPAM * 100, 1)}%.` },
+    { at: 0, text: `4.457 tin nhắn huấn luyện đã gán nhãn: ${nf(TRAIN.spam)} spam và ${nf(TRAIN.ham)} tin thường. Prior P(spam) = ${vn(PRIOR_SPAM * 100, 1)}%.` },
     { at: 3, text: `Đếm số lần mỗi từ xuất hiện trong từng lớp: ${nf(TOTAL.spam)} từ trong spam, ${nf(TOTAL.ham)} từ trong tin thường, ${nf(V)} từ khác nhau.` },
     { at: 6, text: '“claim” xuất hiện 94 lần trong spam và chưa lần nào trong tin thường; “lor”, “later” thì ngược lại.' },
     { at: 8.5, text: 'Toàn bộ “mô hình” chỉ là bảng đếm này. Không có vòng lặp tối ưu nào.' },
   ],
-  formula: 'P(spam) = 598 / 4 457\nP(từ | lớp) ≈ số lần từ xuất hiện trong lớp / tổng số từ của lớp',
+  formula: 'P(spam) = 598 / 4.457\nP(từ | lớp) ≈ số lần từ xuất hiện trong lớp / tổng số từ của lớp',
   render(f) {
     const { g, t, narrow } = f; currentT = t;
     const [left, right] = split(f.safe, narrow ? [1, 2.4] : [0.8, 1.7], narrow);
@@ -233,12 +233,12 @@ function gauge(f: Frame, rect: Rect, p: number) {
 
 // ---------- Chapter 4: real results ----------
 const chapter4: Scene = {
-  title: 'Kết quả thật trên 1 115 tin',
+  title: 'Kết quả thật trên 1.115 tin',
   duration: 11,
   beats: () => {
     const m = METRICS[state.alphaIndex];
     return [
-      { at: 0, text: `Chạy mô hình trên 1 115 tin chưa từng thấy khi huấn luyện (α = ${vn(m.alpha, 2)}).` },
+      { at: 0, text: `Chạy mô hình trên 1.115 tin chưa từng thấy khi huấn luyện (α = ${vn(m.alpha, 2)}).` },
       { at: 2.5, text: `Đúng ${vn(m.accuracy * 100, 1)}%: bắt được ${m.tp}/${m.tp + m.fn} tin spam, chỉ chặn nhầm ${m.fp}/${m.fp + m.tn} tin thường.` },
       { at: 6, text: `Nhưng xác suất thì quá tự tin: ${vn(EXTREME * 100, 0)}% số tin nhận P(spam) dưới 0,1% hoặc trên 99,9%.` },
       { at: 8.5, text: `Có tin spam bị chấm P(spam) < 10⁻⁶. Giả định các từ độc lập cộng dồn bằng chứng trùng lặp, đẩy xác suất ra hai cực.` },
@@ -268,13 +268,13 @@ const chapter4: Scene = {
     calibration(f, right, seg(t, 5.5, 8));
   },
   metrics: () => { const m = METRICS[state.alphaIndex]; return [{ label: 'Độ chính xác', value: `${vn(m.accuracy * 100, 1)}%`, tone: 'lime' }, { label: 'Precision', value: `${vn(m.precision * 100, 1)}%`, tone: 'magenta' }, { label: 'Recall', value: `${vn(m.recall * 100, 1)}%`, tone: 'amber' }]; },
-  table: () => ({ headers: ['α', 'Đúng', 'Precision', 'Recall', 'TP', 'FP', 'FN', 'TN'], rows: METRICS.map(m => [vn(m.alpha, 2), `${vn(m.accuracy * 100, 2)}%`, `${vn(m.precision * 100, 2)}%`, `${vn(m.recall * 100, 2)}%`, m.tp, m.fp, m.fn, m.tn]), caption: 'Tập kiểm tra 1 115 tin (149 spam, 966 thường), chia 80/20 phân tầng với hạt giống 42.' }),
+  table: () => ({ headers: ['α', 'Đúng', 'Precision', 'Recall', 'TP', 'FP', 'FN', 'TN'], rows: METRICS.map(m => [vn(m.alpha, 2), `${vn(m.accuracy * 100, 2)}%`, `${vn(m.precision * 100, 2)}%`, `${vn(m.recall * 100, 2)}%`, m.tp, m.fp, m.fn, m.tn]), caption: 'Tập kiểm tra 1.115 tin (149 spam, 966 thường), chia 80/20 phân tầng với hạt giống 42.' }),
 };
 
 /** Histogram of P(spam) on the test set (α = 1), stacked by true class, with uneven bins that expose the extremes. */
 function calibration(f: Frame, rect: Rect, p: number) {
   const { g } = f;
-  g.panel(rect.x, rect.y, rect.w, rect.h, 'P(spam) mà mô hình gán cho 1 115 tin kiểm tra (α = 1)', C.amber);
+  g.panel(rect.x, rect.y, rect.w, rect.h, 'P(spam) mà mô hình gán cho 1.115 tin kiểm tra (α = 1)', C.amber);
   const box = { x: rect.x + 48, y: rect.y + 76, w: rect.w - 64, h: rect.h - 136 };
   const max = Math.max(...CALIBRATION.map(b => b.spam + b.ham));
   const labels = ['< 10⁻⁶', '10⁻⁶–0,1%', '0,1–10%', '10–50%', '50–90%', '90–99,9%', '99,9%–1−10⁻⁶', '> 1−10⁻⁶'];

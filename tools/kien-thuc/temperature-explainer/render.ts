@@ -28,7 +28,7 @@ explorer('temperature-explainer', (ex) => {
     {
       id: 'z', tone: 'q', title: { beginner: 'Điểm của từng từ', engineer: 'Logit z', expert: 'Logit z' }, note: { beginner: 'càng cao càng hợp câu', engineer: 'chưa phải xác suất', expert: 'chỉ hiệu số mới có nghĩa' },
       rows: () => words, cols: () => 1, value: (i) => z[i], shade: (v) => (v + 2) / 6, edit: (i, _, v) => { z[i] = v; compute(); draw(); },
-      trace: (i) => ({ calc: { beginner: `Mô hình cho từ <b class="t-q">${words[i]}</b> ${vn(z[i])} điểm. Điểm có thể âm, và chưa cộng thành 100%.`, engineer: `z = ${vn(z[i])}, lấy từ lớp tuyến tính cuối cùng. Bấm đúp để sửa.`, expert: 'Cộng cùng một hằng số vào mọi logit thì phân phối không đổi. Độ lớn tuyệt đối của logit vì thế không nói lên độ tự tin.' } }),
+      trace: (i) => ({ calc: { beginner: `Mô hình cho từ <b class="t-q">${words[i]}</b> ${vn(z[i])} điểm. Điểm có thể âm, và chưa cộng thành 100%.`, engineer: `z = ${vn(z[i])}, lấy từ lớp tuyến tính cuối cùng. Bấm hai lần để sửa.`, expert: 'Cộng cùng một hằng số vào mọi logit thì phân phối không đổi. Độ lớn tuyệt đối của logit vì thế không nói lên độ tự tin.' } }),
     },
     {
       id: 'zt', tone: 'plain', title: { beginner: 'Điểm sau khi chia', engineer: 'z / T', expert: 'z / T' }, note: { beginner: 'chia cho nhiệt độ', engineer: 'co giãn quanh 0', expert: 'co giãn quanh 0' },

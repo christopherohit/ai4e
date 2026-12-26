@@ -32,7 +32,7 @@ LoRA chỉ học hai dải: một **dải đứng** 8 số và một **dải n�
 
 Ô ở hàng 1, cột 3 = số thứ nhất của dải đứng × số thứ ba của dải nằm.
 
-<Try step={2}>Rê vào từng ô của “Tấm vẽ ra” để xem nó được nhân từ hai số nào.</Try>
+<Try step={2}>Chỉ vào từng ô của “Tấm vẽ ra” để xem nó được nhân từ hai số nào.</Try>
 
 Với bảng thật cỡ 4.096 × 4.096, có gần **17 triệu** ô. Tám cặp dải chỉ cần khoảng **65 nghìn** số: ít hơn 256 lần.
 
@@ -115,7 +115,8 @@ class LoRA(nn.Module):
         super().__init__()
         self.base, self.scale = base.requires_grad_(False), alpha / r
         self.A = nn.Parameter(torch.randn(r, base.in_features) / r)
-        self.B = nn.Parameter(torch.zeros(base.out_features, r))        # B = 0: lúc đầu y nguyên mô hình gốc
+        # B = 0: lúc đầu y nguyên mô hình gốc
+        self.B = nn.Parameter(torch.zeros(base.out_features, r))
 
     def forward(self, x):
         return self.base(x) + self.scale * (x @ self.A.T @ self.B.T)
@@ -130,16 +131,19 @@ layer = LoRA(nn.Linear(64, 64, bias=False), r=2)
 x = torch.randn(512, 64)
 print(torch.equal(layer(x), layer.base(x)))                             # True
 
-want = torch.randn(64, 2) @ torch.randn(2, 64) / 8                      # phần cần sửa, hạng 2
+# phần cần sửa, hạng 2
+want = torch.randn(64, 2) @ torch.randn(2, 64) / 8
 target = layer.base(x) + x @ want.T
 opt = torch.optim.Adam([layer.A, layer.B], lr=1e-2)
 for step in range(1500):
     loss = (layer(x) - target).pow(2).mean()
     opt.zero_grad(); loss.backward(); opt.step()
-print(loss.item() < 1e-3, sum(p.numel() for p in layer.parameters() if p.requires_grad), 64 * 64)   # True 256 4096
+print(loss.item() < 1e-3, sum(p.numel() for p in layer.parameters() if p.requires_grad), 64 * 64)
+# True 256 4096
 
 before = layer(x)
-print(torch.allclose(before, layer.merge()(x), atol=1e-4))              # True: gộp rồi chạy như lớp thường
+print(torch.allclose(before, layer.merge()(x), atol=1e-4))
+# True: gộp rồi chạy như lớp thường
 ```
 
 ## Mười cấu hình đo thật

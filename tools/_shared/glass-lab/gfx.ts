@@ -1,5 +1,5 @@
-// Drawing kit for the interactive scientific labs: dark matte architectural graphite canvas, high-contrast scientific
-// palette, crisp hairline panels, 2D plots (axes, contours, heat fields) and an orbit camera for 3D surfaces.
+// Drawing kit for the canvas labs: ink on notebook paper (or chalk on the board), 2D plots (axes, contours, heat fields)
+// and an orbit camera for 3D surfaces.
 // Everything works in CSS pixels; the canvas is DPR-scaled once.
 export type Point = readonly [number, number];
 export type Point3 = readonly [number, number, number];
@@ -43,6 +43,18 @@ export function ramp(t: number, a = 1) {
   const [t0, c0] = stops[i], [t1, c1] = stops[i + 1];
   const k = (x - t0) / (t1 - t0);
   return `rgba(${c0.map((v, j) => Math.round(lerp(v, c1[j], k))).join(',')},${a})`;
+}
+
+/** Tô nền một vùng: pha màu mực vào giấy (hoặc vào bảng) theo độ đậm k, để hình hợp với cả hai nền. */
+export function tint(color: string, k: number): [number, number, number, number] {
+  const channel = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  const mix = (i: number) => Math.round(lerp(channel(C.bg0, i), channel(color, i), clamp(k)));
+  return [mix(0), mix(1), mix(2), 255];
+}
+/** Thang `ramp` dạng số, dùng cho Plot.heat. */
+export function rampRgb(t: number): [number, number, number, number] {
+  const [r, g, b] = ramp(t).match(/\d+/g)!.map(Number);
+  return [r, g, b, 255];
 }
 
 export interface LineStyle { width?: number; glow?: number; alpha?: number; dash?: number[]; cap?: CanvasLineCap }

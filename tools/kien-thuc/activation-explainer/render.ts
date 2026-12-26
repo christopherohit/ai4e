@@ -2,7 +2,7 @@
 // grid stays straight), stacking them collapses to one affine map, ReLU folds the plane, a trained tanh layer lifts the
 // two moons into a 3-D hidden space where one plane separates them, and the decision boundaries compare networks.
 import { glassLab, type Frame, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Camera, Plot, alpha, fitEqual, lerp, seg, split, vn, type Point, type Point3, type Rect } from '../../_shared/glass-lab/gfx';
+import { C, Camera, Plot, alpha, fitEqual, lerp, seg, split, vn, type Point, type Point3, type Rect, tint } from '../../_shared/glass-lab/gfx';
 import { categoryChart, lossChart } from '../../_shared/glass-lab/views';
 import { IDENTITY, LABELS, LAYER1, LAYER2, LINEAR, MERGED, MODELS, NETS, POINTS, STEPS, XOR, accuracy, apply, collapse, hidden, linearLogit, logit, mix, relu, scoreOf, testAccuracyOf, xorHidden, xorOut, type Affine, type ModelKey, type Vec } from './model';
 
@@ -39,7 +39,7 @@ function dots(plot: Plot, map: (p: Vec) => Vec, opts: { r?: number; dim?: number
 
 function field(plot: Plot, score: (p: Vec) => number, res = 90) {
   plot.clip(() => {
-    plot.heat((x, y) => score([x, y]), v => { const c = v > 0 ? [255, 182, 72] : [79, 214, 255], k = 0.08 + 0.2 * Math.min(1, Math.abs(v) / 4); return [c[0] * k + 6, c[1] * k + 9, c[2] * k + 20, 255]; }, res);
+    plot.heat((x, y) => score([x, y]), v => tint(v > 0 ? C.amber : C.cyan, 0.07 + 0.2 * Math.min(1, Math.abs(v) / 4)), res);
     plot.contours((x, y) => score([x, y]), [0], () => C.white, { width: 2.4, glow: 12 });
   });
 }
@@ -195,7 +195,7 @@ const chapter4: Scene = {
     { at: 0, text: 'Một lớp ẩn 3 nơron tanh biến mỗi điểm (x₁, x₂) thành một điểm (h₁, h₂, h₃) trong khối lập phương [−1, 1]³.' },
     { at: 2, text: 'Theo dõi quá trình huấn luyện: lúc đầu hai lớp trộn lẫn, dần dần tanh uốn và kéo chúng về hai phía.' },
     { at: 8, text: 'Lớp đầu ra chỉ là một mặt phẳng (tấm trắng) trong không gian ẩn. Khi huấn luyện xong, mặt phẳng ấy tách gọn hai lớp.' },
-    { at: 11.5, text: `Kết quả: ${vn(T3.testAccuracy * 100, 1)}% trên 2 000 điểm kiểm tra. Kéo để xoay khối lập phương.` },
+    { at: 11.5, text: `Kết quả: ${vn(T3.testAccuracy * 100, 1)}% trên 2.000 điểm kiểm tra. Kéo để xoay khối lập phương.` },
   ],
   formula: () => { const s = SNAPS[snapNow()]; return `h = tanh(W₁x + b₁) ∈ [−1, 1]³,  ŷ = σ(w₂·h + b₂)\nepoch ${s.epoch}: loss = ${vn(s.loss, 4)}`; },
   render(f) {
@@ -256,12 +256,12 @@ const chapter5: Scene = {
     field(plot, scoreOf(key));
     dots(plot, p => p);
     f.g.tag(`đúng ${vn(testAccuracyOf(key) * 100, 1)}% (kiểm tra)`, plot.box.x + plot.box.w - 8, plot.box.y + 14, testAccuracyOf(key) > 0.95 ? C.lime : C.red, 'right');
-    categoryChart(f, right, 'Độ chính xác trên 2 000 điểm kiểm tra', MODELS.map(m => m.key === 'linear' ? 'logistic' : m.key === 'none8' ? '8 tuyến tính' : m.key === 'relu2' ? '2 ReLU' : m.key === 'relu8' ? '8 ReLU' : '3 tanh'), [
+    categoryChart(f, right, 'Độ chính xác trên 2.000 điểm kiểm tra', MODELS.map(m => m.key === 'linear' ? 'logistic' : m.key === 'none8' ? '8 tuyến tính' : m.key === 'relu2' ? '2 ReLU' : m.key === 'relu8' ? '8 ReLU' : '3 tanh'), [
       { label: 'kiểm tra', values: MODELS.map(m => testAccuracyOf(m.key)), color: C.lime, format: v => `${vn(v * 100, 1)}%` },
     ], [0.8, 1], MODELS.findIndex(m => m.key === key), 1, v => `${vn(v * 100, 0)}%`);
   },
   metrics: () => { const key = modelNow(); return [{ label: 'Mô hình', value: MODELS.find(m => m.key === key)!.label, tone: 'violet' }, { label: 'Kiểm tra', value: `${vn(testAccuracyOf(key) * 100, 1)}%`, tone: testAccuracyOf(key) > 0.95 ? 'lime' : 'red' }]; },
-  table: () => ({ headers: ['Mô hình', 'Huấn luyện', 'Kiểm tra (2 000 điểm)'], rows: MODELS.map(m => [m.label, `${vn((m.key === 'linear' ? LINEAR.trainAccuracy : NETS[m.key].trainAccuracy) * 100, 1)}%`, `${vn(testAccuracyOf(m.key) * 100, 1)}%`]) }),
+  table: () => ({ headers: ['Mô hình', 'Huấn luyện', 'Kiểm tra (2.000 điểm)'], rows: MODELS.map(m => [m.label, `${vn((m.key === 'linear' ? LINEAR.trainAccuracy : NETS[m.key].trainAccuracy) * 100, 1)}%`, `${vn(testAccuracyOf(m.key) * 100, 1)}%`]) }),
 };
 
 export const initActivationLab = () => glassLab('activation', [chapter1, chapter2, chapter3, chapter4, chapter5], lab => {

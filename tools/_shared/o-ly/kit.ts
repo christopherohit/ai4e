@@ -80,12 +80,14 @@ export interface MatrixBlock {
   /** Độ đậm 0…1 của ô; mặc định theo trị tuyệt đối lớn nhất trong bảng. */
   shade?: (value: number) => number;
   trace?: (row: number, col: number) => Trace;
-  /** Cho sửa số trong ô bằng cách bấm đúp hoặc gõ. */
+  /** Cho sửa số trong ô bằng cách bấm hai lần hoặc gõ. */
   edit?: (row: number, col: number, value: number) => void;
   /** Tên ô trong dòng phép tính, ví dụ "nó → Mèo". */
   where?: (row: number, col: number) => string;
   hidden?: () => boolean;
   small?: boolean;
+  /** Bảng là một bức tranh chấm: ô nhỏ, không viết số, tô đặc theo độ đậm. */
+  pixel?: boolean;
   /** Màu riêng cho từng ô, khi một bảng chứa nhiều vai trò. */
   toneOf?: (row: number, col: number) => Tone;
   /** Mũi tên chỉ đi từ các khối này; [] là đầu vào, không có mũi tên tới. Mặc định: mọi khối ở cột trước. */
@@ -120,6 +122,7 @@ export class Explorer {
     this.stage = find('stage'); this.controls = find('controls'); this.guide = find('guide'); this.calc = find('calc');
     this.stage.append(this.links, this.flow);
     new ResizeObserver(() => this.drawLinks()).observe(this.flow);
+    new ResizeObserver(() => this.fit()).observe(this.stage);
     this.flow.addEventListener('scroll', () => this.drawLinks(), { passive: true });
     document.addEventListener('modechange', () => { this.renderAll(); this.renderGuide(); this.renderCalc(); });
     document.addEventListener('themechange', () => this.renderAll());
@@ -135,7 +138,7 @@ export class Explorer {
   graph(blocks: Block[], columns: Column[], align: 'center' | 'end' = 'center') {
     this.flow.classList.toggle('align-end', align === 'end');
     for (const block of blocks) {
-      const el = h('figure', { class: `ex-block${isMatrix(block) ? ` tone-${block.tone}` : ' ex-custom'}${'small' in block && block.small ? ' is-small' : ''}${'wide' in block && block.wide ? ' is-wide' : ''}`, 'data-block': block.id, 'data-from': block.from ? block.from.join(' ') || 'none' : undefined });
+      const el = h('figure', { class: `ex-block${isMatrix(block) ? ` tone-${block.tone}` : ' ex-custom'}${'small' in block && block.small ? ' is-small' : ''}${'pixel' in block && block.pixel ? ' is-pixel' : ''}${'wide' in block && block.wide ? ' is-wide' : ''}`, 'data-block': block.id, 'data-from': block.from ? block.from.join(' ') || 'none' : undefined });
       this.blocks.set(block.id, { block, el, cells: [], signature: '' });
     }
     this.flow.replaceChildren(...columns.map((column) => h('div', { class: 'ex-col' }, ...column.map((item) => {
@@ -156,7 +159,15 @@ export class Explorer {
   private renderAll() {
     for (const { el, op } of this.ops) { el.querySelector('small')!.innerHTML = say(op.note); el.hidden = op.hidden?.() ?? false; }
     for (const entry of this.blocks.values()) this.renderBlock(entry);
+    this.fit();
     this.drawLinks();
+  }
+
+  /** Khung hẹp hơn hình một chút thì thu cả hình cho vừa, thay vì bắt người đọc cuộn ngang. */
+  private fit() {
+    this.flow.style.zoom = '';
+    const over = this.flow.scrollWidth / (this.flow.clientWidth || 1);
+    if (over > 1.002 && getComputedStyle(this.flow).flexDirection === 'row') this.flow.style.zoom = String(Math.max(0.76, Math.floor(1000 / over) / 1000 - 0.004));
   }
 
   private renderBlock(entry: { block: Block; el: HTMLElement; cells: HTMLElement[][]; signature: string }) {
@@ -318,7 +329,7 @@ export class Explorer {
     const out: Node[] = [s('defs', {}, s('marker', { id: 'ex-tip', viewBox: '0 0 8 8', refX: 6.5, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto' }, s('path', { d: 'M1 1L7 4L1 7', class: 'ex-tip' })))];
     const cols = [...this.flow.children].filter((col) => [...col.children].some((el) => !(el as HTMLElement).hidden)) as HTMLElement[];
     const stacked = getComputedStyle(this.flow).flexDirection === 'column';
-    const nodes = (col: HTMLElement) => [...col.children].filter((el) => !(el as HTMLElement).hidden).map((el) => ({ ...at(el.querySelector('.ex-mat, .ex-plug') ?? (el.classList.contains('ex-op') ? el.querySelector('span')! : el)), op: el.classList.contains('ex-op'), id: (el as HTMLElement).dataset.block ?? '', from: (el as HTMLElement).dataset.from?.split(' ') }));
+    const nodes = (col: HTMLElement) => [...col.children].filter((el) => !(el as HTMLElement).hidden).map((el) => ({ ...at(el.querySelector('.ex-mat, .ex-plug') ?? (el.classList.contains('ex-op') ? el.querySelector('span')! : el)), brim: at(el).y, op: el.classList.contains('ex-op'), id: (el as HTMLElement).dataset.block ?? '', from: (el as HTMLElement).dataset.from?.split(' ') }));
     // Nối ở độ cao hai bên cùng có, để mũi tên nằm ngang khi có thể.
     const level = (a: ReturnType<typeof nodes>[number], b: ReturnType<typeof nodes>[number]): [number, number] => {
       const inside = (y: number, box: typeof a) => Math.min(box.y + box.h - 14, Math.max(box.y + 14, y));
@@ -337,7 +348,7 @@ export class Explorer {
     for (let i = 0; i + 1 < cols.length; i++) for (const a of ends(cols[i])) for (const b of ends(cols[i + 1])) {
       if (b.from && !b.from.includes(a.id)) continue;
       const [left, right] = level(a, b);
-      const [x1, y1, x2, y2] = stacked ? [a.cx, a.y + a.h + 6, b.cx, b.y - 6] : [a.x + a.w + 5, left, b.x - 5, right];
+      const [x1, y1, x2, y2] = stacked ? [a.cx, a.y + a.h + 6, b.cx, b.brim - 6] : [a.x + a.w + 5, left, b.x - 5, right];
       if (stacked ? y2 - y1 < 4 : x2 - x1 < 4) continue;
       const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
       out.push(s('path', { class: 'ex-link', 'marker-end': 'url(#ex-tip)', d: stacked ? `M${x1} ${y1}C${x1} ${my} ${x2} ${my} ${x2} ${y2}` : `M${x1} ${y1}C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}` }));

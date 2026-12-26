@@ -1,5 +1,5 @@
 import { glassLab, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Plot, alpha, clamp, ramp, seg, split, vn, type Point } from '../../_shared/glass-lab/gfx';
+import { C, Plot, alpha, clamp, ramp, seg, split, vn, type Point, rampRgb } from '../../_shared/glass-lab/gfx';
 import {
   buildDraftTree,
   buildTreeAttentionMask,
@@ -590,10 +590,7 @@ const chapter4: Scene = {
     const speedFn = (aVal: number, cVal: number) => speculativeSpeedup(aVal, state.lookaheadK, cVal);
     plot.heat(
       (aVal, cVal) => clamp((speedFn(aVal, cVal) - 0.6) / 3.8),
-      v => {
-        const m = ramp(v).match(/\d+/g)!.map(Number);
-        return [m[0]! * 0.68, m[1]! * 0.68, m[2]! * 0.72, 235];
-      },
+      v => rampRgb(v * 0.7),
       74,
     );
 

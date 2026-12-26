@@ -179,7 +179,7 @@ const chapter5: Scene = {
     barChart(f, parts[1], 'PSNR (dB) ↑', RESULTS.map(r => r.name), RESULTS.map(r => r.psnr), { max: 40, reveal: seg(t, 5.5, 7), format: v => vn(v, 2), colors: [C.violet, C.lime], accent: C.cyan });
     barChart(f, parts[2], 'LMD môi ↓', RESULTS.map(r => r.name), RESULTS.map(r => r.lmd), { max: 4, reveal: seg(t, 6, 7.5), format: v => vn(v, 2), colors: [C.violet, C.lime], accent: C.amber });
   },
-  metrics: () => [{ label: 'Dữ liệu', value: '250 / 7 272 frame', tone: 'lime' }, { label: 'PSNR', value: `${vn(RESULTS[1].psnr, 1)} / ${vn(RESULTS[0].psnr, 1)} dB`, tone: 'violet' }],
+  metrics: () => [{ label: 'Dữ liệu', value: '250 / 7.272 frame', tone: 'lime' }, { label: 'PSNR', value: `${vn(RESULTS[1].psnr, 1)} / ${vn(RESULTS[0].psnr, 1)} dB`, tone: 'violet' }],
   table: () => ({ headers: ['Mô hình', 'Frame người cần dựng', 'Frame thử nghiệm', 'PSNR', 'LPIPS', 'LMD', 'Ghi chú'], rows: RESULTS.map(r => [r.name, r.frames, r.test, vn(r.psnr, 2), vn(r.lpips, 4), vn(r.lmd, 2), r.note]) }),
 };
 

@@ -178,7 +178,7 @@ const chapter3: Scene = {
     { at: 3.5, text: 'Bản gọn TranscribePsy2-250M (254M, 8 ngôn ngữ) giảm 27% lỗi tiếng Anh và 25% lỗi đa ngôn ngữ so với thế hệ trước.' },
     { at: 7, text: `Kết hợp fast-gpu-asr: bản 0.6B nhanh hơn NVIDIA NeMo 2,5–3,3×; bản 250M đạt >17.000× real-time trên 1 GPU H100 — phiên âm ${state.audioHours} giờ âm thanh chỉ trong ${vn(transcribeSeconds(state.audioHours * 60, 17000), 2)} giây!` },
   ],
-  formula: () => `${state.audioHours} giờ audio (${vn(state.audioHours * 3600, 0)} s) ÷ 17 000× RTF = ${vn(transcribeSeconds(state.audioHours * 60, 17000), 2)} giây trên 1 GPU H100`,
+  formula: () => `${state.audioHours} giờ audio (${vn(state.audioHours * 3600, 0)} s) ÷ 17.000× RTF = ${vn(transcribeSeconds(state.audioHours * 60, 17000), 2)} giây trên 1 GPU H100`,
   render(f) {
     const { g, t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1.25, 1], narrow);

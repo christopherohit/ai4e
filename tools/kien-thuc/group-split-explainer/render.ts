@@ -46,7 +46,7 @@ explorer('group-split-explainer', (ex) => {
   const explain = () => {
     const p = all[look];
     if (!p) return ex.idle('');
-    if (!held[look]) return ex.idle({ beginner: `Ảnh này của ${plate(p.car)} nằm trong phần để học. Rê vào một ảnh viền đậm để xem bài thi.`, engineer: `${plate(p.car)}: mẫu huấn luyện.`, expert: `${plate(p.car)}: mẫu huấn luyện.` });
+    if (!held[look]) return ex.idle({ beginner: `Ảnh này của ${plate(p.car)} nằm trong phần để học. Chỉ vào một ảnh viền đậm để xem bài thi.`, engineer: `${plate(p.car)}: mẫu huấn luyện.`, expert: `${plate(p.car)}: mẫu huấn luyện.` });
     const twin = all[nearest(p, all, held)], same = twin.car === p.car, right = twin.scratched === p.scratched;
     ex.idle({
       beginner: same ? `Ảnh thi này của <b>${plate(p.car)}</b>. Máy thấy nó giống hệt một tấm khác cũng của <b>${plate(p.car)}</b> đã học hôm trước, nên chép luôn câu trả lời. <mark>Đúng, nhưng là nhờ nhớ mặt xe.</mark>` : `Ảnh thi này của <b>${plate(p.car)}</b>, chiếc xe máy chưa từng gặp. Tấm giống nhất là của <b>${plate(twin.car)}</b>. Máy trả lời theo tấm đó: <mark>${right ? 'lần này đúng' : 'lần này sai'}</mark>.`,

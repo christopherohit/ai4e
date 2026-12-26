@@ -120,21 +120,27 @@ def quantize(w, bits, group=None):
     """Làm tròn gần nhất, đối xứng. Mỗi `group` số liền nhau trong một hàng dùng chung một thang."""
     levels = 2 ** (bits - 1) - 1
     if group == 'tensor': shaped = w.reshape(1, -1)
-    elif group is None: shaped = w                                       # một thang cho mỗi hàng
+    # một thang cho mỗi hàng
+    elif group is None: shaped = w
     else: shaped = w.reshape(-1, group)
     scale = shaped.abs().amax(-1, keepdim=True) / levels
     return ((shaped / scale).round() * scale).reshape(w.shape)
 
 w = torch.tensor([.42, -.31, .08, .55, -.12, .27, -.48, .19])
-print([round(v, 2) for v in quantize(w[None], 4)[0].tolist()])           # [0.39, -0.31, 0.08, 0.55, -0.16, 0.24, -0.47, 0.16]
+print([round(v, 2) for v in quantize(w[None], 4)[0].tolist()])
+# [0.39, -0.31, 0.08, 0.55, -0.16, 0.24, -0.47, 0.16]
 w[5] = 2.8                                                               # một ngoại lai
-print([round(v, 2) for v in quantize(w[None], 4)[0].tolist()])           # [0.4, -0.4, 0.0, 0.4, -0.0, 2.8, -0.4, 0.0]
-print([round(v, 2) for v in quantize(w[None], 4, 4)[0].tolist()])        # [0.39, -0.31, 0.08, 0.55, -0.0, 2.8, -0.4, 0.0]
+print([round(v, 2) for v in quantize(w[None], 4)[0].tolist()])
+# [0.4, -0.4, 0.0, 0.4, -0.0, 2.8, -0.4, 0.0]
+print([round(v, 2) for v in quantize(w[None], 4, 4)[0].tolist()])
+# [0.39, -0.31, 0.08, 0.55, -0.0, 2.8, -0.4, 0.0]
 
 torch.manual_seed(0)
-W = torch.distributions.StudentT(3.).sample((1024, 1024)) / 100          # đuôi dài, giống trọng số thật
+# đuôi dài, giống trọng số thật
+W = torch.distributions.StudentT(3.).sample((1024, 1024)) / 100
 x = torch.randn(1024, 256)
-for name, g, extra in (('cả bảng', 'tensor', 0), ('mỗi hàng', None, 16 / 1024), ('nhóm 128', 128, 16 / 128), ('nhóm 32', 32, 16 / 32)):
+ways = {'cả bảng': ('tensor', 0), 'mỗi hàng': (None, 16 / 1024), 'nhóm 128': (128, 16 / 128), 'nhóm 32': (32, 16 / 32)}
+for name, (g, extra) in ways.items():
     error = ((quantize(W, 4, g) - W) @ x).norm() / (W @ x).norm()
     print(f'{name}: {4 + extra:.3f} bit, sai số đầu ra {error:.0%}')
 # cả bảng: 4.000 bit, sai số đầu ra 93%

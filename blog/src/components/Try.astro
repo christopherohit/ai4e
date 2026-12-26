@@ -2,25 +2,48 @@
 /**
  * Nối chữ với hình: bấm vào là hình phía trên mở đúng bước hoặc đúng ô đang được nói tới.
  *   <Try step={2}>xem bảng điểm</Try>   <Try cell="w,3,0">ô 70%</Try>
+ * Bấm xong hiện nút “Đọc tiếp” để quay về đúng câu vừa rời đi.
  */
 interface Props { step?: number; cell?: string }
 const { step, cell } = Astro.props;
 ---
 
-<button type="button" class="try-it" data-try-step={step} data-try-cell={cell}><slot /></button>
+<button type="button" class="try-it" data-try-step={step} data-try-cell={cell}><span><slot /></span></button>
 
 <script>
+  let back: HTMLButtonElement | null = null;
+  const leave = () => { back?.remove(); back = null; };
+
   document.addEventListener('click', (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>('[data-try-step], [data-try-cell]');
-    const tool = document.getElementById('native-tool-root');
+    const tool = document.querySelector<HTMLElement>('[data-explorer]') ?? document.getElementById('native-tool-root');
     if (!button || !tool) return;
     tool.dispatchEvent(new CustomEvent('ex:show', { detail: { step: button.dataset.tryStep ? Number(button.dataset.tryStep) - 1 : null, cell: button.dataset.tryCell?.split(',') ?? null } }));
     (tool.querySelector('.ex-guide, .glass-guide') ?? tool).scrollIntoView({ block: 'start' });
+
+    leave();
+    back = Object.assign(document.createElement('button'), { type: 'button', className: 'try-back', textContent: 'Đọc tiếp chỗ vừa rồi' });
+    back.addEventListener('click', () => { leave(); button.scrollIntoView({ block: 'center' }); button.focus({ preventScroll: true }); });
+    document.body.append(back);
+    // Tự cuộn về tới nơi thì không cần nút nữa.
+    let away = false;
+    const watch = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) away = true;
+      else if (away) { leave(); watch.disconnect(); }
+    });
+    watch.observe(button);
   });
+  document.addEventListener('modechange', leave);
 </script>
 
 <style>
-  .try-it { display: inline; padding: 0.06em 0.5em 0.1em; border: 0; border-radius: 999px; background: var(--color-primary-soft); color: var(--pen); font-weight: 650; text-align: left; cursor: pointer; }
-  .try-it::before { content: ''; display: inline-block; width: 0.72em; height: 0.72em; margin-right: 0.38em; background: linear-gradient(currentColor 0 0) 50% 0 / 1.5px 100% no-repeat, linear-gradient(currentColor 0 0) 0 50% / 100% 1.5px no-repeat; box-shadow: inset 0 0 0 1.5px currentColor; vertical-align: -0.04em; }
+  .try-it { display: inline-flex; align-items: baseline; gap: 0.5em; padding: 0.28em 0.75em 0.32em; border: 0; border-radius: 10px; background: var(--color-primary-soft); color: var(--pen); font-weight: 650; line-height: 1.5; text-align: left; cursor: pointer; }
+  .try-it::before { content: ''; flex: none; width: 0.72em; height: 0.72em; background: linear-gradient(currentColor 0 0) 50% 0 / 1.5px 100% no-repeat, linear-gradient(currentColor 0 0) 0 50% / 100% 1.5px no-repeat; box-shadow: inset 0 0 0 1.5px currentColor; }
   .try-it:hover { background: var(--pen); color: var(--color-primary-contrast); }
+  :global(.try-back) {
+    position: fixed; left: 50%; bottom: max(1.1rem, env(safe-area-inset-bottom)); z-index: 45; transform: translateX(-50%);
+    min-height: 46px; padding: 0.5rem 1.35rem; border: 0; border-radius: 999px; background: var(--pen); color: var(--color-primary-contrast);
+    font-weight: 650; box-shadow: 0 10px 28px -10px rgba(20, 16, 60, 0.6); cursor: pointer;
+  }
+  :global(.try-back:hover) { filter: brightness(1.12); }
 </style>

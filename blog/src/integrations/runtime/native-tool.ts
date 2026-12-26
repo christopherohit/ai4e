@@ -39,7 +39,7 @@ export async function mountNativeTool(root: HTMLElement, slug: string, status: H
       cancelAnimationFrame(sizingFrame);
       sizingFrame = requestAnimationFrame(() => {
         const available = root.clientWidth;
-        const minimum = slug === 'ganlab' ? 1442 : slug === 'transformer-explainer' ? 1300 : 1200;
+        const minimum = slug === 'ganlab' ? 1442 : slug === 'transformer-explainer' ? 1180 : 1200;
         const width = `${Math.max(available, minimum)}px`;
         if (content.style.width !== width) content.style.width = width;
         const contentHeight = slug === 'transformer-explainer' ? content.offsetHeight : content.scrollHeight;

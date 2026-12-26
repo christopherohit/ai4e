@@ -68,11 +68,11 @@ const chapter2: Scene = {
   title: 'Prefill nhanh theo token, decode thì không',
   duration: 10,
   beats: () => [
-    { at: 0, text: 'Thời gian prefill tăng gần tuyến tính theo độ dài prompt (đo từ 16 tới 2 048 token).' },
+    { at: 0, text: 'Thời gian prefill tăng gần tuyến tính theo độ dài prompt (đo từ 16 tới 2.048 token).' },
     { at: 3, text: `Nhưng tính theo token, prefill xử lý khoảng ${vn(PREFILL_RATE, 0)} token/giây, trong khi decode chỉ ${vn(1 / TPOT, 0)} token/giây.` },
     { at: 6.5, text: 'Prefill là các phép nhân ma trận lớn (nhiều token cùng lúc): tận dụng tốt khả năng tính toán. Decode chỉ nhân ma trận với một vector: phần lớn thời gian là đọc trọng số từ bộ nhớ.' },
   ],
-  formula: `prefill 2 048 token: ${vn(M.prefill.at(-1)!.seconds, 2)} s → ${vn(PREFILL_RATE, 0)} token/s\ndecode: ${ms(TPOT)}/token → ${vn(1 / TPOT, 1)} token/s`,
+  formula: `prefill 2.048 token: ${vn(M.prefill.at(-1)!.seconds, 2)} s → ${vn(PREFILL_RATE, 0)} token/s\ndecode: ${ms(TPOT)}/token → ${vn(1 / TPOT, 1)} token/s`,
   render(f) {
     const { t, narrow } = f;
     const [left, right] = split(f.safe, [1, 1], narrow);
@@ -115,7 +115,7 @@ const chapter4: Scene = {
     { at: 7, text: 'Gom B chuỗi vào một batch: trọng số đọc một lần dùng cho B token. Cường độ tăng gần B lần, thông lượng tăng theo, tới khi chạm trần tính toán.' },
     { at: 10, text: `Đo thật trên GPU NVIDIA L4: batch 1 → ${vn(M.batch[0].tokensPerSecond, 0)} token/s, batch 64 → ${vn(M.batch.at(-1)!.tokensPerSecond, 0)} token/s, trong khi mỗi bước chỉ chậm hơn ${vn(M.batch.at(-1)!.stepSeconds / M.batch[0].stepSeconds, 2)} lần.` },
   ],
-  formula: () => { const g = GPUS[state.gpu], ai = decodeIntensity(P7B, state.batch, 1024, KV7B); return `FLOP/s đạt được = min(${g.tflops} TFLOP/s, ${g.tbps} TB/s × cường độ)\ndecode 7,6B, batch ${state.batch}, ngữ cảnh 1 024: cường độ ≈ ${vn(ai, 1)} FLOP/byte → ${vn(attainable(g, ai) / 1e12, 1)} TFLOP/s`; },
+  formula: () => { const g = GPUS[state.gpu], ai = decodeIntensity(P7B, state.batch, 1024, KV7B); return `FLOP/s đạt được = min(${g.tflops} TFLOP/s, ${g.tbps} TB/s × cường độ)\ndecode 7,6B, batch ${state.batch}, ngữ cảnh 1.024: cường độ ≈ ${vn(ai, 1)} FLOP/byte → ${vn(attainable(g, ai) / 1e12, 1)} TFLOP/s`; },
   render(f) {
     const { g, t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1.2, 1] : [1.3, 1], narrow);
@@ -138,7 +138,7 @@ const chapter4: Scene = {
     g.circle(plot.px(Math.log10(sel)), plot.py(Math.log10(attainable(gpu, sel))), 8, C.amber, { glow: 14 });
     const pre = prefillIntensity(P7B, 2048);
     g.circle(plot.px(Math.min(3.95, Math.log10(pre))), plot.py(Math.log10(attainable(gpu, pre))), 6, C.lime, { glow: 10 });
-    g.text('prefill 2 048 token', plot.px(Math.min(3.95, Math.log10(pre))) - 6, plot.py(Math.log10(attainable(gpu, pre))) + 18, { size: 11, color: C.lime, align: 'right' });
+    g.text('prefill 2.048 token', plot.px(Math.min(3.95, Math.log10(pre))) - 6, plot.py(Math.log10(attainable(gpu, pre))) + 18, { size: 11, color: C.lime, align: 'right' });
     g.text('memory-bound', plot.px(0.2), plot.py(12.2), { size: 12, color: C.red });
     g.text('compute-bound', plot.px(3), plot.py(15.1), { size: 12, color: C.lime });
     const batchMaxY = Math.ceil(Math.max(...M.batch.map(b => b.tokensPerSecond)) * 1.15 / 100) * 100;

@@ -21,7 +21,7 @@ export interface ModeMeta {
 
 export const MODES: ModeMeta[] = [
   { id: 'beginner', tag: 'Beginner', label: 'Dễ hiểu', hint: 'Kể như cho học sinh tiểu học, vẫn đủ kiến thức', param: 'de-hieu' },
-  { id: 'engineer', tag: 'Engineer', label: 'Kỹ thuật', hint: 'Công thức, kích thước, code và kiến thức liên quan', param: 'ky-thuat' },
+  { id: 'engineer', tag: 'Engineer', label: 'Kỹ thuật', hint: 'Công thức, code và kiến thức liên quan', param: 'ky-thuat' },
   { id: 'expert', tag: 'Expert', label: 'Chuyên gia', hint: 'Phản biện: ưu, nhược, chỗ cần tối ưu', param: 'chuyen-gia' },
 ];
 

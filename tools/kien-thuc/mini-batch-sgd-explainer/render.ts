@@ -1,4 +1,4 @@
-// Batch / mini-batch / SGD lab on 20 640 California block groups: one exact step per epoch, one noisy step per sample,
+// Batch / mini-batch / SGD lab on 20.640 California block groups: one exact step per epoch, one noisy step per sample,
 // the noise fan of mini-batches, then a race with the same budget of per-sample gradients.
 import { glassLab, type Frame, type Scene } from '../../_shared/glass-lab/engine';
 import { C, Plot, alpha, clamp, seg, split, vn, type Rect } from '../../_shared/glass-lab/gfx';
@@ -14,7 +14,7 @@ const nf = (value: number) => Math.round(value).toLocaleString('vi-VN');
 const state = { batchIndex: 2 };
 let currentT = 0;
 
-/** All 20 640 block groups as tiny dots, plus the current line and optional highlighted rows. */
+/** All 20.640 block groups as tiny dots, plus the current line and optional highlighted rows. */
 function scatter(f: Frame, rect: Rect, theta: Theta, highlight: ArrayLike<number> = [], pulse = 0) {
   const { g } = f;
   g.panel(rect.x, rect.y, rect.w, rect.h, `${nf(N)} khu dân cư California (điều tra 1990)`, C.cyan);
@@ -40,7 +40,7 @@ function scatter(f: Frame, rect: Rect, theta: Theta, highlight: ArrayLike<number
 const EPOCHS1 = 12;
 const BATCH_RUN = train(N, LR.batch, EPOCHS1);
 const chapter1: Scene = {
-  title: 'Batch GD: mỗi bước xem cả 20 640 khu',
+  title: 'Batch GD: mỗi bước xem cả 20.640 khu',
   duration: 12,
   beats: () => [
     { at: 0, text: `Dự đoán giá nhà của mỗi khu từ thu nhập. Loss là MSE trên toàn bộ ${nf(N)} khu.` },
@@ -75,8 +75,8 @@ const chapter2: Scene = {
   beats: () => [
     { at: 0, text: 'SGD bốc ngẫu nhiên một khu (chấm cam), tính gradient chỉ trên khu đó rồi đi luôn một bước.' },
     { at: 2.5, text: 'Mỗi khu kéo đường thẳng về phía mình: hướng đi gần như ngẫu nhiên, đường thẳng giật liên tục.' },
-    { at: 7, text: 'Nhưng mỗi bước rẻ hơn 20 640 lần. Tua nhanh hết một epoch: hàng nghìn bước nhỏ nhiễu cộng lại vẫn đi đúng hướng.' },
-    { at: 11.5, text: `Chỉ sau ~1 000 khu, SGD đã thấp hơn batch GD sau ${EPOCHS1} epoch. Gần đáy nó không dừng hẳn mà rung quanh đáy.` },
+    { at: 7, text: 'Nhưng mỗi bước rẻ hơn 20.640 lần. Tua nhanh hết một epoch: hàng nghìn bước nhỏ nhiễu cộng lại vẫn đi đúng hướng.' },
+    { at: 11.5, text: `Chỉ sau ~1.000 khu, SGD đã thấp hơn batch GD sau ${EPOCHS1} epoch. Gần đáy nó không dừng hẳn mà rung quanh đáy.` },
   ],
   formula: `θ ← θ − η · ∇ℓᵢ(θ),  i lấy lần lượt theo thứ tự đã xáo trộn,  η = ${vn(LR.sgd, 3)}`,
   render(f) {
@@ -92,7 +92,7 @@ const chapter2: Scene = {
   },
   metrics() {
     const k = Math.floor(sgdStep(currentT));
-    return [{ label: 'Bước = khu đã dùng', value: nf(k), tone: 'cyan' }, { label: 'Epoch', value: vn(k / N, 2), tone: 'violet' }, { label: 'MSE trên cả 20 640 khu', value: vn(problem.loss(SGD_RUN.points[Math.min(k, SGD_RUN.points.length - 1)]), 3), tone: 'amber' }];
+    return [{ label: 'Bước = khu đã dùng', value: nf(k), tone: 'cyan' }, { label: 'Epoch', value: vn(k / N, 2), tone: 'violet' }, { label: 'MSE trên cả 20.640 khu', value: vn(problem.loss(SGD_RUN.points[Math.min(k, SGD_RUN.points.length - 1)]), 3), tone: 'amber' }];
   },
   table: () => ({ headers: ['Số khu đã dùng', 'MSE'], rows: [0, 10, 50, 100, 500, 1000, 2000, 5000, 10000, 20640].map(k => [nf(k), vn(problem.loss(SGD_RUN.points[k]), 4)]) }),
 };
@@ -109,7 +109,7 @@ const chapter3: Scene = {
   beats: () => [
     { at: 0, text: 'Mỗi mũi tên mờ là bước mà một lô ngẫu nhiên khác sẽ cho. Lô càng nhỏ, các mũi tên càng tản.' },
     { at: 3, text: `Với 1 khu, độ lệch của gradient là ${vn(NOISE_START[0], 1)}, gấp ${vn(NOISE_START[0] / GRAD_START, 0)} lần độ lớn gradient thật (${vn(GRAD_START, 2)}). Nhiễu lấn át tín hiệu.` },
-    { at: 6.5, text: 'Lấy trung bình B khu chia độ lệch cho khoảng √B: lô 64 giảm 8 lần, lô 4 096 giảm 64 lần.' },
+    { at: 6.5, text: 'Lấy trung bình B khu chia độ lệch cho khoảng √B: lô 64 giảm 8 lần, lô 4.096 giảm 64 lần.' },
     { at: 9.5, text: 'Mini-batch vừa đủ ít nhiễu để đi thẳng, vừa có hàng trăm bước mỗi epoch, lại khớp với phép tính song song trên GPU.' },
   ],
   formula: 'ĝ = (1/B) Σ_{i ∈ lô} ∇ℓᵢ(θ)\nđộ lệch(ĝ) = σ · √((N − B) / (B (N − 1)))',
@@ -191,7 +191,7 @@ const chapter4: Scene = {
   beats: () => [
     { at: 0, text: 'Cả ba được cùng một ngân sách: mỗi lần tính gradient của một khu tốn một đơn vị. Trục ngang là số đơn vị đã tiêu.' },
     { at: 3, text: 'SGD lao xuống ngay từ vài nghìn khu đầu tiên; mini-batch theo sát với đường đi mượt hơn.' },
-    { at: 7, text: 'Batch GD chưa nhúc nhích cho tới khi xem hết 20 640 khu, rồi mới đi đúng một bước.' },
+    { at: 7, text: 'Batch GD chưa nhúc nhích cho tới khi xem hết 20.640 khu, rồi mới đi đúng một bước.' },
     { at: 11, text: `Sau 2 epoch: batch GD ${vn(problem.loss(RACE[0].run.points.at(-1)!), 3)}, mini-batch ${vn(problem.loss(RACE[1].run.points.at(-1)!), 3)}, SGD ${vn(problem.loss(RACE[2].run.points.at(-1)!), 3)} (tối thiểu ${vn(problem.minLoss, 3)}).` },
   ],
   formula: 'cùng chi phí mỗi epoch: N gradient mẫu\nsố bước mỗi epoch: 1 (batch) · ⌈N/B⌉ (mini-batch) · N (SGD)',
@@ -202,7 +202,7 @@ const chapter4: Scene = {
     const plot = map(f, left, 'Ba cách, cùng điểm xuất phát');
     for (const racer of RACE) trail(plot, racer.run.points, indexAt(racer.run.samples, budget), racer.color, { dots: racer.run.batch >= N, width: racer.run.batch === 1 ? 1.1 : 1.8 });
     RACE.forEach((racer, i) => f.g.tag(`${racer.name} · η = ${vn(racer.run.lr, 3)}`, plot.box.x + 8, plot.box.y + 14 + i * 26, racer.color, 'left'));
-    lossChart(f, right, RACE.map(racer => staircase(racer.run, racer.color)), budget / N, 2.6, problem.minLoss, 'MSE theo số epoch đã tiêu', 'epoch (×20 640 gradient mẫu)', EPOCHS4, v => vn(v, 1));
+    lossChart(f, right, RACE.map(racer => staircase(racer.run, racer.color)), budget / N, 2.6, problem.minLoss, 'MSE theo số epoch đã tiêu', 'epoch (×20.640 gradient mẫu)', EPOCHS4, v => vn(v, 1));
   },
   metrics: () => RACE.map((racer, i) => ({ label: racer.name, value: vn(problem.loss(racer.run.points[indexAt(racer.run.samples, budgetAt(currentT))]), 3), tone: (['magenta', 'amber', 'cyan'] as const)[i] })),
   table: () => ({ headers: ['Epoch đã tiêu', ...RACE.map(r => r.name)], rows: [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2].map(e => [vn(e, 2), ...RACE.map(r => vn(problem.loss(r.run.points[indexAt(r.run.samples, e * N)]), 4))]) }),
