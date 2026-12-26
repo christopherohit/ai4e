@@ -60,7 +60,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   const next = $<HTMLButtonElement>('[data-next]');
   const prev = $<HTMLButtonElement>('[data-prev]');
   const chapters = [...root.querySelectorAll<HTMLButtonElement>('[data-chapter]')];
-  const state = { chapter: 0, t: 0, playing: false, stopAt: Infinity, dirty: true, visible: true, width: 0, height: 0, last: 0, drag: false, px: 0, py: 0, moved: 0, beat: -1, ready: false };
+  const state = { chapter: 0, t: 0, playing: false, stopAt: Infinity, dirty: true, visible: true, width: 0, height: 0, last: 0, drag: false, px: 0, py: 0, moved: 0, beat: -1, ready: false, /** Lúc mới mở trang: bày sẵn hình lúc cuối, chờ bấm “Bắt đầu”. */ poster: true };
   let g = new Gfx(ctx, 1, 1);
 
   const scene = () => scenes[state.chapter];
@@ -102,12 +102,16 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     beats.forEach((beat, index) => { if (state.t >= beat.at - 1e-6) active = index; });
     if (active !== state.beat || hudCache === '') {
       state.beat = active;
-      $('[data-subtitle]').textContent = beats[active]?.text ?? '';
-      $('[data-count]').textContent = `${active + 1}/${beats.length}`;
+      const last = active === beats.length - 1, { poster } = state;
+      $('[data-subtitle]').textContent = poster ? `Đây là hình lúc cuối. Bấm “Bắt đầu” để dựng lại nó qua ${beats.length} bước.` : beats[active]?.text ?? '';
+      $('[data-count]').textContent = poster ? '' : `${active + 1}/${beats.length}`;
+      $('[data-count]').hidden = poster;
+      play.hidden = poster;
+      prev.hidden = poster;
       prev.disabled = active === 0 && state.chapter === 0;
-      next.disabled = active === beats.length - 1 && state.chapter === scenes.length - 1;
-      next.textContent = active === beats.length - 1 && state.chapter < scenes.length - 1 ? 'Phần sau' : 'Tiếp';
-      root.querySelectorAll('[data-beats] li').forEach((li, index) => li.classList.toggle('active', index === active));
+      next.disabled = !poster && last && state.chapter === scenes.length - 1;
+      next.textContent = poster ? 'Bắt đầu' : last && state.chapter < scenes.length - 1 ? 'Phần sau' : 'Tiếp';
+      root.querySelectorAll('[data-beats] li').forEach((li, index) => li.classList.toggle('active', !poster && index === active));
     }
     const metrics = s.metrics?.() ?? [];
     const html = metrics.map(m => `<li class="tone-${m.tone ?? 'cyan'}"><span>${m.label}</span><b>${m.value}</b></li>`).join('');
@@ -136,21 +140,23 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     play.setAttribute('aria-pressed', String(on));
   }
 
+  /** Người đọc vừa đụng vào hình: bỏ trạng thái chờ, từ đây câu dẫn đi theo từng nhịp. */
+  function wake() { if (state.poster) { state.poster = false; state.beat = -1; state.dirty = true; } }
+
   /** Chạy đúng một nhịp rồi dừng ngay trước nhịp sau, để câu dẫn vẫn khớp với hình. */
-  function playBeat(index: number, still = false) {
+  function playBeat(index: number) {
     const s = scene(), beats = s.beats();
     if (index >= beats.length) { if (state.chapter < scenes.length - 1) enterChapter(state.chapter + 1); return; }
-    if (index < 0) { if (state.chapter > 0) { enterChapter(state.chapter - 1, 'last'); } return; }
+    if (index < 0) { if (state.chapter > 0) { enterChapter(state.chapter - 1, true); } return; }
     const end = beats[index + 1] ? beats[index + 1].at - 0.02 : s.duration;
     state.t = beats[index].at;
     state.dirty = true;
-    if (still || reduced()) { state.t = end; setPlaying(false); return; }
+    if (reduced()) { state.t = end; setPlaying(false); return; }
     setPlaying(true);
     state.stopAt = end;
   }
 
-  /** `first`: đứng yên ở cuối nhịp 1 (lúc mới mở trang). `last`: đứng ở hình cuối (khi lùi từ phần sau). */
-  function enterChapter(index: number, still?: 'first' | 'last') {
+  function enterChapter(index: number, finalSnapshot = false) {
     state.chapter = index;
     const s = scene();
     s.enter?.();
@@ -158,7 +164,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     $('[data-title]').textContent = s.title;
     root.querySelectorAll<HTMLElement>('[data-chapters]').forEach(element => { element.hidden = !element.dataset.chapters!.split(/[ ,]+/).map(Number).includes(index); });
     refreshText();
-    if (still === 'last') { state.t = s.duration; setPlaying(false); } else playBeat(0, still === 'first');
+    if (finalSnapshot) { state.t = s.duration; setPlaying(false); } else playBeat(0);
     fillTable();
     state.dirty = true;
   }
@@ -188,15 +194,15 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
 
   // Player
   play.addEventListener('click', () => { if (state.playing) setPlaying(false); else { if (state.t >= scene().duration) state.t = 0; setPlaying(true); } });
-  next.addEventListener('click', () => playBeat(state.playing && state.stopAt === Infinity ? state.beat : state.beat + 1));
+  next.addEventListener('click', () => { if (state.poster) { wake(); playBeat(0); } else playBeat(state.playing && state.stopAt === Infinity ? state.beat : state.beat + 1); });
   prev.addEventListener('click', () => playBeat(state.beat - 1));
-  scrub.addEventListener('input', () => { state.t = Number(scrub.value) / 1000 * scene().duration; setPlaying(false); state.dirty = true; });
-  chapters.forEach((button, index) => button.addEventListener('click', () => enterChapter(index)));
+  scrub.addEventListener('input', () => { wake(); state.t = Number(scrub.value) / 1000 * scene().duration; setPlaying(false); state.dirty = true; });
+  chapters.forEach((button, index) => button.addEventListener('click', () => { wake(); enterChapter(index); }));
   // <Try step={n}> trong bài mở thẳng phần n của hình.
-  root.addEventListener('ex:show', event => { const { step } = (event as CustomEvent<{ step: number | null }>).detail; if (step !== null && scenes[step]) enterChapter(step); });
+  root.addEventListener('ex:show', event => { const { step } = (event as CustomEvent<{ step: number | null }>).detail; if (step !== null && scenes[step]) { wake(); enterChapter(step); } });
   root.querySelectorAll<HTMLElement>('[data-beats]').forEach(list => list.addEventListener('click', event => {
     const li = (event.target as HTMLElement).closest('li');
-    if (li?.dataset.at) { state.t = Number(li.dataset.at); setPlaying(false); state.dirty = true; }
+    if (li?.dataset.at) { wake(); state.t = Number(li.dataset.at); setPlaying(false); state.dirty = true; }
   }));
 
   // Pointer on the canvas, in CSS pixels
@@ -216,23 +222,23 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   const api: LabApi = {
     root,
     invalidate: () => { state.dirty = true; refreshText(); fillTable(); },
-    replay: () => { state.t = 0; if (!reduced()) setPlaying(true); else state.t = scene().duration; state.dirty = true; refreshText(); fillTable(); },
+    replay: () => { wake(); state.t = 0; if (!reduced()) setPlaying(true); else state.t = scene().duration; state.dirty = true; refreshText(); fillTable(); },
     finish: () => { state.t = scene().duration; setPlaying(false); state.dirty = true; },
     chapter: () => state.chapter,
-    go: index => enterChapter(index),
+    go: index => { wake(); enterChapter(index); },
     range(name, format, onInput) {
       const input = $<HTMLInputElement>(`input[name="${name}"]`);
       const output = root.querySelector<HTMLOutputElement>(`[data-value="${name}"]`);
       const show = () => { if (output) output.textContent = format(Number(input.value)); };
-      input.addEventListener('input', () => { show(); onInput(Number(input.value)); state.dirty = true; refreshText(); fillTable(); });
+      input.addEventListener('input', () => { wake(); show(); onInput(Number(input.value)); state.dirty = true; refreshText(); fillTable(); });
       show();
       return { input, get value() { return Number(input.value); }, set(v: number) { input.value = String(v); show(); } };
     },
-    on(selector, event, handler) { root.querySelectorAll<HTMLElement>(selector).forEach(element => element.addEventListener(event, e => { handler(element, e); state.dirty = true; refreshText(); fillTable(); })); },
+    on(selector, event, handler) { root.querySelectorAll<HTMLElement>(selector).forEach(element => element.addEventListener(event, e => { wake(); handler(element, e); state.dirty = true; refreshText(); fillTable(); })); },
   };
   setup(api);
   resize();
-  enterChapter(0, 'first');
+  enterChapter(0, true);
   state.ready = true;
   draw(performance.now());
   state.dirty = false;

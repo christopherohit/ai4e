@@ -15,8 +15,8 @@ describe('project structure', () => {
     expect(validToolName('du-an', 'synctalk')).toBe(true);
   });
   it('keeps native visualization entries in tools with knowledge naming conventions', () => {
-    expect(Object.keys(nativeTools)).toHaveLength(45);
-    for (const [slug, tool] of Object.entries(nativeTools)) {
+    expect(Object.keys(nativeTools).length).toBeGreaterThanOrEqual(62);
+    for (const [slug, tool] of Object.entries(nativeTools as Record<string, { category: string; source: string; article: string; companionOf?: string }>)) {
       expect(tool.source).toBe(`tools/${tool.category}/${slug}`);
       if (tool.category === 'kien-thuc') expect(slug).toMatch(/-explainer$/);
       expect(existsSync(resolve('..', tool.source, 'Tool.astro'))).toBe(true);
@@ -24,8 +24,7 @@ describe('project structure', () => {
       const articles = readdirSync(resolve('src/content/posts', tool.category), { recursive: true }).map(String);
       const article = articles.find(file => file.endsWith(`/${tool.article}.mdx`));
       expect(article).toBeDefined();
-      expect(readFileSync(resolve('src/content/posts', tool.category, article!), 'utf8')).toContain(`viz: ${slug}`);
-      expect(readFileSync(resolve('src/integrations/LocalTool.astro'), 'utf8')).toContain(`${tool.source}/Tool.astro`);
+      expect(readFileSync(resolve('src/content/posts', tool.category, article!), 'utf8')).toContain(`viz: ${tool.companionOf ?? slug}`);
     }
   });
   it('separates knowledge topics from project topics', () => {

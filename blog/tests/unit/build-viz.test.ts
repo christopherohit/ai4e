@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -22,6 +22,8 @@ describe('viz-recipes', () => {
       active--;
       return { ok: true, clone: () => ({}), arrayBuffer: async () => url };
     };
+    const progress: number[] = [];
+    vi.stubGlobal('window', { dispatchEvent: (event: CustomEvent<{ done: number }>) => progress.push(event.detail.done) });
     const download = new Function('chunkUrls', 'cachedResponses', 'cache', 'fetch', `return (async () => { let hasCache = false; ${replacement.to}\nreturn { hasCache, modelBuffers }; })();`);
     const result = await download(urls, cachedResponses, cache, fetch);
     expect(peak).toBe(6);
@@ -29,7 +31,24 @@ describe('viz-recipes', () => {
     expect(requested).not.toContain('3');
     expect(result).toEqual({ hasCache: true, modelBuffers: urls });
     expect(await download([], [], cache, fetch)).toEqual({ hasCache: false, modelBuffers: [] });
+    // Trang hiện phần trăm đã tải, nên mỗi mảnh xong phải báo một lần, kể cả mảnh lấy từ cache.
+    expect(progress).toEqual(Array.from({ length: 20 }, (_, index) => index + 1));
     await expect(download(['missing'], [], cache, async () => ({ ok: false }))).rejects.toThrow('Failed to fetch missing');
+    vi.unstubAllGlobals();
+  });
+
+  it('fetches GPT-2 only after the reader asks for it', () => {
+    const page = recipes['transformer-explainer'].replacements.filter((entry: { file: string }) => entry.file === 'src/routes/+page.svelte').map((entry: { to: string }) => entry.to).join('\n');
+    expect(page).toContain("window.addEventListener('ai4e:load-model'");
+    expect(page).not.toMatch(/^\s*await fetchModel\(\)/m);
+    const form = recipes['transformer-explainer'].replacements.filter((entry: { file: string }) => entry.file === 'src/components/InputForm.svelte').map((entry: { to: string }) => entry.to).join('\n');
+    expect(form).toContain('Tải GPT-2 (600 MB)');
+  });
+
+  it('builds without downloading from a CDN: every vendored file comes from an npm package', () => {
+    for (const [slug, recipe] of Object.entries(recipes as Record<string, { build: string; install?: string }>)) {
+      expect(`${recipe.install ?? ''} ${recipe.build}`, slug).not.toMatch(/\bcurl\b|\bwget\b|https?:\/\//);
+    }
   });
 
   it('self-hosts CNN runtime dependencies and removes obsolete startup scripts', () => {
@@ -49,8 +68,7 @@ describe('viz-recipes', () => {
       writeFileSync(join(directory, 'public/index.html'), dependencies.map(([url]) => url).join('\n'));
       applyReplacements(directory, recipes['cnn-explainer'].replacements.filter((replacement: { from: string }) => dependencies.some(([url]) => replacement.from === url)));
       expect(readFileSync(join(directory, 'public/index.html'), 'utf8')).toBe(dependencies.map(([, asset]) => asset).join('\n'));
-      expect(recipes['cnn-explainer'].build).toContain('mathjax@3.2.2');
-      expect(recipes['cnn-explainer'].build).toContain('-o public/vendor/mathjax-tex-svg.js');
+      expect(recipes['cnn-explainer'].build).toContain('cp node_modules/mathjax/es5/tex-svg.js public/vendor/mathjax-tex-svg.js');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -86,7 +104,7 @@ describe('viz-recipes', () => {
       applyReplacements(directory, recipes.dodrio.replacements.filter((replacement: { from: string }) => /https:\/\//.test(replacement.from)));
       expect(readFileSync(join(directory, 'public/index.html'), 'utf8')).toBe('<link href="./vendor/bulma.min.css"><script src="/vendor/cnn/fontawesome.js"></script>');
       expect(readFileSync(join(directory, 'src/App.svelte'), 'utf8')).toBe('<svelte:head>\n\n</svelte:head>');
-      expect(recipes.dodrio.build).toContain('-o public/vendor/bulma.min.css');
+      expect(recipes.dodrio.build).toContain('cp node_modules/bulma/css/bulma.min.css public/vendor/bulma.min.css');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -105,7 +123,7 @@ describe('viz-recipes', () => {
       writeFileSync(file, `<script src="${url}"></script>`);
       applyReplacements(directory, recipes[slug].replacements.filter((replacement: { from: string }) => replacement.from === url));
       expect(readFileSync(file, 'utf8')).toBe(`<script src="./vendor/d3.v${version}.min.js"></script>`);
-      expect(recipes[slug].build).toContain(`-o ${asset}`);
+      expect(recipes[slug].build).toMatch(new RegExp(`cp node_modules/\\S+ ${asset.replaceAll('.', '\\.')}`));
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -50,7 +50,9 @@ export function createSearchEngine(docs: readonly SearchDoc[]): SearchEngine {
       const value = (doc as unknown as Record<string, unknown>)[field];
       return Array.isArray(value) ? value.join(' · ') : String(value ?? '');
     },
-    searchOptions: { boost: SEARCH_BOOST, prefix: true, fuzzy: 0.2 },
+    // Âm tiết tiếng Việt rất ngắn: “no” mà khớp đầu từ hay khớp gần đúng thì trúng cả “nói”, “nối”, “nò”.
+    // Chỉ khớp đầu từ với chữ đang gõ dở (chữ cuối) hoặc chữ dài, và chỉ dung lỗi chính tả với chữ dài.
+    searchOptions: { boost: SEARCH_BOOST, prefix: (term, index, terms) => term.length > 3 || (index === terms.length - 1 && term.length > 1), fuzzy: (term) => (term.length > 5 ? 0.2 : false) },
   });
   index.addAll(docs as SearchDoc[]);
   return { index, docs: new Map(docs.map((doc) => [doc.id, doc])) };
@@ -85,12 +87,16 @@ export function searchDocs(engine: SearchEngine, query: string, options: SearchO
     : undefined;
   let results = engine.index.search(buildQuery(phrases, 'AND'), { filter });
   if (results.length === 0) results = engine.index.search(buildQuery(phrases, 'OR'), { filter });
-  const queryTerms = phrases.flatMap((phrase) => tokenize(phrase));
-  return results.slice(0, options.limit ?? results.length).map((result) => ({
-    doc: engine.docs.get(String(result.id))!,
-    score: result.score,
-    terms: [...new Set([...result.terms, ...queryTerms].map(normalizeVi))],
-  }));
+  const unique = (terms: string[]) => [...new Set(terms.map(normalizeVi))];
+  const own = unique(tokenize(query)), related = unique(phrases.flatMap((phrase) => tokenize(phrase)));
+  return results.slice(0, options.limit ?? results.length).map((result) => {
+    const doc = engine.docs.get(String(result.id))!;
+    // Tô đúng chữ người đọc gõ. Chỉ khi bài không có chữ nào trong số đó mới tô từ đồng nghĩa đã giúp tìm ra bài.
+    const near = unique(result.terms).filter((term) => own.some((typed) => typed.length > 3 && (term.startsWith(typed) || Math.abs(term.length - typed.length) < 2)));
+    const mine = [...new Set([...own, ...near])];
+    const seen = matchRanges([doc.title, doc.description, ...doc.tags].join(' '), mine).length > 0;
+    return { doc, score: result.score, terms: seen ? mine : [...new Set([...mine, ...related])] };
+  });
 }
 
 function escapeHtml(text: string): string {
@@ -107,7 +113,7 @@ function normalizedParallel(text: string): string {
   return out;
 }
 
-/** Ranges [start, end) where a word starts with one of the terms. */
+/** Ranges [start, end) of words that equal a term, or start with a term long enough to mean something on its own. */
 function matchRanges(text: string, terms: readonly string[]): Array<[number, number]> {
   const normalized = normalizedParallel(text);
   const wanted = [...new Set(terms.filter((term) => term.length > 0))].sort((a, b) => b.length - a.length);
@@ -115,8 +121,8 @@ function matchRanges(text: string, terms: readonly string[]): Array<[number, num
   const wordPattern = /[\p{L}\p{N}]+/gu;
   for (const match of normalized.matchAll(wordPattern)) {
     const word = match[0];
-    const term = wanted.find((candidate) => word.startsWith(candidate) || (candidate.startsWith(word) && word.length >= 3));
-    if (term) ranges.push([match.index!, match.index! + Math.min(word.length, Math.max(term.length, 1))]);
+    const term = wanted.find((candidate) => word === candidate || (candidate.length > 3 && word.startsWith(candidate)));
+    if (term) ranges.push([match.index!, match.index! + term.length]);
   }
   return ranges;
 }
@@ -145,17 +151,46 @@ export function snippet(text: string, terms: readonly string[], length = 180): s
   return (start > 0 ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '');
 }
 
-/** Plain text from an MDX body: drops frontmatter, imports/exports, JSX tags, code fences, math and markdown syntax. */
+/**
+ * Drops tags but keeps the sentences inside component props, e.g. <StoryHook question="…" items={['…']} />.
+ * A regular expression cannot do this: props may contain tags, braces and quotes of their own.
+ */
+function stripTags(source: string): string {
+  let out = '', i = 0;
+  while (i < source.length) {
+    if (source[i] !== '<' || !/[A-Za-z/]/.test(source[i + 1] ?? '')) { out += source[i++]; continue; }
+    const kept: string[] = [];
+    let depth = 0, j = i + 1;
+    for (; j < source.length; j++) {
+      const c = source[j]!;
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+      else if (c === '>' && depth === 0) break;
+      else if (c === '"' || c === "'" || c === '`') {
+        const end = source.indexOf(c, j + 1);
+        if (end < 0) break;
+        const text = source.slice(j + 1, end).replace(/<[^>]*>/g, '').trim();
+        if (/\s/.test(text) && text.length > 12) kept.push(text);
+        j = end;
+      }
+    }
+    out += ` ${kept.join(' ')} `;
+    i = j + 1;
+  }
+  return out;
+}
+
+/** Plain text from an MDX body: drops frontmatter, imports/exports, tags, code, math and markdown syntax. */
 export function stripMdx(source: string): string {
-  return source
+  const prose = source
     .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '')
     .replace(/^\s*(import|export)\s[^\n]*$/gm, '')
-    .replace(/```[^\n]*\n([\s\S]*?)```/g, ' $1 ')
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, ' ')
     .replace(/\$\$[\s\S]*?\$\$/g, ' ')
     .replace(/\$[^$\n]+\$/g, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, ' ')
-    .replace(/<\/?[A-Za-z][^<>]*?\/?>/g, ' ')
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, ' ');
+  return stripTags(prose)
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')

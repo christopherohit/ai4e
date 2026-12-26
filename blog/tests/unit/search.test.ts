@@ -105,6 +105,19 @@ describe('highlight', () => {
   });
 });
 
+describe('highlight in Vietnamese', () => {
+  it('does not treat a short syllable as a prefix', () => {
+    expect(highlight('nói về nơ-ron và nối dây', ['no', 'ron'])).toBe('nói về <mark>nơ</mark>-<mark>ron</mark> và nối dây');
+  });
+
+  it('marks what the reader typed, and synonyms only when nothing typed is on the card', () => {
+    const [first] = searchDocs(engine, 'mạng nơ-ron');
+    expect(first!.terms).toEqual(['mang', 'no', 'ron']);
+    const [fair] = searchDocs(engine, 'fairness');
+    expect(highlight(fair!.doc.title + ' ' + fair!.doc.description, fair!.terms)).toContain('<mark>');
+  });
+});
+
 describe('snippet', () => {
   it('returns an excerpt around the first match', () => {
     const text = `${'mở đầu '.repeat(60)}tích chập ở đây ${'kết thúc '.repeat(60)}`;
@@ -119,5 +132,10 @@ describe('stripMdx', () => {
   it('removes frontmatter, imports, JSX, math and markdown syntax', () => {
     const source = `---\ntitle: x\n---\nimport A from './a';\n\n<VizEmbed viz="x" />\n\n## Tiêu đề\n\nCông thức $x^2$ và\n\n$$\n\\sum_i x_i\n$$\n\n<Callout type="try">\nNhấp **vào** [đây](https://a.b).\n</Callout>\n\n- mục một\n`;
     expect(stripMdx(source)).toBe('Tiêu đề Công thức và Nhấp vào đây. mục một');
+  });
+
+  it('keeps sentences inside component props and nothing else of the tag', () => {
+    const source = `<StoryHook level="Cơ bản" question="Làm sao dạy <strong>một mạng</strong> tự vẽ?" takeaways={['Học phân phối, không chép ảnh', 'b']} />\n\nVì $a \\lt b$ nên 2 < 3.`;
+    expect(stripMdx(source)).toBe('Làm sao dạy một mạng tự vẽ? Học phân phối, không chép ảnh Vì nên 2 < 3.');
   });
 });

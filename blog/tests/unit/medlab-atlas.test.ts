@@ -66,7 +66,7 @@ describe('MedLab atlas data', () => {
   it('keeps the numbers quoted in the article', () => {
     const article = readFileSync(resolve('src/content/posts/du-an/medlab/ban-do-co-the-nguoi.mdx'), 'utf8');
     const visible = parts.filter(p => inAtlas(p, 'male') && DEFAULT_SYSTEMS.includes(p.system)).length;
-    expect(article).toContain('**2 312 cấu trúc**');
+    expect(article).toContain('**2.312 cấu trúc**');
     expect(article).toContain(`**${visible} cấu trúc**`);
     expect(article).toContain(`**${Math.round(manifest.triangles / 1000)} nghìn tam giác**`);
     expect(article).toContain('viz: medlab-body-atlas');
