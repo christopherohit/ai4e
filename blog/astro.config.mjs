@@ -12,6 +12,8 @@ export default defineConfig({
   base: process.env.BASE_PATH || '/',
   trailingSlash: 'always',
   integrations: [mdx(), sitemap()],
+  // Hình tương tác nằm ở ../tools: cho máy chủ lúc viết bài (npm run dev) đọc cả CSS ở đó.
+  vite: { server: { fs: { allow: ['..'] } } },
   markdown: {
     shikiConfig: { themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false },
     processor: unified({

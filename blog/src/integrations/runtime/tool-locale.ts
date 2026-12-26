@@ -130,26 +130,49 @@ const labels: Record<string, string> = {
   'Out': 'Ra', 'more identical': 'khối giống hệt',
 };
 
-export function translateToolLabel(value: string): string {
-  if (isTechnicalTerm(value)) return value;
+/** Chữ riêng của từng công cụ, xét trước bảng chung. Khoá viết thường, bỏ dấu hai chấm cuối. */
+const ownLabels: Record<string, Record<string, string>> = {
+  ganlab: {
+    'data distribution': 'Hình mẫu', epoch: 'Vòng học', noise: 'Nhiễu', generator: 'Bộ sinh', discriminator: 'Bộ phân biệt', gradients: 'Gradient',
+    'model overview graph': 'Hai bộ máy thi với nhau', 'layered distributions': 'Nhìn gần hai đám điểm', samples: 'Các điểm', 'prediction of': 'Chấm thật giả',
+    'each dot is a 2d data sample': 'Mỗi chấm là một điểm dữ liệu', 'real samples': 'điểm thật', 'fake samples': 'điểm giả',
+    'background colors of grid cells represent': 'Màu nền là phán đoán của', "'s classifications.": '.',
+    'samples in': 'Điểm nằm trong', 'green regions': 'vùng xanh', 'are likely to be real; those in': 'thì giống thật, trong', 'purple regions': 'vùng tím', 'likely fake.': 'thì giống giả.',
+    manifold: 'Tấm lưới', represents: 'cho thấy', "'s transformation results from noise space.": ' biến đám nhiễu thành hình gì.',
+    'opacity encodes density: darker purple means more samples in smaller area.': 'Tím càng đậm thì càng nhiều điểm dồn vào một chỗ.',
+    'pink lines from fake samples represent': 'Vạch hồng là', 'for generator.': 'của bộ sinh: mỗi điểm giả nên đi về phía nào.',
+    "this sample needs to move upper right to decrease generator's loss.": 'Điểm này nên đi lên bên phải để bộ sinh bớt sai.',
+    'generator derives samples from noise': 'Bộ sinh biến nhiễu thành điểm', 'discriminator classifies samples': 'Bộ phân biệt đoán thật hay giả',
+    'computes discriminator loss': 'Tính sai số của bộ phân biệt', 'computes discriminator gradients': 'Tính gradient của bộ phân biệt', 'updates discriminator based on gradients': 'Sửa bộ phân biệt theo gradient',
+    'discriminator classifies fake samples only': 'Bộ phân biệt chỉ xem điểm giả', 'computes generator loss': 'Tính sai số của bộ sinh', 'computes generator gradients': 'Tính gradient của bộ sinh', 'updates generator based on gradients': 'Sửa bộ sinh theo gradient',
+  },
+  viscuit: { accuracy: 'Độ chính xác', 'activation score threshold': 'Ngưỡng kích hoạt', 'confusion matrix': 'Bảng nhầm lẫn', 'biased celeba': 'CelebA đã làm lệch' },
+};
+
+export function translateToolLabel(value: string, tool = ''): string {
   const trimmed = value.trim();
   const normalized = trimmed.replace(/\s+/g, ' ').replace(/:$/, '').toLowerCase();
-  const key = Object.keys(labels).find(label => label.toLowerCase() === normalized);
-  return key ? value.replace(trimmed, labels[key] + (trimmed.endsWith(':') ? ':' : '')) : value;
+  const group = tool === 'viscuit' ? /^(similar )?subgroup #(\d+)$/.exec(normalized) : null;
+  const own = group ? `Nhóm ${group[1] ? 'tương tự ' : ''}#${group[2]}` : ownLabels[tool]?.[normalized];
+  if (!own && isTechnicalTerm(value)) return value;
+  const key = own ? undefined : Object.keys(labels).find(label => label.toLowerCase() === normalized);
+  const text = own ?? (key && labels[key]);
+  return text ? value.replace(trimmed, () => text + (trimmed.endsWith(':') ? ':' : '')) : value;
 }
 
 export function localizeTool(root: HTMLElement) {
+  const tool = root.dataset.nativeSlug ?? '';
   const translate = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE && !node.parentElement?.closest('script, style, textarea, [contenteditable], .material-icons, .cell .label, .token-id, .editable, .token-string, .softmax .text-box')) {
       const before = node.textContent ?? '';
-      const after = translateToolLabel(before);
+      const after = translateToolLabel(before, tool);
       if (before !== after) node.textContent = after;
     }
     if (node instanceof Element) {
       for (const attribute of ['title', 'aria-label', 'placeholder']) {
         const before = node.getAttribute(attribute);
         if (before !== null) {
-          const after = translateToolLabel(before);
+          const after = translateToolLabel(before, tool);
           if (before !== after) node.setAttribute(attribute, after);
         }
       }
