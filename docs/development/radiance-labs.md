@@ -6,9 +6,22 @@ NeRF and 3D Gaussian Splatting on the drone scene (kiến thức), SyncTalk and 
 Article sources remain in blog/src/content/posts. Each tool keeps its view in tools/<category>/<slug>/render.ts
 (how its baked data is drawn and inspected, plus the text of its four steps). Shared pieces live in
 tools/_shared/radiance: Lab.astro (markup), lab.css, runtime.ts (controls, pointer, clip clock), lab-core.ts (asset
-lookup, view contract, ray inspector), trained.ts (binary readers), charts.ts (D3 chart + table view),
-splat-view.ts (Spark WebGL viewer, lazy-loaded), talking-view.ts (shared SyncTalk/InsTaG view), math.ts (formulas used in
-the article tests). LocalTool.astro remains a thin adapter.
+lookup, view contract, ray inspector), ray-walk.ts (the “walk along one ray” view), trained.ts (binary readers), charts.ts
+(D3 chart + table view), splat-view.ts (Spark WebGL viewer, lazy-loaded), talking-view.ts (shared SyncTalk/InsTaG view),
+math.ts (formulas used in the article tests). LocalTool.astro remains a thin adapter.
+
+## Page layout
+
+From top to bottom, one task per part. Text in every part follows the reading mode (`beginner`, `engineer`, `expert`).
+
+1. Four numbered steps (`[data-stage]`, title and text in `.ex-guide`, starting at 1/4). A `<Try step={n}>` in the article opens step n.
+2. The viewport with its controls beside it. Clicking a pixel selects the ray, or the Gaussians, that made that pixel.
+3. SyncTalk and InsTaG: the rendered clip next to the reference video, sharing one clock.
+4. `[data-walk]` (NeRF, 3DGS, SyncTalk): the samples of the selected pixel at their true depth, how much each one blocks, how much
+   light is left, and the colour adding up to the pixel. Each step reveals one more of these. InsTaG shows how far the
+   Gaussians are pushed (`[data-push-chart]`) instead.
+5. SyncTalk and InsTaG: loudness and lip opening over time.
+6. `details.rl-numbers`, closed by default: the raw chart and table for readers who want every number.
 
 ## What is shown, and how honest it is
 
@@ -83,8 +96,8 @@ pack_traces.py → Spark transcodeSpz (maxSh 3, version 3).
 
 Unit tests (blog/tests/unit/radiance-trained.test.ts, radiance-math.test.ts) check the binary readers, energy
 conservation on real NeRF rays, SyncTalk coverage, 3DGS CUDA agreement and InsTaG projection bounds. Browser tests
-(blog/tests/e2e/radiance-labs.spec.ts) cover loading, pixel inspection, steps, reset, table view, the shared clip
-clock, CUDA colour agreement, mobile width (no horizontal scroll, canvas ≥ 340 px, no text under 12 px). Build before
+(blog/tests/e2e/radiance-labs.spec.ts) cover loading, the four steps, pixel inspection, reset, the numbers table, the
+shared clip clock, CUDA colour agreement and mobile width. Build before
 browser tests against the static preview.
 
 ## Article covers
