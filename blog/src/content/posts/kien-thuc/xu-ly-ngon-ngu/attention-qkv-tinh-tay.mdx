@@ -1,308 +1,307 @@
 ---
-title: "Q, K, V: tính từng con số một hàng Scaled Dot-Product Attention bằng tay"
-description: "Mở hộp cơ chế cốt lõi của Transformer: bóc tách tường tận ma trận Q, K, V qua ví dụ tính tay ma trận 3×2 từng bước một, lý do chia cho căn d_k và code PyTorch tường minh."
+title: "Attention tính bằng tay: chữ “nó” tìm ra con mèo như thế nào?"
+short: "Attention: Q, K, V"
+description: "Một câu năm chữ, mỗi chữ cầm ba tấm thẻ Q, K, V. Đi qua từng con số: chấm điểm, chia căn, softmax, rồi trộn lại."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
+viz: attention-explainer
 tags: ["attention", "transformer", "qkv", "deep-learning", "pytorch"]
 order: 15
 date: 2026-12-18
 cover: ../../../../assets/covers/attention-qkv-tinh-tay.webp
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import Callout from '../../../../components/Callout.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+<Beginner>
 
-<StoryHook
-  question="Thủ thư, tấm thẻ tra cứu và cuốn sách mở"
-  analogy="Hãy tưởng tượng bạn bước vào một thư viện khổng lồ chứa hàng triệu cuốn sách. Bạn mang theo một tờ giấy ghi chú yêu cầu tìm kiếm (Query - Q)."
-  level="Trung cấp"
-  takeaways={["Mọi cuốn sách trên kệ đều có một tấm thẻ tóm tắt nội dung dán ở gáy (Key - K).", "Bạn đối chiếu tờ giấy của mình với từng tấm thẻ để xem mức độ khớp nhau đến đâu.", "Khi đã tìm ra cuốn sách phù hợp nhất, bạn nhấc nguyên nội dung bên trong cuốn sách đó ra (Value - V) để sử dụng."]}
-/>
+## Chữ “nó” là ai?
 
-<MetricStrip
-  items={[
-    { label: "Kích thước Q, K, V", value: "B × T × d_k", detail: "Batch, SeqLen, HeadDim" },
-    { label: "Hằng số điều hòa", value: "1 / \\sqrt{d_k}", detail: "Giữ phương sai softmax ổn định" },
-    { label: "Bản chất toán học", value: "Softmax(QK^T / \\sqrt{d_k})V", detail: "Hợp lồi vector giá trị" },
-    { label: "Độ phức tạp", value: "O(T^2)", detail: "Bùng nổ bộ nhớ theo chiều dài chuỗi" },
-  ]}
-/>
+Đọc câu này nhé: **Mèo ngủ vì nó mệt.**
 
-## 1. Hành trình giải mã Q, K, V từ mô hình Vector không gian
+“Nó” là ai? Bạn trả lời được ngay: con mèo. Bạn biết vì bạn nhìn lại cả câu.
 
-Trước khi Attention xuất hiện, các mô hình ngôn ngữ tuần tự (RNN, LSTM) đọc câu theo kiểu 'nuốt từng từ': từ $x_1$ đi qua trạng thái ẩn rồi đến $x_2$. Nhược điểm chí mạng của cách làm này là **khoảng cách thông tin**: khi câu dài tới 50 từ, từ cuối cùng hầu như không còn giữ được ký ức chính xác về từ đầu tiên do hiện tượng tiêu tan gradient (vanishing gradient) và nghẽn cổ chai bộ nhớ trạng thái.
+Máy thì chỉ thấy hai chữ cái *n* và *ó*. Muốn hiểu, máy cũng phải nhìn lại cả câu và tự hỏi: chữ nào giúp mình nhiều nhất? Cách nhìn lại đó tên là **attention**, nghĩa là *sự chú ý*.
 
-Vaswani et al. (2017) trong bài báo huyền thoại *Attention Is All You Need* đã đập bỏ hoàn toàn chuỗi tuần tự đó bằng cách thay thế bằng cơ chế **Self-Attention**. Thay vì truyền trạng thái qua lại, mọi token trong câu đều có thể 'nhìn' trực tiếp vào mọi token khác cùng một lúc qua một phép nhân ma trận đơn giản nhưng cực kỳ uy lực.
+## Ngày xưa máy hay quên
 
-Để thực hiện điều này, mỗi vector biểu diễn token ban đầu $X \in \mathbb{R}^{T \times d_{\text{model}}}$ được nhân với ba ma trận trọng số học được ($W_Q, W_K, W_V$) để phóng chiếu thành ba không gian vector hoàn toàn độc lập:
-1. **Query ($Q = XW_Q$):** Đóng vai trò là 'tôi đang tìm kiếm thông tin gì?'.
-2. **Key ($K = XW_K$):** Đóng vai trò là 'tôi chứa nội dung gì để người khác tra cứu?'.
-3. **Value ($V = XW_V$):** Đóng vai trò là 'nếu bạn chọn tôi, đây là giá trị thực sự tôi sẽ bàn giao'.
+Trước đây máy đọc từng chữ một, đọc tới đâu ghi vội vào một mảnh giấy nhỏ tới đó. Loại máy ấy tên là **RNN**. Câu ngắn thì ổn. Câu dài năm mươi chữ thì mảnh giấy chật kín, chữ đầu câu bị xoá mất.
 
-<Callout type="note" title="Tại sao phải tách thành ba không gian Q, K, V riêng biệt thay vì dùng trực tiếp X?">
-Nếu bạn dùng trực tiếp $X$ để nhân với chính nó ($XX^T$), ma trận độ tương đồng sẽ hoàn toàn đối xứng và không có khả năng học các mối quan hệ bất đối xứng (ví dụ: từ 'chủ ngữ' tìm 'vị ngữ' khác với 'vị ngữ' tìm 'chủ ngữ'). Việc tách thành $Q$ và $K$ qua hai phép chiếu tuyến tính $W_Q, W_K$ độc lập cho phép mô hình bẻ cong không gian không gian không gian vector, tạo ra các góc quét cực kỳ linh hoạt giữa các từ.
-</Callout>
+Attention bỏ mảnh giấy đi. Mọi chữ được bày ra bàn cùng lúc, và chữ nào cũng được nhìn thẳng vào chữ khác.
 
----
+## Mỗi chữ cầm ba tấm thẻ
 
-## 2. Ví dụ tính tay từng con số: Ma trận 3×2 thực tế
+Hãy coi mỗi chữ là một bạn trong lớp. Mỗi bạn cầm ba tấm thẻ, trên thẻ chỉ ghi số.
 
-Để hiểu sâu sắc từng con số chuyển động bên trong cơ chế Scaled Dot-Product Attention, chúng ta hãy tính tay hoàn toàn một ma trận nhỏ gọn với:
-- Chiều dài chuỗi $T = 3$ (câu có 3 token).
-- Số chiều embedding mỗi head $d_k = 2$.
+- **Thẻ hỏi** (*query*, viết tắt là Q): bạn ấy đang muốn tìm gì.
+- **Thẻ đáp** (*key*, viết tắt là K): bạn ấy là gì, để người khác tìm thấy.
+- **Thẻ ý** (*value*, viết tắt là V): điều bạn ấy sẽ kể nếu được chọn.
 
-### Bước 0: Khởi tạo đầu vào và trọng số
-Giả sử ma trận Query $Q$, Key $K$ và Value $V$ (đã qua lớp chiếu $W_Q, W_K, W_V$) có các giá trị cụ thể như sau:
+Thẻ hỏi của “nó” ghi: con vật **2**, trạng thái **0**. Vậy là “nó” đang đi tìm một con vật. Thẻ đáp của “Mèo” cũng ghi: con vật **2**, trạng thái **0**. Khớp rồi!
 
-$$
-Q = \begin{pmatrix} 
-1 & 0 \\ 
-0 & 2 \\ 
-1 & 1 
-\end{pmatrix}, \quad
-K = \begin{pmatrix} 
-1 & 1 \\ 
-2 & 0 \\ 
-0 & 2 
-\end{pmatrix}, \quad
-V = \begin{pmatrix} 
-3 & 1 \\ 
-0 & 4 \\ 
-2 & 2 
-\end{pmatrix}
-$$
+Sao không dùng một tấm thẻ cho gọn? Vì điều mình *đi tìm* khác với điều mình *là*. “Nó” cần tìm “Mèo”, nhưng “Mèo” đâu cần đi tìm “nó”.
 
-Ở đây, $d_k = 2$, nên hệ số chuẩn hóa $\sqrt{d_k} = \sqrt{2} \approx 1.4142$.
+## Chấm điểm hợp nhau
 
----
+“Nó” cầm thẻ hỏi đi gặp từng bạn. Gặp ai thì nhân hai số cùng dòng với nhau, rồi cộng lại.
 
-### Bước 1: Tính tích vô hướng $QK^T (3 \times 3)$
-Ta nhân ma trận $Q$ kích thước $(3 \times 2)$ với chuyển vị của $K$ là $K^T$ kích thước $(2 \times 3)$:
+- Gặp “Mèo”: 2 × 2 + 0 × 0 = **4 điểm**
+- Gặp “ngủ”: 2 × 0 + 0 × 2 = **0 điểm**
+- Gặp “vì”: 2 × 0 + 0 × 0 = **0 điểm**
+- Gặp chính mình: 2 × 1 + 0 × 0 = **2 điểm**
+- Gặp “mệt”: 2 × 0 + 0 × 1 = **0 điểm**
 
-$$
-K^T = \begin{pmatrix} 
-1 & 2 & 0 \\ 
-1 & 0 & 2 
-\end{pmatrix}
-$$
+Phép “nhân cùng dòng rồi cộng” tên là **tích vô hướng**. Điểm càng to, hai tấm thẻ càng hợp nhau.
 
-Thực hiện phép nhân ma trận $S_0 = Q K^T$:
-- Hàng 1 của $Q$ là $(1, 0)$ nhân lần lượt các cột của $K^T$:
-  - Cột 1: $1 \cdot 1 + 0 \cdot 1 = 1$
-  - Cột 2: $1 \cdot 2 + 0 \cdot 0 = 2$
-  - Cột 3: $1 \cdot 0 + 0 \cdot 2 = 0$
-- Hàng 2 của $Q$ là $(0, 2)$ nhân lần lượt các cột của $K^T$:
-  - Cột 1: $0 \cdot 1 + 2 \cdot 1 = 2$
-  - Cột 2: $0 \cdot 2 + 2 \cdot 0 = 0$
-  - Cột 3: $0 \cdot 0 + 2 \cdot 2 = 4$
-- Hàng 3 của $Q$ là $(1, 1)$ nhân lần lượt các cột của $K^T$:
-  - Cột 1: $1 \cdot 1 + 1 \cdot 1 = 2$
-  - Cột 2: $1 \cdot 2 + 1 \cdot 0 = 2$
-  - Cột 3: $1 \cdot 0 + 1 \cdot 2 = 2$
+Cả năm bạn cùng đi hỏi một lúc. Ghi hết điểm ra, ta được một bảng 5 hàng 5 cột, tra giống hệt bảng cửu chương: <Try step={2}>mở bảng điểm</Try>.
 
-Kết quả ma trận điểm số thô $S_0$:
-$$
-S_0 = Q K^T = \begin{pmatrix} 
-1 & 2 & 0 \\ 
-2 & 0 & 4 \\ 
-2 & 2 & 2 
-\end{pmatrix}
-$$
+## Làm điểm bớt gắt
 
----
+Thẻ trong hình chỉ có 2 dòng. Thẻ của máy thật có tới 64 dòng. Cộng 64 số thì điểm rất to, bạn điểm cao sẽ giành hết phần, chẳng ai nghe được bạn khác nữa.
 
-### Bước 2: Chia cho $\sqrt{d_k}$ để chuẩn hóa phương sai
-Tại sao phải chia cho $\sqrt{d_k}$? Giả sử các thành phần của $Q$ và $K$ là các biến ngẫu nhiên độc lập có kỳ vọng bằng 0 và phương sai bằng 1. Khi bạn lấy tích vô hướng của hai vector $d_k$ chiều:
-$$
-q \cdot k = \sum_{i=1}^{d_k} q_i k_i
-$$
-Tổng của $d_k$ tích độc lập sẽ có **kỳ vọng bằng 0** và **phương sai bằng $d_k$**. Khi $d_k$ lớn (ví dụ $d_k = 64$ hoặc $128$), các giá trị trong ma trận $QK^T$ sẽ dao động rất lớn (từ $-30$ đến $+30$). 
+Vì thế máy thu nhỏ điểm trước, bằng cách chia cho **căn bậc hai của số dòng trên thẻ**. Căn bậc hai của 2 là số mà nhân với chính nó thì ra 2, khoảng 1,41.
 
-Khi đưa các số quá lớn này vào hàm Softmax:
-$$
-\text{Softmax}(z_i) = \frac{e^{z_i}}{\sum_j e^{z_j}}
-$$
-Giá trị lớn nhất sẽ nuốt chửng các giá trị còn lại, làm cho đạo hàm của Softmax gần như bằng 0 (hiện tượng bão hòa gradient - gradient saturation). Việc chia cho $\sqrt{d_k}$ thu nhỏ phương sai trở lại đúng bằng 1, giữ cho gradient luôn mượt mà.
+- 4 ÷ 1,41 = 2,83
+- 2 ÷ 1,41 = 1,41
+- 0 ÷ 1,41 = 0
 
-Áp dụng với $\sqrt{2} \approx 1.4142$:
-$$
-S_1 = \frac{QK^T}{\sqrt{2}} \approx \begin{pmatrix} 
-1 / 1.4142 & 2 / 1.4142 & 0 \\ 
-2 / 1.4142 & 0 & 4 / 1.4142 \\ 
-2 / 1.4142 & 2 / 1.4142 & 2 / 1.4142 
-\end{pmatrix} = \begin{pmatrix} 
-0.707 & 1.414 & 0.000 \\ 
-1.414 & 0.000 & 2.828 \\ 
-1.414 & 1.414 & 1.414 
-\end{pmatrix}
-$$
+## Cắt bánh theo điểm
 
----
+Mỗi bạn có đúng 100% sự chú ý, giống như một chiếc bánh. Điểm cao thì được miếng to. Máy cắt bánh qua hai bước.
 
-### Bước 3: Tính hàm Softmax theo từng hàng
-Ta tính hàm Softmax theo từng hàng của $S_1$. Lấy ví dụ hàng đầu tiên: $z = (0.707, 1.414, 0.000)$.
-1. Tính lũy thừa cơ số tự nhiên $e^z$:
-   - $e^{0.707} \approx 2.028$
-   - $e^{1.414} \approx 4.112$
-   - $e^{0.000} = 1.000$
-2. Tính tổng mẫu số: $2.028 + 4.112 + 1.000 = 7.140$.
-3. Chia từng thành phần cho tổng:
-   - $W_{1,1} = 2.028 / 7.140 \approx 0.284$
-   - $W_{1,2} = 4.112 / 7.140 \approx 0.576$
-   - $W_{1,3} = 1.000 / 7.140 \approx 0.140$
-   (Kiểm tra: $0.284 + 0.576 + 0.140 = 1.000 — chuẩn xác$).
+Bước một, đổi mỗi điểm thành một số dương, điểm nhỉnh hơn một chút thì số vọt lên hẳn. Bước hai, cộng tất cả lại rồi xem mỗi bạn chiếm mấy phần.
 
-Làm tương tự cho hàng 2 và hàng 3, ta thu được ma trận trọng số chú ý $W$ (Attention Weights) kích thước $3 \times 3$:
-$$
-W = \text{Softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right) = \begin{pmatrix} 
-0.284 & 0.576 & 0.140 \\ 
-0.047 & 0.004 & 0.949 \\ 
-0.333 & 0.333 & 0.333 
-\end{pmatrix}
-$$
+| Chữ | Mèo | ngủ | vì | nó | mệt | Cộng |
+| --- | --- | --- | --- | --- | --- | --- |
+| Điểm đã thu nhỏ | 2,83 | 0 | 0 | 1,41 | 0 | |
+| Số dương | 16,9 | 1 | 1 | 4,1 | 1 | 24 |
+| Miếng bánh | **70%** | 4% | 4% | 17% | 4% | 100% |
 
----
+Lấy 16,9 chia 24 được 70%. Các miếng cộng lại lệch 1% là do làm tròn. Cách cắt bánh này tên là **softmax**. Dù điểm là số âm, nó vẫn cho ra những miếng bánh hợp lệ: <Try cell="w,3,0">bấm vào ô 70%</Try>.
 
-### Bước 4: Nhân với ma trận Value $V$ để sinh ra Output
-Cuối cùng, ta lấy ma trận trọng số $W$ nhân với ma trận giá trị $V$:
+## Nghe kể, rồi viết thẻ mới
+
+“Nó” chú ý “Mèo” 70%, nên nghe 70% lời của “Mèo”. Thẻ ý của “Mèo” ghi *chất mèo: 5*. Thẻ ý của chính “nó” ghi *chất mèo: 1*.
+
+70% của 5, cộng 17% của 1, ra khoảng **3,7**.
+
+Trước khi hỏi, “nó” chỉ có 1 điểm chất mèo. Hỏi xong, nó có 3,7 điểm. Vậy là chữ “nó” đã mang nghĩa *con mèo*: <Try cell="o,3,0">xem thẻ mới</Try>.
+
+## Cả câu chuyện trong một dòng
+
+Người lớn viết tất cả những việc trên thành một dòng:
 
 $$
-V = \begin{pmatrix} 
-3 & 1 \\ 
-0 & 4 \\ 
-2 & 2 
-\end{pmatrix}
+\text{Attention}(Q, K, V) = \text{softmax}\!\left(\frac{QK^\top}{\sqrt{d}}\right) V
 $$
 
-Thực hiện nhân ma trận $Out = W \cdot V$:
-- Hàng 1 của Output:
-  - Cột 1: $0.284 \cdot 3 + 0.576 \cdot 0 + 0.140 \cdot 2 = 0.852 + 0 + 0.280 = 1.132$
-  - Cột 2: $0.284 \cdot 1 + 0.576 \cdot 4 + 0.140 \cdot 2 = 0.284 + 2.304 + 0.280 = 2.868$
-- Hàng 2 của Output:
-  - Cột 1: $0.047 \cdot 3 + 0.004 \cdot 0 + 0.949 \cdot 2 = 0.141 + 0 + 1.898 = 2.039$
-  - Cột 2: $0.047 \cdot 1 + 0.004 \cdot 4 + 0.949 \cdot 2 = 0.047 + 0.016 + 1.898 = 1.961$
-- Hàng 3 của Output:
-  - Cột 1: $0.333 \cdot 3 + 0.333 \cdot 0 + 0.333 \cdot 2 = 0.999 + 0 + 0.666 = 1.665$
-  - Cột 2: $0.333 \cdot 1 + 0.333 \cdot 4 + 0.333 \cdot 2 = 0.333 + 1.332 + 0.666 = 2.331$
+Đọc từ trong ra ngoài: $QK^\top$ là chấm điểm. Chia $\sqrt{d}$ là làm bớt gắt. Softmax là cắt bánh. Nhân với $V$ là nghe kể theo miếng bánh.
 
-Vector đầu ra cuối cùng của cơ chế Attention là:
-$$
-\text{Output} = \begin{pmatrix} 
-1.132 & 2.868 \\ 
-2.039 & 1.961 \\ 
-1.665 & 2.331 
-\end{pmatrix}
-$$
+## Ai viết số lên thẻ?
 
-<MathFold title="Xem chứng minh toán học chi tiết về việc chia $\\sqrt{d_k}$ giữ nguyên phương sai">
-Giả sử $q_i, k_i \sim \mathcal{N}(0, 1)$ và độc lập thống kê với nhau. Tích vô hướng $z = \sum_{i=1}^{d_k} q_i k_i$.
-1. Kỳ vọng của $z$: $\mathbb{E}[z] = \sum_{i=1}^{d_k} \mathbb{E}[q_i]\mathbb{E}[k_i] = 0$.
-2. Phương sai của $z$: $\text{Var}(z) = \sum_{i=1}^{d_k} \text{Var}(q_i k_i) = \sum_{i=1}^{d_k} \text{Var}(q_i)\text{Var}(k_i) = d_k \cdot (1 \cdot 1) = d_k$.
-3. Khi chia $z$ cho $\sqrt{d_k}$, biến mới $z' = \frac{z}{\sqrt{d_k}}$ có phương sai:
-   $$\text{Var}(z') = \text{Var}\left(\frac{z}{\sqrt{d_k}}\right) = \frac{1}{d_k} \text{Var}(z) = \frac{d_k}{d_k} = 1.$$
-Điều này đảm bảo phân phối xác suất đầu vào của hàm Softmax luôn ổn định bất kể chiều ẩn $d_k$ có mở rộng từ 64 lên đến 8192 ở các mô hình siêu lớn.
-</MathFold>
+Không ai cả. Lúc đầu số trên thẻ là số bốc thăm. Máy đọc rất nhiều câu, đoán chữ tiếp theo, đoán sai thì chỉnh số trên thẻ một chút. Làm vậy hàng tỉ lần, thẻ dần ghi những điều có ích. Riêng số trong hình là chúng tôi tự chọn cho dễ nhìn.
 
----
+## Câu dài thì bảng rất to
 
-## 3. Cài đặt PyTorch chuẩn mực: Từ code thuần đến FlashAttention
+Câu 5 chữ có bảng 25 ô. Câu 1.000 chữ có bảng một triệu ô. Cuốn sách 100.000 chữ thì bảng có mười tỉ ô, máy không đủ chỗ để cất.
 
-Dưới đây là hai phiên bản cài đặt PyTorch: một phiên bản viết thủ công từng bước để bạn dễ dàng debug shape, và một phiên bản tối ưu phần cứng sử dụng hàm chuẩn `F.scaled_dot_product_attention`.
+Người ta có mấy mẹo:
 
-```python
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
+- **FlashAttention**: tính từng góc nhỏ của bảng, dùng xong thì lau đi, không giữ cả bảng. Kết quả vẫn y như cũ.
+- **MQA** và **GQA**: nhiều nhóm đi hỏi dùng chung một bộ thẻ đáp và thẻ ý, nhờ vậy đỡ phải cất nhiều thẻ.
 
-class ManualScaledDotProductAttention(nn.Module):
-    """Phiên bản thuần túy tường minh từng bước để kiểm tra shape và giá trị."""
-    def __init__(self, dropout: float = 0.0):
-        super().__init__()
-        self.dropout = nn.Dropout(dropout)
+<mark>Attention là bốn việc: hỏi, chấm điểm, chia phần, rồi nghe kể.</mark>
 
-    def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tensor = None) -> torch.Tensor:
-        # q, k, v shape: [Batch, NumHeads, SeqLen, HeadDim] (ví dụ: [2, 8, 1024, 64])
-        d_k = q.size(-1)
-        
-        # 1. Tính tích vô hướng Q K^T: [B, H, T, T]
-        scores = torch.matmul(q, k.transpose(-2, -1)) / (d_k ** 0.5)
-        
-        # 2. Áp dụng mask (nếu có, ví dụ causal mask cho LLM sinh văn bản)
-        if mask is not None:
-            scores = scores.masked_fill(mask == 0, float('-inf'))
-            
-        # 3. Softmax theo chiều key (chiều cuối cùng)
-        attn_weights = F.softmax(scores, dim=-1)
-        attn_weights = self.dropout(attn_weights)
-        
-        # 4. Nhân với Value V: [B, H, T, HeadDim]
-        output = torch.matmul(attn_weights, v)
-        return output, attn_weights
-
-# Kiểm tra chạy thử với tensor giả lập
-B, H, T, D = 2, 4, 16, 32
-q = torch.randn(B, H, T, D)
-k = torch.randn(B, H, T, D)
-v = torch.randn(B, H, T, D)
-
-attention_layer = ManualScaledDotProductAttention(dropout=0.1)
-out, weights = attention_layer(q, k, v)
-print(f"Output shape: {out.shape}")        # Expected: torch.Size([2, 4, 16, 32])
-print(f"Weights shape: {weights.shape}")    # Expected: torch.Size([2, 4, 16, 16])
-```
-
-### Sử dụng FlashAttention qua PyTorch 2.x
-Trong thực tế sản xuất hiện nay, không ai lưu ma trận điểm số chú ý $N \times N$ kích thước lớn vào bộ nhớ HBM (High Bandwidth Memory) vì gây nghẽn băng thông nghiêm trọng. PyTorch 2.x tích hợp sẵn kernel tối ưu phần cứng (FlashAttention) tự động qua hàm `F.scaled_dot_product_attention`:
-
-```python
-import torch
-import torch.nn.functional as F
-
-def production_sdpa(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, is_causal: bool = True) -> torch.Tensor:
-    """
-    Sử dụng FlashAttention kernel tối ưu trên GPU NVIDIA (Ampere, Hopper, Blackwell).
-    Tự động chuyển sang thuật toán tính toán trực tuyến (online softmax) không lưu ma trận [T x T].
-    Shape: [Batch, NumHeads, SeqLen, HeadDim]
-    """
-    # PyTorch tự động chọn Triton kernel tối ưu khi chạy trên GPU hỗ trợ
-    return F.scaled_dot_product_attention(
-        q, k, v, 
-        attn_mask=None, 
-        dropout_p=0.0, 
-        is_causal=is_causal
-    )
-```
-
----
-
-## 4. So sánh các biến thể Attention hiện đại
-
-| Tiêu chí so sánh | Standard Self-Attention | FlashAttention (v1/v2) | Multi-Query Attention (MQA) | Grouped-Query Attention (GQA) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Độ phức tạp bộ nhớ** | $\mathcal{O}(T^2)$ — Bùng nổ khi $T$ lớn | $\mathcal{O}(T)$ — Tính toán trực tuyến | $\mathcal{O}(T^2)$ nhưng nén $K, V$ | Cân bằng giữa MQA và MHA |
-| **Số lượng đầu Key/Value** | Bằng số đầu Query ($H$) | Bằng số đầu Query ($H$) | Chỉ đúng 1 đầu $K$ và $V$ chung | Nhóm các đầu Query chung $K, V$ |
-| **Tốc độ thực thi GPU** | Chậm, nghẽn băng thông HBM | Nhanh hơn 2–4 lần, tiết kiệm VRAM | Rất nhanh, giảm băng thông KV-Cache | Tối ưu tuyệt vời cho suy luận LLM |
-| **Ứng dụng tiêu biểu** | Transformer nguyên bản | Toàn bộ LLM hiện đại | PaLM, Falcon | Llama 2/3, Qwen 2.5, Mistral |
-
----
-
-## 5. Quiz Kiểm tra nhanh kiến thức
-
-
-## Tài liệu tham khảo gốc
-
-- [Vaswani và cộng sự, mục 3.2](https://arxiv.org/abs/1706.03762)
+<Vocab words={[
+  ['Token', 'Một mảnh chữ mà máy đọc trong một lần. Ở bài này mỗi tiếng là một token.'],
+  ['Vector', 'Một hàng số, như các dòng trên một tấm thẻ.'],
+  ['Ma trận', 'Nhiều hàng số xếp thành bảng.'],
+  ['Tích vô hướng', 'Nhân các số cùng vị trí rồi cộng lại, để đo hai hàng số hợp nhau đến đâu.'],
+  ['Softmax', 'Cách đổi một hàng điểm bất kỳ thành phần trăm cộng lại đủ 100%.'],
+]} />
 
 <QuizCheck
-  question="Tại sao trong cơ chế Scaled Dot-Product Attention, chúng ta phải chia tích vô hướng $QK^T$ cho căn bậc hai của số chiều head $\\\\sqrt{d_k}$?"
+  question="Nếu xoá số 2 trên thẻ đáp của “Mèo” thành 0 thì chuyện gì xảy ra với chữ “nó”?"
   options={[
-    { label: "Để giảm kích thước ma trận đầu ra của Attention xuống căn bậc hai.", correct: false, feedback: "Chưa chính xác. Khi số chiều d_k lớn, tích vô hướng của hai vector có phương sai tăng tuyến tính theo d_k. Nếu không chia cho \\\\sqrt{d_k}, các giá trị số học trở nên quá lớn, khiến đầu ra Softmax bị dồn vào các cực trị 0 hoặc 1, dẫn đến triệt tiêu đạo hàm (gradient saturation)." },
-    { label: "Để ngăn chặn phương sai của tích vô hướng bị phình to theo số chiều, tránh làm hàm Softmax bị bão hòa gradient.", correct: true, feedback: "Chính xác! Khi số chiều d_k lớn, tích vô hướng của hai vector có phương sai tăng tuyến tính theo d_k. Nếu không chia cho \\\\sqrt{d_k}, các giá trị số học trở nên quá lớn, khiến đầu ra Softmax bị dồn vào các cực trị 0 hoặc 1, dẫn đến triệt tiêu đạo hàm (gradient saturation)." },
-    { label: "Để ép các giá trị trong ma trận Key luôn nằm trong khoảng từ 0 đến 1.", correct: false, feedback: "Chưa chính xác. Khi số chiều d_k lớn, tích vô hướng của hai vector có phương sai tăng tuyến tính theo d_k. Nếu không chia cho \\\\sqrt{d_k}, các giá trị số học trở nên quá lớn, khiến đầu ra Softmax bị dồn vào các cực trị 0 hoặc 1, dẫn đến triệt tiêu đạo hàm (gradient saturation)." },
-    { label: "Để tăng tốc độ tính toán ma trận trên GPU thông qua việc song song hóa phần cứng.", correct: false, feedback: "Chưa chính xác. Khi số chiều d_k lớn, tích vô hướng của hai vector có phương sai tăng tuyến tính theo d_k. Nếu không chia cho \\\\sqrt{d_k}, các giá trị số học trở nên quá lớn, khiến đầu ra Softmax bị dồn vào các cực trị 0 hoặc 1, dẫn đến triệt tiêu đạo hàm (gradient saturation)." }
+    { label: 'Nó vẫn chú ý “Mèo” 70%, vì thẻ ý của “Mèo” không đổi.', feedback: 'Thẻ ý chỉ dùng sau khi đã chia phần. Phần bánh do thẻ hỏi và thẻ đáp quyết định, mà thẻ đáp giờ trống trơn.' },
+    { label: 'Nó không tìm ra “Mèo” nữa, và chú ý chính mình nhiều nhất.', correct: true, feedback: 'Điểm với “Mèo” thành 0, còn điểm với chính mình vẫn là 2, nên miếng bánh lớn nhất về tay chính nó. Bấm đúp vào ô ấy trong hình để thử.' },
+    { label: 'Mọi chữ đều được 0%.', feedback: 'Softmax luôn chia hết 100%, kể cả khi mọi điểm đều bằng 0.' },
   ]}
 />
+
+</Beginner>
+
+<Engineer>
+
+## Định nghĩa và kích thước
+
+Cho câu dài $T$ token, mỗi token là một vector $d_\text{model}$ chiều, xếp thành $X \in \mathbb{R}^{T \times d_\text{model}}$. Một head của attention tính:
+
+$$
+Q = XW_Q,\quad K = XW_K,\quad V = XW_V,\qquad
+\text{Out} = \underbrace{\text{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right)}_{W,\ T \times T} V
+$$
+
+| Đại lượng | Kích thước | Trong hình |
+| --- | --- | --- |
+| $Q$, $K$ | $T \times d_k$ | 5 × 2 |
+| $S = QK^\top$ | $T \times T$ | 5 × 5 |
+| $W = \text{softmax}(S/\sqrt{d_k})$ | $T \times T$, mỗi hàng tổng bằng 1 | 5 × 5 |
+| $V$, đầu ra | $T \times d_v$ | 5 × 2 |
+
+Hàng là token đang hỏi, cột là token được hỏi. Giữ đúng quy ước này thì hầu hết lỗi về chiều sẽ lộ ra ngay.
+
+## Tính trọn một hàng
+
+Lấy hàng “nó”, với $q = (2, 0)$ và các key $(2,0), (0,2), (0,0), (1,0), (0,1)$.
+
+$$
+\begin{aligned}
+s &= (4,\ 0,\ 0,\ 2,\ 0) \\
+s/\sqrt{2} &= (2{,}83,\ 0,\ 0,\ 1{,}41,\ 0) \\
+e^{s/\sqrt 2} &= (16{,}92,\ 1,\ 1,\ 4{,}11,\ 1), \quad \text{tổng } 24{,}03 \\
+w &= (0{,}704,\ 0{,}042,\ 0{,}042,\ 0{,}171,\ 0{,}042) \\
+\text{out} &= 0{,}704\,(5,0) + 0{,}042\,(0,4) + 0{,}171\,(1,0) + 0{,}042\,(0,5) = (3{,}69,\ 0{,}37)
+\end{aligned}
+$$
+
+Value ban đầu của “nó” là $(1, 0)$. Sau attention nó thành $(3{,}69;\ 0{,}37)$, tức đã nhận phần lớn nội dung của “Mèo”. <Try cell="o,3,0">Đối chiếu với hình</Try>.
+
+## Vì sao chia cho √d
+
+Giả sử các phần tử của $q$ và $k$ độc lập, trung bình 0, phương sai 1. Tích vô hướng là tổng của $d_k$ số hạng, nên phương sai của nó bằng $d_k$. Với $d_k = 64$, độ lệch chuẩn của điểm là 8. Hai điểm chênh nhau 8 đơn vị thì sau softmax tỉ lệ là $e^8 \approx 2981$ lần: gần như one-hot.
+
+Đạo hàm của softmax chứa nhân tử $p(1-p)$. Khi $p$ sát 0 hoặc sát 1, nhân tử này gần bằng 0 và gradient tắt. Chia cho $\sqrt{d_k}$ đưa phương sai về 1, giữ softmax trong vùng còn học được. <Try step={3}>Tắt phép chia trong hình</Try>: phần của “Mèo” ở hàng “nó” nhảy từ 70% lên 84%, dù ở đây $d_k$ mới bằng 2.
+
+<MathFold title="Chứng minh phương sai bằng d">
+
+Với $z = \sum_{i=1}^{d_k} q_i k_i$, các $q_i, k_i$ độc lập, kỳ vọng 0, phương sai 1:
+
+$$
+\mathbb{E}[z] = \sum_i \mathbb{E}[q_i]\,\mathbb{E}[k_i] = 0, \qquad
+\text{Var}(z) = \sum_i \mathbb{E}[q_i^2]\,\mathbb{E}[k_i^2] = d_k
+$$
+
+Vì $\text{Var}(az) = a^2\,\text{Var}(z)$ nên $\text{Var}(z/\sqrt{d_k}) = 1$.
+
+</MathFold>
+
+## Nhìn cùng một phép tính từ bốn phía
+
+**Tra từ điển mềm.** Nếu $W$ là one-hot, attention chính là `dict[key]`. Softmax biến phép tra cứng thành tra mềm để lấy được đạo hàm.
+
+**Hình học.** $q \cdot k = \lVert q \rVert \lVert k \rVert \cos\theta$. Điểm cao vì hai vector cùng hướng, hoặc chỉ vì một vector dài. Đó là lý do nhiều mô hình gần đây chuẩn hoá $q$ và $k$ trước khi nhân.
+
+**Đồ thị.** Mỗi lớp là một bước truyền tin trên đồ thị đầy đủ $T$ đỉnh, trọng số cạnh được tính lại theo từng câu.
+
+**Hệ thống.** Thời gian là $O(T^2 d)$. Nếu cất cả $W$ thì bộ nhớ là $O(T^2)$, còn khi suy luận từng token, thứ chiếm chỗ lại là K và V của các token cũ (KV cache).
+
+## Code
+
+Đoạn này tái tạo đúng các số ở trên, rồi so với hàm có sẵn của PyTorch.
+
+```python
+import torch
+import torch.nn.functional as F
+
+Q = torch.tensor([[0., 2], [1, 0], [0, 1], [2, 0], [2, 1]])
+K = torch.tensor([[2., 0], [0, 2], [0, 0], [1, 0], [0, 1]])
+V = torch.tensor([[5., 0], [0, 4], [0, 0], [1, 0], [0, 5]])
+
+def attention(q, k, v, mask=None):
+    # q: [..., T, d]   k, v: [..., S, d]
+    score = q @ k.transpose(-2, -1) / q.size(-1) ** 0.5      # [..., T, S]
+    if mask is not None:                                     # True = được nhìn
+        score = score.masked_fill(~mask, float("-inf"))
+    weight = score.softmax(dim=-1)                           # mỗi hàng tổng 1
+    return weight @ v, weight
+
+out, w = attention(Q, K, V)
+print(w[3])     # tensor([0.7040, 0.0416, 0.0416, 0.1712, 0.0416])
+print(out[3])   # tensor([3.6912, 0.3745])
+
+# Cùng kết quả, nhưng dùng kernel FlashAttention khi chạy trên GPU hỗ trợ
+fast = F.scaled_dot_product_attention(Q[None], K[None], V[None])[0]
+assert torch.allclose(out, fast, atol=1e-6)
+```
+
+## Lỗi hay gặp
+
+- **Softmax nhầm chiều.** `dim=-2` làm cột cộng lại bằng 1 thay vì hàng. Code vẫn chạy, mô hình vẫn học được chút ít, nên lỗi này sống rất lâu. Luôn kiểm tra `w.sum(-1)`.
+- **Che sau softmax.** Nhân mặt nạ vào $W$ khiến tổng hàng nhỏ hơn 1. Phải cộng $-\infty$ vào điểm trước softmax.
+- **Che bằng số −1e9 khi dùng fp16.** Số này vượt tầm của fp16. Dùng `float("-inf")` hoặc `torch.finfo(dtype).min`.
+- **Một hàng bị che hết.** Softmax của toàn $-\infty$ cho ra NaN. Hay gặp khi ghép mặt nạ padding với mặt nạ nhân quả.
+- **Lấy nhầm d.** $d_k$ là số chiều của *một head*, không phải $d_\text{model}$.
+
+## Các biến thể, xếp theo chỗ chúng tiết kiệm
+
+| Biến thể | Đổi cái gì | Kết quả có khác attention gốc? |
+| --- | --- | --- |
+| FlashAttention | Tính $W$ theo từng mảnh, không cất cả bảng: bộ nhớ phụ $O(T)$ | Không, chỉ khác sai số làm tròn |
+| MQA | Mọi head dùng chung một bộ K, V: KV cache nhỏ đi $H$ lần | Có, chất lượng giảm nhẹ |
+| GQA | Mỗi nhóm head dùng chung một bộ K, V | Có, nằm giữa hai cách trên |
+| MLA | Cất một vector nén, khôi phục K và V khi cần | Có |
+| Sparse attention | Mỗi token chỉ nhìn một phần câu | Có |
+
+<SeeAlso items={[
+  { id: 'causal-mask-khong-nhin-tuong-lai', why: 'Thêm một tam giác −∞ vào bảng điểm để mô hình không nhìn trước đáp án.' },
+  { id: 'multihead-khong-phai-nhieu-phieu-bau', why: 'Chạy nhiều bảng attention song song, mỗi bảng tìm một kiểu quan hệ.' },
+  { id: 'rope-yarn-long-context', why: 'Attention không biết thứ tự chữ. RoPE xoay Q và K để đưa vị trí vào tích vô hướng.' },
+  { id: 'flash-attention-3-hopper', why: 'Vì sao cùng một phép tính mà nhanh hơn vài lần khi chia thành mảnh vừa bộ nhớ đệm.' },
+  { id: 'multi-head-latent-attention-mla', why: 'Nén K và V để KV cache nhỏ đi khi sinh văn bản dài.' },
+]} />
+
+**Nguồn gốc:** [Attention Is All You Need, mục 3.2](https://arxiv.org/abs/1706.03762) · [FlashAttention](https://arxiv.org/abs/2205.14135) · [MQA](https://arxiv.org/abs/1911.02150) · [GQA](https://arxiv.org/abs/2305.13245)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Attention là một bộ **định tuyến** rất giỏi, và thường bị khen nhầm là một bộ **suy luận**. Nó quyết định thông tin đi từ đâu tới đâu. Nó không biến đổi thông tin đó. Nhầm hai việc này khiến người ta mong attention giải quyết những thứ vốn thuộc về MLP, bộ nhớ, hoặc dữ liệu.
+
+<Verdict
+  good={[
+    'Hai token bất kỳ cách nhau đúng một bước, bất kể câu dài bao nhiêu.',
+    'Toàn bộ là nhân ma trận, nên tận dụng gần hết phần cứng hiện có.',
+    'Một phép toán dùng được cho chữ, ảnh, âm thanh, đồ thị, protein.',
+  ]}
+  bad={[
+    'Chi phí tăng theo T² khi huấn luyện; khi suy luận thì nghẽn vì băng thông đọc KV cache.',
+    'Mỗi hàng bắt buộc phân phát đủ 100% chú ý, kể cả khi không có gì liên quan.',
+    'Đầu ra luôn nằm trong bao lồi của các value: trộn được, tạo mới thì không.',
+  ]}
+  use="quan hệ xa, không biết trước vị trí, dữ liệu nhiều."
+  avoid="tín hiệu rất dài mà cấu trúc chủ yếu cục bộ (âm thanh thô, DNA), hoặc dữ liệu quá ít để học được cách định tuyến."
+/>
+
+## Năm chỗ chưa ổn
+
+**1. Softmax không cho phép im lặng.** Một head tìm “chủ ngữ số nhiều” gặp câu không có chủ ngữ số nhiều vẫn phải đặt 100% vào đâu đó. Mô hình học cách đổ phần thừa vào token đầu tiên. [StreamingLLM](https://arxiv.org/abs/2309.17453) gọi đó là *attention sink*: xoá token đầu khỏi cache thì chất lượng sụp. Đi kèm là vài kích hoạt khổng lồ nằm cố định ở vài chiều ([Massive Activations](https://arxiv.org/abs/2402.17762)), thứ làm lượng tử hoá khổ sở. Đây là hệ quả của lựa chọn thiết kế, không phải đặc tính của ngôn ngữ.
+
+**2. √d chỉ đúng lúc khởi tạo.** Lập luận phương sai cần $q$, $k$ độc lập và có phương sai 1. Sau vài nghìn bước huấn luyện cả hai điều đều sai: chuẩn của $q$ và $k$ lớn dần, điểm phình ra, loss có thể nhảy vọt. Chuẩn hoá $q$ và $k$ (QK-norm, dùng ở [ViT-22B](https://arxiv.org/abs/2302.05442)) xử lý nguyên nhân; hằng số $\sqrt{d}$ chỉ xử lý triệu chứng ở bước 0.
+
+**3. Attention thuần tự làm mờ chính nó.** Trung bình của trung bình thì ngày càng giống nhau. [Dong và cộng sự](https://arxiv.org/abs/2103.03404) chứng minh rằng nếu bỏ skip connection và MLP, hạng của biểu diễn giảm theo hàm mũ kép của độ sâu. “Attention is all you need” là một nhan đề hay, không phải một định lý.
+
+**4. Trọng số không phải lời giải thích.** Có thể đổi hẳn phân phối attention mà dự đoán gần như giữ nguyên ([Jain & Wallace](https://arxiv.org/abs/1902.10186)); cũng có phản biện rằng điều đó không làm nó vô ích ([Wiegreffe & Pinter](https://arxiv.org/abs/1908.04626)). Muốn nói “token này gây ra kết quả”, phải can thiệp: che nó, thay nó, rồi đo. Hình ở đầu bài kể được câu chuyện đẹp vì số do người chọn.
+
+**5. Đo nhầm chỗ nghẽn.** Nhiều bài báo khoe giảm FLOPs từ $O(T^2)$. Khi sinh từng token, FLOPs của attention chỉ còn $O(T)$ mỗi bước; thứ quyết định tốc độ là số byte KV phải đọc từ HBM. Một phương pháp giảm FLOPs mà giữ nguyên KV cache gần như không làm decode nhanh hơn.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Thêm cổng sigmoid ở đầu ra mỗi head | Cho head quyền không đóng góp gì; [Gated Attention](https://arxiv.org/abs/2505.06708) cho thấy sink gần như biến mất | Tỉ lệ khối lượng attention nằm ở token đầu; độ lệch kích hoạt lớn nhất so với trung vị |
+| QK-norm với nhiệt độ học được | Chặn điểm phình mà không ép mọi head cùng một độ nhọn | Số lần loss nhảy vọt; giá trị điểm lớn nhất theo thời gian |
+| Chỉ giữ attention đầy đủ ở một phần số lớp | Phần lớn lớp chủ yếu nhìn gần; lớp cửa sổ hoặc tuyến tính đủ dùng | Truy hồi nhiều bước ở ngữ cảnh dài, không chỉ perplexity |
+
+## Khi đọc một bài báo “attention mới”
+
+Tôi hỏi ba câu trước khi tin. Baseline có được chỉnh siêu tham số với cùng ngân sách không? Lợi ích nằm ở huấn luyện hay ở decode? Và mô hình còn làm được bài toán truy hồi *nhiều bước* ở ngữ cảnh dài không, vì perplexity trung bình che rất giỏi những lần nhớ nhầm hiếm nhưng quan trọng.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'differential-attention-va-sink', why: 'Lấy hiệu hai bảng attention để khử nhiễu nền, một cách trị sink khác.' },
+  { id: 'gated-delta-net', why: 'Thay bảng T × T bằng một trạng thái cập nhật dần, và cái giá về truy hồi.' },
+  { id: 'sparse-attention', why: 'Chọn trước token nào được nhìn: tiết kiệm thật, nhưng ai chọn và chọn sai thì sao.' },
+]} />
+
+</Expert>

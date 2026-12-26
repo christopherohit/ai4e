@@ -1,4 +1,5 @@
 export const nativeTools = {
+  'attention-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/attention-explainer', article: 'attention-qkv-tinh-tay' },
   'gradient-descent-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/gradient-descent-explainer', article: 'gradient-descent' },
   'naive-bayes-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/naive-bayes-explainer', article: 'naive-bayes' },
   'svm-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/svm-explainer', article: 'svm' },
