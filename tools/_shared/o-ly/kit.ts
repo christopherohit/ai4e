@@ -10,12 +10,11 @@ export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matc
 export const say = (text: Text | undefined): string =>
   typeof text === 'string' ? text : text ? text[mode()] ?? text.engineer ?? text.beginner ?? text.expert ?? '' : '';
 
-/** Số kiểu Việt Nam: dấu phẩy thập phân, dấu trừ thật; bỏ số 0 thừa khi là số nguyên. */
+/** Số kiểu Việt Nam: dấu phẩy thập phân, dấu trừ thật, không có số 0 thừa ở cuối. */
 export function vn(value: number, digits = 2): string {
   if (!Number.isFinite(value)) return value > 0 ? '∞' : value < 0 ? '−∞' : '?';
-  const rounded = Math.round(value * 10 ** digits) / 10 ** digits;
-  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(digits);
-  return (Object.is(rounded, -0) ? '0' : text).replace('-', '−').replace('.', ',');
+  const text = String(Number(value.toFixed(digits)));
+  return (text === '-0' ? '0' : text).replace('-', '−').replace('.', ',');
 }
 export const pct = (value: number, digits = 0) => `${vn(value * 100, digits)}%`;
 
@@ -86,10 +85,14 @@ export interface MatrixBlock {
   where?: (row: number, col: number) => string;
   hidden?: () => boolean;
   small?: boolean;
+  /** Màu riêng cho từng ô, khi một bảng chứa nhiều vai trò. */
+  toneOf?: (row: number, col: number) => Tone;
+  /** Mũi tên chỉ đi từ các khối này; [] là đầu vào, không có mũi tên tới. Mặc định: mọi khối ở cột trước. */
+  from?: string[];
 }
-export interface CustomBlock { id: string; title?: Text; note?: Text; el: HTMLElement; render?: () => void; hidden?: () => boolean; wide?: boolean }
+export interface CustomBlock { id: string; title?: Text; note?: Text; el: HTMLElement; render?: () => void; hidden?: () => boolean; wide?: boolean; from?: string[] }
 export type Block = MatrixBlock | CustomBlock;
-export type Column = (string | { op: string; note?: Text; id?: string; hidden?: () => boolean })[];
+export type Column = (string | { op: string; note?: Text; id?: string; from?: string[]; hidden?: () => boolean })[];
 export interface Step { title: Text; text: Text; focus?: string[]; select?: [block: string, row: number, col: number]; /** Chạy lần lượt qua các ô của bảng này. */ sweep?: string; enter?: () => void }
 
 const isMatrix = (block: Block): block is MatrixBlock => 'value' in block;
@@ -131,12 +134,12 @@ export class Explorer {
   graph(blocks: Block[], columns: Column[], align: 'center' | 'end' = 'center') {
     this.flow.classList.toggle('align-end', align === 'end');
     for (const block of blocks) {
-      const el = h('figure', { class: `ex-block${isMatrix(block) ? ` tone-${block.tone}` : ' ex-custom'}${'small' in block && block.small ? ' is-small' : ''}${'wide' in block && block.wide ? ' is-wide' : ''}`, 'data-block': block.id });
+      const el = h('figure', { class: `ex-block${isMatrix(block) ? ` tone-${block.tone}` : ' ex-custom'}${'small' in block && block.small ? ' is-small' : ''}${'wide' in block && block.wide ? ' is-wide' : ''}`, 'data-block': block.id, 'data-from': block.from ? block.from.join(' ') || 'none' : undefined });
       this.blocks.set(block.id, { block, el, cells: [], signature: '' });
     }
     this.flow.replaceChildren(...columns.map((column) => h('div', { class: 'ex-col' }, ...column.map((item) => {
       if (typeof item === 'string') return this.blocks.get(item)!.el;
-      const el = h('div', { class: 'ex-op' }, h('span', { html: item.op }), h('small'));
+      const el = h('div', { class: 'ex-op', 'data-block': item.id, 'data-from': item.from ? item.from.join(' ') || 'none' : undefined }, h('span', { html: item.op }), h('small'));
       this.ops.push({ el, op: item });
       return el;
     }))));
@@ -196,8 +199,9 @@ export class Explorer {
     entry.cells.forEach((row, i) => row.forEach((cell, j) => {
       const value = values[i][j];
       const text = block.text ? block.text(i, j, value) : vn(value, block.digits ?? 2);
-      if (cell.innerHTML !== text) cell.innerHTML = text;
+      if (cell.innerHTML !== text) { cell.innerHTML = text; cell.classList.toggle('long', cell.textContent!.length > 4); }
       const shade = block.shade ? block.shade(value) : Number.isFinite(value) ? Math.abs(value) / top : 0;
+      if (block.toneOf) { const tone = block.toneOf(i, j); cell.style.setProperty('--own', `var(--${tone === 'plain' || tone === 'in' || tone === 'div' ? 'color-text' : tone})`); }
       cell.style.setProperty('--a', String(Math.round(Math.min(1, Math.max(0, shade)) * 100) / 100));
       cell.classList.toggle('neg', value < 0);
       cell.classList.toggle('off', !Number.isFinite(value));
@@ -240,7 +244,7 @@ export class Explorer {
   clear() { this.selected = null; this.renderCalc(); }
 
   private renderCalc() {
-    this.root.querySelectorAll('.is-on, .is-src').forEach((cell) => cell.classList.remove('is-on', 'is-src'));
+    this.root.querySelectorAll('.ex-cell.is-on, .ex-cell.is-src').forEach((cell) => cell.classList.remove('is-on', 'is-src'));
     const sel = this.selected, entry = sel && this.blocks.get(sel.block);
     const cell = sel && entry?.cells[sel.row]?.[sel.col];
     if (!sel || !entry || !cell || entry.el.hidden || !isMatrix(entry.block)) {
@@ -313,7 +317,15 @@ export class Explorer {
     const out: Node[] = [s('defs', {}, s('marker', { id: 'ex-tip', viewBox: '0 0 8 8', refX: 6.5, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto' }, s('path', { d: 'M1 1L7 4L1 7', class: 'ex-tip' })))];
     const cols = [...this.flow.children].filter((col) => [...col.children].some((el) => !(el as HTMLElement).hidden)) as HTMLElement[];
     const stacked = getComputedStyle(this.flow).flexDirection === 'column';
-    const nodes = (col: HTMLElement) => [...col.children].filter((el) => !(el as HTMLElement).hidden).map((el) => at(el.querySelector('.ex-mat, .ex-plug') ?? (el.classList.contains('ex-op') ? el.querySelector('span')! : el)));
+    const nodes = (col: HTMLElement) => [...col.children].filter((el) => !(el as HTMLElement).hidden).map((el) => ({ ...at(el.querySelector('.ex-mat, .ex-plug') ?? (el.classList.contains('ex-op') ? el.querySelector('span')! : el)), op: el.classList.contains('ex-op'), id: (el as HTMLElement).dataset.block ?? '', from: (el as HTMLElement).dataset.from?.split(' ') }));
+    // Nối ở độ cao hai bên cùng có, để mũi tên nằm ngang khi có thể.
+    const level = (a: ReturnType<typeof nodes>[number], b: ReturnType<typeof nodes>[number]): [number, number] => {
+      const inside = (y: number, box: typeof a) => Math.min(box.y + box.h - 14, Math.max(box.y + 14, y));
+      if (a.op) return [a.cy, inside(a.cy, b)];
+      if (b.op) return [inside(b.cy, a), b.cy];
+      const top = Math.max(a.y, b.y) + 14, foot = Math.min(a.y + a.h, b.y + b.h) - 14;
+      return top <= foot ? [(top + foot) / 2, (top + foot) / 2] : [a.cy, b.cy];
+    };
     // Xếp chung chân: chỉ hàng dưới cùng nối ngang, bảng phía trên rót thẳng xuống bảng ngay dưới nó.
     const aligned = this.flow.classList.contains('align-end');
     if (aligned) for (const col of cols) {
@@ -322,24 +334,27 @@ export class Explorer {
     }
     const ends = (col: HTMLElement) => (aligned && !stacked ? nodes(col).slice(-1) : nodes(col));
     for (let i = 0; i + 1 < cols.length; i++) for (const a of ends(cols[i])) for (const b of ends(cols[i + 1])) {
-      const [x1, y1, x2, y2] = stacked ? [a.cx, a.y + a.h + 6, b.cx, b.y - 6] : [a.x + a.w + 5, a.cy, b.x - 5, b.cy];
+      if (b.from && !b.from.includes(a.id)) continue;
+      const [left, right] = level(a, b);
+      const [x1, y1, x2, y2] = stacked ? [a.cx, a.y + a.h + 6, b.cx, b.y - 6] : [a.x + a.w + 5, left, b.x - 5, right];
       if (stacked ? y2 - y1 < 4 : x2 - x1 < 4) continue;
       const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
       out.push(s('path', { class: 'ex-link', 'marker-end': 'url(#ex-tip)', d: stacked ? `M${x1} ${y1}C${x1} ${my} ${x2} ${my} ${x2} ${y2}` : `M${x1} ${y1}C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}` }));
     }
-    const on = this.stage.querySelector('.is-on');
+    const on = this.stage.querySelector('.ex-cell.is-on');
     if (on && !stacked) {
-      const target = at(on), rows = new Map<Element, { mat: ReturnType<typeof at>; y: number; tone: string; top: number }>();
+      const target = at(on), line = on.closest('.ex-row')!, first = at(line.firstElementChild!), last = at(line.lastElementChild!);
+      const rows = new Map<Element, { mat: ReturnType<typeof at>; y: number; tone: string; top: number }>();
       // Mỗi hàng nguồn chỉ một dây, đi từ mép bảng, để dây không gạch qua các số cùng hàng.
-      for (const cell of this.stage.querySelectorAll<HTMLElement>('.is-src')) {
-        const body = at(cell.closest('.ex-body')!), first = at(cell.closest('.ex-row')!.querySelector('.ex-cell')!);
-        rows.set(cell.parentElement!, { mat: { ...body, x: first.x, w: body.x + body.w - first.x }, y: at(cell).cy, tone: cell.closest('.ex-block')!.className.match(/tone-(\w+)/)?.[1] ?? 'plain', top: at(cell).cx });
+      for (const cell of this.stage.querySelectorAll<HTMLElement>('.ex-cell.is-src')) {
+        const body = at(cell.closest('.ex-body')!), start = at(cell.closest('.ex-row')!.querySelector('.ex-cell')!);
+        rows.set(cell.parentElement!, { mat: { ...body, x: start.x, w: body.x + body.w - start.x }, y: at(cell).cy, tone: cell.style.getPropertyValue('--own').match(/--(q|k|v|w|out)\b/)?.[1] ?? cell.closest('.ex-block')!.className.match(/tone-(\w+)/)?.[1] ?? 'plain', top: at(cell).cx });
       }
       for (const { mat, y, tone, top } of rows.values()) {
         const above = mat.y + mat.h < target.y - 4 && Math.abs(top - target.cx) < target.w;
         if (above) { if (y > mat.y + mat.h - target.h) out.push(s('path', { class: `ex-wire t-${tone}`, d: `M${top} ${mat.y + mat.h + 2}V${target.y - 2}` })); continue; }
-        const forward = mat.x + mat.w <= target.x + 2, x1 = forward ? mat.x + mat.w + 3 : mat.x - 3, x2 = forward ? target.x - 2 : target.x + target.w + 2, mx = (x1 + x2) / 2;
-        if (forward || mat.x >= target.x + target.w) out.push(s('path', { class: `ex-wire t-${tone}`, d: `M${x1} ${y}C${mx} ${y} ${mx} ${target.cy} ${x2} ${target.cy}` }));
+        const forward = mat.x + mat.w <= first.x + 2, x1 = forward ? mat.x + mat.w + 3 : mat.x - 3, x2 = forward ? first.x - 2 : last.x + last.w + 2, mx = (x1 + x2) / 2;
+        if (forward || mat.x >= last.x + last.w) out.push(s('path', { class: `ex-wire t-${tone}`, d: `M${x1} ${y}C${mx} ${y} ${mx} ${target.cy} ${x2} ${target.cy}` }));
       }
     }
     this.links.replaceChildren(...out);

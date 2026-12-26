@@ -1,5 +1,5 @@
 // Attention một head, tính thật trên câu ngắn. Dùng chung cho các bài về Q/K/V, mặt nạ nhân quả và cross-attention.
-import { dot, matmul, num, pct, softmax, vn, word, type Explorer, type MatrixBlock, type Step, type Text } from './kit';
+import { dot, matmul, num, pct, softmax, vn, word, type Explorer, type Block, type Column, type CustomBlock, type MatrixBlock, type Step, type Text } from './kit';
 
 export interface AttentionSetup {
   /** Các chữ đi hỏi (mỗi chữ một hàng) và các chữ được hỏi (mỗi chữ một cột). */
@@ -14,7 +14,11 @@ export interface AttentionSetup {
   causal?: boolean;
   causalToggle?: boolean;
   names?: { q?: Text; k?: Text; v?: Text };
-  steps: Step[];
+  steps: Step[] | ((control: { causal(on: boolean): void }) => Step[]);
+  /** Một khối thêm ở cuối hình, được đọc trọng số hiện tại. */
+  tail?: (weight: (i: number, j: number) => number) => CustomBlock;
+  /** Bỏ phần nhân với V khi bài chỉ nói về bảng trọng số. */
+  weightsOnly?: boolean;
 }
 
 export function attention(ex: Explorer, setup: AttentionSetup) {
@@ -95,11 +99,14 @@ export function attention(ex: Explorer, setup: AttentionSetup) {
       }),
     },
   ];
-  ex.graph(blocks, [
-    ['q'], ['k', 's'],
-    [{ op: 'softmax' }], ['w'], [{ op: '×' }], ['v'], [{ op: '=' }], ['o'],
-  ], 'end');
-  if (setup.causalToggle) ex.toggle({ beginner: 'Che các chữ phía sau', engineer: 'Mặt nạ nhân quả', expert: 'Mặt nạ nhân quả' }, state.causal, (on) => { state.causal = on; compute(); });
+  const tail = setup.tail?.((i, j) => weight[i][j]);
+  const columns: Column[] = [['q'], ['k', 's'], [{ op: 'softmax' }], ['w']];
+  if (!setup.weightsOnly) columns.push([{ op: '×' }], ['v'], [{ op: '=' }], ['o']);
+  if (tail) columns.push([tail.id]);
+  const all: Block[] = setup.weightsOnly ? blocks.filter((block) => block.id !== 'v' && block.id !== 'o') : [...blocks];
+  ex.graph(tail ? [...all, tail] : all, columns, 'end');
+  let mask: { set(on: boolean): void } | undefined;
+  if (setup.causalToggle) mask = ex.toggle({ beginner: 'Che các chữ phía sau', engineer: 'Mặt nạ nhân quả', expert: 'Mặt nạ nhân quả' }, state.causal, (on) => { state.causal = on; compute(); });
   ex.toggle({ beginner: 'Bớt gắt bằng cách chia điểm cho √2', engineer: 'Chia cho √d (d = 2)', expert: 'Chia cho √d (d = 2)' }, state.scale, (on) => { state.scale = on; compute(); });
-  ex.setSteps(setup.steps);
+  ex.setSteps(typeof setup.steps === 'function' ? setup.steps({ causal: (on) => { state.causal = on; mask?.set(on); compute(); ex.refresh(); } }) : setup.steps);
 }
