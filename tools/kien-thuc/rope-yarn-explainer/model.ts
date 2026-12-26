@@ -140,33 +140,24 @@ export function simulateAttentionEntropy(scale: number): EntropySim {
   };
 }
 
-export interface PerplexityPoint {
-  readonly ctxK: number;
-  readonly vanilla: number;
-  readonly linearPI: number;
-  readonly ntkAware: number;
-  readonly yarn: number;
-}
+export interface PerplexityPoint { readonly ctxK: number; readonly pi: number; readonly ntk: number; readonly yarn16: number; readonly yarn32: number }
 
 /**
- * Sliding-window Proof-pile perplexity curves for LLaMA-2-7B (calibrated to arXiv:2309.00071 Table 1 / Fig. 1):
- * - Vanilla RoPE explodes above 4K (clipped to 12.0 on chart)
- * - Linear PI degrades past its tuned window
- * - YaRN (s=32) maintains smooth decreasing perplexity reaching 2.37 at 128K!
+ * Bảng 7 của bài báo YaRN (arXiv:2309.00071), Llama 2 7B, perplexity cửa sổ trượt trên mười tài liệu Proof-pile dài 128K.
+ * pi: Together LLaMA-2-7B-32K (nội suy đều, học tới 32K). ntk: Code Llama 7B (đổi cơ số). Bài báo chỉ ghi “>10”, “>10²”…
+ * ở những chỗ mô hình vỡ; ở đây giữ đúng chặn dưới đó.
  */
 export const PROOF_PILE_PPL: readonly PerplexityPoint[] = [
-  { ctxK: 4, vanilla: 2.84, linearPI: 2.95, ntkAware: 2.86, yarn: 2.82 },
-  { ctxK: 8, vanilla: 11.8, linearPI: 2.78, ntkAware: 2.66, yarn: 2.61 },
-  { ctxK: 16, vanilla: 12.0, linearPI: 2.71, ntkAware: 2.58, yarn: 2.50 },
-  { ctxK: 32, vanilla: 12.0, linearPI: 2.76, ntkAware: 2.55, yarn: 2.44 },
-  { ctxK: 64, vanilla: 12.0, linearPI: 3.18, ntkAware: 2.64, yarn: 2.40 },
-  { ctxK: 96, vanilla: 12.0, linearPI: 4.85, ntkAware: 2.96, yarn: 2.38 },
-  { ctxK: 128, vanilla: 12.0, linearPI: 7.40, ntkAware: 3.62, yarn: 2.37 },
+  { ctxK: 8, pi: 3.50, ntk: 3.71, yarn16: 3.51, yarn32: 3.56 },
+  { ctxK: 32, pi: 2.64, ntk: 2.74, yarn16: 2.65, yarn32: 2.70 },
+  { ctxK: 64, pi: 100, ntk: 2.55, yarn16: 2.42, yarn32: 2.45 },
+  { ctxK: 96, pi: 1000, ntk: 2.54, yarn16: 10, yarn32: 2.36 },
+  { ctxK: 128, pi: 10000, ntk: 2.71, yarn16: 10, yarn32: 2.37 },
 ];
 
 export const MILLION_TOKEN_RECIPES = [
-  { name: 'LLaMA-2 (2023)', base: '10.000', ctx: '4K', tech: 'RoPE nguyên bản' },
-  { name: 'YaRN s=32 (2023)', base: '10.000 + ramp', ctx: '128K', tech: 'NTK-by-parts + √(1/t), 400+200 steps' },
-  { name: 'Llama-3.1 (2024)', base: '500.000', ctx: '128K', tech: 'ABF + YaRN-style smooth frequency scaling' },
-  { name: 'Qwen2.5-1M (2025)', base: '10.000.000', ctx: '1.000K', tech: 'Progressive ABF + YaRN + Dual Chunk Attention' },
+  { name: 'Llama 2 (2023)', base: '10.000', ctx: '4K', tech: 'RoPE nguyên bản' },
+  { name: 'YaRN (2023)', base: '10.000', ctx: '128K', tech: 'Chỉnh từng kim, học thêm 600 bước' },
+  { name: 'Llama 3.1 (2024)', base: '500.000', ctx: '128K', tech: 'Nâng cơ số từ đầu, chỉnh tần số khi kéo dài' },
+  { name: 'Qwen2.5-1M (2025)', base: '10.000.000', ctx: '1 triệu', tech: 'Nâng cơ số từng nấc, YaRN và chia khúc' },
 ] as const;
