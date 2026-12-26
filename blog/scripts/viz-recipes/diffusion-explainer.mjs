@@ -1,4 +1,11 @@
 // Build recipe for /viz/diffusion-explainer/ — field docs in ../viz-recipes.mjs.
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+// 18 000 generated pictures (about 550 MB) are not in this repository: show the original demo's public copies instead.
+const local = existsSync(fileURLToPath(new URL('../../../tools/kien-thuc/diffusion-explainer/assets/img', import.meta.url)));
+const pictures = local ? [] : ['js/architecture.js', 'js/function.js', 'js/compare.js'].map((file) => ({ file, from: './assets/img/', to: 'https://poloclub.github.io/diffusion-explainer/assets/img/', all: true }));
+
 /** @type {any} */
 export default {
   slug: "diffusion-explainer",
@@ -12,6 +19,7 @@ export default {
     "LICENSE"
   ],
   replacements: [
+    ...pictures,
     { file: "index.html", from: 'https://d3js.org/d3.v7.min.js', to: './vendor/d3.v7.min.js' },
     {
       // Drop Google Analytics: the blog has no analytics (spec non-goal).
@@ -29,7 +37,8 @@ export default {
       to: ""
     }
   ],
-  build: "mkdir -p vendor && curl -fsSL --retry 2 --max-time 60 https://d3js.org/d3.v7.min.js -o vendor/d3.v7.min.js",
+  install: "npm install --prefix . --no-save --no-package-lock --no-audit --no-fund d3@7.9.0",
+  build: "mkdir -p vendor && cp node_modules/d3/dist/d3.min.js vendor/d3.v7.min.js",
   verified: true,
   notes:
     "Static HTML + ES modules; python/ (data generation) excluded. D3 v7 is downloaded into the build copy " +

@@ -7,13 +7,12 @@ export default {
     "models"
   ],
   replacements: [
-    { file: "package.json", from: '"homepage": "https://poloclub.github.io/FairVis"', to: '"homepage": "/viz/fairvis/"' },
     { file: "src/components/App.js", from: "ReactGA.initialize('UA-50459890-3');\nReactGA.pageview(window.location.pathname + window.location.search);", to: "" }
   ],
+  upstream: { repo: "poloclub/FairVis", files: ["src/data/adult.csv", "src/data/compas.csv"] },
   install: "npm ci --legacy-peer-deps --no-audit --no-fund",
   build: "npm run build",
   env: {
-    NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt",
     NODE_OPTIONS: "--openssl-legacy-provider",
     PUBLIC_URL: "/viz/fairvis",
     CI: "false",

@@ -1,4 +1,12 @@
 // Build recipe for /viz/transformer-explainer/ — field docs in ../viz-recipes.mjs.
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+// The GPT-2 weights are 600 MB, too big for this repository and for GitHub Pages. Use the local copy when there is one,
+// otherwise the public one of the original demo. Either way the page only downloads them after the reader asks to type.
+const local = existsSync(fileURLToPath(new URL('../../../tools/kien-thuc/transformer-explainer/static/model-v2/gpt2.onnx.part0', import.meta.url)));
+const model = local ? '${base}/model-v2' : 'https://poloclub.github.io/transformer-explainer/model-v2';
+
 /** @type {any} */
 export default {
   slug: "transformer-explainer",
@@ -12,6 +20,11 @@ export default {
     { file: "src/components/OperationGroup.svelte", from: "./popovers/", to: "./Popovers/", all: true },
     { file: "src/routes/+page.ts", from: 'export const prerender = true;', to: 'export const prerender = true;\nexport const ssr = false;' },
     { file: "src/routes/+page.svelte", from: "import { AutoTokenizer } from '@xenova/transformers';", to: "import { AutoTokenizer, env } from '@xenova/transformers';\n\tenv.localModelPath = `${base}/models/`;\n\tenv.allowRemoteModels = false;" },
+    { file: "src/routes/+page.svelte", from: "${base}/model-v2/gpt2.onnx.part${i}", to: `${model}/gpt2.onnx.part\${i}` },
+    // Precomputed examples work without the model, so wait for a click before fetching 600 MB.
+    { file: "src/routes/+page.svelte", from: "\t\tif (!$isMobile) {\n\t\t\tawait fetchModel();\n\t\t}", to: "\t\twindow.addEventListener('ai4e:load-model', () => fetchModel().catch((error) => { console.error(error); window.dispatchEvent(new CustomEvent('ai4e:model-progress', { detail: { done: -1, total: 63 } })); }), { once: false });" },
+    { file: "src/components/InputForm.svelte", from: "\t$: isLoading = $isFetchingModel || $isModelRunning;", to: "\tlet chunksDone = null;\n\tconst askForModel = () => { chunksDone = 0; window.dispatchEvent(new CustomEvent('ai4e:load-model')); };\n\tif (typeof window !== 'undefined') window.addEventListener('ai4e:model-progress', (event) => { chunksDone = event.detail.done; });\n\t$: isLoading = $isFetchingModel || $isModelRunning;" },
+    { file: "src/components/InputForm.svelte", from: "\t\t\t\t\t<span class=\"helper-text\"\n\t\t\t\t\t\t>Try the examples while GPT-2 model is being downloaded (600MB)</span\n\t\t\t\t\t>", to: "\t\t\t\t\t<span class=\"helper-text\" data-no-locale>{#if chunksDone === null}Đang dùng câu mẫu tính sẵn. <button type=\"button\" class=\"ask-model\" on:click|stopPropagation={askForModel}>Tải GPT-2 (600 MB) để gõ câu của bạn</button>{:else if chunksDone < 0}Tải mô hình bị ngắt. <button type=\"button\" class=\"ask-model\" on:click|stopPropagation={askForModel}>Thử lại</button>{:else}Đang tải GPT-2: {Math.round((chunksDone / 63) * 100)}%. Trong lúc chờ, thử các câu mẫu.{/if}</span>" },
     { file: "src/routes/+page.svelte", from: "'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.0/dist/'", to: "`${base}/onnxruntime/`" },
     {
       file: "src/utils/fetchChunks.js",
@@ -36,6 +49,7 @@ export default {
 	const modelBuffers = await Promise.all(fetchPromises);`,
       to: `const modelBuffers = new Array(chunkUrls.length);
 	let nextIndex = 0;
+	let done = 0;
 	const fetchNext = async () => {
 		while (nextIndex < chunkUrls.length) {
 			const index = nextIndex++;
@@ -43,21 +57,23 @@ export default {
 			if (cachedResponses[index]) {
 				hasCache = true;
 				modelBuffers[index] = await cachedResponses[index].arrayBuffer();
+				window.dispatchEvent(new CustomEvent('ai4e:model-progress', { detail: { done: ++done, total: chunkUrls.length } }));
 				continue;
 			}
 			const response = await fetch(url);
 			if (!response.ok) throw new Error(\`Failed to fetch \${url}\`);
 			await cache.put(url, response.clone());
 			modelBuffers[index] = await response.arrayBuffer();
+			window.dispatchEvent(new CustomEvent('ai4e:model-progress', { detail: { done: ++done, total: chunkUrls.length } }));
 		}
 	};
 	await Promise.all(Array.from({ length: Math.min(6, chunkUrls.length) }, fetchNext));`,
     },
   ],
-  install: "npm install --include=dev --ignore-scripts --no-audit --no-fund",
-  build: "mkdir -p static/models/Xenova/gpt2 static/onnxruntime && curl -fsSL --retry 2 --max-time 60 https://huggingface.co/Xenova/gpt2/resolve/main/tokenizer.json -o static/models/Xenova/gpt2/tokenizer.json && curl -fsSL --retry 2 --max-time 60 https://huggingface.co/Xenova/gpt2/resolve/main/tokenizer_config.json -o static/models/Xenova/gpt2/tokenizer_config.json && cp node_modules/onnxruntime-web/dist/*.mjs node_modules/onnxruntime-web/dist/*.wasm static/onnxruntime/ && npm run build",
-  env: { NODE_ENV: "production", NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt" },
+  install: "npm install --include=dev --ignore-scripts --no-audit --no-fund && npm install --no-save --include=dev --ignore-scripts --no-audit --no-fund gpt-3-encoder@1.1.4",
+  build: "node ../../scripts/gpt2-tokenizer.mjs node_modules/gpt-3-encoder static/models/Xenova/gpt2 && mkdir -p static/onnxruntime && cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded*.mjs node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded*.wasm static/onnxruntime/ && npm run build",
+  env: { NODE_ENV: "production" },
   out: "build",
   verified: true,
-  notes: "Verified 2026-10-03: SvelteKit/adapter-static, 738MB output under /viz/transformer-explainer/. Build-copy fixes: Vite 6.3.6 matches plugin peer dependency; Sass loadPaths includes project root; Popovers imports match Linux case; browser-only SSR disabled; dev dependencies included and unused native sharp install skipped. Build downloads GPT-2 tokenizer/config from Hugging Face, sets localModelPath, disables remote tokenizer fallback and copies ONNX WASM/modules from npm to /onnxruntime/. Model chunks already self-hosted. Full main view and model readiness confirmed after 60s: zero failed same-origin requests and zero console errors. First downloads may take time (600MB model); transient host network-change errors occurred on an earlier run but clean retry passed. External Google Fonts and optional article embeds remain; no inference backend required."
+  notes: "SvelteKit/adapter-static. Build-copy fixes: Vite 6.3.6 matches the plugin peer dependency; Sass loadPaths includes the project root; Popovers imports match Linux case; browser-only SSR disabled; unused native sharp install skipped. GPT-2 tokenizer files are generated from the npm package gpt-3-encoder, ONNX WASM comes from npm. Model chunks: local static/model-v2 when present, else the original demo's public copy, fetched only after the reader asks. External Google Fonts remain."
 };

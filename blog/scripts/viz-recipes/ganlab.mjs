@@ -4,7 +4,6 @@ export default {
   slug: "ganlab",
   src: "tools/kien-thuc/ganlab",
   install: "npx -y yarn@1 install --frozen-lockfile --ignore-engines --ignore-scripts --non-interactive --network-timeout 600000",
-  env: { NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt" },
   replacements: [
     { file: "demo/ganlab.html", from: 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/2.4.0/Chart.bundle.min.js', to: '../node_modules/chart.js/dist/Chart.bundle.min.js' },
     { file: "tsconfig.json", from: '"declaration": false,', to: '"declaration": false, "typeRoots": ["./node_modules/@types"], "types": ["polymer", "webcomponents.js"],' },
