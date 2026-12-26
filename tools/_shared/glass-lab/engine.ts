@@ -151,9 +151,9 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     const end = beats[index + 1] ? beats[index + 1].at - 0.02 : s.duration;
     state.t = beats[index].at;
     state.dirty = true;
-    if (reduced()) { state.t = end; setPlaying(false); return; }
-    setPlaying(true);
-    state.stopAt = end;
+    if (reduced()) { state.t = end; setPlaying(false); }
+    else { setPlaying(true); state.stopAt = end; }
+    updateHud(); // lời dẫn đổi ngay, kể cả khi canvas còn nằm ngoài màn hình nên chưa vẽ
   }
 
   function enterChapter(index: number, finalSnapshot = false) {
