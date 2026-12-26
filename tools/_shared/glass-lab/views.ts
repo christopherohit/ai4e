@@ -1,7 +1,7 @@
 // Views shared by the regression-based labs (gradient descent, mini-batch SGD): parameter-space loss maps, animated
 // trails and loss-vs-step charts.
 import type { Frame } from './engine';
-import { C, Plot, alpha, clamp, fitEqual, ramp, vn, type Point, type Rect, rampRgb } from './gfx';
+import { C, Plot, alpha, clamp, fitEqual, vn, type Point, type Rect, rampRgb } from './gfx';
 import type { LinearProblem, Theta } from './regression';
 
 export interface View { w: readonly [number, number]; b: readonly [number, number] }

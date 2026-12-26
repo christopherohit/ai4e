@@ -86,7 +86,7 @@ const chapter2: Scene = {
   ],
   formula: 'bias(x) = E[ŷ(x)] − f(x)    variance(x) = E[(ŷ(x) − E[ŷ(x)])²]\nE lấy trên các tập huấn luyện 30 xe có thể có',
   render(f) {
-    const { g, t, narrow } = f; currentT = t;
+    const { t, narrow } = f; currentT = t;
     const [left, right] = split(f.safe, narrow ? [1.2, 1] : [1.4, 1], narrow);
     const d = state.degree ?? 2;
     const plot = carsPlot(f, left, `25 mô hình bậc ${d}, mỗi mô hình từ 30 xe khác nhau`);

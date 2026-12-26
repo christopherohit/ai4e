@@ -145,7 +145,7 @@ export class Gfx {
   }
 
   /** Một phần của hình: tựa đề ở trên, nét kẻ mảnh phía dưới tựa đề. Không đóng hộp. */
-  panel(x: number, y: number, w: number, h: number, title?: string, accent: string = C.cyan) {
+  panel(x: number, y: number, w: number, _h: number, title?: string, accent: string = C.cyan) {
     if (!title) return;
     this.text(title, x + 4, y + 13, { size: 13.5, weight: 700, color: C.ink });
     this.line([[x + 4, y + 27], [x + w - 4, y + 27]], C.edge, { width: 1 });

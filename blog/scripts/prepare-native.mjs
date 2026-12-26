@@ -67,7 +67,7 @@ for (const slug of slugs) {
         let source = rewriteAssets(serialize(child), slug);
         if (/youtube|gtag|googletagmanager|recommender-overlay/i.test(attributes.src ?? '') || source.includes('onYouTubeIframeAPIReady')) continue;
         if (slug === 'ganlab' && source.includes('inializePolymerPage')) continue;
-        source = source.replace(/import\((["'])(\.\/[^"']+)\1\)/g, (match, quote, path) => `import(${quote}/native/${slug}/${path.slice(2)}${quote})`);
+        source = source.replace(/import\((["'])(\.\/[^"']+)\1\)/g, (_, quote, path) => `import(${quote}/native/${slug}/${path.slice(2)}${quote})`);
         if (slug === 'transformer-explainer') {
           source = source.replace('new URL(".", location).pathname.slice(0, -1)', '"/viz/transformer-explainer"');
           source = source.replace('document.currentScript.parentElement', 'document.getElementById("native-tool-root")');

@@ -10,7 +10,6 @@ const ALPHAS = METRICS.map(m => m.alpha);
 const state = { alphaIndex: 4, text: EXAMPLES[0].text, focus: 'claim', hover: '' };
 const alphaNow = () => ALPHAS[state.alphaIndex];
 const nf = (v: number) => Math.round(v).toLocaleString('vi-VN');
-let currentT = 0;
 
 /** Probabilities that underflow a fixed format are written in scientific notation. */
 function prob(p: number) {
@@ -38,7 +37,7 @@ const chapter1: Scene = {
   ],
   formula: 'P(spam) = 598 / 4.457\nP(từ | lớp) ≈ số lần từ xuất hiện trong lớp / tổng số từ của lớp',
   render(f) {
-    const { g, t, narrow } = f; currentT = t;
+    const { g, t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1, 2.4] : [0.8, 1.7], narrow);
     g.panel(left.x, left.y, left.w, left.h, 'Prior: tỉ lệ hai lớp', C.magenta);
     const grow = seg(t, 0.3, 2.5);
@@ -97,7 +96,7 @@ const chapter2: Scene = {
   ],
   formula: () => { const [s, h] = likelihood('claim', alphaNow()); return `P(claim | spam) = (94 + α) / (${nf(TOTAL.spam)} + α·${nf(V)}) = ${prob(s)}\nP(claim | thường) = (0 + α) / (${nf(TOTAL.ham)} + α·${nf(V)}) = ${prob(h)},  α = ${vn(alphaNow(), 2)}`; },
   render(f) {
-    const { g, t, narrow } = f; currentT = t;
+    const { g, t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1.6, 1] : [1.7, 1], narrow);
     g.panel(left.x, left.y, left.w, left.h, 'Bản đồ từ: xác suất trong tin thường và trong spam', C.violet);
     const a = alphaNow();
@@ -177,7 +176,7 @@ const chapter3: Scene = {
   },
   formula: 'log P(spam|tin)/P(thường|tin) = log P(spam)/P(thường) + Σ_từ [log P(từ|spam) − log P(từ|thường)]',
   render(f) {
-    const { g, t, narrow } = f; currentT = t;
+    const { g, t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1.5, 1] : [1.9, 1], narrow);
     const r = evidence(state.text, alphaNow());
     const shown = Math.floor(seg(t, 1.5, 9.5) * r.steps.length + 1e-9);
@@ -246,7 +245,7 @@ const chapter4: Scene = {
   },
   formula: 'precision = TP / (TP + FP)    recall = TP / (TP + FN)',
   render(f) {
-    const { g, t, narrow } = f; currentT = t;
+    const { g, t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1, 1.3], narrow);
     const m = METRICS[state.alphaIndex], p = seg(t, 0.5, 2.5);
     g.panel(left.x, left.y, left.w, left.h, `Ma trận nhầm lẫn · α = ${vn(m.alpha, 2)}`, C.cyan);

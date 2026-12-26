@@ -1,4 +1,4 @@
-import { explorer, h, num, s, vn, type Cell, type CustomBlock } from '../../_shared/o-ly/kit';
+import { explorer, num, s, vn, type Cell, type CustomBlock } from '../../_shared/o-ly/kit';
 import { bars } from '../../_shared/o-ly/parts';
 
 const BASE = [0.42, -0.31, 0.08, 0.55, -0.12, 0.27, -0.48, 0.19], ODD = 5, LOUD = 2.8;

@@ -9,7 +9,6 @@ import { BLOCK, BLOCKS, REAL, TOKENS, allowed, completeBlocks, coverage, indexer
 export const explainerKind = 'educational-simulation';
 
 const state = { pic: 2, window: 64, budget: 64, toyBudget: 2 };
-let currentT = 0;
 const pct = (v: number, d = 0) => `${vn(v * 100, d)}%`;
 const pic = () => REAL.pictures[state.pic];
 const O = REAL.overall;
@@ -40,7 +39,7 @@ const chapter1: Scene = {
   ],
   formula: 'dense: T·(T+1)/2 tích vô hướng mỗi head     sparse: T·B (B = ngân sách token mỗi query)',
   render(f) {
-    const { g, t, narrow } = f; currentT = t;
+    const { g, t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1.2, 1] : [1.3, 1], narrow);
     g.panel(left.x, left.y, left.w, left.h, `Lớp ${pic().layer + 1}, head ${pic().head + 1}, đo thật`, C.violet);
     heat(f, left, pic().map, seg(t, 0, 3));
@@ -79,7 +78,7 @@ const chapter2: Scene = {
   },
   formula: () => { const row = pic().row; return `token đầu (sink): ${pct(row[0], 1)}   ·   64 token gần nhất: ${pct(row.slice(-64).reduce((s, v) => s + v, 0), 1)}   ·   phần còn lại: ${pct(1 - row[0] - row.slice(-64).reduce((s, v) => s + v, 0), 1)}`; },
   render(f) {
-    const { t } = f; currentT = t;
+    const { t } = f;
     rowView(f, f.safe, pic().row, null, `Chữ cuối cùng nhìn đâu, lớp ${pic().layer + 1}, head ${pic().head + 1}`, seg(t, 0, 3));
   },
   metrics: () => { const row = pic().row; return [{ label: 'Chữ đầu bài', value: pct(row[0], 1), tone: 'violet' }, { label: '64 chữ gần nhất', value: pct(row.slice(-64).reduce((s, v) => s + v, 0), 1), tone: 'cyan' }]; },
@@ -96,7 +95,7 @@ const chapter3: Scene = {
   ],
   formula: () => `độ phủ = Σ_{j ∈ tập đọc} A[i, j]   (A: softmax dense)     cửa sổ ${state.window}: ${pct(O[`local${state.window}`], 1)}  ·  sink + cửa sổ: ${pct(O[`sink${state.window}`], 1)}`,
   render(f) {
-    const { t, narrow } = f; currentT = t;
+    const { t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1.5, 1], narrow);
     const W = state.window, q = REAL.seq - 1;
     const keep = t < 3.5 ? (j: number) => j > q - W : (j: number) => j > q - (W - REAL.sink) || j < REAL.sink;
@@ -148,7 +147,7 @@ const chapter4: Scene = {
   ],
   formula: 'điểm(b) = Σ_h ReLU(q_hᴵ · k̄_b),   k̄_b = trung bình 4 key của block b,   tập đọc = top-k block ∪ block hiện tại',
   render(f) {
-    const { t } = f; currentT = t;
+    const { t } = f;
     f.g.panel(f.safe.x, f.safe.y, f.safe.w, f.safe.h, 'Ví dụ 32 chữ, số dựng sẵn', C.lime);
     toyStrip(f, f.safe, t);
   },
@@ -170,7 +169,7 @@ const chapter5: Scene = {
   },
   formula: () => `ngân sách ${state.budget}: theo nội dung ${pct(O[`index${state.budget}`], 1)}  ·  giới hạn trên ${pct(O[`oracle${state.budget}`], 1)}  ·  sink + cửa sổ ${pct(O[`sink${state.budget}`], 1)}`,
   render(f) {
-    const { t, narrow } = f; currentT = t;
+    const { t, narrow } = f;
     const [left, right] = split(f.safe, [1, 1.3], narrow);
     categoryChart(f, left, 'Giữ được bao nhiêu, theo số chữ được đọc', REAL.budgets.map(String), [
       { label: 'chữ đầu + chữ gần', values: REAL.budgets.map(b => O[`sink${b}`]), color: C.amber, format: v => pct(v) },

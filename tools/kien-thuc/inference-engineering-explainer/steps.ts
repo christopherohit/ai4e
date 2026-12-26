@@ -1,4 +1,4 @@
-import { explorer, h, num, pct, vn, type CustomBlock } from '../../_shared/o-ly/kit';
+import { explorer, h, pct, vn, type CustomBlock } from '../../_shared/o-ly/kit';
 import { bars } from '../../_shared/o-ly/parts';
 import bench from './data/inference.json';
 

@@ -10,7 +10,6 @@ export const explainerKind = 'educational-simulation';
 
 const EXPERT = [C.cyan, C.lime, C.amber, C.violet, C.magenta, C.cyan, C.red, C.lime];
 const state = { sample: 3 };
-let currentT = 0;
 
 function digit(f: Frame, x: number, y: number, size: number, pixels: number[]) {
   const c = size / 8;
@@ -38,7 +37,7 @@ const chapter1: Scene = {
   ],
   formula: 'FLOP mỗi token ∝ tham số kích hoạt,  bộ nhớ ∝ tổng tham số\nMixtral: 8 expert, chọn 2 → 12,9 / 46,7 tỷ tham số mỗi token',
   render(f) {
-    const { t, narrow } = f; currentT = t;
+    const { t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1.3, 1], narrow);
     categoryChart(f, left, 'Tham số (tỷ, thang log): tổng và kích hoạt mỗi token', MODELS.map(m => m.name.replace('Qwen3-', 'Qwen3 ').replace(' Maverick', '')), [
       { label: 'tổng', values: MODELS.map(m => Math.log10(m.total)), color: C.violet, format: v => vn(10 ** v, 0) },
@@ -65,7 +64,7 @@ const chapter2: Scene = {
   },
   formula: () => { const s = MOE.balanced.samples[state.sample]; return `g = softmax(W_r · x),  T = top-2(g)\ny = Σ_{i∈T} (gᵢ / Σ_{j∈T} gⱼ) · Expertᵢ(x) = ${vn(s.gates[0], 2)}·E${s.experts[0] + 1}(x) + ${vn(s.gates[1], 2)}·E${s.experts[1] + 1}(x)`; },
   render(f) {
-    const { g, t, narrow } = f; currentT = t;
+    const { g, t, narrow } = f;
     const s = MOE.balanced.samples[state.sample], area = f.safe;
     g.panel(area.x, area.y, area.w, area.h, `Lớp MoE: ảnh chữ số ${s.label} → router → 2 expert`, C.violet);
     const size = Math.min(110, area.h * 0.3), dx = area.x + 24, dy = area.y + area.h / 2 - size / 2;
@@ -119,7 +118,7 @@ const chapter3: Scene = {
   ],
   formula: 'ô (chữ số d, expert e) = tỷ lệ lượt chọn expert e trong các ảnh chữ số d',
   render(f) {
-    const { t, narrow } = f; currentT = t;
+    const { t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1.2, 1] : [1.1, 1], narrow);
     heatmap(f, left, MOE.balanced.heat, 'Chuyên môn hóa (có loss cân bằng tải)', C.violet, seg(t, 0.3, 3));
     const s = MOE.balanced.samples;
@@ -146,7 +145,7 @@ const chapter4: Scene = {
   ],
   formula: 'L_aux = α · E · Σᵢ fᵢ · Pᵢ   (fᵢ: phần lượt chọn expert i, Pᵢ: xác suất router trung bình cho i)\ntối thiểu khi fᵢ = Pᵢ = 1/E',
   render(f) {
-    const { t, narrow } = f; currentT = t;
+    const { t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1, 1.1], narrow);
     const [a, b] = split(left, [1, 1], true, 12);
     const labels = Array.from({ length: 8 }, (_, e) => `E${e + 1}`);
@@ -171,7 +170,7 @@ const chapter5: Scene = {
   ],
   formula: 'phần expert bị chạm trong một batch B ≈ 1 − (1 − k/E)^B',
   render(f) {
-    const { t, narrow } = f; currentT = t;
+    const { t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1.2, 1], narrow);
     categoryChart(f, left, 'Phần expert phải đọc trong một bước decode', BATCHES.map(String), [
       { label: 'Mixtral 2/8', values: BATCHES.map(b => touched(2, 8, b)), color: C.amber, format: v => `${vn(v * 100, 0)}%` },
