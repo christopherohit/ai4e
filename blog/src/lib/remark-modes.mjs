@@ -31,6 +31,10 @@ export function remarkModes() {
     const walk = (node, mode) => {
       const own = node.type === 'mdxJsxFlowElement' ? TAGS[node.name] ?? mode : mode;
       if (node.type === 'heading') headings.push({ mode: own, text: text(node).trim() });
+      // MDX takes a line holding only <mark>…</mark> out of its paragraph; put it back, or it loses the paragraph spacing.
+      if (node.children) node.children = node.children.map((child) => (child.type === 'mdxJsxFlowElement' && child.name === 'mark'
+        ? { type: 'paragraph', children: [{ ...child, type: 'mdxJsxTextElement' }] }
+        : child));
       for (const child of node.children ?? []) walk(child, own);
     };
     walk(tree, null);

@@ -167,7 +167,7 @@ export class Explorer {
   private fit() {
     this.flow.style.zoom = '';
     const over = this.flow.scrollWidth / (this.flow.clientWidth || 1);
-    if (over > 1.002 && getComputedStyle(this.flow).flexDirection === 'row') this.flow.style.zoom = String(Math.max(0.76, Math.floor(1000 / over) / 1000 - 0.004));
+    if (over > 1.002 && getComputedStyle(this.flow).flexDirection === 'row') this.flow.style.zoom = String(Math.max(0.7, Math.floor(1000 / over) / 1000 - 0.004));
   }
 
   private renderBlock(entry: { block: Block; el: HTMLElement; cells: HTMLElement[][]; signature: string }) {

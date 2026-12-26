@@ -39,7 +39,7 @@ const chapter1: Scene = {
     currentT = t;
     const [left, right] = split(f.safe, narrow ? [3, 2] : [1.7, 1], narrow);
     g.panel(left.x, left.y, left.w, left.h, 'Khối lượng và mức tiêu thụ nhiên liệu', C.cyan);
-    const plot = new Plot(g, left, [1500, 5250], [6, 48], { l: 46, r: 16, t: 40, b: 36 });
+    const plot = new Plot(g, left, [1500, 5250], [6, 53], { l: 46, r: 16, t: 40, b: 36 });
     scatter = plot;
     plot.axes({ xTicks: [2000, 3000, 4000, 5000], yTicks: [10, 20, 30, 40], xLabel: 'khối lượng (pound)', yLabel: 'mpg (dặm / gallon)', fx: v => vn(v, 0), fy: v => vn(v, 0) });
     const k = seg(t, 4.5, 10.5) * 40;
