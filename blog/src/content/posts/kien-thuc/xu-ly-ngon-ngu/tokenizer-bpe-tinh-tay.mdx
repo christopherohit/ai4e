@@ -1,6 +1,7 @@
 ---
-title: "BPE: máy cắt một từ mới như thế nào?"
-description: "Giải mã Byte-Pair Encoding từ trực giác đời thường, ví dụ tính tay từng vòng merge, cơ chế UTF-8 byte-level, góc nhìn nén entropy đến cài đặt Python chạy được từ đầu."
+title: "Tokenizer BPE: máy tự tìm ra vần “anh” như thế nào?"
+short: "Tokenizer (BPE)"
+description: "Máy không đọc chữ, máy đọc mảnh. Đếm cặp hay đi cùng nhau, dán lại, đếm tiếp: chỉ hai lần dán là vần “anh” hiện ra. Và vì sao tiếng Việt lại tốn mảnh hơn tiếng Anh."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
 viz: tokenizer-explainer
@@ -10,449 +11,255 @@ date: 2026-12-18
 cover: ../../../../assets/covers/tokenizer-bpe-tinh-tay.webp
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import Callout from '../../../../components/Callout.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+<Beginner>
 
-<StoryHook
-  question="Khi bạn gõ một từ hoàn toàn mới như 'unfriendliness' hay 'càphêsữađá' mà mô hình chưa từng thấy, làm sao LLM vẫn đọc hiểu thay vì báo lỗi từ lạ?"
-  analogy="Giống như cách bạn đọc một từ ghép dài lần đầu tiên: bạn không tra từ điển từng chữ cái một, mà tự động cắt nó thành các mảnh quen thuộc như 'un-' + 'friend' + '-li-' + '-ness'."
-  level="Cơ bản"
-  takeaways={[
-    "BPE học bảng từ vựng subword bằng cách lặp đi lặp lại việc gộp cặp ký hiệu xuất hiện cạnh nhau nhiều nhất.",
-    "Byte-level BPE khởi đầu từ đúng 256 byte UTF-8 nên loại bỏ hoàn toàn token lỗi `<UNK>`, xử lý trơn tru cả tiếng Việt có dấu lẫn emoji.",
-    "Thứ tự các luật merge quyết định cách cắt từ mới khi suy luận, và chất lượng tokenizer ảnh hưởng trực tiếp tới chi phí API cũng như khả năng đếm chữ cái của LLM."
+## Máy không biết chữ
+
+Máy chỉ biết số. Muốn máy đọc câu “Mèo ngủ vì nó mệt”, ta phải cắt câu ra thành mảnh, rồi tra mỗi mảnh ra một con số. Người làm việc cắt đó là **tokenizer**. Mỗi mảnh gọi là một **token**.
+
+Cắt thế nào cho khéo?
+
+**Cắt theo từ.** Mỗi từ một số. Nhưng ngày nào cũng có từ mới, tên người, từ viết sai. Gặp từ lạ là máy chịu.
+
+**Cắt theo chữ cái.** Không bao giờ gặp chữ lạ. Nhưng câu nào cũng dài lê thê, máy đọc rất mệt.
+
+Cách thứ ba nằm ở giữa: *từ hay gặp thì để nguyên, từ hiếm thì bẻ nhỏ*. Cách ấy tên là **BPE**, và nó chỉ có một luật.
+
+## Luật chơi: dán cặp hay đi cùng nhau
+
+Máy vừa đọc xong một ít chữ, gồm sáu từ: *nhanh* 5 lần, *nhà* 3 lần, *anh* 4 lần, *xanh* 3 lần, *bà* 2 lần, *cà* 2 lần.
+
+Lúc đầu mỗi chữ cái là một mảnh. Đếm xem hai mảnh nào hay đứng cạnh nhau nhất.
+
+Chữ **n** rồi tới **h**:
+
+- trong *nhanh* có 2 chỗ, mà *nhanh* gặp 5 lần: 10
+- trong *nhà* 1 chỗ: 3
+- trong *anh*: 4
+- trong *xanh*: 3
+
+Tổng là **20**, nhiều nhất. Vậy dán n với h thành một mảnh mới: **nh**.
+
+## Dán tiếp
+
+Bây giờ đếm lại từ đầu, coi “nh” là một mảnh. Cặp nhiều nhất là **a** rồi tới **nh**: 5 + 4 + 3 = **12** lần. Dán lại thành **anh**.
+
+Khoan, nhìn kìa! Máy vừa tìm ra vần **anh**. Không ai dạy nó đánh vần cả. Nó chỉ đếm: <Try step={3}>bấm gộp từng lần trong hình</Try>.
+
+Lần thứ ba dán “nh” với “anh” thành cả từ **nhanh**. Từ này gặp nhiều nên xứng đáng có một mảnh riêng.
+
+Sáu từ, tất cả 19 lần xuất hiện, lúc đầu tốn 66 mảnh. Sau hai lần dán chỉ còn **34**.
+
+## Gặp từ mới thì sao?
+
+Đưa vào từ **canh**, một từ máy chưa thấy bao giờ. Bẻ thành c, a, n, h. Rồi làm lại đúng những lần dán đã học, theo đúng thứ tự:
+
+- dán n với h: c, a, nh
+- dán a với nh: c, **anh**
+
+Xong. Hai mảnh, đọc được: <Try step={4}>gõ một từ của bạn vào hình</Try>.
+
+Phải giữ đúng thứ tự. Dán theo thứ tự khác là ra kết quả khác.
+
+## Máy thật thì dán bao nhiêu lần?
+
+Vài chục nghìn lần. Từ điển của GPT-2 có 50.257 mảnh. Những máy mới có từ 128.000 tới 256.000 mảnh.
+
+Từ điển to thì câu ngắn lại, đọc nhanh hơn. Nhưng cái bảng tra cũng to ra, và sẽ có những mảnh hiếm đến mức máy hầu như chưa gặp bao giờ. Gặp trúng mảnh ấy, máy nói năng rất lạ.
+
+## Vì sao tiếng Việt tốn mảnh hơn?
+
+Bên trong máy, chữ được cất bằng những **byte**, giống những viên gạch nhỏ. Chữ *a* tốn một viên. Chữ *ệ* vừa có mũ vừa có nặng nên tốn tới **ba viên**.
+
+GPT-2 học dán từ sách báo tiếng Anh. Nó gặp chữ tiếng Việt quá ít nên không biết dán. Thử thật nhé:
+
+| Câu | Số mảnh với GPT-2 |
+| --- | --- |
+| The cat sleeps because it is tired | **7** |
+| Mèo ngủ vì nó mệt | **17** |
+
+Cùng một ý, tiếng Việt tốn gấp hơn hai lần. Mà dùng máy thường tính tiền theo mảnh! Máy đời mới học nhiều tiếng Việt hơn nên đã bớt chênh nhiều.
+
+## Vì sao máy hay đếm sai chữ cái?
+
+Hỏi máy “từ *nhanh* có mấy chữ h?”, nhiều khi nó nói sai. Vì nó đâu thấy từng chữ. Nó thấy cả mảnh, giống như bạn thấy một con số nhà mà không thấy những viên gạch bên trong.
+
+Với số cũng vậy. GPT-2 cắt 12345678 thành 123, 45 và 678. Cộng trừ kiểu ấy thì nhầm là phải.
+
+<mark>Đếm cặp hay đi cùng nhau, dán lại, rồi đếm tiếp. Vần và từ tự hiện ra.</mark>
+
+<Vocab words={[
+  ['Token', 'Một mảnh chữ. Có thể là cả từ, một vần, hay chỉ một phần của chữ.'],
+  ['Tokenizer', 'Bộ cắt câu thành mảnh và đổi mỗi mảnh ra một con số.'],
+  ['Từ vựng', 'Danh sách mọi mảnh mà máy biết.'],
+  ['BPE', 'Cách tạo từ vựng: lần nào cũng dán cặp hay đứng cạnh nhau nhất.'],
+  ['Byte', 'Viên gạch nhỏ nhất để cất chữ. Chữ có dấu tiếng Việt cần hai hoặc ba viên.'],
+]} />
+
+<QuizCheck
+  question="Máy đã học hai lần dán: n + h, rồi a + nh. Từ “khanh” sẽ bị cắt thế nào?"
+  options={[
+    { label: 'kh, anh', feedback: 'Nghe hợp lý với người Việt, nhưng máy chưa học dán k với h bao giờ.' },
+    { label: 'k, h, anh', correct: true, feedback: 'Máy chỉ làm những lần dán đã học. Muốn có “kh”, nó phải đọc thêm nhiều từ có kh.' },
+    { label: 'Không cắt được, vì đây là từ lạ.', feedback: 'BPE không bao giờ bó tay: xấu nhất thì bẻ tới từng chữ cái, hay từng byte.' },
   ]}
 />
 
-<MetricStrip
-  items={[
-    {
-      value: "50,257",
-      label: "Vocab GPT-2",
-      detail: "256 byte gốc + 50,000 phép merge + 1 token kết thúc văn bản",
-      accent: "slate"
-    },
-    {
-      value: "128,256",
-      label: "Vocab Llama 3",
-      detail: "Tăng gấp 4× so với Llama 2 (32K) để giảm mạnh chi phí đa ngữ",
-      accent: "primary"
-    },
-    {
-      value: "151,665",
-      label: "Vocab Qwen 2.5",
-      detail: "Từ vựng cực lớn giúp nén tốt tiếng Trung, tiếng Việt và mã nguồn",
-      accent: "sage"
-    },
-    {
-      value: "1.3× – 3×",
-      label: "Tỷ lệ token Việt / Anh",
-      detail: "Cùng một ý nghĩa, tiếng Việt từng tốn gấp 3× token trên LLM cũ, nay còn ~1.3× trên tokenizer đa ngữ mới",
-      accent: "primary"
-    }
-  ]}
-/>
+</Beginner>
 
-## Tại sao máy không thể đọc từng từ, cũng không nên đọc từng chữ cái?
+<Engineer>
 
-Mạng nơ-ron không biết chữ là gì. Thứ duy nhất đi vào tầng đầu tiên của một mô hình ngôn ngữ lớn (LLM) là một mảng các số nguyên gọi là **token ID**, ví dụ `[15496, 995]`. Bước chuyển đổi từ chuỗi văn bản sang mảng số nguyên đó gọi là **tokenization** (tách từ / mã hóa token).
+## Hai pha
 
-Thoạt nhìn, ta có hai cách làm hiển nhiên nhất:
+**Huấn luyện tokenizer** (một lần, trên kho văn bản): bắt đầu từ các ký hiệu cơ sở, lặp $M$ lần: đếm mọi cặp kề nhau có nhân tần suất từ, gộp cặp nhiều nhất, ghi luật gộp vào danh sách. Kích thước từ vựng = số ký hiệu cơ sở + $M$ + số token đặc biệt. Với GPT-2: 256 byte + 50.000 lần gộp + 1 = 50.257.
 
-1. **Tách theo từ (Word-level):** Mỗi từ trong từ điển nhận một ID. Nghe tự nhiên, nhưng thực tế lại vỡ trận nhanh chóng. Tiếng Anh có hàng trăm nghìn từ nếu tính cả dạng chia thì (`walk`, `walked`, `walking`), lỗi chính tả (`hellooo`), tên riêng và mã code. Nếu đặt giới hạn từ điển ở 100.000 từ, mọi từ ngoài danh sách đều bị biến thành một mã rác duy nhất là `<UNK>` (Unknown) — mô hình coi `"unfriendliness"` và `"bánhmì"` giống hệt nhau vì cả hai đều là `<UNK>`.
-2. **Tách theo ký tự (Character-level):** Từ điển siêu gọn (chỉ vài trăm ký tự), không bao giờ lo `<UNK>`. Nhưng cái giá phải trả quá đắt: một câu ngắn 20 từ bị kéo dài thành 100–120 token. Vì cơ chế Self-Attention trong Transformer có độ phức tạp bộ nhớ và tính toán tỷ lệ bình phương $O(n^2)$ theo độ dài chuỗi $n$, tăng độ dài chuỗi lên 5 lần đồng nghĩa chi phí tính toán tăng khoảng **25 lần**, đồng thời mô hình phải vất vả ghép từng chữ cái rời rạc mới nhận ra nghĩa của một từ.
+**Mã hoá** (mỗi lần dùng): tách văn bản thành từ bằng một biểu thức chính quy, rồi trong mỗi từ áp dụng luật theo **thứ hạng** nhỏ nhất trước. Đây không phải tham lam theo độ dài: có thể tồn tại cách cắt ít mảnh hơn mà BPE không tìm ra.
 
-Bài toán đặt ra là tìm điểm cân bằng vàng giữa hai thái cực đó: giữ nguyên các từ phổ biến thành 1 token duy nhất, đồng thời tự động bẻ nhỏ các từ hiếm thành những mảnh có nghĩa (**subword**). **Byte-Pair Encoding (BPE)** chính là thuật toán giải quyết bài toán này một cách gọn gàng đến bất ngờ.
-
-<Callout type="eli10" title="Giải thích kiểu ELI10: BPE là trò chơi tạo từ viết tắt">
-Hãy tưởng tượng bạn phải chép tay một cuốn sách dày cộp nhưng giấy sắp hết. Bạn phát hiện hai chữ cái **`e`** và **`s`** cứ đứng sát nhau mãi. Thế là bạn đặt một ký hiệu mới, giả sử là **`#`**, để thay cho **`es`**, rồi ghi lại quy tắc đó vào một tờ giấy chú thích.
-
-Chép tiếp một đoạn, bạn lại thấy **`#`** hay đi ngay trước **`t`**. Bạn lại gom **`#t`** thành một ký hiệu mới **`@`** (tức là **`est`**). Cứ lặp lại trò chơi "thấy cặp nào dính nhau nhiều nhất thì gộp làm một mảnh mới" vài chục nghìn lần, bạn sẽ có một bộ ghép hình Lego: những từ gặp suốt ngày như `the`, `và`, `không` trở thành một khối nguyên vẹn, còn từ lạ hoắc thì vẫn lắp ghép được từ những mảnh nhỏ hơn mà không bao giờ bị bí.
-</Callout>
-
-## Tính tay từng vòng merge BPE trên tập dữ liệu mini
-
-BPE ban đầu là một thuật toán nén dữ liệu do Philip Gage đề xuất năm 1994, sau đó được Rico Sennrich và cộng sự đưa vào NLP năm 2016 để dịch máy. Thuật toán gồm hai pha tách biệt hoàn toàn: **Huấn luyện (Training)** để học danh sách luật gộp, và **Mã hóa (Encoding)** để cắt văn bản mới bằng chính danh sách luật đó.
-
-Hãy tự chạy bằng tay pha huấn luyện trên tập dữ liệu kinh điển chỉ gồm 4 từ kèm tần suất xuất hiện trong kho văn bản:
-
-- `low` xuất hiện **5** lần
-- `lower` xuất hiện **2** lần
-- `newest` xuất hiện **6** lần
-- `widest` xuất hiện **3** lần
-
-### Vòng 0: Khởi tạo từng ký tự đơn
-
-Ta tách mỗi từ thành chuỗi ký tự rời rạc và gắn thêm ký hiệu đánh dấu kết thúc từ `</w>` (giúp mô hình phân biệt âm `est` nằm ở cuối từ như `newest` với `est` nằm giữa từ như `estimate`).
-
-- `l o w </w>` : 5
-- `l o w e r </w>` : 2
-- `n e w e s t </w>` : 6
-- `w i d e s t </w>` : 3
-
-Bộ từ vựng ban đầu có **11 token**: `{d, e, i, l, n, o, r, s, t, w, </w>}`. Bây giờ, ta thực hiện đúng 4 vòng lặp: ở mỗi vòng, đếm tổng tần suất của mọi cặp token đứng sát nhau trong cùng một từ, rồi gộp cặp có tần suất lớn nhất thành 1 token mới.
-
-### Vòng 1: Đếm cặp liền kề và chọn luật gộp đầu tiên
-
-| Cặp token liền kề | Xuất hiện trong từ nào | Tổng tần suất |
-| :--- | :--- | :---: |
-| `(e, s)` | `newest` (6) + `widest` (3) | **9** |
-| `(s, t)` | `newest` (6) + `widest` (3) | 9 |
-| `(t, </w>)` | `newest` (6) + `widest` (3) | 9 |
-| `(w, e)` | `lower` (2) + `newest` (6) | 8 |
-| `(l, o)` | `low` (5) + `lower` (2) | 7 |
-| `(o, w)` | `low` (5) + `lower` (2) | 7 |
-| `(n, e)`, `(e, w)` | `newest` (6) | 6 |
-| `(w, </w>)` | `low` (5) | 5 |
-| `(w, i)`, `(i, d)`, `(d, e)` | `widest` (3) | 3 |
-| `(e, r)`, `(r, </w>)` | `lower` (2) | 2 |
-
-Ba cặp `(e, s)`, `(s, t)` và `(t, </w>)` cùng đạt cực đại là **9**. Theo quy ước phá vỡ hòa (ưu tiên cặp xuất hiện trước), ta chọn gộp **`(e, s) -> es`**.
-
-Trạng thái tập từ sau Vòng 1:
-- `l o w </w>` : 5
-- `l o w e r </w>` : 2
-- `n e w es t </w>` : 6
-- `w i d es t </w>` : 3
-
-### Vòng 2: Cập nhật tần suất sau khi `es` xuất hiện
-
-Lưu ý một chi tiết rất quan trọng: cặp `(w, e)` ở Vòng 1 có tần suất 8, nay tụt xuống chỉ còn **2** (chỉ còn ở `lower`), vì trong `newest` chữ `e` đã bị hút vào mảnh `es` rồi!
-
-| Cặp token liền kề nổi bật | Nguồn đếm | Tổng tần suất |
-| :--- | :--- | :---: |
-| `(es, t)` | `newest` (6) + `widest` (3) | **9** |
-| `(t, </w>)` | `newest` (6) + `widest` (3) | 9 |
-| `(l, o)` | `low` (5) + `lower` (2) | 7 |
-| `(o, w)` | `low` (5) + `lower` (2) | 7 |
-| `(n, e)`, `(e, w)`, `(w, es)` | `newest` (6) | 6 |
-| `(w, </w>)` | `low` (5) | 5 |
-| `(w, i)`, `(i, d)`, `(d, es)` | `widest` (3) | 3 |
-| `(w, e)`, `(e, r)`, `(r, </w>)` | `lower` (2) | 2 |
-
-Chọn cặp đạt cực đại đầu tiên là **`(es, t) -> est`** (tần suất 9).
-
-Trạng thái tập từ sau Vòng 2:
-- `l o w </w>` : 5
-- `l o w e r </w>` : 2
-- `n e w est </w>` : 6
-- `w i d est </w>` : 3
-
-### Vòng 3: Hậu tố kết thúc từ thành hình
-
-| Cặp token liền kề nổi bật | Nguồn đếm | Tổng tần suất |
-| :--- | :--- | :---: |
-| `(est, </w>)` | `newest` (6) + `widest` (3) | **9** |
-| `(l, o)` | `low` (5) + `lower` (2) | 7 |
-| `(o, w)` | `low` (5) + `lower` (2) | 7 |
-| `(n, e)`, `(e, w)`, `(w, est)` | `newest` (6) | 6 |
-| `(w, </w>)` | `low` (5) | 5 |
-| `(w, i)`, `(i, d)`, `(d, est)` | `widest` (3) | 3 |
-| `(w, e)`, `(e, r)`, `(r, </w>)` | `lower` (2) | 2 |
-
-Cặp thắng tuyệt đối là **`(est, </w>) -> est</w>`** (tần suất 9). Toàn bộ cụm hậu tố so sánh nhất của tiếng Anh đã tự động gom thành 1 token duy nhất mà không cần một dòng quy tắc ngôn ngữ học nào!
-
-Trạng thái tập từ sau Vòng 3:
-- `l o w </w>` : 5
-- `l o w e r </w>` : 2
-- `n e w est</w>` : 6
-- `w i d est</w>` : 3
-
-### Vòng 4: Bắt đầu gom gốc từ `low`
-
-| Cặp token liền kề nổi bật | Nguồn đếm | Tổng tần suất |
-| :--- | :--- | :---: |
-| `(l, o)` | `low` (5) + `lower` (2) | **7** |
-| `(o, w)` | `low` (5) + `lower` (2) | 7 |
-| `(n, e)`, `(e, w)`, `(w, est</w>)` | `newest` (6) | 6 |
-| `(w, </w>)` | `low` (5) | 5 |
-| `(w, i)`, `(i, d)`, `(d, est</w>)` | `widest` (3) | 3 |
-| `(w, e)`, `(e, r)`, `(r, </w>)` | `lower` (2) | 2 |
-
-Cặp thắng cuộc là **`(l, o) -> lo`** (tần suất 7). Trạng thái sau Vòng 4:
-- `lo w </w>` : 5
-- `lo w e r </w>` : 2
-- `n e w est</w>` : 6
-- `w i d est</w>` : 3
-
-Sau 4 vòng, tokenizer lưu lại đúng **bảng luật merge có thứ tự**:
-1. `('e', 's') -> 'es'`
-2. `('es', 't') -> 'est'`
-3. `('est', '</w>') -> 'est</w>'`
-4. `('l', 'o') -> 'lo'`
-
-*(Ghi chú nhỏ: nếu chạy thêm đúng Vòng 5, cặp `('lo', 'w')` cũng có tần suất 7 và sẽ gộp thành `'low'`.)*
-
-### Demo mã hóa một từ mới chưa từng thấy: `lowest`
-
-Bây giờ giả sử người dùng nhập từ **`lowest`** — một từ hoàn toàn không tồn tại trong tập huấn luyện. Máy sẽ tách `lowest` thành ký tự đơn kèm `</w>`, sau đó duyệt lần lượt bảng luật merge theo **đúng thứ tự ưu tiên từ luật 1 đến luật 4**:
-
-1. Khởi tạo: `['l', 'o', 'w', 'e', 's', 't', '</w>']` (7 token)
-2. Áp luật 1 (`e + s -> es`): `['l', 'o', 'w', 'es', 't', '</w>']` (6 token)
-3. Áp luật 2 (`es + t -> est`): `['l', 'o', 'w', 'est', '</w>']` (5 token)
-4. Áp luật 3 (`est + </w> -> est</w>`): `['l', 'o', 'w', 'est</w>']` (4 token)
-5. Áp luật 4 (`l + o -> lo`): `['lo', 'w', 'est</w>']` (3 token)
-
-Từ 7 ký tự ban đầu, `lowest` được nén gọn còn `['lo', 'w', 'est</w>']` (và nếu có thêm luật 5 `lo + w -> low`, nó cắt chuẩn xác thành `['low', 'est</w>']`: gốc từ + hậu tố). Toàn bộ quá trình không sinh ra bất kỳ `<UNK>` nào.
-
-### Thế còn tiếng Việt có dấu UTF-8 thì sao?
-
-Điều gì xảy ra nếu ta đưa chữ **`"Việt"`** vào bộ tokenizer ký tự ở trên? Vì bảng từ vựng cơ sở `{d, e, i, l, n, o, r, s, t, w, </w>}` không hề có `'V'` viết hoa hay chữ `'ệ'`, BPE mức ký tự (Character-level BPE) kiểu cũ sẽ lập tức bó tay và trả về `<UNK>`.
-
-Để giải quyết triệt để chuyện đó, ta phải xuống thêm một tầng thấp hơn cả ký tự: **tầng byte**.
-
-## Byte-level BPE: vì sao GPT-2, Llama và Qwen không bao giờ sinh `<UNK>`
-
-Unicode hiện có hơn 150.000 ký tự (chữ Latin, tiếng Việt có dấu, chữ Hán, Ả Rập, ký hiệu toán học, emoji). Nếu đưa tất cả làm từ vựng gốc cho BPE, bảng embedding đã phình to khổng lồ trước khi kịp thực hiện phép merge nào.
-
-Nhóm tác giả GPT-2 (Radford et al., 2019) đưa ra một ý tưởng đột phá: thay vì chạy BPE trên ký tự Unicode, hãy mã hóa mọi chuỗi văn bản sang **UTF-8 bytes** trước! Mọi văn bản trên hành tinh này — từ tiếng Anh, tiếng Việt, mã Python cho tới emoji — sau khi chuyển sang UTF-8 đều chỉ là một dãy số nguyên nằm trong đoạn **`0..255`**.
-
-Hãy xem tiếng Việt và emoji trông như thế nào ở tầng byte UTF-8:
-
-| Ký tự | Mã Unicode | Số byte UTF-8 | Chuỗi byte (thập lục phân / thập phân) |
-| :--- | :---: | :---: | :--- |
-| `V` | `U+0056` | 1 byte | `0x56` (`86`) |
-| `ă` | `U+0103` | 2 byte | `0xC4 0x83` (`196, 131`) |
-| `ệ` | `U+1EC7` | 3 byte | `0xE1 0xBB 0x87` (`225, 187, 135`) |
-| `🔥` | `U+1F525` | 4 byte | `0xF0 0x9F 0x94 0xA5` (`240, 159, 148, 165`) |
-
-Như vậy, từ **`"Việt"`** có 4 ký tự nhưng khi đổi sang UTF-8 sẽ trở thành dãy **6 byte**: `[86, 105, 225, 187, 135, 116]`.
-
-Vì bảng từ vựng cơ sở của Byte-level BPE luôn chứa đủ **256 byte nền (`0..255`)**:
-- **Không bao giờ có `<UNK>`:** Bất kỳ ký tự lạ nào, kể cả emoji mới ra mắt hay chữ tiếng Việt hiếm gặp, tệ nhất cũng chỉ bị tách về các byte đơn lẻ `0..255` chứ không bao giờ mất thông tin.
-- **Tự học được cả dấu tiếng Việt:** Nếu tập huấn luyện có đủ dữ liệu tiếng Việt, các cặp byte như `(225, 187)` rồi `((225, 187), 135)` sẽ nhanh chóng được gộp lại thành một token duy nhất đại diện cho `'ệ'`, rồi gộp tiếp thành `'Việt'`. Ngược lại, nếu tập huấn luyện ít tiếng Việt, một chữ cái có dấu sẽ bị vỡ vụn thành 2–3 token byte riêng lẻ!
-- **Tiền tách từ (Pre-tokenization):** Để BPE không gộp bừa xuyên qua ranh giới từ và dấu câu (ví dụ gộp `dog.` thành một token riêng, `dog!` thành token khác gây lãng phí vocab), các LLM hiện đại (GPT-2, GPT-4 `cl100k_base`, Llama 3) đều dùng một biểu thức chính quy (regex) cắt văn bản thành từng khúc nhỏ (từ, dấu cách gắn đầu từ, số, dấu câu) trước khi chạy BPE độc lập trên từng khúc.
-
-<MathFold
-  title="Góc nhìn Lý thuyết Thông tin: BPE đang tối ưu hàm mục tiêu nào?"
-  hint="Bấm để xem liên hệ giữa phép gộp tham lam của BPE, nén dữ liệu tối ưu độ dài mã hóa và Entropy Shannon"
->
-
-Xét kho văn bản $\mathcal{D}$ biểu diễn dưới dạng chuỗi các token $x_1, x_2, \dots, x_N$ lấy từ bảng từ vựng hiện tại $\mathcal{V}$. Giả sử mỗi token được mã hóa bằng một ID độ dài cố định $\lceil \log_2 |\mathcal{V}| \rceil$ bit (đúng với cách Transformer cấp phát 1 vị trí ngữ cảnh cho mỗi token), thì tổng độ dài chuỗi văn bản là $N = |\mathcal{D}_{\mathcal{V}}|$.
-
-Ở bước gộp thứ $t$, khi ta chọn cặp token liền kề $(a, b)$ xuất hiện không chồng lấn $c(a, b)$ lần trong $\mathcal{D}$ để tạo token mới $ab$ và thêm vào từ vựng $\mathcal{V}_{t+1} = \mathcal{V}_t \cup \{ab\}$:
-
-1. **Độ giảm độ dài chuỗi (Compression Gain):** Mỗi lần thay thế cặp $(a, b)$ bằng một token đơn $ab$ làm giảm độ dài chuỗi đi đúng 1 đơn vị. Do đó, độ dài mới sau bước merge là:
-
-$$N_{t+1} = N_t - c(a, b)$$
-
-Tức là tại mỗi vòng, BPE đang thực hiện **tối ưu hóa tham lam (greedy optimization)** nhằm cực đại hóa tốc độ nén độ dài chuỗi trên mỗi bước tăng kích thước từ vựng:
-
-$$(a^*, b^*) = \arg\max_{(a, b) \in \mathcal{V}_t^2} c(a, b)$$
-
-2. **Đánh đổi giữa chiều dài chuỗi và kích thước từ vựng (Information-theoretic trade-off):** Theo định lý mã hóa nguồn của Shannon, số bit trung bình tối thiểu để mã hóa một token rút từ phân phối thực nghiệm $P_{\mathcal{V}}$ là Entropy Shannon:
-
-$$H(\mathcal{V}) = -\sum_{v \in \mathcal{V}} P_{\mathcal{V}}(v) \log_2 P_{\mathcal{V}}(v)$$
-
-Khi $|\mathcal{V}|$ tăng lên qua các vòng BPE, độ dài chuỗi $N$ giảm xuống (giúp Transformer nhìn được ngữ cảnh dài hơn với chi phí Attention $O(N^2)$ nhỏ hơn), nhưng $H(\mathcal{V})$ lại tăng lên và ma trận Embedding / LM-Head có kích thước $|\mathcal{V}| \times d_{\text{model}}$ phình to theo tuyến tính. Vì vậy, thiết kế tokenizer thực tế là tìm điểm dừng $|\mathcal{V}|^*$ tối ưu hóa tổng chi phí biểu diễn:
-
-$$\mathcal{J}(\mathcal{V}) = N(\mathcal{D}; \mathcal{V}) \cdot H(\mathcal{V}) + \lambda |\mathcal{V}|$$
-
-Một điểm tinh tế đáng nhớ: BPE là thuật toán **tham lam theo từng bước**, không phải thuật toán quy hoạch động tìm phân hoạch tối ưu toàn cục. Vì lý do đó, đôi khi một cặp gộp sớm có thể chặn mất một cặp gộp tốt hơn về sau — đây là lý do mô hình Unigram LM (SentencePiece) ra đời để tối ưu trực tiếp log-likelihood trên toàn tập dữ liệu thay vì chỉ đếm tần suất cục bộ.
-
-</MathFold>
-
-## Tự cài đặt `MiniByteBPE` chạy được bằng Python thuần
-
-Lý thuyết sẽ rõ gấp bội khi bạn tự tay chạy nó. Dưới đây là lớp `MiniByteBPE` hoàn chỉnh viết bằng Python thuần (không cần cài thêm thư viện ngoài), hoạt động trực tiếp trên **UTF-8 bytes (`0..255`)** giống đúng nguyên lý lõi của GPT-2 và `tiktoken`.
+## Code
 
 ```python
 from collections import Counter
-from typing import Dict, List, Tuple
 
-class MiniByteBPE:
-    """Bộ tokenizer Byte-level BPE tối giản chạy trực tiếp trên UTF-8 bytes."""
+corpus = {"nhanh": 5, "nhà": 3, "anh": 4, "xanh": 3, "bà": 2, "cà": 2}
 
-    def __init__(self) -> None:
-        # Lưu luật gộp theo đúng thứ tự huấn luyện: (id1, id2) -> new_id
-        self.merges: Dict[Tuple[int, int], int] = {}
-        # Bảng ánh xạ token_id -> chuỗi bytes gốc để decode
-        self.vocab: Dict[int, bytes] = {i: bytes([i]) for i in range(256)}
+def merge(pieces, pair):
+    out, i = [], 0
+    while i < len(pieces):
+        if tuple(pieces[i:i + 2]) == pair:
+            out.append(pieces[i] + pieces[i + 1]); i += 2
+        else:
+            out.append(pieces[i]); i += 1
+    return out
 
-    @staticmethod
-    def _get_pair_stats(ids: List[int]) -> Counter:
-        """Đếm tần suất mọi cặp token đứng liền kề nhau."""
-        counts: Counter = Counter()
-        for pair in zip(ids, ids[1:]):
-            counts[pair] += 1
-        return counts
+def train(corpus, steps):
+    words, merges = {w: list(w) for w in corpus}, []
+    for _ in range(steps):
+        pairs = Counter()
+        for w, times in corpus.items():
+            for a, b in zip(words[w], words[w][1:]):
+                pairs[a, b] += times                   # nhân với tần suất của từ
+        best, count = max(pairs.items(), key=lambda kv: kv[1])
+        print(best, count)
+        merges.append(best)
+        words = {w: merge(p, best) for w, p in words.items()}
+    return merges
 
-    @staticmethod
-    def _merge_pair(ids: List[int], pair: Tuple[int, int], new_id: int) -> List[int]:
-        """Thay thế mọi lần xuất hiện không chồng lấn của `pair` bằng `new_id`."""
-        merged: List[int] = []
-        i = 0
-        n = len(ids)
-        while i < n:
-            if i < n - 1 and ids[i] == pair[0] and ids[i + 1] == pair[1]:
-                merged.append(new_id)
-                i += 2
-            else:
-                merged.append(ids[i])
-                i += 1
-        return merged
+def encode(word, merges):
+    pieces = list(word)
+    for pair in merges:                                # đúng thứ tự đã học
+        pieces = merge(pieces, pair)
+    return pieces
 
-    def train(self, text: str, vocab_size: int, verbose: bool = True) -> None:
-        """Huấn luyện bảng luật merge cho đến khi đạt `vocab_size`."""
-        assert vocab_size >= 256, "Byte-level BPE cần ít nhất 256 token nền."
-        num_merges = vocab_size - 256
-
-        # Chuyển toàn bộ văn bản sang danh sách UTF-8 byte (0..255)
-        ids = list(text.encode("utf-8"))
-        initial_len = len(ids)
-
-        if verbose:
-            print(f"[Train] Số byte ban đầu: {initial_len} | Số vòng merge mục tiêu: {num_merges}")
-            print(f"{'Vòng':<6} {'Cặp gộp':<16} {'ID mới':<8} {'Tần suất':<10} {'Chuỗi bytes đại diện'}")
-
-        for step in range(1, num_merges + 1):
-            stats = self._get_pair_stats(ids)
-            if not stats:
-                break
-
-            # Chọn cặp xuất hiện nhiều nhất
-            best_pair, freq = stats.most_common(1)[0]
-            if freq < 2:
-                break  # Không còn cặp nào lặp lại để nén thêm
-
-            new_id = 255 + step
-            ids = self._merge_pair(ids, best_pair, new_id)
-
-            self.merges[best_pair] = new_id
-            self.vocab[new_id] = self.vocab[best_pair[0]] + self.vocab[best_pair[1]]
-
-            if verbose and step <= 12:
-                token_preview = self.vocab[new_id].decode("utf-8", errors="replace")
-                print(
-                    f"{step:<6} {str(best_pair):<16} {new_id:<8} "
-                    f"{freq:<10} {repr(token_preview)}"
-                )
-
-        if verbose:
-            ratio = initial_len / max(len(ids), 1)
-            print(
-                f"[Done] Số token sau nén: {len(ids)} "
-                f"(tỷ lệ nén: {ratio:.2f}x, vocab size: {len(self.vocab)})\n"
-            )
-
-    def encode(self, text: str) -> List[int]:
-        """Mã hóa văn bản mới bằng cách áp dụng luật merge theo đúng thứ tự ưu tiên."""
-        ids = list(text.encode("utf-8"))
-        while len(ids) >= 2:
-            stats = self._get_pair_stats(ids)
-            # Tìm cặp có thứ tự merge sớm nhất (new_id nhỏ nhất) trong bảng luật
-            best_pair = min(
-                stats,
-                key=lambda p: self.merges.get(p, float("inf")),
-            )
-            if best_pair not in self.merges:
-                break  # Không còn cặp nào khớp luật merge
-            new_id = self.merges[best_pair]
-            ids = self._merge_pair(ids, best_pair, new_id)
-        return ids
-
-    def decode(self, ids: List[int]) -> str:
-        """Giải mã danh sách token ID về lại chuỗi UTF-8 ban đầu."""
-        raw_bytes = b"".join(self.vocab[idx] for idx in ids)
-        return raw_bytes.decode("utf-8", errors="replace")
-
-    def inspect_tokens(self, text: str) -> None:
-        """In chi tiết từng mảnh token sau khi encode một chuỗi bất kỳ."""
-        raw_len = len(text.encode("utf-8"))
-        ids = self.encode(text)
-        pieces = [self.vocab[i].decode("utf-8", errors="replace") for i in ids]
-        print(f"Văn bản : {text}")
-        print(f"UTF-8   : {raw_len} bytes -> {len(ids)} tokens (nén {raw_len / len(ids):.2f}x)")
-        print(f"IDs     : {ids}")
-        print(f"Mảnh cắt: {pieces}")
-        print(f"Decode  : {self.decode(ids)} (khớp gốc: {self.decode(ids) == text})\n")
-
-if __name__ == "__main__":
-    corpus = (
-        "low low low low low lower lower "
-        "newest newest newest newest newest newest "
-        "widest widest widest "
-        "tiếng Việt tiếng Việt rất đẹp và tiếng Việt có dấu "
-        "học máy học sâu học máy học sâu "
-    )
-
-    tokenizer = MiniByteBPE()
-    tokenizer.train(corpus, vocab_size=285, verbose=True)
-
-    # Thử encode từ mới tiếng Anh, tiếng Việt có dấu và emoji chưa từng xuất hiện khi train
-    tokenizer.inspect_tokens("lowest")
-    tokenizer.inspect_tokens("tiếng Việt học sâu 🔥")
+merges = train(corpus, 3)
+# ('n', 'h') 20
+# ('a', 'nh') 12
+# ('nh', 'anh') 5
+print(encode("canh", merges), encode("khanh", merges))   # ['c', 'anh'] ['k', 'h', 'anh']
+print(len("mệt"), len("mệt".encode("utf-8")))             # 3 5
 ```
 
-Hãy để ý ba điểm kỹ thuật quan trọng trong đoạn code trên:
+Bản này là $O(M \cdot N)$. Bản thật giữ một hàng đợi ưu tiên và chỉ cập nhật các cặp quanh chỗ vừa gộp.
 
-- **Không bao giờ dùng thứ tự tùy ý khi `encode()`:** Ở hàm `encode`, dòng `min(stats, key=lambda p: self.merges.get(p, float("inf")))` đảm bảo ta luôn ưu tiên áp dụng phép gộp có chỉ số `new_id` nhỏ nhất (tức được học sớm nhất khi huấn luyện). Nếu áp dụng sai thứ tự, chuỗi `['l', 'o', 'w', 'e', 's', 't']` có thể bị gộp lệch thành các mảnh hoàn toàn khác với những gì mô hình đã nhìn thấy lúc pre-training.
-- **Xử lý emoji chưa từng thấy:** Trong `corpus` huấn luyện không hề có emoji `🔥`. Khi chạy `inspect_tokens("tiếng Việt học sâu 🔥")`, cụm `"tiếng Việt"` và `"học sâu"` được nén gọn nhờ các luật merge đã học, còn `🔥` tự động rơi về 4 byte gốc `[240, 159, 148, 165]` rồi `decode()` ghép lại thành đúng `🔥` không sai một bit!
-- **Tối ưu tốc độ thực tế:** Bản `MiniByteBPE` dùng vòng lặp Python có độ phức tạp $O(N \cdot M)$ để dễ đọc. Các thư viện production như `tiktoken` (OpenAI, viết bằng Rust) hay `tokenizers` (Hugging Face) dùng cấu trúc hàng đợi ưu tiên (priority queue / linked list) kết hợp đa luồng để mã hóa hàng triệu ký tự mỗi giây.
+## Vì sao làm việc trên byte
 
-## So sánh các chiến lược tách từ phổ biến trong NLP
+UTF-8 biến mọi ký tự thành 1 đến 4 byte. Lấy 256 byte làm ký hiệu cơ sở thì không bao giờ có token lạ, dù là emoji hay chữ Nôm. Cái giá: một ký tự có thể bị cắt đôi giữa hai token, nên giải mã từng token riêng lẻ có thể ra ký tự lỗi `�`. Khi stream văn bản, phải gom đủ byte rồi mới in.
 
-BPE không phải thuật toán subword duy nhất. Trong hệ sinh thái LLM hiện đại, bạn sẽ thường xuyên gặp thêm **WordPiece** (BERT) và **Unigram LM** (SentencePiece trong T5, ALBERT, XLNet). Dưới đây là bức tranh tổng thể khi đặt các cách tiếp cận cạnh nhau:
+Đo bằng tokenizer của GPT-2:
 
-<CompareGrid
-  leftTitle="Word-level & Character-level (Truyền thống)"
-  rightTitle="Subword: BPE, WordPiece & Unigram (LLM hiện đại)"
-  leftItems={[
-    "Word-level sinh nhiều token `<UNK>` khi gặp từ mới, tên riêng, lỗi chính tả hoặc ngôn ngữ biến hình.",
-    "Word-level khiến ma trận Embedding phình khổng lồ (hàng trăm nghìn tới hàng triệu từ) nhưng vẫn bỏ sót từ hiếm.",
-    "Character-level không bao giờ gặp `<UNK>` nhưng làm chuỗi dài gấp 4–6×, đội chi phí Self-Attention O(n²) lên gấp hàng chục lần.",
-    "Mô hình mức ký tự phải học ghép vần từ con số 0 trước khi học được ngữ nghĩa câu."
+| Văn bản | Ký tự | Byte | Token |
+| --- | --- | --- | --- |
+| The cat sleeps because it is tired | 34 | 34 | 7 |
+| Mèo ngủ vì nó mệt (NFC) | 17 | 24 | 17 |
+| Mèo ngủ vì nó mệt (NFD, dấu tách rời) | 23 | 29 | 20 |
+| nhanh | 5 | 5 | 3 (`n`, `han`, `h`) |
+| 12345678 | 8 | 8 | 3 (`123`, `45`, `678`) |
+
+Hai dòng tiếng Việt nhìn giống hệt nhau trên màn hình. macOS hay sinh ra dạng NFD. Hãy chuẩn hoá `unicodedata.normalize("NFC", text)` trước khi mã hoá, cả lúc huấn luyện lẫn lúc dùng.
+
+## Từ vựng to hay nhỏ
+
+| Tăng từ vựng | Được | Mất |
+| --- | --- | --- |
+| Độ dài chuỗi $T$ | ngắn lại, attention và KV cache rẻ hơn | |
+| Bảng embedding và lớp ra | | thêm $V \times d$ tham số mỗi bảng |
+| Tần suất mỗi token | | thấp đi, có token gần như không được học |
+| Tiếng ít dữ liệu | công bằng hơn nếu kho huấn luyện cân bằng | |
+
+GPT-2: 50.257. Llama 2: 32.000. Llama 3: 128.256. Qwen2.5: 151.665. Gemma: 256.000.
+
+## Họ hàng của BPE
+
+- **WordPiece** (BERT): chọn cặp theo $\frac{\text{đếm}(ab)}{\text{đếm}(a)\,\text{đếm}(b)}$ thay vì theo số đếm.
+- **Unigram** (T5, qua SentencePiece): bắt đầu từ từ vựng lớn, bỏ dần mảnh ít hữu ích; mã hoá bằng Viterbi nên tìm được cách cắt xác suất cao nhất, và có thể lấy mẫu nhiều cách cắt.
+- **SentencePiece** là thư viện, không phải thuật toán. Nó coi khoảng trắng là một ký hiệu (`▁`), hợp với ngôn ngữ không viết cách từ.
+
+## Lỗi hay gặp
+
+- **Dùng tokenizer không khớp mô hình.** ID vẫn hợp lệ, văn bản ra là rác.
+- **Khoảng trắng.** `"Việt"` và `" Việt"` là hai chuỗi token khác nhau. Prompt kết thúc bằng dấu cách thường làm mô hình trả lời tệ đi.
+- **Cộng token đặc biệt hai lần.** `apply_chat_template` đã chèn BOS, tokenizer lại chèn thêm.
+- **Người dùng gõ chuỗi giống token đặc biệt.** Mã hoá đầu vào với chế độ không cho phép token đặc biệt.
+- **Ước lượng chi phí bằng số từ.** Với tiếng Việt, đếm bằng đúng tokenizer của nhà cung cấp.
+
+<SeeAlso items={[
+  { id: 'embedding-tra-bang', why: 'Số thứ tự của mảnh được đổi thành hàng số có nghĩa ra sao.' },
+  { id: 'transformer-explainer', why: 'Mảnh chữ đi tiếp qua mô hình thế nào, xem trên GPT-2 thật.' },
+  { id: 'cross-entropy-va-perplexity', why: 'Vì sao không so perplexity giữa hai mô hình khác tokenizer.' },
+  { id: 'vit-anh-thanh-token', why: 'Ảnh cũng được cắt thành “mảnh chữ”.' },
+]} />
+
+**Nguồn gốc:** [Sennrich và cộng sự, BPE cho dịch máy](https://arxiv.org/abs/1508.07909) · [GPT-2, mục 2.2](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf) · [SentencePiece](https://arxiv.org/abs/1808.06226) · [Subword regularization, Unigram](https://arxiv.org/abs/1804.10959)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Tokenizer là phần **duy nhất** của mô hình ngôn ngữ hiện đại không được học cùng mục tiêu với phần còn lại. Nó tối ưu độ nén trên một kho chữ, chốt lại, rồi mọi thứ phía sau phải sống chung với quyết định đó. Rất nhiều hành vi bị gọi là “mô hình kém suy luận” thật ra là hậu quả của lớp tiền xử lý này.
+
+<Verdict
+  good={[
+    'Rút ngắn chuỗi khoảng 4 lần so với ký tự ở tiếng Anh, tiết kiệm bậc hai cho attention.',
+    'Không có token lạ khi làm trên byte.',
+    'Đơn giản, tất định, chạy trên CPU với chi phí không đáng kể.',
   ]}
-  rightItems={[
-    "BPE (GPT-2/3/4, Llama 3, Qwen): gộp tham lam cặp xuất hiện nhiều nhất; bản Byte-level đảm bảo 0% `<UNK>`.",
-    "WordPiece (BERT, DistilBERT): thay vì chỉ chọn tần suất cao nhất, chọn cặp tối đa hóa điểm liên kết P(ab) / (P(a)·P(b)).",
-    "Unigram LM (T5, SentencePiece): đi theo hướng ngược lại — khởi đầu bằng từ vựng rất lớn rồi cắt tỉa dần các mảnh làm giảm xác suất dữ liệu ít nhất.",
-    "Cân bằng tối ưu độ dài chuỗi và kích thước từ vựng: giữ nguyên từ phổ biến, chia nhỏ thông minh từ hiếm và đa ngữ."
+  bad={[
+    'Mô hình không thấy chữ cái và chữ số, nên đánh vần, đếm, cộng trừ đều phải học vẹt.',
+    'Người nói tiếng ít dữ liệu trả nhiều tiền hơn và có ít ngữ cảnh hơn.',
+    'Đổi tokenizer là phải huấn luyện lại, nên sai lầm sống nhiều năm.',
   ]}
-  verdict="Byte-level BPE đang là chuẩn mực áp đảo của các LLM sinh văn bản hiện đại nhờ tốc độ nhanh, không bao giờ mất ký tự và kiểm soát chính xác kích thước từ vựng."
+  use="mặc định cho mô hình ngôn ngữ hiện nay, khi kho huấn luyện tokenizer phản ánh đúng người dùng."
+  avoid="dùng lại tokenizer tiếng Anh cho sản phẩm tiếng Việt vì “tải về là chạy”."
 />
 
-<Callout type="warstory" title="Chuyện thực chiến: Những lỗi kỳ quặc sinh ra ngay từ Tokenizer">
-Nhiều hành vi "ngớ ngẩn" nổi tiếng của LLM thực ra không phải lỗi tư duy của mạng Transformer, mà là hệ quả trực tiếp từ bước cắt token:
+## Những chỗ chưa ổn
 
-1. **Glitch token `SolidGoldMagikarp`:** Khi huấn luyện bộ tokenizer của GPT-2/GPT-3 trên dữ liệu web (có chứa Reddit), tên tài khoản của một người dùng rất tích cực đếm số trên Reddit là `SolidGoldMagikarp` xuất hiện đủ nhiều để được BPE gộp thành **một token đơn duy nhất**. Thế nhưng tập dữ liệu huấn luyện mô hình sau đó lại lọc bỏ subreddit đó! Kết quả là vector embedding của token `SolidGoldMagikarp` chưa từng được cập nhật trong suốt quá trình train — bất cứ khi nào bạn hỏi GPT-3 lặp lại từ này, mô hình lập tức "nói sảng", trả về chữ vô nghĩa hoặc từ chối một cách khó hiểu.
-2. **Thuế tiếng Việt (Tokenizer Fertility):** Chỉ số *fertility* đo số token trung bình cần dùng cho mỗi từ. Trên các tokenizer cũ ưu tiên tiếng Anh như Llama 2 (vocab 32K) hay GPT-3.5, tiếng Việt bị vỡ vụn thành từng mảnh byte có dấu, khiến cùng một nội dung tiếng Việt tốn gấp **2–3× số token** so với tiếng Anh. Hậu quả là chi phí API đắt gấp 2–3 lần, tốc độ sinh chữ chậm hơn và cửa sổ ngữ cảnh (context window) bị thu hẹp tương ứng. Đó là lý do các mô hình mới như Llama 3 (128K), GPT-4o (`o200k_base`) và Qwen (151K) đều mở rộng mạnh bảng từ vựng đa ngữ.
-3. **Tại sao LLM từng đếm sai số chữ `'r'` trong `'strawberry'`?** Vì mô hình không bao giờ nhìn thấy chuỗi 10 chữ cái `s-t-r-a-w-b-e-r-r-y`. Thứ đi vào mạng nơ-ron chỉ là 3 con số nguyên đại diện cho `["str", "aw", "berry"]`. Hỏi LLM đếm chữ `'r'` trong `'strawberry'` cũng giống như đưa bạn 3 lá bài đánh số `[496, 675, 15717]` rồi bắt bạn đếm xem có bao nhiêu nét cong trong tên tiếng Anh của chúng mà không cho nhìn mặt chữ!
-</Callout>
+**1. Bất công theo ngôn ngữ, đo được.** [Petrov và cộng sự](https://arxiv.org/abs/2305.15425) cho thấy cùng một nội dung, độ dài token chênh tới 15 lần giữa các ngôn ngữ. Đó là chênh lệch về tiền, độ trễ, và lượng ngữ cảnh dùng được. Với câu ở trên, GPT-2 tốn 17 token cho tiếng Việt và 7 cho tiếng Anh. Từ vựng 200.000 của các mô hình mới giảm được chênh lệch, không xoá được.
 
-## Tự kiểm tra nhanh
+**2. Token chết.** Tokenizer và mô hình thường học trên hai kho khác nhau. Mảnh phổ biến trong kho thứ nhất mà vắng trong kho thứ hai sẽ có embedding gần như ngẫu nhiên. [Land và Bartolo](https://arxiv.org/abs/2405.05417) tìm được chúng tự động ở gần như mọi mô hình phổ biến, chỉ bằng cách nhìn chuẩn của embedding. Đây vừa là lỗi chất lượng vừa là lỗ hổng bảo mật.
 
+**3. Số học bị quyết định bởi cách cắt số.** [Singh và Strouse](https://arxiv.org/abs/2402.14903) cho thấy chỉ cần cắt số từ phải sang trái theo nhóm ba (như cách ta viết dấu chấm hàng nghìn) là độ chính xác phép cộng tăng mạnh. Mô hình không đổi, chỉ đổi cách cắt.
 
-## Tài liệu tham khảo gốc
+**4. Bỏ hẳn tokenizer thì sao?** [ByT5](https://arxiv.org/abs/2105.13626) đọc thẳng byte: bền hơn với lỗi gõ, chậm hơn nhiều. [Byte Latent Transformer](https://arxiv.org/abs/2412.09871) gom byte thành mảng dài ngắn theo entropy, đạt ngang BPE ở cùng lượng tính toán. [H-Net](https://arxiv.org/abs/2507.07955) học luôn cách cắt bằng gradient. Hướng này đúng về nguyên tắc: để mô hình tự quyết định đâu là một đơn vị. Vấn đề còn lại là hạ tầng, vì mọi hệ thống phục vụ đều giả định token có ID cố định.
 
-- [Sennrich, Haddow & Birch, ACL 2016](https://aclanthology.org/P16-1162/)
+## Nên tối ưu ở đâu
 
-<QuizCheck
-  question="Vì sao các LLM hiện đại dùng Byte-level BPE (như GPT-2, Llama 3, Qwen) không bao giờ tạo ra token `<UNK>` khi gặp một từ tiếng Việt hiếm hoặc một emoji mới?"
-  options={[
-    {
-      label: "Vì bảng từ vựng của chúng đã lưu sẵn toàn bộ hơn 150.000 ký tự Unicode và mọi từ điển trên thế giới.",
-      correct: false,
-      feedback: "Chưa đúng. Lưu toàn bộ Unicode làm vocab gốc sẽ quá cồng kềnh và vẫn thất bại khi có ký tự hoặc emoji mới ra đời."
-    },
-    {
-      label: "Vì mọi văn bản đều được chuyển sang chuỗi byte UTF-8 (0..255) và bảng từ vựng cơ sở luôn chứa đủ 256 byte nền này.",
-      correct: true,
-      feedback: "Chính xác! Bất kỳ chuỗi UTF-8 hợp lệ nào cũng biểu diễn được bằng tổ hợp của 256 byte cơ sở, nên tệ nhất từ lạ chỉ bị tách về các byte đơn lẻ mà không bao giờ mất thông tin."
-    },
-    {
-      label: "Vì khi gặp từ lạ, mô hình tự động chạy lại pha huấn luyện BPE ngay lúc suy luận để tạo luật merge mới.",
-      correct: false,
-      feedback: "Chưa đúng. Bảng luật merge và ma trận Embedding được cố định sau khi huấn luyện; khi suy luận tokenizer chỉ áp dụng các luật đã học."
-    },
-    {
-      label: "Vì Byte-level BPE tự động xóa bỏ dấu tiếng Việt và emoji trước khi đưa văn bản vào mạng Transformer.",
-      correct: false,
-      feedback: "Chưa đúng. BPE là phép mã hóa bảo toàn thông tin (lossless): decode từ token ID phải khôi phục chính xác 100% dấu tiếng Việt và emoji ban đầu."
-    }
-  ]}
-/>
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Huấn luyện tokenizer trên hỗn hợp *theo người dùng*, không theo khối lượng web | Từ vựng được chia theo tần suất kho | Token trên mỗi ký tự, theo từng ngôn ngữ |
+| Cắt số từ phải sang trái theo nhóm ba, hoặc từng chữ số | Sửa số học gần như miễn phí | Độ chính xác cộng, theo độ dài số |
+| Quét chuẩn embedding tìm token chết trước khi phát hành | Mất vài phút | Số token dưới ngưỡng, thử nhắc lại từng token |
+| Chuẩn hoá NFC và kiểm tra khứ hồi `decode(encode(x)) == x` | Tiếng Việt có hai dạng dấu | Tỉ lệ lệch trên 100.000 câu thật |
+
+## Với tiếng Việt
+
+Âm tiết tiếng Việt có cấu trúc rất đều: phụ âm đầu, vần, thanh. Số âm tiết thật sự dùng chỉ khoảng vài nghìn. Một từ vựng chứa đủ âm tiết, kèm từ ghép phổ biến, sẽ cho gần một token mỗi tiếng, tốt hơn hẳn phần lớn tokenizer đa ngữ. Rào cản không phải kỹ thuật: muốn có lợi ích đó thì phải tiền huấn luyện lại, hoặc mở rộng từ vựng rồi huấn luyện tiếp thật cẩn thận.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'embedding-tra-bang', why: 'Token hiếm và bảng embedding: chỗ token chết sinh ra.' },
+  { id: 'danh-gia-tieng-noi-va-phuong-ngu', why: 'Thiên lệch theo vùng miền trong một hệ thống khác, cùng kiểu nguyên nhân.' },
+  { id: 'gop-token-do-thi-tin-hieu', why: 'Gộp token bên trong mô hình thay vì ở lớp tiền xử lý.' },
+]} />
+
+</Expert>
