@@ -1,9 +1,11 @@
 import { drawChart, fillTable } from './charts';
+import { say, vn } from '../o-ly/kit';
+import type { WalkLevel } from './ray-walk';
 import { decodeDisplacements, decodeTraces, nearestRay, type TraceGrid } from './trained';
-import { asset, drawImageCover, loadImage, pad, rayInspector, traceSamples, type Clip, type LabView, type Root, type ViewContext } from './lab-core';
+import { asset, drawImageCover, fillReadout, loadImage, pad, rayInspector, traceSamples, type Clip, type LabView, type Root, type ViewContext } from './lab-core';
 
 // ---------- SyncTalk / InsTaG: real test clip + baked traces / motion ----------
-export async function talkingView(root: Root, context: ViewContext): Promise<LabView> {
+export async function talkingView(root: Root, context: ViewContext, level: (stage: number) => WalkLevel): Promise<LabView> {
   const synctalk = root.mode === 'synctalk';
   const folder = synctalk ? 'synctalk' : 'instag';
   const meta = await context.fetchJson<{ grid?: [number, number]; width: number; height: number; frames: { frame?: number; index?: number }[]; faceCount?: number }>(`${folder}/meta.json`);
@@ -54,35 +56,32 @@ export async function talkingView(root: Root, context: ViewContext): Promise<Lab
       const peak = (values: number[]) => Math.max(1e-6, ...values);
       drawChart(root.element.querySelector<SVGSVGElement>('[data-chart]')!, {
         series: [
-          { key: 'au25', label: 'AU25 (mở môi)', values: clip.mouth.map(value => value / peak(clip.mouth)) },
-          { key: 'rms', label: 'Audio RMS', values: clip.rms.map(value => value / peak(clip.rms)) },
-          { key: 'au45', label: 'AU45 (chớp mắt)', values: clip.eye.map(value => value / peak(clip.eye)) },
+          { key: 'au25', label: 'mở môi (AU25)', values: clip.mouth.map(value => value / peak(clip.mouth)) },
+          { key: 'rms', label: 'độ to của tiếng', values: clip.rms.map(value => value / peak(clip.rms)) },
+          { key: 'au45', label: 'chớp mắt (AU45)', values: clip.eye.map(value => value / peak(clip.eye)) },
         ],
-        xLabels: ['0 s', `${((clip.mouth.length - 1) / clip.fps).toFixed(1)} s`], cursor: frame, caption: '',
+        xLabels: ['0 giây', `${vn((clip.mouth.length - 1) / clip.fps, 1)} giây`], cursor: frame, caption: '',
         onPick: index => { view.setFrame?.(index); const input = root.element.querySelector<HTMLInputElement>('input[name=position]')!; input.value = String(index); input.dispatchEvent(new Event('input')); },
       });
-      root.element.querySelector('[data-caption]')!.textContent = 'AU25 và AU45 là cường độ OpenFace (thang gốc 0–5), audio RMS tính từ waveform 16 kHz; mỗi đường chia cho đỉnh của chính nó để so hình dạng. Bảng có giá trị gốc. Click vào biểu đồ để nhảy tới frame.';
-      root.element.querySelector('[data-selection]')!.textContent = `Frame ${frame} · nguồn ${clip.sourceStart + frame} · ${(frame / clip.fps).toFixed(2)} s`;
-      const readout = root.element.querySelector('[data-readout]')!; readout.replaceChildren();
-      for (const [label, value] of [['AU25', clip.mouth[frame].toFixed(2)], ['AU45', clip.eye[frame].toFixed(2)], ['Audio RMS', clip.rms[frame].toFixed(4)], ['Frame tính sẵn gần nhất', String(key)]]) { const wrap = document.createElement('div'); const term = document.createElement('dt'); term.textContent = label; const detail = document.createElement('dd'); detail.textContent = value; wrap.append(term, detail); readout.append(wrap); }
-      fillTable(root.element.querySelector<HTMLTableElement>('[data-table]')!, ['Frame', 'AU25', 'AU45', 'AU01', 'RMS'], clip.mouth.map((_, index) => [String(index), clip.mouth[index], clip.eye[index], clip.brow[index], clip.rms[index]]));
+      root.element.querySelector('[data-caption]')!.textContent = say({ beginner: 'Nhìn kỹ nhé: môi mở ra trước, khoảng một phần tư giây sau tiếng mới to lên. Bấm vào biểu đồ để nhảy tới khoảnh khắc ấy.', engineer: 'AU25, AU45 là cường độ OpenFace (thang 0 tới 5); độ to là RMS của sóng âm 16 kHz. Mỗi đường chia cho đỉnh của chính nó. Tương quan giữa môi và tiếng cao nhất (0,73) khi dịch tiếng sớm lên 6 khung hình, tức 0,24 giây.' });
+      root.element.querySelector('[data-selection]')!.textContent = `Khung hình ${frame}, giây thứ ${vn(frame / clip.fps)}`;
+      fillReadout(root.element.querySelector<HTMLElement>('[data-readout]')!, [['Mở môi', vn(clip.mouth[frame])], ['Chớp mắt', vn(clip.eye[frame])], ['Độ to', vn(clip.rms[frame], 3)], ['Khung hình tính sẵn gần nhất', String(key)]]);
+      fillTable(root.element.querySelector<HTMLTableElement>('[data-table]')!, ['khung hình', 'AU25', 'AU45', 'AU01', 'RMS'], clip.mouth.map((_, index) => [String(index), clip.mouth[index], clip.eye[index], clip.brow[index], clip.rms[index]]));
       if (synctalk) {
         if (!traces.has(key)) traces.set(key, decodeTraces(await context.fetchBytes(`synctalk/traces-${pad(key, 4)}.bin`), meta.grid![0], meta.grid![1]));
         const grid = traces.get(key)!; const ray = nearestRay(grid, state.selected); state.selected = ray.centre;
-        rayInspector(root, traceSamples(grid.rays[ray.index]), { prefix: 'ray', densityLabel: 'Density σ', selection: `Ray ${ray.index + 1} · frame ${key}`, caption: '' });
+        rayInspector(root, context.walk!, traceSamples(grid.rays[ray.index]), { level: level(state.stage), densityLabel: 'mật độ σ', selection: `Tia ${ray.index + 1} trong ${grid.rays.length}, khung hình ${key}`, caption: '' }, false);
       } else {
         if (!motion.has(key)) await loadMotion(key);
         const { displacement, faceCount } = motion.get(key)!;
         const magnitudes = (from: number, to: number) => { const values: number[] = []; for (let index = from; index < to; index++) values.push(Math.hypot(displacement[index * 3], displacement[index * 3 + 1], displacement[index * 3 + 2])); return values.sort((first, second) => first - second); };
         const face = magnitudes(0, faceCount); const mouth = magnitudes(faceCount, displacement.length / 3);
         const median = (values: number[]) => values[Math.floor(values.length / 2)]; const p95 = (values: number[]) => values[Math.floor(values.length * 0.95)];
-        root.element.querySelector('[data-ray-title]')!.textContent = 'Δμ tại frame đã chọn';
-        root.element.querySelector('[data-ray-selection]')!.textContent = `Frame ${key} · ${faceCount.toLocaleString('vi')} Gaussian mặt, ${(displacement.length / 3 - faceCount).toLocaleString('vi')} Gaussian miệng`;
+        root.element.querySelector('[data-push-selection]')!.textContent = `Khung hình ${key}: ${faceCount.toLocaleString('vi')} hạt mặt, ${(displacement.length / 3 - faceCount).toLocaleString('vi')} hạt miệng`;
         const bins = 24; const top = Math.max(p95(face), p95(mouth)) * 1.2;
         const histogram = (values: number[]) => { const counts = new Array(bins).fill(0); values.forEach(value => { counts[Math.min(bins - 1, Math.floor(value / top * bins))]++; }); const max = Math.max(...counts); return counts.map(count => count / max); };
-        drawChart(root.element.querySelector<SVGSVGElement>('[data-ray-chart]')!, { series: [{ key: 'face', label: 'Mặt', values: histogram(face) }, { key: 'mouth', label: 'Miệng', values: histogram(mouth) }], xLabels: ['|Δμ| = 0', `${top.toFixed(3)}`], caption: '' });
-        const rayReadout = root.element.querySelector('[data-ray-readout]')!; rayReadout.replaceChildren();
-        for (const [label, value] of [['Median |Δμ| mặt', median(face).toFixed(4)], ['P95 |Δμ| mặt', p95(face).toFixed(4)], ['Median |Δμ| miệng', median(mouth).toFixed(4)], ['P95 |Δμ| miệng', p95(mouth).toFixed(4)]]) { const wrap = document.createElement('div'); const term = document.createElement('dt'); term.textContent = label; const detail = document.createElement('dd'); detail.textContent = value; wrap.append(term, detail); rayReadout.append(wrap); }
+        drawChart(root.element.querySelector<SVGSVGElement>('[data-push-chart]')!, { series: [{ key: 'face', label: 'mặt', values: histogram(face) }, { key: 'mouth', label: 'miệng', values: histogram(mouth) }], xLabels: ['đứng yên', `xa ${vn(top, 3)}`], caption: '' });
+        fillReadout(root.element.querySelector<HTMLElement>('[data-push-readout]')!, [['Mặt, hạt ở giữa', vn(median(face), 4)], ['Mặt, 95% hạt dưới', vn(p95(face), 4)], ['Miệng, hạt ở giữa', vn(median(mouth), 4)], ['Miệng, 95% hạt dưới', vn(p95(mouth), 4)]]);
       }
     },
     onInput(name, value) { if (name === 'position') { frame = value; view.frame = value; } if (name === 'detail') magnify = value; },

@@ -33,7 +33,7 @@ export function drawChart(svg: SVGSVGElement, spec: ChartSpec) {
   const y = scaleLinear().domain([0, 1]).range([height - margin.bottom, margin.top]);
   for (const tick of [0, 0.5, 1]) {
     add('line', { x1: String(margin.left), x2: String(width - margin.right), y1: String(y(tick)), y2: String(y(tick)), class: 'grid' });
-    add('text', { x: String(margin.left - 8), y: String(y(tick) + 4), class: 'tick', 'text-anchor': 'end' }, tick.toFixed(1));
+    add('text', { x: String(margin.left - 8), y: String(y(tick) + 4), class: 'tick', 'text-anchor': 'end' }, tick.toFixed(1).replace('.', ','));
   }
   add('text', { x: String(margin.left), y: String(height - 8), class: 'tick' }, spec.xLabels[0]);
   add('text', { x: String(width - margin.right), y: String(height - 8), class: 'tick', 'text-anchor': 'end' }, spec.xLabels[1]);
@@ -72,7 +72,7 @@ export function drawChart(svg: SVGSVGElement, spec: ChartSpec) {
         if (index >= series.values.length) continue;
         const row = document.createElement('div');
         const key = document.createElement('i'); key.className = `key series-${spec.series.indexOf(series) + 1}`;
-        const value = document.createElement('strong'); value.textContent = series.values[index].toFixed(3);
+        const value = document.createElement('strong'); value.textContent = series.values[index].toFixed(3).replace('.', ',');
         const label = document.createElement('span'); label.textContent = series.label;
         row.append(key, value, label); tooltip.append(row);
       }
@@ -92,6 +92,6 @@ export function fillTable(table: HTMLTableElement, headers: string[], rows: (str
   const body = table.createTBody();
   for (const row of rows) {
     const element = body.insertRow();
-    for (const value of row) element.insertCell().textContent = typeof value === 'number' ? value.toFixed(4) : value;
+    for (const value of row) element.insertCell().textContent = typeof value === 'number' ? value.toFixed(4).replace('.', ',') : value;
   }
 }
