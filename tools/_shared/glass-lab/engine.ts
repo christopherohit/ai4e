@@ -191,6 +191,8 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   prev.addEventListener('click', () => playBeat(state.beat - 1));
   scrub.addEventListener('input', () => { state.t = Number(scrub.value) / 1000 * scene().duration; setPlaying(false); state.dirty = true; });
   chapters.forEach((button, index) => button.addEventListener('click', () => enterChapter(index)));
+  // <Try step={n}> trong bài mở thẳng phần n của hình.
+  root.addEventListener('ex:show', event => { const { step } = (event as CustomEvent<{ step: number | null }>).detail; if (step !== null && scenes[step]) enterChapter(step); });
   root.querySelectorAll<HTMLElement>('[data-beats]').forEach(list => list.addEventListener('click', event => {
     const li = (event.target as HTMLElement).closest('li');
     if (li?.dataset.at) { state.t = Number(li.dataset.at); setPlaying(false); state.dirty = true; }
