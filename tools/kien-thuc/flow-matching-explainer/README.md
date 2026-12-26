@@ -1,7 +1,9 @@
-# Diffusion Transformers (DiT) & Rectified Flow Matching Explainer
+# Flow matching và DiT
 
-Interactive GlassLab visualizing the architectural and mathematical foundation behind modern image/video generative systems (DiT, SD3 MM-DiT, Flux):
-1. Curved DDPM SDE vs Straight Rectified Flow ODE Trajectories in 2D data space (Gaussian noise → bimodal target modes): showing discretization error across `4..50` NFE steps.
-2. Closed-Form Analytical Velocity Field $v_\theta(x_t, t)$ Vector Grid and evolving probability path $p_t(x)$ controlled by a live time slider $t \in [0, 1]$.
-3. Diffusion Transformer (DiT) Patchify + `adaLN-Zero` Conditioning Block (Peebles & Xie, arXiv:2212.09748): interactive patch size $p \in \{2, 4, 8\}$ scaling tokens/Gflops/FID and `α = 0` identity initialization toggle.
-4. FID / Discretization Error vs NFE Steps (DDPM vs DDIM vs Rectified Flow) paired with Stable Diffusion 3 Logit-Normal timestep weighting (Esser et al., arXiv:2403.03206).
+Hình tương tác cho bài `dit-va-flow-matching`.
+
+1. Cong hay thẳng: một bạn đi từ (0, 0) tới (4, 8), hô N tiếng (bước Euler). Đường cong y = 8t² thiếu 8/N ô, đường thẳng thiếu 0.
+2. Cả lớp cùng đi: bài toán một chiều N(0, 1) sang hai hàng ±2, hướng đi tính bằng công thức đóng, đi thật bằng bước Euler. Ba cách nối: kẻ thẳng,
+   nối lại (reflow), và cong kiểu cũ (trộn cos, sin). Kẻ thẳng *không* lệch ít hơn cong kiểu cũ ở bài này; nối lại mới làm đường thẳng.
+3. Cắt tranh thành ô: số token, Gflops, FID theo **Bảng 4** của DiT (arXiv:2212.09748), và phép tính của adaLN-Zero trên hai con số.
+4. Số đo thật: **Bảng 1(a)** của Rectified Flow (arXiv:2209.03003), **Bảng 1 và 6** của Stable Diffusion 3 (arXiv:2403.03206), mật độ logit-normal.

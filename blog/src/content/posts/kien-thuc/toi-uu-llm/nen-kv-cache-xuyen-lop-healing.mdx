@@ -1,6 +1,7 @@
 ---
-title: 'Healing: Nén KV cache xuyên lớp 47× bằng một latent vector dùng chung'
-description: 'Vì sao KV cache nuốt sạch VRAM ở 1M token, cách Healing gom 16 lớp vào một latent vector giữ 96,9% LongBench, và đánh đổi 1,6–2,3× tốc độ khi decode.'
+title: "Nén KV cache xuyên lớp: bốn quyển sổ, một câu chuyện"
+short: "Nén KV cache xuyên lớp"
+description: "Mười sáu tầng của mô hình ghi mười sáu quyển sổ khác nhau về cùng một bài đọc. Cất một tấm thẻ chung thay cho cả chồng, kho nhẹ đi hàng chục lần, đổi lại máy viết chậm hơn."
 category: kien-thuc
 topic: toi-uu-llm
 tags: ['KV cache', 'Long-context', 'Healing', 'Nén mô hình', 'LLM serving']
@@ -10,291 +11,247 @@ order: 6
 date: 2026-12-12
 ---
 
-import Callout from '../../../../components/Callout.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import Figure from '../../../../components/Figure.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
-import StoryHook from '../../../../components/StoryHook.astro';
-import ToyExample from '../../../../components/ToyExample.astro';
-import figHero from '../../../../assets/figures/editorial/kv-healing-16layers.jpg';
+<Beginner>
 
-<StoryHook
-  level="Chuyên sâu"
-  question="Trọng số Llama-3.1-8B chỉ chiếm 16 GB, nhưng vì sao một phiên đọc 1 triệu token lại nuốt trọn 131 GB VRAM — và làm sao ép nó nhỏ lại 47 lần mà mô hình vẫn 'nhớ' gần như nguyên vẹn?"
-  takeaways={[
-    '<strong>Bức tường 1 triệu token:</strong> Ngay cả khi PagedAttention đã xóa sạch phân mảnh bộ nhớ, riêng KV cache trải khắp 32–80 lớp vẫn phình to gấp <strong>5–10×</strong> chính bộ trọng số mô hình.',
-    '<strong>Đột phá Healing (arXiv:2612.15818):</strong> Thay vì nén lẻ từng lớp, gom trọn <strong>16 lớp liên tiếp</strong> vào đúng <strong>1 latent vector</strong> duy nhất rồi giải nén <em>on-the-fly</em> ngay lúc decode.',
-    '<strong>Số đo thật &amp; cái giá phải trả:</strong> Nén <strong>27×</strong> giữ <strong>97,7%</strong> LongBench, nén <strong>47×</strong> vẫn giữ <strong>96,9%</strong> — đổi lại tốc độ decode chậm hơn <strong>1,6–2,3×</strong> và multi-document search dễ rớt điểm khi nén vượt 30×.',
-  ]}
-  analogy="Thay vì vác 16 tầng tủ hồ sơ chật kín những bản ghi chú gần giống hệt nhau lên GPU, bạn dựng một ống lõi lưu bản tóm tắt duy nhất xuyên qua cả 16 tầng và đặt một đầu chiếu nhỏ ở mỗi tầng để phóng lại đúng trang cần đọc."
-/>
+## Ba lô nặng hơn người
 
-## 1. Bức tường 1 triệu token: Khi trọng số nhỏ xíu, còn KV cache là con quái vật
+Lớp 4A đi bộ ra bờ hồ, chia làm nhiều chặng. Hết mỗi chặng, bốn bạn cùng ghi sổ, mỗi bạn một kiểu:
 
-Trong bài [PagedAttention](/kien-thuc/paged-attention/), ta đã biết cách chặt **KV cache** (bộ nhớ đệm lưu các dãy số **Key** và **Value** của mọi từ đã đọc để mô hình không phải đọc lại từ đầu) thành từng trang 16 mảnh chữ (**token**) để xóa sạch các ô nhớ bỏ phí. Mẹo đó đã cứu cả ngành phục vụ LLM ở ngữ cảnh vài nghìn token.
+- An ghi số **phút** đã đi.
+- Bình đếm **cột đèn** ven đường.
+- Chi đếm từng **trăm mét**.
+- Dũng đếm **ngụm nước** đã uống.
 
-Nhưng hãy thử đẩy hệ thống vào bài toán thực chiến hôm nay: nạp trọn một kho mã nguồn hàng trăm tệp hay bộ hồ sơ pháp lý dài **1–2 triệu token**. Lúc này, một cơn ác mộng hoàn toàn khác ập tới.
+Đi càng xa, chồng sổ càng dày. Tới chiều, ba lô đựng sổ nặng hơn cả người đeo.
 
-Ngay cả khi bạn **không lãng phí lấy một byte bộ nhớ nào**, tổng dung lượng Key và Value phải lưu cho 32 đến 80 tầng suy nghĩ của mô hình vẫn phình to gấp **5–10 lần** chính bộ trọng số (não bộ) của mô hình!
+Máy viết chữ cũng gặp chuyện ấy. Nó là một toà nhà nhiều tầng. Đọc mỗi chữ, tầng nào cũng ghi hai quyển: quyển **mục lục** để tìm lại, quyển **nội dung** để kể lại. Cả chồng sổ ấy tên là **KV cache**.
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+Mô hình Llama 3.1 cỡ nhỏ có 32 tầng, bộ não nặng 16 GB. Cho nó đọc một triệu chữ, riêng chồng sổ đã nặng **131 GB**. [Cất sổ thành từng trang](/kien-thuc/paged-attention/) thì khỏi phí chỗ trống, nhưng sổ vẫn nặng từng ấy.
 
-Hãy tưởng tượng một người thủ thư chỉ nặng **16 ký** (bộ não của AI), nhưng phải làm việc trong một tòa nhà **32 tầng** đọc một cuốn từ điển dài **1 triệu từ**.
+## Bốn quyển sổ, một câu chuyện
 
-Theo cách làm việc cũ, cứ đọc thêm 1 từ là người thủ thư lại phải chép ghi chú vào **32 cuốn sổ dày cộp đặt ở cả 32 tầng**. Khi đọc hết 1 triệu từ, đống sổ ghi chú nặng tới **131 ký** — nặng hơn bản thân người thủ thư gấp 8 lần, làm sập luôn chiếc thang máy 80 ký!
+Đây là sổ của ba chặng đầu, dài **3 km, 2 km và 4 km**:
 
-Nhưng khi mở 16 cuốn sổ từ tầng 1 đến tầng 16 ra so sánh, người ta mới giật mình phát hiện: **nội dung ghi chép ở tầng sau gần na ná tầng trước!** Thế là thay vì chất 16 dãy tủ hồ sơ chật cứng ở cả 16 tầng, phương pháp **Healing** gom tinh túy chung của cả 16 tầng vào đúng **một chiếc thẻ tóm tắt tí hon** đặt trong ống lõi chạy dọc giữa tòa nhà.
-
-Lúc cần trả lời câu hỏi, đi tới tầng nào người thủ thư chỉ việc đút chiếc thẻ đó vào **chiếc máy chiếu nhỏ của tầng đó** để phóng ra đúng trang ghi chú cần đọc, đọc xong tắt máy chiếu ngay — nhờ vậy đống hành lý nặng 131 ký thu gọn lại chỉ còn chưa tới **3 ký**!
-
-</Callout>
-
-<Callout type="warstory" title="Phép tính khiến mọi kỹ sư hạ tầng giật mình">
-
-Lấy **Llama-3.1-8B** (32 lớp, định dạng 16 bit FP16) làm ví dụ thực tế. Toàn bộ trọng số của mô hình chỉ nặng **16 GB** — nằm lọt thỏm trong một góc chiếc GPU 80 GB.
-
-Thế nhưng mỗi token đi qua lại để lại **128 KB** dấu vết Key và Value trên 32 lớp. Nhân lên **1 triệu token**, riêng một phiên làm việc duy nhất đã đòi **~131 GB VRAM** (*Video RAM* — bộ nhớ chính trên card đồ họa), đánh sập ngay lập tức con GPU 80 GB dù bạn chỉ phục vụ đúng một người dùng!
-
-</Callout>
-
-Hãy cầm giấy bút tự nhân hóa đơn VRAM của Llama-3.1-8B để thấy chính xác vì sao 1 triệu token lại tạo ra bức tường 131 GB — và con số 47× đã thu nhỏ nó về bao nhiêu!
-
-<ToyExample
-  title="Đếm hóa đơn VRAM trên Llama-3.1-8B: Từ 1.000 token tới 1 triệu token và phép nén 47×"
-  subtitle="Kiểm chứng tận tay con số 128 KB/token, 131 GB ở 1 triệu token và mức còn lại sau khi nén bằng Healing"
->
-
-Mô hình **Llama-3.1-8B** có **32 lớp**, mỗi lớp giữ **8 đầu KV**, mỗi đầu rộng **128 con số**, lưu bằng **FP16** (2 byte mỗi số).
-
-**Bước 1 — Hóa đơn cho đúng 1 token:**
-
-$$
-\text{KV/token} = 2 \text{ (Key \& Value)} \times 32 \text{ lớp} \times 8 \text{ đầu} \times 128 \text{ chiều} \times 2 \text{ byte} = \mathbf{131.072 \text{ byte}} = \mathbf{128 \text{ KB}}
-$$
-
-*(Theo quy ước nhị phân $1\text{ KB} = 1.024\text{ byte}$, vì $131.072 / 1.024 = 128$.)*
-
-**Bước 2 — Phóng to độ dài ngữ cảnh (trọng số cố định luôn là 16 GB):**
-
-| Độ dài ngữ cảnh | Cách tính dung lượng KV cache | Dung lượng KV | Cộng 16 GB trọng số | Lọt GPU 80 GB không? |
+| Chặng | An | Bình | Chi | Dũng |
 | --- | --- | --- | --- | --- |
-| **1.000 token** | $131.072 \times 1.000$ byte | **0,13 GB** | 16,13 GB | Thừa thênh thang |
-| **1.000.000 token (Full 1×)** | $131.072 \times 1.000.000$ byte | **~131,07 GB** | **147,07 GB** | **Sập OOM ngay lập tức!** |
-| **1.000.000 token (Healing 47×)** | $131{,}07 \div 47$ GB | **~2,79 GB** | **~18,79 GB** | **Nằm gọn thậm chí trên GPU 24 GB!** |
+| 1 | 45 | 75 | 30 | 6 |
+| 2 | 30 | 50 | 20 | 4 |
+| 3 | 60 | 100 | 40 | 8 |
 
-Chỉ một bước nén **47×** đã biến con quái vật **131 GB** thành chưa tới **2,8 GB** — nhỏ hơn cả bộ trọng số 16 GB tới gần 6 lần!
+<Try step={1}>Nhìn ngang một hàng: chẳng số nào giống số nào.</Try>
 
-</ToyExample>
+Vậy mà cả bốn cùng kể một chuyện: *đã đi bao xa*. Mỗi km mất 15 phút, qua 25 cột đèn, là 10 lần trăm mét, uống 2 ngụm nước. Thử đổi ngược chặng 1 về km xem: 45 : 15 = 3. 75 : 25 = 3. 30 : 10 = 3. 6 : 2 = 3.
 
-<Callout type="try">
+Thế thì cất mười hai số làm gì? Cất **ba số** 3, 2, 4, cộng một tấm **thẻ đổi** ghi 15, 25, 10, 2. Muốn xem sổ của An ở chặng 1 thì lấy 3 × 15 = 45. Đi một nghìn chặng, thẻ đổi vẫn chỉ có một tấm.
 
-Kéo thanh **Độ dài ngữ cảnh** và **Số lớp chung 1 block / Chiều Latent** trong công cụ tương tác phía trên để thấy mức giảm VRAM từ Full 1× xuống 27× và 47×, cùng đường rớt điểm LongBench và độ trễ giải mã.
+<Try step={2}>Xem bốn số gom thành một, rồi kéo cho chuyến đi dài ra.</Try>
 
-</Callout>
+Máy làm y như vậy. Cứ **16 tầng** dùng chung một tấm thẻ cho mục lục và một tấm cho nội dung. Cần sổ của tầng nào thì dựng lại sổ tầng ấy, dùng xong lau đi.
 
----
+## Chuyện riêng thì mất
 
-## 2. Phát hiện xuyên lớp: 16 tầng tủ hồ sơ thật ra đang chép lại nhau
+Chặng 3 trời nắng. Dũng uống thêm 5 ngụm, sổ ghi **13**. Thẻ chung chỉ nhớ 4 km, nên dựng lại thành 4 × 2 = **8**. Năm ngụm biến mất.
 
-Trước đây, giới tối ưu hóa thường chọn một trong hai lối đi quen thuộc: **vứt bớt token** (*eviction* — xóa những từ cho là kém quan trọng khỏi bộ nhớ đệm) hoặc **lượng tử hóa** (*quantization* — giảm số bit lưu từng con số từ 16 bit xuống 4 bit hay 2 bit). Cả hai cách đều xử lý từng lớp Transformer một cách cô lập và sớm đụng trần thực tế quanh mức nén **20×**.
+<Try step={4}>Bấm “2 số” để cất thêm chuyện trời nắng.</Try>
 
-Vứt token thì giống xé bớt trang sách — lỡ xé trúng đúng điều khoản phạt nằm ở trang 842 là mô hình trả lời sai ngay. Lượng tử hóa thì tới ngưỡng 2 bit là các con số bị làm tròn nát vụn, không thể ép nhỏ hơn nữa.
+Càng nhiều chuyện riêng, thẻ càng phải to. Đo trên máy thật, quyển nội dung có nhiều chuyện riêng hơn quyển mục lục, nên khó nén hơn.
 
-[Bài báo Healing (arXiv:2612.15818)](https://arxiv.org/abs/2612.15818) lật ngược bàn cờ bằng một quan sát sắc bén: **Key và Value giữa các lớp liên tiếp giống nhau rất nhiều.** Thay vì giữ 16 bản ghi khổng lồ gần na ná nhau, sao không gom trọn **16 lớp liên tiếp** vào đúng **1 vector tiềm ẩn nhỏ gọn duy nhất (*compact latent vector* — một dãy số tóm tắt siêu ngắn)**?
+## Chữa lành
 
-<Figure
-  src={figHero}
-  label="HÌNH 01 · KIẾN TRÚC NÉN XUYÊN LỚP HEALING (16 LỚP → 1 LATENT)"
-  alt="Mặt cắt so sánh hai tòa nhà 16 tầng: bên trái chất đầy tủ hồ sơ KV cache ở mọi tầng, bên phải là kiến trúc Healing dọn sạch tủ hồ sơ, thay bằng một ống trục lõi 1 Latent chạy dọc giữa 16 tầng cùng 16 đầu chiếu giải nén để đạt tỷ lệ nén 47x."
-  caption="Bên trái: cách lưu chuẩn chất đầy tủ hồ sơ Key/Value ở từng tầng trong cả 16 lớp. Bên phải: Healing dọn sạch toàn bộ tủ hồ sơ, chỉ giữ đúng một trục lõi (1 Latent) chạy xuyên qua 16 tầng và gắn ở mỗi tầng một bộ giải nén tuyến tính nhỏ để tái tạo K/V tức thì — thu gọn VRAM tới 47×."
-/>
+Tấm thẻ đổi đầu tiên được tính sao cho *các con số trong sổ* khớp nhất. Nhưng ta đâu cần sổ khớp. Ta cần **câu trả lời** không đổi.
 
-<Callout type="analogy" title="16 cuốn sổ tay gom về 1 thẻ mục lục lõi">
+Nên người ta cho máy trả lời hai lần: một lần xem sổ đủ, một lần xem sổ dựng lại. Hai câu trả lời khác nhau chỗ nào thì chỉnh thẻ đổi một chút. Làm 2.000 lần như thế, mất chừng mười phút. Bộ não giữ nguyên, chỉ thẻ đổi được sửa. Bước này tên là **chữa lành**.
 
-Hãy tưởng tượng bạn phải leo qua 16 tầng lầu, tầng nào cũng cần một cuốn sổ ghi chép dài cả nghìn trang nhưng nội dung tầng sau chỉ chỉnh sửa nhẹ so với tầng trước.
+## Được và mất
 
-Đừng vác cả 16 cuốn sổ nặng trịch lên vai (VRAM). Hãy ép phần tinh túy chung của cả 16 cuốn vào đúng một tấm thẻ từ nhỏ gọn; tới tầng nào, bạn cắm thẻ vào máy chiếu của tầng đó để phóng ra đúng trang cần đọc, dùng xong tắt máy ngay!
+**Được:** làm bài đọc hiểu dài, kho nhẹ đi **27 lần** mà ba mô hình vẫn giữ trung bình **97,7%** số điểm. Nhẹ đi 47 lần thì còn 96,9%.
 
-</Callout>
+**Mất:** mỗi chữ viết ra chậm hơn **1,6 tới 2,3 lần**. Vì sao?
 
-Toàn bộ cơ chế của **Healing** vận hành gói gọn trong 3 nhịp sạch sẽ:
+Quyển nội dung có một mẹo hay: cộng trước, đổi sau. 3 + 2 + 4 = 9, nhân 15 ra 135 phút, y như 45 + 30 + 60, mà chỉ phải nhân một lần. Quyển mục lục thì không làm thế được. Mỗi dòng phải xoay một góc riêng trước khi so, nên cứ viết một chữ là phải đổi lại *từng dòng*.
 
-1. **Khi đọc đề (*Prefill*):** Một **bộ mã hóa tuyến tính (*linear encoder* — một ma trận nhân nén siêu nhẹ)** gom toàn bộ cặp Key và Value của khối 16 lớp liên tiếp, ép xuống thành đúng **1 latent vector** nhỏ gọn rồi cất vào VRAM.
-2. **Khi sinh từng chữ (*Decode*):** Tới lớp nào, một **bộ giải mã tuyến tính (*linear decoder* — ma trận nhân phóng nhỏ riêng của lớp đó)** tính ngay tức thì (*on-the-fly*) ra cặp K/V của riêng lớp đó; tính xong phép chú ý (attention) là giải phóng ngay lập tức — không bao giờ dựng lại toàn bộ full KV cache trên VRAM.
-3. **Huấn luyện "chữa lành" một lần ngoại tuyến (*Offline Distillation*):** Toàn bộ trọng số gốc của LLM được **đóng băng 100%** không sửa một bit nào. Nhóm tác giả chỉ dạy riêng hai bộ ma trận Encoder/Decoder tuyến tính bằng kỹ thuật **chưng cất tri thức (*distillation*)** — ép điểm dự đoán đầu ra (**logits**) và trạng thái ẩn (**hidden states**) khi dùng cache nén phải khớp sát nhất với khi dùng cache gốc đầy đủ.
+<Try step={5}>So hai cách: cộng trước đổi sau, và đổi từng chặng rồi cộng.</Try>
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Tại sao phải có bước 'chữa lành' (Healing)?">
+Còn một chỗ đau nữa. Câu hỏi phải lục nhiều tài liệu cùng lúc thì tụt từ 3 tới 14 điểm khi nén từ 30 lần trở lên.
 
-Giả sử hai tầng lầu có bức tranh gần giống nhau, nên em chỉ chụp đúng 1 tấm ảnh đen trắng tóm tắt để tiết kiệm chỗ.
+<mark>Nhiều quyển sổ kể cùng một chuyện thì chỉ cần cất câu chuyện, kèm một tấm thẻ đổi cho mọi người.</mark>
 
-- Khi phóng lại bức tranh bằng cách toán học thô sơ, **đường viền nhân vật** (nhãn tìm kiếm **Key**) vẫn hiện lên rất sắc nét, nhưng **màu sắc chi tiết** (nội dung **Value**) lại dễ bị nhòe đi nhanh hơn nhiều!
-- Nếu cứ để nguyên chiếc máy chiếu chưa chỉnh sửa đó chạy, AI sẽ tìm đúng chỗ có thông tin nhưng đọc nhầm nội dung bên trong.
-
-Bước **"chữa lành" (*Healing*)** giống như việc trước khi đem ra dùng, ta cho một người thầy đứng chỉnh lại ống kính của từng chiếc máy chiếu ở mỗi tầng cho đến khi câu trả lời cuối cùng của AI dùng thẻ nén **trùng khít** với câu trả lời lúc đọc sổ gốc! AI gốc không hề phải học lại, chỉ có bộ ống kính nén-phóng trở nên tinh tế hơn hẳn.
-
-</Callout>
-
-Bây giờ hãy cầm giấy bút tự tay chạy thử một bộ **Encoder + Decoder xuyên lớp** với đúng 2 tầng và 4 con số tí hon — bạn sẽ thấy ngay tại sao nén **4×** khôi phục chính xác 100% khi các tầng giống nhau, và tại sao **Value** lại lệch nhanh hơn **Key** khi có sai khác nhỏ!
-
-<ToyExample
-  title="Tự tay bấm ma trận nén xuyên lớp: Gộp 2 tầng (4 số) thành đúng 1 số latent duy nhất!"
-  subtitle="Kiểm chứng phép nén 4× bằng W_enc và tái tạo on-the-fly bằng W_dec, sau đó thêm một sai khác nhỏ để thấy vì sao Value mờ nhanh hơn Key"
->
-
-Giả sử một khối có **$G = 2$ lớp liên tiếp**, mỗi lớp chỉ lưu 1 số Key và 1 số Value (tổng 4 số cho mỗi token):
-
-- **Trường hợp A — Hai lớp tương đồng hoàn hảo:**
-  - Lớp 1: $(K^{(1)},\; V^{(1)}) = (4,\; 2)$.
-  - Lớp 2: $(K^{(2)},\; V^{(2)}) = (8,\; 4)$ (đúng gấp đôi Lớp 1!).
-  - Ghép nối cả 2 lớp thành một dãy 4 số: $x = [4,\; 2,\; 8,\; 4]^T$.
-
-1. **Nén bằng Linear Encoder $W_{\text{enc}} = [0{,}4,\; 0{,}2,\; 0{,}8,\; 0{,}4]$ xuống đúng 1 con số $z_t$ (tỷ lệ nén $4 / 1 = \mathbf{4\times}$!):**
-   $z_t = 0{,}4(4) + 0{,}2(2) + 0{,}8(8) + 0{,}4(4) = 1{,}6 + 0{,}4 + 6{,}4 + 1{,}6 = \mathbf{10}$.
-   *(Trên VRAM, thay vì cất 4 số $[4, 2, 8, 4]$, ta chỉ cất duy nhất con số **10**!)*
-
-2. **Giải nén tức thì (*on-the-fly*) khi chạy từng lớp:**
-   - Tới Lớp 1, nhân $z_t = 10$ với $W_{\text{dec}}^{(1)} = [0{,}4,\; 0{,}2]^T$: $(\hat{K}^{(1)}, \hat{V}^{(1)}) = (10 \times 0{,}4,\; 10 \times 0{,}2) = \mathbf{(4,\; 2)}$ — khớp 100%!
-   - Tới Lớp 2, nhân $z_t = 10$ với $W_{\text{dec}}^{(2)} = [0{,}8,\; 0{,}4]^T$: $(\hat{K}^{(2)}, \hat{V}^{(2)}) = (10 \times 0{,}8,\; 10 \times 0{,}4) = \mathbf{(8,\; 4)}$ — khớp 100%!
-
-- **Trường hợp B — Khi Lớp 2 có một chi tiết riêng lệch nhẹ ở Value:**
-  Giả sử Lớp 2 thật sự là $(8,\; \mathbf{5})$ thay vì $(8, 4)$ (chỉ thêm $+1$ ở giá trị $V^{(2)}$!):
-  - Nén lại: $z_t = 0{,}4(4) + 0{,}2(2) + 0{,}8(8) + 0{,}4(\mathbf{5}) = 1{,}6 + 0{,}4 + 6{,}4 + 2{,}0 = \mathbf{10{,}4}$.
-  - Giải nén Lớp 2: $\hat{K}^{(2)} = 10{,}4 \times 0{,}8 = \mathbf{8{,}32}$, còn $\hat{V}^{(2)} = 10{,}4 \times 0{,}4 = \mathbf{4{,}16}$.
-  - **So sánh độ lệch:**
-    - Key chỉ lệch $|8{,}32 - 8| / 8 = \mathbf{4{,}0\%}$.
-    - Nhưng Value lệch tới $|4{,}16 - 5| / 5 = 0{,}84 / 5 = \mathbf{16{,}8\%}$ (nặng hơn gấp 4 lần!).
-
-Đó chính là hiện tượng lặp lại y hệt trong thí nghiệm trên GPU NVIDIA L4 thật bên dưới: khi nén gắt quá tay, **Value bị mờ nhanh hơn Key rất nhiều**, buộc Healing phải huấn luyện offline để "chữa lành" các ma trận chiếu!
-
-</ToyExample>
-
-<CompareGrid
-  leftBadge="Cách cũ · Nén cô lập từng lớp"
-  leftTitle="Eviction & Quantization rời rạc"
-  leftItems={[
-    'Xử lý riêng rẽ từng lớp, bỏ phí hoàn toàn độ tương đồng cao giữa các tầng liền kề.',
-    'Vứt token (eviction) có nguy cơ xóa đúng chi tiết quan trọng trong văn bản triệu token.',
-    'Chạm trần thực tế quanh mức nén <strong>20×</strong> (~95,8% LongBench), ép thêm là sập chất lượng.',
-  ]}
-  rightBadge="Cách mới · Nén xuyên lớp"
-  rightTitle="Healing (16 lớp → 1 Latent)"
-  rightItems={[
-    'Gom trọn block <strong>16 lớp liên tiếp</strong> vào đúng 1 latent vector dùng chung trên VRAM.',
-    'Không vứt bỏ bất kỳ token nào; tái tạo K/V tức thì bằng linear decoder nhẹ khi decode.',
-    'Phá trần 20× cũ: đạt <strong>97,7%</strong> LongBench ở <strong>27×</strong> và <strong>96,9%</strong> ở <strong>47×</strong> mà giữ nguyên trọng số gốc.',
-  ]}
-  verdict="Healing không cố ép chặt thêm một chiếc hộp đã đầy — nó phát hiện ra 16 chiếc hộp đang chứa cùng một câu chuyện và gộp chung không gian biểu diễn của chúng."
-/>
-
----
-
-## 3. Con số thật từ LongBench: Đẹp đến đâu và trả giá ở chỗ nào?
-
-Trong kỹ thuật hệ thống, không có bữa trưa nào miễn phí. Healing giải phóng một lượng VRAM khổng lồ, nhưng đổi lại con chip phải gánh thêm phép nhân ma trận giải nén ở mỗi bước sinh chữ (*decode*). Trên **LongBench** (bộ bài thi chuẩn quốc tế chuyên đo khả năng đọc hiểu văn bản rất dài của LLM), bức tranh đánh đổi hiện lên sắc nét:
-
-<MetricStrip
-  title="Hiệu năng thực nghiệm của Healing trên LongBench"
-  items={[
-    { value: '47×', label: 'Tỷ lệ nén VRAM cực đại', detail: 'Áp dụng trên Llama-3.1-8B & Mistral-7B', accent: 'primary' },
-    { value: '97,7%', label: 'LongBench tại 27×', detail: 'Vượt mặt trần nén 20× cũ (~95,8%)', accent: 'sage' },
-    { value: '96,9%', label: 'LongBench tại 47×', detail: 'Ngang chuẩn 20× cũ nhưng gọn hơn gấp đôi', accent: 'sage' },
-    { value: '1,6–2,3×', label: 'Độ chậm thêm khi decode', detail: 'Chi phí tính linear decoder on-the-fly', accent: 'slate' },
-  ]}
-  source="Healing: Cross-layer KV cache compression via shared block latents (arXiv:2612.15818)"
-/>
-
-Bảng dưới đây đặt các mốc nén cạnh nhau để bạn nhìn rõ điểm gãy trước khi chọn cấu hình cho hệ thống của mình:
-
-| Mức nén KV | LongBench (TB) | So với mặt bằng cũ | Tốc độ sinh (Decode) | Rủi ro Multi-document Search |
-| --- | --- | --- | --- | --- |
-| Full KV (1×) | 100,0% | Chuẩn gốc | 1,0× | Không mất |
-| Prior Best (20×) | ~95,8% | Trần trước đây | ~1,3–1,5× chậm | Nhẹ |
-| **Healing (27×)** | **97,7%** | Vượt chuẩn 20× cũ | **1,6–2,3× chậm hơn** | Ổn định |
-| **Healing (47×)** | **96,9%** | Llama-3.1-8B & Mistral-7B ngang 20× cũ | **1,6–2,3× chậm hơn** | **Tụt 3–14 điểm** (vượt 30×) |
-
-Tại sao điểm số vẫn cực khỏe ở 27×, nhưng khi vượt quá ngưỡng **30×** lại bắt đầu rò rỉ độ chính xác ở bài toán **tìm kiếm xuyên nhiều tài liệu (*multi-document search*)**? Câu trả lời nằm ngay trong phương trình toán học và thí nghiệm kiểm chứng độc lập trên tensor KV thật dưới đây.
-
-<MathFold
-  title="Công thức chuẩn & Kiểm chứng SVD thật trên GPU NVIDIA L4 + Từ điển ký hiệu"
-  hint="Xem phép chiếu không gian con xuyên lớp, tỷ lệ nén và số đo trực tiếp trên Qwen2.5-1.5B-Instruct"
-  open
->
-
-Với mỗi khối gồm $G = 16$ lớp liên tiếp và token thứ $t$, Healing chiếu vector ghép của cả $G$ lớp xuống một không gian tiềm ẩn chiều nhỏ $d_z$, rồi tái tạo lại K/V riêng cho từng lớp $l$ ngay tại thời điểm tính attention:
-
-$$
-z_t = W_{\text{enc}} \cdot \operatorname{concat}\!\Big(K_t^{(1)}, V_t^{(1)}, \dots, K_t^{(G)}, V_t^{(G)}\Big), \qquad \bigl(\hat{K}_t^{(l)}, \hat{V}_t^{(l)}\bigr) = W_{\text{dec}}^{(l)}\, z_t .
-$$
-
-Tỷ lệ nén VRAM đạt được là tỷ số giữa tổng số chiều gốc của cả khối $G$ lớp với số chiều của thẻ tóm tắt $z_t$:
-
-$$
-R = \frac{G \cdot 2 d_{\text{kv}}}{d_z}
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- $t$: Số thứ tự của token đang xét trong chuỗi (từ token 1 đến token 1.000.000).
-- $G$: Số tầng gom chung vào một ống lõi (ở ví dụ tí hon là $G = 2$; trong bài báo Healing là $G = 16$ lớp liên tiếp).
-- $\operatorname{concat}(\dots)$: Phép nối đuôi tất cả vector $K$ và $V$ của cả $G$ lớp thành một vector dài duy nhất (như ghép $(4, 2)$ và $(8, 4)$ thành $[4, 2, 8, 4]$).
-- $W_{\text{enc}}$: Ma trận **mã hóa** ép vector dài $G \cdot 2 d_{\text{kv}}$ chiều xuống thành vector tóm tắt $z_t$ chỉ dài $d_z$ chiều (trong ví dụ tí hon ép $4$ số xuống còn $d_z = 1$ số là $z_t = 10$, đạt $R = (2 \times 2)/1 = 4\times$).
-- $W_{\text{dec}}^{(l)}$: Ma trận **giải mã** riêng của tầng thứ $l$ — chính là "chiếc máy chiếu đặt ở tầng $l$" dùng để phóng lại cặp ước lượng $(\hat{K}_t^{(l)}, \hat{V}_t^{(l)})$ ngay khi cần (dấu mũ $\hat{\cdot}$ chỉ giá trị tái tạo gần đúng).
-
-**Kiểm chứng thực nghiệm trên GPU NVIDIA L4 (Colab, `bfloat16`):** Khi chạy `scripts/llm-bake/kv_healing_bench.py` trực tiếp trên tensor KV cache thật của **Qwen2.5-1.5B-Instruct** (28 lớp, `seq_len = 1024`) bằng **nén không gian con SVD** (*Singular Value Decomposition* — kỹ thuật đại số tách ra các hướng thông tin quan trọng nhất gọi là hạng **rank**, hoàn toàn chưa qua huấn luyện) xuyên lớp và đo **độ tương đồng cosin** ($\cos$ càng sát $1{,}0$ thì vector khôi phục càng giống gốc):
-
-- **Gom 4 lớp/block (nén 8,0×):** giữ độ tương đồng cosine $\cos K = 0{,}973$, $\cos V = 0{,}900$, độ trễ tái tạo SVD chỉ `0,147 ms`.
-- **Gom 14 lớp/block, rank 256 (nén 28,0×):** $\cos K = 0{,}961$, $\cos V = 0{,}877$.
-- **Gom 14 lớp/block, rank 160 (nén 44,8×):** $\cos K = 0{,}941$, $\cos V = 0{,}814$.
-
-Hãy chú ý sự chênh lệch này: **`V` (Value) rơi độ chính xác nhanh hơn hẳn `K` (Key)** khi mức nén vượt quá 30× — khớp y hệt trực giác từ ví dụ 4 số tí hon ở trên!
-
-Đó chính là lý do bài báo Healing bắt buộc phải có bước **distillation offline ("healing")** trên hai ma trận encoder/decoder để "chữa lành" sai số tái tạo và giữ được **96,9%** LongBench ở 47×. Tuy vậy, khi thông tin nằm rải rác khắp nhiều tài liệu khác nhau ở mức nén vượt 30×, sự mờ đi của vector Value vẫn khiến multi-document search tụt từ **3 đến 14 điểm**.
-
-</MathFold>
-
----
-
-## 4. Kinh nghiệm Senior trước khi đưa Healing lên Production
-
-Đừng bao giờ bật nén 47× theo phong trào chỉ vì thấy con số ấn tượng trên tiêu đề bài báo. Trước khi quyết định, hãy phân biệt hai kiểu nghẽn hoàn toàn khác nhau:
-
-- **Nghẽn dung lượng bộ nhớ (*memory-capacity bound*):** Hệ thống sập OOM vì không đủ chỗ chứa KV cache khổng lồ 1–2 triệu token.
-- **Nghẽn tốc độ sinh chữ (*decode-bound*):** Bộ nhớ vẫn còn dư dả, nhưng người dùng đòi từng chữ hiện ra thật nhanh và mượt.
-
-Hãy thử tự kiểm tra trực giác kiến trúc với tình huống thực tế sau.
+<Vocab words={[
+  ['KV cache', 'Chồng sổ ghi chép về mọi chữ đã đọc, tầng nào cũng có.'],
+  ['Bản nén', 'Tấm thẻ chung cho cả nhóm 16 tầng. Tiếng Anh là latent.'],
+  ['Bộ giải mã', 'Thẻ đổi: từ thẻ chung dựng lại sổ của từng tầng.'],
+  ['Chữa lành', 'Chỉnh thẻ đổi cho tới khi câu trả lời giống như lúc còn đủ sổ. Tiếng Anh là healing.'],
+]} />
 
 <QuizCheck
-  question="Bạn đang vận hành hai dịch vụ trên cùng cụm GPU: (1) công cụ phân tích hợp đồng 1,5 triệu token liên tục sập OOM vì tràn VRAM, và (2) chatbot hỏi đáp ngắn cần tốc độ chữ chạy cực mượt. Bạn nên bật Healing nén 47× cho dịch vụ nào?"
+  question="Máy thứ nhất đọc hợp đồng dài 1,5 triệu chữ và luôn hết chỗ. Máy thứ hai trả lời câu hỏi ngắn, ai cũng mong chữ hiện thật nhanh. Nên dùng thẻ chung cho máy nào?"
   options={[
-    {
-      label: 'Bật cho cả hai dịch vụ vì giảm VRAM 47× chắc chắn giúp mọi ứng dụng vừa rẻ hơn vừa chạy nhanh hơn.',
-      correct: false,
-      feedback: 'Cẩn thận cái bẫy tốc độ! Healing phải chạy thêm linear decoder để tái tạo K/V ở từng lớp nên làm decode chậm hơn 1,6–2,3×. Bật cho chatbot ngắn không giải quyết được điểm nghẽn nào mà còn khiến người dùng thấy chữ chạy chậm hẳn lại.',
-    },
-    {
-      label: 'Chỉ bật cho dịch vụ hợp đồng 1,5 triệu token đang nghẽn VRAM — và giữ mức nén dưới 30× (hoặc bật thêm per-context correction) nếu cần tra cứu chéo nhiều tài liệu.',
-      correct: true,
-      feedback: 'Chuẩn tư duy hệ thống! Healing tỏa sáng nhất ở bài toán memory-capacity bound (thiếu VRAM để chứa ngữ cảnh triệu token), trong khi vẫn tôn trọng ranh giới 30× cho multi-document search.',
-    },
-    {
-      label: 'Chỉ bật cho chatbot ngắn vì ít token nên chi phí giải nén gần như bằng 0.',
-      correct: false,
-      feedback: 'Ngược lại mới đúng! Chatbot ngắn bị giới hạn bởi độ trễ decode chứ không hề thiếu dung lượng VRAM chứa KV cache. Bạn đang trả cái giá 1,6–2,3× độ trễ mà không thu về lợi ích dung lượng nào đáng kể.',
-    },
+    { label: 'Cả hai, vì nhẹ hơn thì lúc nào cũng tốt hơn.', feedback: 'Nhẹ hơn nhưng viết chậm hơn. Máy thứ hai đâu có thiếu chỗ, nó chỉ thấy mình chậm đi.' },
+    { label: 'Máy thứ nhất, vì nó đang thiếu chỗ chứ không thiếu tốc độ.', correct: true, feedback: 'Đúng. Có chỗ chứa thì mới chạy được. Nếu câu hỏi phải lục nhiều hợp đồng một lúc thì nén vừa tay thôi.' },
+    { label: 'Máy thứ hai, vì câu ngắn thì dựng lại sổ rất nhanh.', feedback: 'Câu ngắn thì sổ vốn đã mỏng, nén chẳng được bao nhiêu mà vẫn phải trả giá bằng tốc độ.' },
   ]}
 />
 
-<Callout type="key" title="Checklist quyết định trước khi lên Production">
+</Beginner>
 
-- **Nên dùng Healing khi:** Hệ thống của bạn bị **nghẽn cứng VRAM (memory-capacity bound)** ở bài toán đọc và truy xuất **1–2 triệu token** — đặc biệt khi kết hợp thêm *per-context correction* (hiệu chỉnh nhẹ riêng theo từng ngữ cảnh) để gần như không mất độ chính xác.
-- **Không nên nén vượt 30× khi:** Ứng dụng làm **multi-document search** (nơi chi tiết nằm rải rác nhiều tài liệu dễ bị mờ ở 47×, tụt 3–14 điểm).
-- **Tránh dùng ở dịch vụ decode-bound:** Nếu sản phẩm là chatbot thời gian thực đặt nặng tốc độ hiện chữ từng token, cái giá **chậm hơn 1,6–2,3×** lúc decode sẽ ảnh hưởng trực tiếp tới trải nghiệm người dùng.
+<Engineer>
 
-</Callout>
+## Một khối 16 lớp, hai bản nén
 
-## Nguồn tham khảo & Đọc tiếp
+Gọi $C = n_h d_h$ là bề rộng key của một lớp (Llama-3.1-8B: 8 × 128 = 1.024). Key của $n$ lớp liền nhau được ghép lại rồi ép xuống $R$ số. Value làm riêng, y hệt.
 
-- Bài báo gốc: [Healing: Cross-layer KV cache compression via shared block latents](https://arxiv.org/abs/2612.15818) (arXiv:2612.15818).
-- Đọc liên kết trong blog: [PagedAttention](/kien-thuc/paged-attention/), [Gated DeltaNet](/kien-thuc/gated-delta-net/), [Sparse Attention](/kien-thuc/sparse-attention/).
+$$
+z_t = \mathcal{Q}_b\big([\,k_{1,t};\dots;k_{n,t}\,]\,E\big),\qquad \hat k_{\ell,t} = (z_t D)_\ell,\qquad E \in \mathbb{R}^{nC \times R},\ D \in \mathbb{R}^{R \times nC}
+$$
+
+$\mathcal{Q}_b$ là lượng tử hoá $b$ bit. Key được nén **trước khi quay RoPE**. Với $r = R/n$ số cho mỗi lớp, mức nén danh nghĩa và mức nén thật ở độ dài $T$ là:
+
+$$
+c = \frac{C}{r}\cdot\frac{16}{b},\qquad c_T = \frac{T}{(T-68)/c + 68}
+$$
+
+68 token gồm 4 token đầu và 64 token mới nhất, luôn giữ nguyên.
+
+| Cấu hình | $r$, $b$ (Llama) | $c$ | LongBench | Llama 3.1 8B | Mistral 7B | Qwen2.5 7B |
+| --- | --- | --- | --- | --- | --- | --- |
+| BellowsKV, số công bố | | | 19–20× | 97,6% | 97,9% | 96,8% |
+| PiedPiperKV-32 | 64, 8 bit | 32 | 27× | 98,7% | 98,6% | 95,7% |
+| PiedPiperKV-64 | 64, 4 bit | 64 | 47× | 98,9% | 98,3% | 93,6% |
+| PiedPiperKV-128 | 32, 4 bit | 128 | 74× | 98,2% | 94,5% | 90,3% |
+
+## Healing
+
+$E$ khởi tạo bằng SVD, $D = E^\top$, rồi chỉnh cả hai trong 2.000 bước, mô hình gốc đóng băng. Loss là KL giữa hai phân phối đầu ra, cộng sai số trên trạng thái ẩn. Bỏ bước này, Llama-3.1-8B mất thêm 2,0 điểm ở 27×, 2,5 ở 47× và 7,5 ở 74×.
+
+## Value đi đường tắt, key thì không
+
+$$
+\sum_t a_t\,\hat v_{\ell,t} = \Big(\big(\textstyle\sum_t a_t z^V_t\big)\, D^V\Big)_\ell
+$$
+
+Value cộng trên bản nén rồi nhân $D$ một lần. Key phải quay theo khoảng cách của từng token, nên mỗi bước sinh dựng lại mọi key: cỡ $T \cdot R \cdot C$ phép nhân mỗi lớp.
+
+## Code
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+layers, width, tokens, shared = 16, 64, 4000, 64
+story = rng.normal(size=(tokens, shared))                        # điều cả 16 lớp cùng đọc
+views = rng.normal(size=(layers, shared, width)) / shared ** .5  # cách ghi riêng của mỗi lớp
+k = story @ views + 0.2 * rng.normal(size=(layers, tokens, width))
+
+def cos(a, b):
+    return float(((a * b).sum(-1) / np.linalg.norm(a, axis=-1) / np.linalg.norm(b, axis=-1)).mean())
+
+def squeeze(x, r):
+    """E là r hướng mạnh nhất của SVD, D là E chuyển vị."""
+    E = np.linalg.svd(x.T @ x)[0][:, :r]
+    return x @ E @ E.T
+
+print(f'hai lớp cạnh nhau: {cos(k[0], k[1]):.2f}')
+# hai lớp cạnh nhau: 0.01
+
+joint = k.transpose(1, 0, 2).reshape(tokens, -1)                 # [token, 16 × 64]
+together = squeeze(joint, 64).reshape(tokens, layers, width).transpose(1, 0, 2)
+alone = np.stack([squeeze(x, 4) for x in k])                     # cũng 64 số mỗi token
+print(f'gom cả khối: {cos(together, k):.2f}, nén riêng từng lớp: {cos(alone, k):.2f}')
+# gom cả khối: 0.98, nén riêng từng lớp: 0.43
+
+def ratio(tokens, nominal, exact=68):
+    return tokens / ((tokens - exact) / nominal + exact)
+
+for n in (4096, 32768, 1_000_000): print(n, [round(ratio(n, c), 1) for c in (32, 64)])
+# 4096 [21.1, 31.3]
+# 32768 [30.1, 56.6]
+# 1000000 [31.9, 63.7]
+```
+
+## Số đo của trang
+
+Qwen2.5-1.5B-Instruct, 1.024 token WikiText-2, SVD chưa huấn luyện. Key của hai lớp khác nhau có cosin trung bình chỉ 0,04, vậy mà:
+
+| Khối | Nhẹ đi | Cosin K | Cosin V |
+| --- | --- | --- | --- |
+| 4 lớp | 8× | 0,973 | 0,900 |
+| 7 lớp | 18,7× | 0,956 | 0,856 |
+| 14 lớp | 28× | 0,961 | 0,877 |
+| 14 lớp | 44,8× | 0,941 | 0,814 |
+
+Khối to hơn vừa nén nhiều hơn vừa giống hơn. Số này lạc quan, vì chấm trên chính đoạn dùng để khớp.
+
+## Nhìn từ nhiều phía
+
+- **Đại số:** các lớp không giống nhau từng số, chúng chung một không gian con.
+- **Kiến trúc:** MLA nén theo chiều head và phải học từ đầu. Cách này nén theo chiều lớp, gắn vào mô hình có sẵn.
+- **Bộ nhớ:** đọc đề 524.288 token, bản gốc cần 131 GB trên hai GPU, bản nén cần 38 GB trên một.
+
+## Lỗi hay gặp
+
+- **Lấy key từ `past_key_values` rồi nén luôn.** Key ở đó đã quay RoPE, cần số hướng gấp 3 tới 4 lần. Phép đo của trang mắc đúng lỗi này.
+- **Chọn cấu hình theo sai số dựng lại.** Bài báo cho thấy nó hầu như không báo trước được điểm số.
+- **Lấy 27× để tính chỗ cho một triệu token.** Ở đó tỉ số gần 32×, còn ở 4.096 token chỉ được 21×.
+
+<SeeAlso items={[
+  { id: 'paged-attention', why: 'Xếp kho cho khỏi phí chỗ, trước khi nghĩ tới nén.' },
+  { id: 'multi-head-latent-attention-mla', why: 'Cùng mẹo cộng trên bản nén, áp dụng được cho cả key.' },
+  { id: 'quantization', why: 'Nửa còn lại của mức nén: viết mỗi số bằng 8 hoặc 4 bit.' },
+  { id: 'rope-yarn-long-context', why: 'Phép quay khiến key phải dựng lại ở mỗi bước.' },
+]} />
+
+**Nguồn gốc:** [Healing Unlocks Deep Cross-Layer KV Cache Compression](https://arxiv.org/abs/2612.15818) · [BellowsKV](https://arxiv.org/abs/2610.35023) · số đo của trang: `scripts/llm-bake/kv_healing_bench.py`
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Phần dư thừa giữa các lớp là có thật. Nhưng thứ mua được ở đây là **dung lượng**, không phải **tốc độ**. PiedPiperKV gỡ một nút thắt (chỗ chứa) và buộc lại một nút khác (phép tính ở mỗi bước sinh). Ai xem nó là cách phục vụ rẻ hơn mà không tự đo thông lượng thì, theo tôi, nhiều khả năng sẽ thất vọng.
+
+<Verdict
+  good={[
+    'Gắn vào mô hình có sẵn, không đụng trọng số gốc; chữa lành mô hình 7–8 tỉ tham số mất khoảng 10 phút.',
+    'Trung bình ba mô hình giữ 97,7% điểm LongBench ở 27× và 96,9% ở 47×.',
+    'Một triệu token chạy được trên một GPU thay vì hai.',
+  ]}
+  bad={[
+    'Sinh chữ chậm hơn 1,6 tới 2,3 lần, văn bản càng dài càng chậm.',
+    'Tìm trong nhiều tài liệu mất 3 tới 14 điểm từ khoảng 30× trở lên.',
+    'Mỗi mô hình phải học một bộ thẻ đổi riêng.',
+  ]}
+  use="hết bộ nhớ trước khi hết thời gian: một người dùng, một văn bản rất dài."
+  avoid="chat cần nhanh, văn bản ngắn, hoặc câu hỏi phải gộp chi tiết từ nhiều tài liệu."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Điểm trung bình che chỗ hỏng.** LongBench tụt vài phần trăm, nhưng trên BrowseComp-Plus ba mô hình nhỏ mất 3 tới 7 điểm ở khoảng 30× và 9 tới 14 điểm ở mức nén mạnh nhất ([mục 5.2](https://arxiv.org/abs/2612.15818)). Qwen2.5-7B cũng chỉ còn 93,6% ở 47×, kém bản cũ nén 19×.
+
+**2. Chưa ai đo thông lượng.** Bài báo nói thẳng điều này. Tôi ước lượng: ở 524.288 token, dựng lại key tốn chừng 17,6 nghìn tỉ phép nhân cho *mỗi* token mới của *mỗi* người dùng. Ghép thêm người thì phần ấy nhân lên, vì ai cũng có bản nén riêng. Chỗ trống mua được chưa chắc đổi ra người phục vụ thêm.
+
+**3. Đối thủ được chép số, không được chạy lại.** Số của [BellowsKV](https://arxiv.org/abs/2610.35023) ở 20× lấy từ bài báo của họ. Khi nhóm tác giả tự chạy bản có huấn luyện mà BellowsKV phát hành, Llama chỉ giữ 95,5% ở 12×, thấp hơn mức 98,0% đã công bố ở 14×. Một phần khoảng cách có thể nằm ở cách chạy.
+
+**4. Kết quả một triệu token đứng trên nền mỏng.** Bản gốc được 50,0 điểm. Nén mà không hiệu chỉnh theo ngữ cảnh thì còn 35,4; không cho làm bài tập tra cứu lúc chữa lành thì 43,9; đủ cả hai mới được 51,4. Bài tập ấy lại cùng dạng với bài kiểm tra, và mọi số chỉ đến từ một lần chữa lành.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Khối 8 lớp cho key, 16 lớp cho value | Phần chậm chỉ nằm ở key; khối 8 lớp chậm 1,7 lần thay vì hơn 2 | Mili giây mỗi token ở 128K |
+| Chỉ dựng key ở đoạn đáng nhìn | [xKV](https://arxiv.org/abs/2503.18893) dựng lại có chọn lọc và nhanh hơn attention đầy đủ | Tỉ lệ trúng đoạn cần tìm |
+| Giữ nguyên phần máy tự viết | Qwen3-32B mất 8,2 điểm khi nén cả câu trả lời, chỉ 1,8 khi giữ | Điểm BrowseComp-Plus |
+| Đo với nhiều người dùng cùng lúc | Dung lượng chỉ có giá trị khi đổi được ra người phục vụ | Token mỗi giây ở cùng độ trễ |
+
+## Góc nhìn dài hạn
+
+Nếu 16 lớp chỉ cần chừng một phần mười số hướng cho key, câu đáng hỏi là vì sao ta dạy chúng ghi riêng ngay từ đầu. [Cross-Layer Attention](https://arxiv.org/abs/2405.12981) đã cho các lớp cạnh nhau dùng chung key và value từ lúc huấn luyện, và cache nhỏ thêm hai lần mà độ chính xác gần như giữ nguyên. Kết quả ở đây gợi ý còn đi xa hơn được. Tôi cho rằng bước tiếp theo là đưa bản nén chung vào kiến trúc, kèm một khoá vị trí riêng như MLA để khỏi phải dựng key. Khi đó chữa lành là cây cầu cho mô hình cũ, không phải đích đến.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'sparse-attention', why: 'Nếu chỉ nhìn vài đoạn thì cũng chỉ cần dựng lại vài đoạn.' },
+  { id: 'gated-delta-net', why: 'Bỏ hẳn kho, giữ một trạng thái cỡ cố định.' },
+  { id: 'speculative-decoding-eagle', why: 'Nháp bị từ chối thì phải cắt lùi kho; 64 token mới nhất chưa nén nên việc ấy vẫn dễ.' },
+]} />
+
+</Expert>

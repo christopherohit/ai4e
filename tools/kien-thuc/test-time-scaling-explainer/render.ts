@@ -1,644 +1,349 @@
 import { glassLab, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Plot, alpha, clamp, seg, split, vn, type Point } from '../../_shared/glass-lab/gfx';
+import { C, Plot, alpha, clamp, seg, split, vn, type Gfx } from '../../_shared/glass-lab/gfx';
 import {
-  PRM_SEARCH_TREE,
-  getDifficulty,
-  grpoGroupStats,
-  prmComputeEfficiencyFactor,
-  testTimeAccuracy,
-  thinkingTokenAccuracy,
-  type Difficulty,
+  AIME_SIZE, BUDGET, LEVELS, MATH_PICK, MEMORY, SOLUTIONS, WAIT_TWICE,
+  atLeastOne, ceiling, drafts, group, picked, wholeScore, written, CUT, type GradeId, type LevelId,
 } from './model';
 
 export const explainerKind = 'analytical-simulation';
-const vis = (t: number, a: number, b: number) => 0.68 + 0.32 * seg(t, a, b);
-const fast = (t: number, d = 0.8) => 0.85 + 0.15 * seg(t, 0, d);
 
-const state = {
-  budgetN: 16,
-  difficulty: 'medium' as Difficulty,
-  treeMode: 'prm' as 'prm' | 'orm',
-  groupSize: 8,
-  thinkTokens: 2048,
-};
+const state = { tries: 16, wrong: 20, level: 'medium' as LevelId, grade: 'answer' as GradeId, size: 4, right: 1, look: 0, cap: 2 };
+const share = (x: number) => `${vn(x * 100, x * 100 < 9.95 && Math.abs(x * 100 - Math.round(x * 100)) > 0.04 ? 1 : 0)}%`;
+const signed = (x: number) => (x > 0.004 ? `+${vn(x, 2)}` : vn(x, 2));
+const levelNow = () => ({ ...LEVELS[state.level], e: state.wrong / 100 });
 
-const chapter1: Scene = {
-  title: 'Đường biên Compute-Optimal: Majority Voting, ORM Best-of-N & PRM Beam Search',
+function block(g: Gfx, x: number, y: number, w: number, h: number, fill: string) {
+  g.ctx.fillStyle = fill;
+  g.ctx.fillRect(x, y, Math.max(0, w), Math.max(0, h));
+}
+/** Dấu đúng hoặc dấu sai, vẽ bằng nét bút. */
+function sign(g: Gfx, x: number, y: number, ok: boolean, color: string, r = 5) {
+  if (ok) g.line([[x - r, y], [x - r * 0.25, y + r * 0.75], [x + r, y - r * 0.8]], color, { width: 2.2 });
+  else { g.line([[x - r * 0.75, y - r * 0.75], [x + r * 0.75, y + r * 0.75]], color, { width: 2 }); g.line([[x + r * 0.75, y - r * 0.75], [x - r * 0.75, y + r * 0.75]], color, { width: 2 }); }
+}
+
+const many: Scene = {
+  title: 'Làm lại nhiều lần thì đúng được bao nhiêu?',
   duration: 11,
-  idle: false,
   beats: () => {
-    const d = getDifficulty(state.difficulty);
-    const maj = testTimeAccuracy('majority', state.budgetN, state.difficulty);
-    const orm = testTimeAccuracy('orm', state.budgetN, state.difficulty);
-    const prm = testTimeAccuracy('prm', state.budgetN, state.difficulty);
-    const eff = prmComputeEfficiencyFactor(state.budgetN, state.difficulty);
+    const { p, e, label } = levelNow(), d = drafts(p, e), n = state.tries;
     return [
-      {
-        at: 0,
-        text: `Snell và cộng sự (arXiv:2408.03314) chứng minh phân bổ compute suy luận theo độ khó câu hỏi cho hiệu quả cao hơn >4× so với Best-of-N cố định — thậm chí giúp mô hình nhỏ thắng mô hình lớn gấp 14× ở cùng ngân sách FLOPs.`,
-      },
-      {
-        at: 3.8,
-        text: `Độ khó "${d.label}" tại ngân sách N = ${state.budgetN} mẫu: Majority Voting đạt ${vn(maj, 1)}%, Best-of-N (ORM) đạt ${vn(orm, 1)}%, còn PRM Beam Search đạt ${vn(prm, 1)}%.`,
-      },
-      {
-        at: 7.4,
-        text:
-          state.difficulty === 'easy'
-            ? 'Với bài dễ, Best-of-N đã sớm bão hòa gần trần ~94% — dồn chi phí vào cây tìm kiếm PRM phức tạp không mang lại lợi ích tương xứng.'
-            : `Trên bài ${d.label.toLowerCase()}, PRM Beam Search đạt hiệu suất compute gấp ~${vn(eff, 1)}× so với Best-of-N thuần: cắt sớm nhánh sai để dồn FLOPs vào nhánh đúng.`,
-      },
-    ];
-  },
-  formula: () =>
-    `N = ${state.budgetN} (${getDifficulty(state.difficulty).label})  |  PRM = ${vn(testTimeAccuracy('prm', state.budgetN, state.difficulty), 1)}%  vs  ORM = ${vn(testTimeAccuracy('orm', state.budgetN, state.difficulty), 1)}%  |  Hiệu quả compute ≈ ${vn(prmComputeEfficiencyFactor(state.budgetN, state.difficulty), 1)}×`,
-  render(f) {
-    const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.45, 1], narrow);
-    const d = getDifficulty(state.difficulty);
-
-    // Left: Log-scale Test-Time Compute Frontier Plot
-    g.panel(left.x, left.y, left.w, left.h, `Đường biên mở rộng Test-Time Compute (${d.label})`, C.cyan);
-    const plot = new Plot(g, left, [0, 6], [10, 100], { l: 46, r: 18, t: 44, b: 38 });
-    plot.axes({
-      xTicks: [0, 1, 2, 3, 4, 5, 6],
-      yTicks: [20, 40, 60, 80, 100],
-      fx: v => `${Math.round(2 ** v)}`,
-      fy: v => `${v}%`,
-      xLabel: 'Ngân sách mẫu suy luận N (thang log₂ FLOPs)',
-    });
-
-    const prog = fast(t, 1.0);
-    const steps = 42;
-    const nShow = Math.max(2, Math.round(steps * prog));
-    const buildCurve = (method: 'majority' | 'orm' | 'prm'): Point[] =>
-      Array.from({ length: nShow }, (_, i) => {
-        const logN = (i / (steps - 1)) * 6;
-        return [logN, testTimeAccuracy(method, 2 ** logN, state.difficulty)] as const;
-      });
-
-    const majPts = buildCurve('majority');
-    const ormPts = buildCurve('orm');
-    const prmPts = buildCurve('prm');
-
-    plot.clip(() => {
-      plot.line(majPts, C.muted, { width: 2.0, dash: [5, 4] });
-      plot.line(ormPts, C.amber, { width: 2.5, glow: 6 });
-      plot.line(prmPts, C.lime, { width: 3.1, glow: 10 });
-    });
-
-    // Cursor at selected log2(budgetN)
-    const curX = Math.log2(state.budgetN);
-    const px = plot.px(curX);
-    g.line([[px, plot.box.y + 4], [px, plot.box.y + plot.box.h]], alpha(C.white, 0.35), { width: 1.2, dash: [3, 3] });
-
-    const yMaj = testTimeAccuracy('majority', state.budgetN, state.difficulty);
-    const yOrm = testTimeAccuracy('orm', state.budgetN, state.difficulty);
-    const yPrm = testTimeAccuracy('prm', state.budgetN, state.difficulty);
-
-    g.circle(px, plot.py(yMaj), 4, C.muted, { stroke: C.white, width: 1 });
-    g.circle(px, plot.py(yOrm), 5, C.amber, { glow: 10 });
-    g.circle(px, plot.py(yPrm), 6, C.lime, { glow: 14, stroke: C.white, width: 1.4 });
-
-    // Legend inside plot top-left
-    const lx = plot.box.x + 10;
-    const ly = plot.box.y + 12;
-    g.text('── PRM Beam Search', lx, ly, { size: 10.5, color: C.lime, weight: 700 });
-    g.text('── Best-of-N (ORM)', lx, ly + 15, { size: 10.5, color: C.amber, weight: 650 });
-    g.text('- - Majority Voting', lx, ly + 30, { size: 10.5, color: C.muted, weight: 600 });
-
-    // Right: Adaptive Allocation Regime Card + Horizontal Comparison Gauges
-    g.panel(right.x, right.y, right.w, right.h, `So sánh tại N = ${state.budgetN} mẫu & Chiến lược tối ưu`, C.lime);
-    const rows = [
-      { name: 'PRM Beam Search', val: yPrm, col: C.lime, note: 'Chấm điểm từng bước, cắt nhánh sai sớm' },
-      { name: 'Best-of-N (ORM)', val: yOrm, col: C.amber, note: 'Sinh trọn vẹn N chuỗi rồi chọn lá cao nhất' },
-      { name: 'Majority Voting', val: yMaj, col: C.cyan, note: 'Bỏ phiếu đáp án cuối — không dùng verifier' },
-    ];
-    const pad = 16;
-    const barW = right.w - pad * 2;
-    const rowH = Math.min(62, (right.h - 134) / 3);
-    rows.forEach((row, i) => {
-      const ry = right.y + 44 + i * (rowH + 8);
-      const a = vis(t, 0.8 + i * 1.1, 2.2 + i * 1.1);
-      g.text(row.name, right.x + pad, ry + 8, { size: 11.5, color: row.col, weight: 700, alpha: a });
-      g.text(`${vn(row.val, 1)}%`, right.x + right.w - pad, ry + 8, { size: 12, color: C.ink, align: 'right', mono: true, weight: 700, alpha: a });
-      // Track
-      g.ctx.fillStyle = alpha(C.cyan, 0.14);
-      g.ctx.beginPath();
-      g.ctx.roundRect(right.x + pad, ry + 20, barW, 12, 6);
-      g.ctx.fill();
-      // Fill
-      const fw = Math.max(4, barW * (row.val / 100) * prog);
-      g.ctx.save();
-      g.ctx.fillStyle = alpha(row.col, 0.88 * a);
-      g.ctx.shadowColor = row.col;
-      g.ctx.shadowBlur = i === 0 ? 10 : 4;
-      g.ctx.beginPath();
-      g.ctx.roundRect(right.x + pad, ry + 20, fw, 12, 6);
-      g.ctx.fill();
-      g.ctx.restore();
-      g.text(row.note, right.x + pad, ry + 42, { size: 9.8, color: C.muted, alpha: a });
-    });
-
-    // Bottom Compute-Optimal Policy Box
-    const boxY = right.y + right.h - 68;
-    g.ctx.fillStyle = alpha(C.violet, 0.14);
-    g.ctx.strokeStyle = alpha(C.violet, 0.65);
-    g.ctx.lineWidth = 1.2;
-    g.ctx.beginPath();
-    g.ctx.roundRect(right.x + pad, boxY, barW, 54, 10);
-    g.ctx.fill();
-    g.ctx.stroke();
-    g.text('Khuyến nghị Compute-Optimal (Snell et al., 2024):', right.x + pad + 10, boxY + 17, { size: 10.5, color: C.violet, weight: 700 });
-    g.text(d.optimalMethod, right.x + pad + 10, boxY + 37, { size: 11, color: C.ink, weight: 650 });
-  },
-  metrics: () => [
-    { label: 'PRM Beam Search', value: `${vn(testTimeAccuracy('prm', state.budgetN, state.difficulty), 1)}%`, tone: 'lime' },
-    { label: 'Best-of-N (ORM)', value: `${vn(testTimeAccuracy('orm', state.budgetN, state.difficulty), 1)}%`, tone: 'amber' },
-    { label: 'Hiệu quả FLOPs', value: `${vn(prmComputeEfficiencyFactor(state.budgetN, state.difficulty), 1)}×`, tone: 'cyan' },
-  ],
-  table: () => ({
-    caption: `So sánh độ chính xác (%) trên độ khó ${getDifficulty(state.difficulty).label}`,
-    headers: ['Ngân sách N', 'Majority Voting', 'Best-of-N (ORM)', 'PRM Beam Search'],
-    rows: [1, 4, 16, 64].map(n => [
-      `N = ${n}`,
-      `${vn(testTimeAccuracy('majority', n, state.difficulty), 1)}%`,
-      `${vn(testTimeAccuracy('orm', n, state.difficulty), 1)}%`,
-      `${vn(testTimeAccuracy('prm', n, state.difficulty), 1)}%`,
-    ]),
-  }),
-};
-
-const chapter2: Scene = {
-  title: 'Cây tìm kiếm PRM (Chấm từng bước) vs ORM (Chỉ chấm ở lá cuối)',
-  duration: 11,
-  idle: false,
-  beats: () => [
-    {
-      at: 0,
-      text: 'Lightman và cộng sự (PRM800K, arXiv:2305.20050) chỉ ra sự khác biệt cốt lõi: ORM chỉ chấm 1 điểm duy nhất khi chuỗi suy luận đã viết xong, đạt 72,4% trên MATH; PRM chấm từng bước trung gian và đẩy lên 78,2%.',
-    },
-    {
-      at: 3.8,
-      text:
-        state.treeMode === 'prm'
-          ? 'Ở chế độ PRM: ngay khi nhánh trái mắc lỗi dấu ở Bước 1 (score = 0,21) và nhánh giữa nhầm hằng đẳng thức ở Bước 2 (score = 0,18), bộ tìm kiếm CẮT TỈA ngay — tiết kiệm 60% token sinh thừa.'
-          : 'Ở chế độ ORM: vì không có điểm trung gian, mô hình buộc phải tiêu tốn FLOPs chạy trọn vẹn cả 6 nhánh đến tận lá cuối mới biết 4 nhánh đã hỏng ngay từ Bước 1–2.',
-    },
-    {
-      at: 7.4,
-      text: 'Trong hệ thống thực tế, PRM giải quyết bài toán "false positive" (suy luận sai nhưng vô tình đoán đúng số) — nguyên nhân chính khiến ORM dễ bị reward hacking khi tăng N lớn.',
-    },
-  ],
-  formula: () =>
-    state.treeMode === 'prm'
-      ? 'PRM(s₁..s_K) = ∏_{k=1..K} P(bước k đúng | tiền tố)  |  Cắt sớm 8/15 nút sai → tiết kiệm ~53% token'
-      : 'ORM(y) = P(đáp án cuối đúng | toàn chuỗi)  |  Phải mở rộng toàn bộ 15/15 nút tới tận lá mới chấm được',
-  render(f) {
-    const { g, t, narrow } = f;
-    const isPrm = state.treeMode === 'prm';
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.62, 1], narrow);
-
-    g.panel(
-      left.x,
-      left.y,
-      left.w,
-      left.h,
-      isPrm ? 'PRM Tree Search: Cắt tỉa nhánh lỗi ngay tại Bước 1–2' : 'ORM Sampling: Phải chạy đủ 100% nút tới tận lá mới biết sai',
-      isPrm ? C.lime : C.amber,
-    );
-
-    const padX = 24;
-    const topY = left.y + 52;
-    const usableW = left.w - padX * 2;
-    const usableH = left.h - 80;
-    const levelH = usableH / 3;
-
-    const posOf = (id: string): Point => {
-      const node = PRM_SEARCH_TREE.find(n => n.id === id)!;
-      return [left.x + padX + node.xFrac * usableW, topY + node.depth * levelH];
-    };
-
-    const depthReveal = (depth: number) => vis(t, depth * 1.4, depth * 1.4 + 1.4);
-
-    // Draw edges first
-    for (const node of PRM_SEARCH_TREE) {
-      if (!node.parent) continue;
-      const [x1, y1] = posOf(node.parent);
-      const [x2, y2] = posOf(node.id);
-      const a = depthReveal(node.depth);
-      const pruned = isPrm && node.prunedByPrm;
-      const win = node.onWinningPath;
-      const col = pruned ? C.red : win ? C.lime : C.cyan;
-      g.line(
-        [
-          [x1, y1 + 12],
-          [x2, y2 - 12],
-        ],
-        pruned ? alpha(C.red, 0.32 * a) : alpha(col, (win ? 0.92 : 0.55) * a),
-        {
-          width: win ? 2.6 : pruned ? 1.2 : 1.7,
-          dash: pruned ? [4, 4] : undefined,
-          glow: win ? 8 : 0,
-        },
-      );
-      if (pruned && node.depth <= 2) {
-        const mx = (x1 + x2) / 2;
-        const my = (y1 + y2) / 2;
-        g.text('✕', mx, my, { size: 12, color: C.red, align: 'center', weight: 700, alpha: a });
-      }
-    }
-
-    // Draw nodes
-    for (const node of PRM_SEARCH_TREE) {
-      const [nx, ny] = posOf(node.id);
-      const a = depthReveal(node.depth);
-      const pruned = isPrm && node.prunedByPrm;
-      const win = node.onWinningPath;
-      const isLeaf = node.depth === 3;
-      const showScore = isPrm ? true : isLeaf;
-      const score = isPrm ? node.prmScore : node.ormLeafScore ?? 0;
-
-      const r = node.depth === 0 ? 14 : isLeaf ? 12 : 11;
-      const fill = pruned ? alpha(C.red, 0.16) : win ? alpha(C.lime, 0.28) : alpha(C.cyan, 0.18);
-      const stroke = pruned ? alpha(C.red, 0.55) : win ? C.lime : C.cyan;
-
-      g.circle(nx, ny, r, fill, { stroke, width: win ? 2 : 1.3, alpha: a, glow: win ? 10 : 0 });
-      const badge = showScore ? vn(score, 2) : '?';
-      g.text(badge, nx, ny, {
-        size: 9.2,
-        color: pruned ? C.red : showScore ? C.white : C.muted,
-        align: 'center',
-        mono: true,
-        weight: 700,
-        alpha: a,
-      });
-
-      if (node.depth === 0 || isLeaf || !narrow) {
-        const labelY = node.depth === 0 ? ny - 21 : isLeaf ? ny + 21 : ny + 18;
-        const shortLabel = isLeaf ? node.label.replace('Đáp án: ', '') : node.label;
-        g.text(shortLabel, nx, labelY, {
-          size: isLeaf ? 9.4 : 8.8,
-          color: pruned ? alpha(C.red, 0.72) : win ? C.lime : C.muted,
-          align: 'center',
-          weight: win ? 700 : 500,
-          alpha: a,
-        });
-      }
-    }
-
-    // Right: Cost & Reliability Breakdown
-    g.panel(right.x, right.y, right.w, right.h, 'Đối chiếu PRM800K & Chi phí duyệt cây', C.cyan);
-    const cards = [
-      {
-        title: 'Số nút phải sinh (15 nút tối đa)',
-        val: isPrm ? '7 nút hoạt động · 8 nút bị cắt' : '15 / 15 nút chạy tới tận lá',
-        sub: isPrm ? 'Tiết kiệm ~53% token suy luận vô ích' : 'Lãng phí compute trên 4 nhánh đã sai từ Bước 1',
-        col: isPrm ? C.lime : C.amber,
-      },
-      {
-        title: 'Kết quả gốc MATH (Lightman et al., 2023)',
-        val: 'PRM: 78,2%  vs  ORM: 72,4%',
-        sub: 'Huấn luyện trên PRM800K (800.000 nhãn cấp bước)',
-        col: C.cyan,
-      },
-      {
-        title: 'Rủi ro kỹ thuật thực chiến',
-        val: isPrm ? 'Chi phí gán nhãn PRM đắt → cần Monte Carlo' : 'Dễ bị False Positive & Reward Hacking',
-        sub: isPrm ? 'Math-Shepherd / OmegaPRM tự sinh nhãn bằng rollout' : 'Đáp án trùng ngẫu nhiên vẫn ăn điểm 1,0 dù sai logic',
-        col: C.violet,
-      },
-    ];
-    const pad = 14;
-    const ch = Math.max(54, (right.h - 76) / 3);
-    cards.forEach((c, i) => {
-      const cy = right.y + 44 + i * (ch + 8);
-      const a = vis(t, 1.0 + i * 1.2, 2.4 + i * 1.2);
-      g.ctx.fillStyle = alpha(c.col, 0.12 * a);
-      g.ctx.strokeStyle = alpha(c.col, 0.65 * a);
-      g.ctx.lineWidth = 1.1;
-      g.ctx.beginPath();
-      g.ctx.roundRect(right.x + pad, cy, right.w - pad * 2, ch, 9);
-      g.ctx.fill();
-      g.ctx.stroke();
-      g.text(c.title, right.x + pad + 10, cy + ch * 0.24, { size: 10.2, color: c.col, weight: 700, alpha: a });
-      g.text(c.val, right.x + pad + 10, cy + ch * 0.54, { size: 11.2, color: C.ink, weight: 700, alpha: a });
-      g.text(c.sub, right.x + pad + 10, cy + ch * 0.80, { size: 9.5, color: C.muted, alpha: a });
-    });
-  },
-  metrics: () => [
-    { label: 'Chế độ chấm', value: state.treeMode === 'prm' ? 'PRM (Từng bước)' : 'ORM (Lá cuối)', tone: state.treeMode === 'prm' ? 'lime' : 'amber' },
-    { label: 'Nút tiêu thụ', value: state.treeMode === 'prm' ? '7 / 15 nút' : '15 / 15 nút', tone: state.treeMode === 'prm' ? 'cyan' : 'red' },
-    { label: 'MATH Benchmark', value: state.treeMode === 'prm' ? '78,2% (PRM)' : '72,4% (ORM)', tone: 'violet' },
-  ],
-};
-
-const chapter3: Scene = {
-  title: 'Kiến trúc GRPO vs PPO: Bỏ Value Critic (~50% VRAM) & Chuẩn hóa Advantage nhóm',
-  duration: 11,
-  idle: false,
-  beats: () => {
-    const stats = grpoGroupStats(state.groupSize);
-    return [
-      {
-        at: 0,
-        text: 'PPO truyền thống phải nuôi đồng thời 4 bản sao mô hình: Policy (trainable), Value Critic (trainable, cùng kích thước!), Reference và Reward Model — khiến VRAM tăng gấp đôi chỉ để ước lượng baseline V(s).',
-      },
-      {
-        at: 3.8,
-        text: `GRPO (DeepSeekMath & DeepSeek-R1) loại bỏ hoàn toàn mạng Critic: với mỗi đề bài, sinh 1 nhóm G = ${state.groupSize} chuỗi trả lời, chấm bằng verifier quy tắc (μ = ${vn(stats.mean, 2)}, σ = ${vn(stats.std, 2)}) rồi chuẩn hóa A_i = (r_i − μ) / σ.`,
-      },
-      {
-        at: 7.4,
-        text: `Kết quả trên mô hình 7B: VRAM RL giảm từ ${stats.ppoMemoryGB} GB (PPO) xuống ~${vn(stats.grpoMemoryGB, 0)} GB (GRPO) — cắt giảm ~${vn(stats.memoryReductionPct, 0)}% bộ nhớ và giải phóng compute để mở rộng RL lên quy mô DeepSeek-R1 (AIME 2024 đạt 79,8%).`,
-      },
+      { at: 0, text: `${label}: mỗi lần làm có ${share(p)} cơ hội đúng. Làm ${n} lần thì cơ hội có ít nhất một bài đúng là ${share(atLeastOne(p, n))}. Đó là đường đứt nét.` },
+      { at: 3.8, text: e === 0
+        ? 'Người chấm không bao giờ nhầm thì cứ có bài đúng là nhặt ra được, nên hai đường trùng nhau. Kéo thanh “Người chấm nhầm” lên để xem điều gì xảy ra ngoài đời.'
+        : `Nhưng phải có người nhặt ra bài đúng ấy. Trong 100 bài nháp, người chấm nhầm ${state.wrong}% sẽ gật ${vn(d.rightNod, d.rightNod % 1 ? 1 : 0)} bài đúng và gật nhầm ${vn(d.wrongNod, d.wrongNod % 1 ? 1 : 0)} bài sai. Vì thế đường liền dừng ở ${share(ceiling(p, e))}, làm thêm nữa cũng vậy.` },
+      { at: 7.4, text: 'Đo thật cũng thế: Snell và cộng sự thấy bài dễ và bài vừa thì làm thêm rất đáng, có lúc hơn cả mô hình to gấp 14 lần. Ở nhóm bài khó nhất, thử thêm bao nhiêu cũng gần như không nhích.' },
     ];
   },
   formula: () => {
-    const s = grpoGroupStats(state.groupSize);
-    return `A_i = (r_i − ${vn(s.mean, 2)}) / (${vn(s.std, 2)} + ε)  |  G = ${state.groupSize} rollouts  |  VRAM 7B: PPO ${s.ppoMemoryGB} GB → GRPO ${vn(s.grpoMemoryGB, 0)} GB (−${vn(s.memoryReductionPct, 0)}%)`;
+    const { p, e } = levelNow(), n = state.tries;
+    return `Có ít nhất một bài đúng: 1 − (1 − ${vn(p, 2)})^${n} = ${share(atLeastOne(p, n))}\nCao nhất có thể: ${vn(p, 2)} × ${vn(1 - e, 2)} : (${vn(p, 2)} × ${vn(1 - e, 2)} + ${vn(1 - p, 2)} × ${vn(e, 2)}) = ${share(ceiling(p, e))}`;
   },
   render(f) {
-    const { g, t, narrow } = f;
-    const stats = grpoGroupStats(state.groupSize);
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.02, 1.22], narrow);
-    const rev = fast(t, 0.9);
+    const { g, t, narrow } = f, { p, e } = levelNow(), n = state.tries, d = drafts(p, e);
+    const [left, right] = split(f.safe, narrow ? [1.12, 1] : [1.42, 1], narrow, narrow ? 10 : 30);
+    const nod = seg(t, 3.8, 5.6), top = ceiling(p, e);
 
-    // Left: PPO vs GRPO GPU Memory Architecture Comparison
-    g.panel(left.x, left.y, left.w, left.h, 'Bộ nhớ huấn luyện RL (mô hình 7B · BF16 + AdamW FP32)', C.amber);
-    const padX = 22;
-    const colGap = 24;
-    const colW = (left.w - padX * 2 - colGap) / 2;
-    const baseBottom = left.y + left.h - 46;
-    const maxBarH = left.h - 104;
-    const scaleY = maxBarH / 260;
+    g.panel(left.x, left.y, left.w, left.h, 'Cơ hội đúng khi làm từ 1 tới 64 lần', C.lime);
+    const plot = new Plot(g, left, [0, 6], [0, 104], { l: 48, r: 14, t: 38, b: 40 });
+    plot.axes({ xTicks: [0, 1, 2, 3, 4, 5, 6], yTicks: [0, 25, 50, 75, 100], fx: v => String(2 ** v), fy: v => `${v}%`, xLabel: 'Số lần làm' });
+    if (nod > 0) {
+      plot.line([[0, top * 100], [6, top * 100]], alpha(C.lime, 0.45 * nod), { width: 1.2, dash: [2, 4] });
+      g.text(`cao nhất ${share(top)}`, plot.box.x + plot.box.w - 4, plot.py(top * 100) - 10, { size: 11.5, color: C.lime, align: 'right', weight: 650, alpha: nod });
+    }
+    plot.curve(x => atLeastOne(p, 2 ** x) * 100, C.cyan, { width: 2.4, dash: [7, 5] }, 90, 0, 6 * Math.max(0.02, seg(t, 0, 2.6)));
+    if (nod > 0) plot.curve(x => picked(p, 2 ** x, e) * 100, C.lime, { width: 3.4 }, 90, 0, 6 * nod);
+    const x = Math.log2(n);
+    g.line([[plot.px(x), plot.box.y], [plot.px(x), plot.box.y + plot.box.h]], alpha(C.ink, 0.35), { width: 1.2, dash: [3, 3] });
+    g.circle(plot.px(x), plot.py(atLeastOne(p, n) * 100), 5, C.bg0, { stroke: C.cyan, width: 2.4 });
+    if (nod > 0) g.circle(plot.px(x), plot.py(picked(p, n, e) * 100), 6, C.lime, { alpha: nod });
+    // Chú giải đứng ở góc mà đường không đi qua. Màn hẹp thì hai số đo cùng màu ngay dưới hình thay cho nó.
+    if (!narrow) {
+      const lx = plot.box.x + (state.level === 'hard' ? 14 : plot.box.w * 0.44), ly = state.level === 'hard' ? plot.box.y + 18 : plot.box.y + plot.box.h - 52, first = `có ít nhất một bài đúng: ${share(atLeastOne(p, n))}`;
+      block(g, lx - 6, ly - 11, 46 + g.measure(first, 12.5, 600), 48, C.bg0);
+      g.line([[lx, ly], [lx + 24, ly]], C.cyan, { width: 2.4, dash: [6, 4] });
+      g.text(first, lx + 32, ly, { size: 12.5, color: C.cyan, weight: 600 });
+      g.line([[lx, ly + 25], [lx + 24, ly + 25]], C.lime, { width: 3.4 });
+      g.text(`nhặt trúng bài đúng: ${share(picked(p, n, e))}`, lx + 32, ly + 25, { size: 12.5, color: C.lime, weight: 700 });
+    }
 
-    const drawStack = (
-      x: number,
-      title: string,
-      totalGB: number,
-      blocks: { label: string; gb: number; col: string }[],
-    ) => {
-      let curY = baseBottom;
-      blocks.forEach((b, i) => {
-        const bh = Math.max(12, b.gb * scaleY * rev);
-        curY -= bh + 3;
-        const a = vis(t, i * 0.7, 1.4 + i * 0.7);
-        g.ctx.fillStyle = alpha(b.col, 0.25 * a);
-        g.ctx.strokeStyle = alpha(b.col, 0.88 * a);
-        g.ctx.lineWidth = 1.3;
-        g.ctx.beginPath();
-        g.ctx.roundRect(x, curY, colW, bh, 7);
-        g.ctx.fill();
-        g.ctx.stroke();
-        if (bh >= 18) {
-          g.text(`${b.label}`, x + colW / 2, curY + bh / 2 - (bh > 32 ? 6 : 0), { size: 10.2, color: C.ink, align: 'center', weight: 700, alpha: a });
-          if (bh > 32) {
-            g.text(`${vn(b.gb, 0)} GB`, x + colW / 2, curY + bh / 2 + 8, { size: 9.5, color: b.col, align: 'center', mono: true, alpha: a });
-          }
-        }
-      });
-      g.text(`${vn(totalGB, 0)} GB`, x + colW / 2, curY - 12, { size: 12.5, color: C.white, align: 'center', mono: true, weight: 700 });
-      g.text(title, x + colW / 2, baseBottom + 18, { size: 11.2, color: C.ink, align: 'center', weight: 700 });
-    };
-
-    drawStack(left.x + padX, 'PPO (Cần Critic)', stats.ppoMemoryGB, [
-      { label: 'Policy + AdamW', gb: 112, col: C.cyan },
-      { label: 'Value Critic + AdamW', gb: 112, col: C.red },
-      { label: 'Ref (Frozen)', gb: 14, col: C.violet },
-      { label: 'Neural RM', gb: 14, col: C.amber },
-    ]);
-
-    drawStack(left.x + padX + colW + colGap, 'GRPO (Bỏ Critic)', stats.grpoMemoryGB, [
-      { label: 'Policy + AdamW', gb: 112, col: C.cyan },
-      { label: 'Ref (Frozen)', gb: 14, col: C.violet },
-      { label: `Group G=${state.groupSize} KV`, gb: Math.max(8, stats.grpoMemoryGB - 126), col: C.lime },
-    ]);
-
-    // Callout arrow showing eliminated Value Critic
-    const savedX = left.x + padX + colW + colGap + colW / 2;
-    const savedY = left.y + 84;
-    g.tag(`−${vn(stats.memoryReductionPct, 0)}% VRAM (Bỏ Critic!)`, savedX, savedY, C.lime);
-
-    // Right: Group Rollout Normalized Advantage Chart A_i = (r_i - mu) / sigma
-    g.panel(right.x, right.y, right.w, right.h, `Chuẩn hóa Advantage trong nhóm G = ${state.groupSize} rollouts`, C.lime);
-    const plot = new Plot(g, right, [-0.5, state.groupSize - 0.5], [-1.7, 1.7], { l: 44, r: 16, t: 46, b: 44 });
-    plot.axes({
-      yTicks: [-1.5, -0.75, 0, 0.75, 1.5],
-      fy: v => (v > 0 ? `+${vn(v, 2)}` : vn(v, 2)),
-      xLabel: 'Chỉ số rollout o_i trong cùng 1 prompt',
+    g.panel(right.x, right.y, right.w, right.h, '100 bài nháp, người chấm gật những bài nào', C.amber);
+    const cell = Math.floor(narrow ? (right.h - 42) / 10 : Math.min((right.w - 8) / 10, (right.h - 128) / 10));
+    const gx = right.x + 4, gy = right.y + 38;
+    for (let i = 0; i < 100; i++) {
+      const good = i < Math.round(d.right), order = good ? i : i - Math.round(d.right);
+      const nodded = order < Math.round(good ? d.rightNod : d.wrongNod);
+      const color = good ? C.lime : nodded ? C.red : C.muted, strong = nodded ? nod : 0;
+      block(g, gx + (i % 10) * cell, gy + Math.floor(i / 10) * cell, cell - 3, cell - 3, alpha(color, (good ? 0.24 : nodded ? 0.14 : 0.14) + 0.7 * strong));
+    }
+    const num = (v: number) => vn(v, v % 1 ? 1 : 0), sum = d.rightNod + d.wrongNod;
+    const tx = narrow ? gx + cell * 10 + 12 : gx, ty = narrow ? gy + 10 : gy + cell * 10 + 16, gap = narrow ? 24 : 25;
+    const legend = [[C.lime, `đúng, được gật: ${num(d.rightNod)}`], [C.red, `sai mà được gật: ${num(d.wrongNod)}`]] as const;
+    legend.forEach(([color, text], i) => {
+      const at = narrow ? [tx, ty + i * gap] : [tx + i * Math.min(210, right.w / 2), ty];
+      block(g, at[0], at[1] - 6, 13, 13, alpha(color, 0.94 * Math.max(0.3, nod)));
+      g.text(text, at[0] + 20, at[1], { size: 12.5, weight: 600 });
     });
-
-    // Zero baseline line
-    const zeroY = plot.py(0);
-    g.line([[plot.box.x, zeroY], [plot.box.x + plot.box.w, zeroY]], alpha(C.white, 0.5), { width: 1.3 });
-    g.text(`μ = ${vn(stats.mean, 2)}, σ = ${vn(stats.std, 2)}`, plot.box.x + plot.box.w - 6, plot.box.y + 12, { size: 10.2, color: C.cyan, align: 'right', mono: true, weight: 650 });
-
-    const slotW = plot.box.w / state.groupSize;
-    const bw = Math.min(34, slotW * 0.62);
-
-    stats.samples.forEach((s, idx) => {
-      const cx = plot.px(idx);
-      const aVal = s.advantage * rev;
-      const topBar = plot.py(Math.max(0, aVal));
-      const botBar = plot.py(Math.min(0, aVal));
-      const bh = Math.max(2, botBar - topBar);
-      const col = s.advantage >= 0 ? C.lime : C.magenta;
-
-      g.ctx.save();
-      g.ctx.fillStyle = alpha(col, 0.78);
-      g.ctx.shadowColor = col;
-      g.ctx.shadowBlur = 8;
-      g.ctx.beginPath();
-      g.ctx.roundRect(cx - bw / 2, topBar, bw, bh, 4);
-      g.ctx.fill();
-      g.ctx.restore();
-
-      // Label value above/below bar
-      const valY = s.advantage >= 0 ? topBar - 9 : botBar + 10;
-      g.text(`${s.advantage >= 0 ? '+' : ''}${vn(s.advantage, 1)}`, cx, valY, {
-        size: state.groupSize > 12 ? 8.5 : 9.6,
-        color: col,
-        align: 'center',
-        mono: true,
-        weight: 700,
-      });
-
-      g.text(`o${s.index}`, cx, plot.box.y + plot.box.h + 13, { size: 9.8, color: C.muted, align: 'center', mono: true });
-      g.text(`r=${s.reward === 1 ? '1' : s.reward === 0 ? '0' : '0.15'}`, cx, plot.box.y + plot.box.h + 26, {
-        size: state.groupSize > 12 ? 7.8 : 8.6,
-        color: s.outcome === 'pass' ? C.lime : s.outcome === 'partial' ? C.amber : C.muted,
-        align: 'center',
-        mono: true,
-      });
-    });
+    if (nod > 0) {
+      const lines = narrow ? ['nhặt một bài được gật', `đúng ${num(d.rightNod)} trên ${num(sum)}`, `tức ${share(top)}`] : [`Nhặt một bài được gật: đúng ${num(d.rightNod)} trên ${num(sum)}, tức ${share(top)}`];
+      lines.forEach((text, i) => g.text(text, tx, ty + (narrow ? 2 : 1) * gap + i * 19 + (narrow ? 4 : 2), { size: narrow ? 12 : 13.5, weight: 700, alpha: nod }));
+    }
   },
   metrics: () => {
-    const s = grpoGroupStats(state.groupSize);
+    const { p, e } = levelNow();
     return [
-      { label: 'Cắt giảm VRAM', value: `−${vn(s.memoryReductionPct, 0)}%`, tone: 'lime' },
-      { label: 'Mean / Std nhóm', value: `${vn(s.mean, 2)} / ${vn(s.std, 2)}`, tone: 'cyan' },
-      { label: 'DeepSeek-R1 AIME', value: '79,8% (Pass@1)', tone: 'amber' },
+      { label: 'Có ít nhất một bài đúng', value: share(atLeastOne(p, state.tries)), tone: 'cyan' },
+      { label: 'Nhặt trúng bài đúng', value: share(picked(p, state.tries, e)), tone: 'lime' },
+      { label: 'Làm bao nhiêu lần cũng không quá', value: share(ceiling(p, e)), tone: 'amber' },
     ];
+  },
+  table: () => {
+    const { p, e, label } = levelNow();
+    return {
+      caption: `${label}, mỗi lần đúng ${share(p)}, người chấm nhầm ${state.wrong}%. Tính đúng, không mô phỏng.`,
+      headers: ['Số lần làm', 'Có ít nhất một bài đúng', 'Nhặt trúng bài đúng'],
+      rows: [1, 2, 4, 8, 16, 32, 64].map(n => [n, share(atLeastOne(p, n)), share(picked(p, n, e))]),
+    };
   },
 };
 
-const chapter4: Scene = {
-  title: 'Độ dài Thinking Tokens vs Độ chính xác & Bẫy "Overthinking" ở bài dễ',
+const GRADES: Record<GradeId, { score: string; title: string }> = {
+  answer: { score: 'Điểm', title: 'Chỉ nhìn đáp số: ba bài cùng ra 8' },
+  steps: { score: 'Cả bài', title: 'Soi từng bước, rồi nhân điểm các bước' },
+  cut: { score: 'Kết quả', title: 'Soi từng bước, thấy sai là dừng' },
+};
+const checking: Scene = {
+  title: 'Nhìn đáp số hay soi từng bước?',
   duration: 11,
-  idle: false,
-  beats: () => {
-    const accEasy = thinkingTokenAccuracy(state.thinkTokens, 'easy');
-    const accMed = thinkingTokenAccuracy(state.thinkTokens, 'medium');
-    const accHard = thinkingTokenAccuracy(state.thinkTokens, 'hard');
-    const isOverthinking = state.thinkTokens > 1200;
-    return [
-      {
-        at: 0,
-        text: 'Trong RLVR (như DeepSeek-R1-Zero), mô hình tự học kéo dài chuỗi suy nghĩ từ vài trăm lên hàng nghìn token — xuất hiện hành vi tự kiểm tra ("aha moment") giúp điểm AIME 2024 tăng vọt từ ~15% lên 71,0% (và 79,8% ở R1).',
-      },
-      {
-        at: 3.8,
-        text: `Tại ngân sách ${vn(state.thinkTokens, 0)} thinking tokens: đề Khó (AIME) đạt ${vn(accHard, 1)}%, đề Trung bình đạt ${vn(accMed, 1)}%, còn đề Dễ ở mức ${vn(accEasy, 1)}%.`,
-      },
-      {
-        at: 7.4,
-        text: isOverthinking
-          ? 'Cảnh báo Overthinking: kéo dài suy luận quá 1.200 token trên câu hỏi Dễ làm mô hình tự nghi ngờ đáp án đúng ban đầu, vừa tốn độ trễ/tiền API gấp nhiều lần vừa làm tụt độ chính xác!'
-          : 'Với ngân sách ngắn (< 1.200 token), câu hỏi Dễ đạt đỉnh hiệu quả chi phí, nhưng bài Khó vẫn bị nghẽn — cần router độ khó hoặc ngân sách động (thinking budget) trong production.',
-      },
-    ];
-  },
-  formula: () =>
-    `Budget = ${vn(state.thinkTokens, 0)} thinking tokens  |  Khó (AIME): ${vn(thinkingTokenAccuracy(state.thinkTokens, 'hard'), 1)}%  ·  Trung bình: ${vn(thinkingTokenAccuracy(state.thinkTokens, 'medium'), 1)}%  ·  Dễ: ${vn(thinkingTokenAccuracy(state.thinkTokens, 'easy'), 1)}%`,
+  beats: () => [
+    { at: 0, text: 'Có 20 nghìn, mua 3 quyển vở, mỗi quyển 4 nghìn, còn mấy nghìn? Mỗi hàng là một lời giải, đọc từ trái sang phải. Ba hàng ra đúng số 8.' },
+    { at: 3.8, text: state.grade === 'answer'
+      ? 'Chỉ nhìn đáp số thì ba hàng ấy bằng điểm nhau. Nhưng hàng đầu viết “3 + 4 = 12”: sai mà ăn may. Bấm “Soi từng bước” để lật mặt nó.'
+      : state.grade === 'steps'
+        ? 'Mỗi bước có một điểm tin cậy, nhân lại thành điểm cả bài. Bài ăn may chỉ còn 0,05 × 0,95 = 0,05, bài tử tế được 0,95 × 0,95 = 0,90.'
+        : `Bước nào dưới 0,5 thì bỏ luôn cả nhánh, khỏi viết tiếp. Từ ${written(false)} bước chỉ còn phải viết ${written(true)} bước.` },
+    { at: 7.4, text: 'Đo thật trên 500 bài toán: mỗi bài cho 1.860 lời giải, bỏ phiếu số đông đúng 69,6%, chỉ chấm đáp số 72,4%, chấm từng bước 78,2%.' },
+  ],
+  formula: () => 'Điểm cả bài = điểm bước 1 × điểm bước 2\n0,95 × 0,95 = 0,90     0,05 × 0,95 = 0,05',
   render(f) {
-    const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.48, 1], narrow);
-    const prog = fast(t, 1.0);
+    const { g, t, narrow } = f, mode = state.grade, seen = seg(t, 3.8, 5);
+    const [left, right] = split(f.safe, narrow ? [1.5, 1] : [1.75, 1], narrow, narrow ? 8 : 30);
+    g.panel(left.x, left.y, left.w, left.h, GRADES[mode].title, mode === 'answer' ? C.amber : C.lime);
+    const col = [0.012, narrow ? 0.335 : 0.34, narrow ? 0.68 : 0.665].map(k => left.x + k * left.w), end = left.x + left.w - 4;
+    const head = left.y + (narrow ? 38 : 46), y0 = head + (narrow ? 9 : 16), rowH = (left.y + left.h - y0) / SOLUTIONS.length, size = narrow ? 11.5 : 14;
+    const tight = (text: string) => (narrow ? text.replaceAll(' ', '') : text);
+    ['Bước 1', 'Bước 2', 'Đáp số'].forEach((text, i) => g.text(text, col[i], head, { size: 11.5, color: C.muted }));
+    g.text(GRADES[mode].score, end, head, { size: 11.5, color: C.muted, align: 'right' });
+    const best = mode === 'answer' ? 0 : 2;
+    block(g, col[1] - 10, y0 + best * rowH + 2, end + 6 - col[1] + 10, rowH - 4, alpha(mode === 'answer' ? C.red : C.lime, 0.1 * seen));
 
-    g.panel(left.x, left.y, left.w, left.h, 'Độ chính xác theo độ dài Thinking Tokens (128 → 8.192)', C.violet);
-    const plot = new Plot(g, left, [0, 6], [10, 100], { l: 46, r: 16, t: 44, b: 38 });
-    plot.axes({
-      xTicks: [0, 1, 2, 3, 4, 5, 6],
-      yTicks: [20, 40, 60, 80, 100],
-      fx: v => {
-        const tok = Math.round(128 * 2 ** v);
-        return tok >= 1024 ? `${tok / 1024}k` : `${tok}`;
-      },
-      fy: v => `${v}%`,
-      xLabel: 'Độ dài chuỗi suy nghĩ trung bình (thinking tokens, thang log₂)',
+    const equation = (text: string, score: number, x: number, y: number, ghost: boolean) => {
+      const shown = tight(text), a = ghost ? 0.28 : 1, w = g.measure(shown, size, 600);
+      g.text(shown, x, y, { size, weight: 600, alpha: a });
+      if (mode === 'answer') return x + w + 6;
+      if (ghost) { g.line([[x, y], [x + w, y]], C.muted, { width: 1.3, alpha: 0.6 }); return x + w + 6; }
+      const low = score < CUT, value = vn(score, 2);
+      g.text(value, x + w + (narrow ? 5 : 12), y, { size: narrow ? 11 : 13, weight: 700, color: low ? C.red : C.lime, alpha: seen });
+      return x + w + (narrow ? 5 : 12) + g.measure(value, narrow ? 11 : 13, 700) + 6;
+    };
+    SOLUTIONS.forEach((s, i) => {
+      const y = y0 + (i + 0.5) * rowH, first = i % 2 === 0, mid = y0 + (Math.floor(i / 2) * 2 + 1) * rowH;
+      const stop1 = mode === 'cut' && seen > 0.5 && s.scores[0] < CUT, stop2 = mode === 'cut' && seen > 0.5 && !stop1 && s.scores[1] < CUT;
+      if (first && i) g.line([[left.x + 4, y0 + i * rowH], [end, y0 + i * rowH]], C.edge, { width: 1 });
+      const from = first ? equation(s.steps[0], s.scores[0], col[0], mid, false) : col[0] + g.measure(tight(s.steps[0]), size, 600) + (mode === 'answer' ? 6 : narrow ? 40 : 56);
+      g.line([[from, mid], [col[1] - 7, y]], C.muted, { width: 1.4, alpha: stop1 ? 0.25 : 0.7, dash: stop1 ? [3, 3] : [] });
+      const after = equation(s.steps[1], s.scores[1], col[1], y, stop1);
+      const gone = stop1 || stop2, faded = gone ? 0.28 : 1;
+      g.line([[after, y], [col[2] - 7, y]], C.muted, { width: 1.4, alpha: gone ? 0.25 : 0.7, dash: gone ? [3, 3] : [] });
+      g.text(narrow ? s.answer : `còn ${s.answer} nghìn`, col[2], y, { size, weight: 650, color: s.right ? C.lime : C.ink, alpha: faded });
+      const verdict = mode === 'answer' ? (s.right ? '1' : '0') : gone ? (narrow ? 'dừng' : stop1 ? 'dừng ở bước 1' : 'dừng ở bước 2') : vn(wholeScore(s), 2);
+      g.text(verdict, end, y, { size: gone ? 12 : size + 0.5, weight: 700, align: 'right', color: gone ? C.red : (mode === 'answer' ? s.right : wholeScore(s) >= CUT) ? C.lime : C.muted, alpha: seen });
     });
 
-    // Shade overthinking risk zone for Easy queries (tokens > 1024 => x > 3)
-    const ox0 = plot.px(3.0);
-    const ox1 = plot.px(6.0);
-    g.ctx.fillStyle = alpha(C.red, 0.08);
-    g.ctx.fillRect(ox0, plot.box.y, ox1 - ox0, plot.box.h);
-    g.text('Vùng rủi ro Overthinking (bài dễ)', (ox0 + ox1) / 2, plot.box.y + 14, { size: 9.8, color: C.red, align: 'center', weight: 650 });
-
-    const steps = 48;
-    const nShow = Math.max(2, Math.round(steps * prog));
-    const curveFor = (diff: Difficulty): Point[] =>
-      Array.from({ length: nShow }, (_, i) => {
-        const x = (i / (steps - 1)) * 6;
-        const tok = 128 * 2 ** x;
-        return [x, thinkingTokenAccuracy(tok, diff)] as const;
-      });
-
-    plot.clip(() => {
-      plot.line(curveFor('easy'), C.amber, { width: 2.5, glow: 6 });
-      plot.line(curveFor('medium'), C.cyan, { width: 2.6, glow: 6 });
-      plot.line(curveFor('hard'), C.lime, { width: 3.1, glow: 10 });
+    g.panel(right.x, right.y, right.w, right.h, 'Đo thật: chọn 1 trong 1.860 lời giải', C.cyan);
+    const grow = seg(t, 7.4, 9.4), slot = Math.min(112, (right.h - (narrow ? 40 : 104)) / 3);
+    MATH_PICK.forEach((row, i) => {
+      const y = right.y + (narrow ? 45 : 58) + i * slot, color = i === 2 ? C.lime : i === 1 ? C.amber : C.muted, w = right.w - 74;
+      g.text(row.label, right.x + 4, y, { size: narrow ? 11.5 : 13, weight: 600 });
+      if (narrow) { block(g, right.x + 150, y - 6, right.w - 210, 12, alpha(C.muted, 0.16)); block(g, right.x + 150, y - 6, (right.w - 210) * row.value / 100 * Math.max(0.02, grow), 12, alpha(color, 0.9)); }
+      else { block(g, right.x + 4, y + 14, w, 18, alpha(C.muted, 0.16)); block(g, right.x + 4, y + 14, w * row.value / 100 * Math.max(0.02, grow), 18, alpha(color, 0.9)); }
+      g.text(`${vn(row.value, 1)}%`, right.x + right.w - 4, narrow ? y : y + 23, { size: narrow ? 12 : 14, weight: 700, align: 'right', color, alpha: Math.max(0.2, grow) });
     });
-
-    // Cursor at selected thinking tokens
-    const curX = clamp(Math.log2(state.thinkTokens / 128), 0, 6);
-    const px = plot.px(curX);
-    g.line([[px, plot.box.y], [px, plot.box.y + plot.box.h]], alpha(C.white, 0.4), { width: 1.2, dash: [3, 3] });
-
-    const yEasy = thinkingTokenAccuracy(state.thinkTokens, 'easy');
-    const yMed = thinkingTokenAccuracy(state.thinkTokens, 'medium');
-    const yHard = thinkingTokenAccuracy(state.thinkTokens, 'hard');
-    g.circle(px, plot.py(yEasy), 5, C.amber, { glow: 10 });
-    g.circle(px, plot.py(yMed), 5, C.cyan, { glow: 10 });
-    g.circle(px, plot.py(yHard), 6, C.lime, { glow: 14, stroke: C.white, width: 1.3 });
-
-    // Direct legend bottom-left
-    g.text('── Khó (AIME): tăng đều theo CoT', plot.box.x + 8, plot.box.y + plot.box.h - 40, { size: 10, color: C.lime, weight: 700 });
-    g.text('── Trung bình: bão hòa ~2k–4k tok', plot.box.x + 8, plot.box.y + plot.box.h - 25, { size: 10, color: C.cyan, weight: 650 });
-    g.text('── Dễ: đỉnh sớm, tụt do overthinking', plot.box.x + 8, plot.box.y + plot.box.h - 10, { size: 10, color: C.amber, weight: 650 });
-
-    // Right: Token Efficiency & Production Budget Tradeoff Panel
-    g.panel(right.x, right.y, right.w, right.h, `Chi phí & Đánh đổi tại ${vn(state.thinkTokens, 0)} tokens`, C.amber);
-    const latencySec = (state.thinkTokens / 75).toFixed(1);
-    const relCost = (state.thinkTokens / 256).toFixed(1);
-    const easyPeak = thinkingTokenAccuracy(750, 'easy');
-    const easyDelta = yEasy - easyPeak;
-
-    const cards = [
-      {
-        title: 'Độ trễ suy luận ước tính (75 tok/s)',
-        val: `~${latencySec.replace('.', ',')} giây / câu hỏi`,
-        sub: `Chi phí decode gấp ${relCost.replace('.', ',')}× so với trả lời ngắn 256 tok`,
-        col: C.cyan,
-      },
-      {
-        title: 'Lợi ích biên trên đề Khó (AIME)',
-        val: `${vn(yHard, 1)}% (+${vn(yHard - 15, 1)} điểm so với 128 tok)`,
-        sub: 'Tự sửa sai & quay lui giúp giải bài tổ hợp/số học nhiều bước',
-        col: C.lime,
-      },
-      {
-        title: 'Tác động Overthinking trên đề Dễ',
-        val: easyDelta < -0.5 ? `${vn(easyDelta, 1)} điểm so với đỉnh (750 tok)` : 'Vùng tối ưu — chưa tự nghi ngờ',
-        sub: easyDelta < -0.5 ? 'Nên giới hạn max_thinking_tokens hoặc router theo độ khó' : 'Trả lời gọn, chưa tốn vòng lặp kiểm chứng thừa',
-        col: easyDelta < -0.5 ? C.red : C.amber,
-      },
-    ];
-
-    const pad = 14;
-    const ch = Math.max(54, (right.h - 76) / 3);
-    cards.forEach((c, i) => {
-      const cy = right.y + 44 + i * (ch + 8);
-      const a = vis(t, 0.8 + i * 1.1, 2.2 + i * 1.1);
-      g.ctx.fillStyle = alpha(c.col, 0.13 * a);
-      g.ctx.strokeStyle = alpha(c.col, 0.65 * a);
-      g.ctx.lineWidth = 1.1;
-      g.ctx.beginPath();
-      g.ctx.roundRect(right.x + pad, cy, right.w - pad * 2, ch, 9);
-      g.ctx.fill();
-      g.ctx.stroke();
-      g.text(c.title, right.x + pad + 10, cy + ch * 0.24, { size: 10.2, color: c.col, weight: 700, alpha: a });
-      g.text(c.val, right.x + pad + 10, cy + ch * 0.54, { size: 11.2, color: C.ink, weight: 700, alpha: a });
-      g.text(c.sub, right.x + pad + 10, cy + ch * 0.80, { size: 9.5, color: C.muted, alpha: a });
-    });
+    if (!narrow) ['500 bài toán của bộ MATH,', 'theo Lightman và cộng sự, 2023'].forEach((text, i) => g.text(text, right.x + 4, right.y + 58 + 3 * slot + 4 + i * 19, { size: 12, color: C.muted }));
   },
   metrics: () => [
-    { label: 'Budget suy nghĩ', value: `${vn(state.thinkTokens, 0)} tok`, tone: 'violet' },
-    { label: 'Đề Khó (AIME)', value: `${vn(thinkingTokenAccuracy(state.thinkTokens, 'hard'), 1)}%`, tone: 'lime' },
-    { label: 'Đề Dễ (Overthink?)', value: `${vn(thinkingTokenAccuracy(state.thinkTokens, 'easy'), 1)}%`, tone: state.thinkTokens > 1200 ? 'red' : 'amber' },
+    { label: 'Số bước phải viết', value: `${written(state.grade === 'cut')} bước`, tone: 'cyan' },
+    { label: 'Bài ăn may được', value: state.grade === 'answer' ? '1 điểm' : state.grade === 'steps' ? '0,05 điểm' : 'dừng ở bước 1', tone: state.grade === 'answer' ? 'red' : 'lime' },
+    { label: 'Bài tử tế được', value: state.grade === 'answer' ? '1 điểm' : '0,90 điểm', tone: 'lime' },
   ],
+  table: () => ({
+    caption: 'Sáu lời giải. Điểm từng bước là số tự đặt.',
+    headers: ['Lời giải', 'Điểm bước 1', 'Điểm bước 2', 'Nhân lại', 'Chỉ nhìn đáp số'],
+    rows: SOLUTIONS.map(s => [`${s.steps[0]}; ${s.steps[1]}; còn ${s.answer}`, vn(s.scores[0], 2), vn(s.scores[1], 2), vn(wholeScore(s), 3), s.right ? 1 : 0]),
+  }),
 };
 
-export const initTestTimeScalingLab = () =>
-  glassLab('test-time-scaling', [chapter1, chapter2, chapter3, chapter4], lab => {
-    lab.range('budget', v => `N = ${v}`, v => {
-      state.budgetN = v;
+const PARTS = [['learner', 'mô hình đang học', 'cyan'], ['critic', 'mạng đoán điểm', 'red'], ['reference', 'bản cũ để so', 'violet'], ['judge', 'mạng chấm bài', 'amber']] as const;
+const barAt = (rect: { x: number; w: number }, px: number) => Math.floor((px - rect.x - 50) / ((rect.w - 62) / state.size));
+const together: Scene = {
+  title: 'So điểm với chính nhóm mình',
+  duration: 11,
+  beats: () => {
+    const s = group(state.size, state.right), flat = s.std === 0;
+    return [
+      { at: 0, text: `Một đề, ${s.size} lời giải, ${s.right} bài đúng. Bài đúng được 1 điểm, bài sai 0 điểm, trung bình cả nhóm là ${vn(s.mean, 2)}.` },
+      { at: 3.8, text: flat
+        ? `Cả nhóm ${s.right ? 'cùng đúng' : 'cùng sai'} nên ai cũng bằng trung bình. Không bài nào được khen hay bị chê, và máy không học được gì từ đề này.`
+        : `Lấy điểm trừ trung bình rồi chia cho độ chênh trong nhóm (${vn(s.std, 2)}): bài đúng được ${signed(s.up)}, bài sai ${signed(s.down)}. Số dương thì lần sau viết như thế nhiều hơn, số âm thì ít đi. Bấm vào một cột để xem phép tính.` },
+      { at: 7.4, text: `Cách cũ phải nuôi thêm một mạng chuyên đoán điểm, to bằng mô hình đang học. So với nhóm thì bỏ được mạng ấy: từ ${MEMORY[0].total} GB còn ${MEMORY[1].total} GB. Đề toán có sẵn đáp án thì bỏ nốt mạng chấm bài, còn ${MEMORY[2].total} GB.` },
+    ];
+  },
+  formula: () => { const s = group(state.size, state.right); return `Trung bình = ${s.right} : ${s.size} = ${vn(s.mean, 2)}     Độ chênh = √(${vn(s.mean, 2)} × ${vn(1 - s.mean, 2)}) = ${vn(s.std, 3)}\nBài đúng: (1 − ${vn(s.mean, 2)}) : ${vn(s.std, 3)} = ${signed(s.up)}     Bài sai: (0 − ${vn(s.mean, 2)}) : ${vn(s.std, 3)} = ${signed(s.down)}`; },
+  render(f) {
+    const { g, t, narrow } = f, s = group(state.size, state.right), rise = seg(t, 3.8, 5.6);
+    const [left, right] = split(f.safe, narrow ? [1.12, 1] : [1.1, 1], narrow, narrow ? 8 : 30);
+
+    g.panel(left.x, left.y, left.w, left.h, narrow ? `Khen chê trong nhóm ${s.size} bài` : `Nhóm ${s.size} lời giải: khen chê theo mức hơn kém trung bình`, C.lime);
+    const room = narrow ? 1.5 : 1.22, reach = Math.max(2, Math.abs(s.up) * room, Math.abs(s.down) * room), unit = reach > 3 ? 2 : 1;
+    const plot = new Plot(g, left, [0, s.size], [-reach, reach], { l: 50, r: 12, t: narrow ? 52 : 74, b: 26 });
+    plot.axes({ yTicks: [-2, -1, 0, 1, 2].map(k => k * unit).filter(v => Math.abs(v) <= reach), fy: v => (v > 0 ? `+${v}` : vn(v, 0)) });
+    const slot = plot.box.w / s.size, w = Math.min(54, slot * 0.66), zero = plot.py(0), look = Math.min(state.look, s.size - 1);
+    s.gains.forEach((gain, i) => {
+      const ok = i < s.right, x = plot.px(i + 0.5), color = ok ? C.lime : C.red, tall = plot.py(gain * rise) - zero;
+      if (i === look && rise > 0) block(g, x - slot / 2 + 1, plot.box.y, slot - 2, plot.box.h, alpha(C.ink, 0.06 * rise));
+      block(g, x - w / 2, Math.min(zero, zero + tall), w, Math.max(1.5, Math.abs(tall)), alpha(color, 0.88));
+      if ((i === look || i === 0 || i === s.right) && rise > 0 && (slot > 30 || i === look)) g.text(signed(gain), x, zero + tall + (gain >= 0 ? -11 : 12), { size: narrow ? 11 : 13, weight: 700, align: 'center', color, alpha: rise });
+      sign(g, x, plot.box.y + plot.box.h + 14, ok, color, Math.min(6, slot * 0.3));
     });
-    lab.on('[data-diff]', 'click', el => {
-      state.difficulty = el.dataset.diff as Difficulty;
-      lab.root.querySelectorAll<HTMLElement>('[data-diff]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-      lab.invalidate();
+    g.line([[plot.box.x, zero], [plot.box.x + plot.box.w, zero]], C.ink, { width: 1.6 });
+    const ok = look < s.right, sum = `Bài ${look + 1} ${ok ? 'đúng' : 'sai'}: (${ok ? 1 : 0} − ${vn(s.mean, 2)}) : ${vn(s.std, 2)} = ${signed(s.gains[look])}`;
+    g.text(s.std === 0 ? `Cả nhóm bằng nhau: mọi bài đều 0, không học được gì` : sum, left.x + 4, left.y + (narrow ? 41 : 48), { size: narrow ? 12 : 14, weight: 700, color: s.std === 0 ? C.red : C.ink, alpha: Math.max(0.15, rise) });
+
+    g.panel(right.x, right.y, right.w, right.h, narrow ? 'Bộ nhớ để dạy, 7 tỷ tham số' : 'Bộ nhớ để dạy một mô hình 7 tỷ tham số', C.amber);
+    const big = MEMORY[0].total, bar = narrow ? 12 : 30, full = right.w - 8, step = narrow ? 33 : Math.min(112, (right.h - 120) / 3);
+    MEMORY.forEach((row, i) => {
+      const y = right.y + (narrow ? 44 : 54) + i * step, a = Math.max(0.12, seg(t, 7.2 + i * 0.7, 8 + i * 0.7));
+      g.text(row.name, right.x + 4, y, { size: narrow ? 11.5 : 13.5, weight: 650, alpha: Math.max(0.4, a) });
+      g.text(`${row.total} GB`, right.x + right.w - 4, y, { size: narrow ? 11.5 : 13.5, weight: 700, align: 'right', alpha: a });
+      let x = right.x + 4;
+      for (const [key, , tone] of PARTS) {
+        const wide = full * row[key] / big;
+        if (!wide) continue;
+        block(g, x, y + (narrow ? 9 : 14), wide - 2, bar, alpha(C[tone], 0.86 * a));
+        if (!narrow && wide > 60) g.text(String(row[key]), x + wide / 2, y + 14 + bar / 2 + 1, { size: 12.5, weight: 700, align: 'center', color: C.bg0, alpha: a });
+        x += wide;
+      }
     });
-    lab.on('[data-treemode]', 'click', el => {
-      state.treeMode = el.dataset.treemode as 'prm' | 'orm';
-      lab.root.querySelectorAll<HTMLElement>('[data-treemode]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-      lab.invalidate();
+    PARTS.forEach(([, text, tone], i) => {
+      const x = right.x + 4 + (i % 2) * right.w * 0.5, y = right.y + right.h - (narrow ? 30 : 38) + Math.floor(i / 2) * (narrow ? 18 : 24);
+      block(g, x, y - 6, 13, 13, alpha(C[tone], 0.86));
+      g.text(text, x + 20, y, { size: narrow ? 11 : 12.5 });
     });
-    lab.range('groupsize', v => `G = ${v}`, v => {
-      state.groupSize = v;
+  },
+  pointer(event, f) {
+    if (event.type !== 'click') return;
+    const [left] = split(f.safe, f.narrow ? [1.12, 1] : [1.1, 1], f.narrow, f.narrow ? 8 : 30), i = barAt(left, event.x);
+    if (event.x > left.x + left.w || event.y > left.y + left.h || i < 0 || i >= state.size) return;
+    state.look = i;
+    return true;
+  },
+  metrics: () => {
+    const s = group(state.size, state.right);
+    return [
+      { label: 'Trung bình cả nhóm', value: vn(s.mean, 2), tone: 'cyan' },
+      { label: 'Mỗi bài đúng', value: signed(s.up), tone: 'lime' },
+      { label: 'Mỗi bài sai', value: signed(s.down), tone: 'red' },
+    ];
+  },
+  table: () => ({
+    caption: `Nhóm ${state.size} lời giải, thử mọi số bài đúng. Bộ nhớ: 16 byte cho mỗi tham số đang học, 2 byte cho mỗi tham số chỉ đọc.`,
+    headers: ['Số bài đúng', 'Trung bình', 'Độ chênh', 'Mỗi bài đúng', 'Mỗi bài sai'],
+    rows: Array.from({ length: state.size + 1 }, (_, k) => { const s = group(state.size, k); return [k, vn(s.mean, 2), vn(s.std, 2), k ? signed(s.up) : 'không có', k < state.size ? signed(s.down) : 'không có']; }),
+  }),
+};
+
+const FREE = 15; // 50,0% của 30 bài: s1-32B không bị dặn gì, tự dừng (Bảng 4)
+const thinking: Scene = {
+  title: 'Cho nghĩ bao lâu thì vừa?',
+  duration: 11,
+  beats: () => {
+    const b = BUDGET[state.cap];
+    return [
+      { at: 0, text: `Mô hình s1 thi AIME, đề toán rất khó, 30 bài. Dặn trước chỉ được nghĩ ${vn(b.cap, 0)} token, hết là phải trả lời: nó làm đúng ${b.right} bài. Bắt dừng quá sớm thì gần như hỏng hết.` },
+      { at: 3.8, text: 'Lần khác, nó định dừng thì người ta chèn chữ “Wait”, nghĩa là khoan đã, để nó nghĩ tiếp hai lượt nữa. Đề khó nhích lên một bài. Đề MATH vẫn y nguyên 93%.' },
+      { at: 7.4, text: 'Bài dễ mà nghĩ nhiều thì phí. Hỏi “2 cộng 3 bằng mấy”, mô hình QwQ viết 901 token, giải lại 13 lần. DeepSeek-R1 đỡ hơn: bài dễ dưới 7.000 token, bài khó nhất trên 18.000.' },
+    ];
+  },
+  formula: () => { const b = BUDGET[state.cap]; return `${b.right} : ${AIME_SIZE} = ${share(b.right / AIME_SIZE)}     được phép ${vn(b.cap, 0)} token, dùng thật ${vn(b.used, 0)} token\nMột bài đáng giá 100 : 30 = 3,3 điểm phần trăm`; },
+  render(f) {
+    const { g, t, narrow } = f, grow = Math.max(0.03, seg(t, 0, 2.4));
+    const [left, right] = split(f.safe, narrow ? [1.2, 1] : [1.3, 1], narrow, narrow ? 8 : 30);
+    g.panel(left.x, left.y, left.w, left.h, 'Đúng mấy bài trong 30 bài thi AIME', C.cyan);
+    const plot = new Plot(g, left, [0, BUDGET.length], [0, 18], { l: 36, r: 12, t: 40, b: 42 });
+    plot.axes({ yTicks: [0, 5, 10, 15], fy: v => String(v), xLabel: 'Số token được nghĩ' });
+    const slot = plot.box.w / BUDGET.length, w = Math.min(70, slot * 0.6);
+    BUDGET.forEach((b, i) => {
+      const x = plot.px(i + 0.5), y = plot.py(b.right * grow), now = i === state.cap;
+      block(g, x - w / 2, y, w, plot.py(0) - y, alpha(C.cyan, now ? 0.92 : 0.42));
+      g.text(String(b.right), x, y - 11, { size: 13.5, weight: 700, align: 'center', color: now ? C.cyan : C.ink });
+      g.text(vn(b.cap, 0), x, plot.box.y + plot.box.h + 13, { size: 11.5, align: 'center', weight: now ? 700 : 500, color: now ? C.cyan : C.muted });
     });
-    lab.range('thinktokens', v => `${v} tok`, v => {
-      state.thinkTokens = v;
+    g.line([[plot.box.x, plot.py(FREE)], [plot.box.x + plot.box.w, plot.py(FREE)]], C.lime, { width: 1.8, dash: [6, 4] });
+    g.text('không dặn gì, tự dừng: 15 bài', plot.box.x + 6, plot.py(FREE) - 11, { size: 12, color: C.lime, weight: 650 });
+
+    const more = seg(t, 3.8, 6);
+    g.panel(right.x, right.y, right.w, right.h, narrow ? 'Bắt nghĩ tiếp hai lượt nữa' : 'Bắt nghĩ tiếp hai lượt nữa thì sao', C.lime);
+    const x0 = right.x + 8, full = right.w - 16, step = Math.min(124, (right.h - (narrow ? 52 : 86)) / 3);
+    WAIT_TWICE.forEach((row, i) => {
+      const y = right.y + (narrow ? 42 : 58) + i * step, line = y + (narrow ? 18 : 26);
+      g.text(narrow ? row.label : `${row.label} (${row.size} câu)`, right.x + 4, y, { size: narrow ? 11.5 : 13, weight: 600 });
+      g.text(row.before === row.after ? `vẫn ${vn(row.after, 1)}%` : `${vn(row.before, 1)}% lên ${vn(row.after, 1)}%`, right.x + right.w - 4, y, { size: narrow ? 11.5 : 13, weight: 700, align: 'right', color: row.before === row.after ? C.muted : C.lime, alpha: Math.max(0.15, more) });
+      g.line([[x0, line], [x0 + full, line]], C.edge, { width: 2 });
+      g.circle(x0 + full * row.before / 100, line, narrow ? 5 : 7, C.bg0, { stroke: C.muted, width: 2.4 });
+      if (more > 0) g.circle(x0 + full * (row.before + (row.after - row.before) * more) / 100, line, narrow ? 3.5 : 5, C.lime);
     });
+    if (!narrow) {
+      const y = right.y + right.h - 14;
+      g.circle(right.x + 12, y, 6, C.bg0, { stroke: C.muted, width: 2.2 }); g.text('tự dừng', right.x + 26, y, { size: 12.5 });
+      g.circle(right.x + 112, y, 5, C.lime); g.text('nghĩ thêm hai lượt', right.x + 124, y, { size: 12.5 });
+    }
+  },
+  pointer(event, f) {
+    if (event.type !== 'click') return;
+    const [left] = split(f.safe, f.narrow ? [1.2, 1] : [1.3, 1], f.narrow, f.narrow ? 8 : 30), i = Math.floor((event.x - left.x - 36) / ((left.w - 48) / BUDGET.length));
+    if (event.x > left.x + left.w || event.y > left.y + left.h || !BUDGET[i]) return;
+    state.cap = clamp(i, 0, BUDGET.length - 1);
+    capSlider?.set(state.cap);
+    return true;
+  },
+  metrics: () => {
+    const b = BUDGET[state.cap];
+    return [
+      { label: 'Được nghĩ', value: `${vn(b.cap, 0)} token`, tone: 'cyan' },
+      { label: 'Dùng thật, trung bình', value: `${vn(b.used, 0)} token`, tone: 'violet' },
+      { label: 'Làm đúng', value: `${b.right}/${AIME_SIZE}, tức ${vn(b.right / AIME_SIZE * 100, 1)}%`, tone: 'lime' },
+    ];
+  },
+  table: () => ({
+    caption: 's1-32B trên AIME 2024. Nguồn: Bảng 12, arXiv:2501.19393.',
+    headers: ['Được nghĩ (token)', 'Dùng thật', 'Bài đúng trên 30', 'Tỉ lệ đúng'],
+    rows: BUDGET.map(b => [vn(b.cap, 0), vn(b.used, 0), b.right, `${vn(b.right / AIME_SIZE * 100, 1)}%`]),
+  }),
+};
+
+let capSlider: { set(value: number): void } | undefined;
+export const initTestTimeScalingLab = () => glassLab('test-time-scaling', [many, checking, together, thinking], lab => {
+  const press = (attribute: string, on: HTMLElement) => lab.root.querySelectorAll<HTMLElement>(`[data-${attribute}]`).forEach(b => b.setAttribute('aria-pressed', String(b === on)));
+  lab.range('budget', v => `${v} lần`, v => { state.tries = v; });
+  lab.range('wrong', v => `${v}%`, v => { state.wrong = v; });
+  lab.on('[data-diff]', 'click', el => { state.level = el.dataset.diff as LevelId; press('diff', el); });
+  lab.on('[data-grade]', 'click', el => { state.grade = el.dataset.grade as GradeId; press('grade', el); });
+  const right = lab.range('right', v => `${Math.min(v, state.size)} bài`, v => { state.right = v; });
+  lab.range('groupsize', v => `${v} bài`, v => {
+    state.size = v;
+    right.input.max = String(v);
+    state.right = Math.min(state.right, v);
+    right.set(state.right);
   });
+  capSlider = lab.range('thinktokens', v => `${vn(BUDGET[v].cap, 0)} token`, v => { state.cap = v; });
+});

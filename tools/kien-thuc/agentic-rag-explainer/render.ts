@@ -1,604 +1,329 @@
 import { glassLab, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Plot, alpha, lerp, seg, split, vn } from '../../_shared/glass-lab/gfx';
-import {
-  ARCHITECTURES,
-  GRADE_SCENARIOS,
-  WORKLOADS,
-  evaluateMultiHop,
-  scoreSelfRagBeams,
-  type GradeOutcome,
-  type WorkloadId,
-} from './model';
+import { C, Plot, alpha, clamp, lerp, pct, seg, split, vn, type Gfx, type Rect } from '../../_shared/glass-lab/gfx';
+import { DRAFTS, PAPERS, READERS, SHARED, TIE, carefulAnswer, decide, draftScore, lanes, readsAfter, type Action, type PaperId } from './model';
 
-export const explainerKind = 'analytical-simulation';
-const vis = (t: number, a: number, b: number) => 0.68 + 0.32 * seg(t, a, b);
-const fast = (t: number, d = 0.8) => 0.85 + 0.15 * seg(t, 0, d);
+export const explainerKind = 'worked-example';
+const state = { paper: 'old' as PaperId, trust: 0.5, drop: -0.5, weight: 1, rounds: 3, reader: 0, easy: 80, ratio: 5, accuracy: 1 };
 
-const state = {
-  grade: 'incorrect' as GradeOutcome,
-  wSup: 1.2,
-  retThreshold: 0.45,
-  maxHops: 2,
-  noisePct: 25,
-  workload: 'faq' as WorkloadId,
+/** Độ rõ của một phần: mờ khi chưa tới lượt, rõ dần khi được kể tới. */
+const show = (t: number, from: number, to: number) => 0.16 + 0.84 * seg(t, from, to);
+
+const leading = (size: number) => Math.max(12.5, size * 1.1) * 1.36;
+function wrap(g: Gfx, text: string, width: number, size: number, weight: number) {
+  const rows: string[] = [];
+  let row = '';
+  for (const word of text.split(' ')) {
+    const next = row ? `${row} ${word}` : word;
+    if (row && g.measure(next, size, weight) > width) { rows.push(row); row = word; } else row = next;
+  }
+  if (row) rows.push(row);
+  return rows;
+}
+interface Ink { size?: number; weight?: number; color?: string; align?: CanvasTextAlign; alpha?: number }
+/** Viết một câu tự xuống dòng, y là giữa dòng đầu. Trả về y của dòng kế tiếp. */
+function write(g: Gfx, text: string, x: number, y: number, width: number, { size = 12, weight = 500, color = C.ink, align = 'left', alpha: a = 1 }: Ink = {}) {
+  const rows = wrap(g, text, width, size, weight);
+  rows.forEach((row, i) => g.text(row, x, y + i * leading(size), { size, weight, color, align, alpha: a }));
+  return y + rows.length * leading(size);
+}
+/** Ô chữ: một dòng đậm và một dòng giải thích, nằm giữa ô. */
+function card(g: Gfx, r: Rect, head: string, body: string, color: string, on = true, a = 1) {
+  const big = g.w >= 720 ? 14 : 12.5, small = g.w >= 720 ? 12.8 : 11.5;
+  const { ctx } = g, width = r.w - 14, heads = wrap(g, head, width, big, 700), bodies = body ? wrap(g, body, width, small, 500) : [];
+  ctx.save(); ctx.globalAlpha = a;
+  ctx.fillStyle = alpha(color, on ? 0.13 : 0.03); ctx.strokeStyle = alpha(color, on ? 1 : 0.4); ctx.lineWidth = on ? 2 : 1.2;
+  ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 4); ctx.fill(); ctx.stroke(); ctx.restore();
+  const total = heads.length * leading(big) + bodies.length * leading(small);
+  let y = r.y + (r.h - total) / 2 + leading(big) / 2;
+  for (const row of heads) { g.text(row, r.x + r.w / 2, y, { size: big, weight: 700, color: on ? color : C.muted, align: 'center', alpha: a }); y += leading(big); }
+  y -= (leading(big) - leading(small)) / 2;
+  for (const row of bodies) { g.text(row, r.x + r.w / 2, y, { size: small, color: on ? C.ink : C.muted, align: 'center', alpha: a }); y += leading(small); }
+}
+function bar(g: Gfx, x: number, y: number, w: number, h: number, color: string, a = 1) {
+  if (w <= 0) return;
+  g.ctx.save(); g.ctx.globalAlpha = a; g.ctx.fillStyle = color; g.ctx.fillRect(x, y, w, h); g.ctx.restore();
+}
+
+const ACTIONS: Record<Exclude<Action, 'skip'>, { head: string; body: string; tone: () => string }> = {
+  drop: { head: 'Bỏ hẳn', body: 'viết lại câu hỏi cho rõ, đi hỏi chỗ khác', tone: () => C.red },
+  mix: { head: 'Giữ một phần', body: 'lấy dòng dùng được, rồi hỏi thêm chỗ khác', tone: () => C.amber },
+  trust: { head: 'Tin', body: 'cắt dòng thừa, chỉ đọc dòng về giá vé', tone: () => C.lime },
 };
+const question = (narrow: boolean) => (state.paper === 'known' ? (narrow ? '“Cần đồ bơi không?”' : '“Đi bơi có cần mang đồ bơi không?”') : narrow ? '“Vé bao nhiêu?”' : '“Vé công viên nước bao nhiêu?”');
 
-const chapter1: Scene = {
-  title: 'Naive RAG tuyến tính vs Vòng lặp Agentic + CRAG có kiểm chứng',
-  duration: 11,
-  idle: true,
-  beats: () => {
-    const sc = GRADE_SCENARIOS[state.grade];
-    return [
-      { at: 0, text: 'Naive RAG chạy một đường thẳng mù quáng: dù tài liệu top-k lạc đề, hệ thống vẫn nhồi vào LLM và sinh câu trả lời ảo giác.' },
-      { at: 3.6, text: `Trạng thái hiện tại [${sc.label}] (điểm Grader = ${vn(sc.evaluatorScore, 2)}): Naive RAG chỉ đạt ${sc.naiveGroundedPct}% bám bằng chứng — ${sc.naiveResult}` },
-      { at: 7.4, text: `Agentic Loop + CRAG rẽ nhánh động: ${sc.adaptiveAction} Nâng độ bám bằng chứng lên ${sc.adaptiveGroundedPct}% (+${sc.extraLatencyMs} ms).` },
-    ];
-  },
-  formula: () => {
-    const sc = GRADE_SCENARIOS[state.grade];
-    return `Grader = ${vn(sc.evaluatorScore, 2)} (${sc.label})  |  Bám bằng chứng: Naive ${sc.naiveGroundedPct}% → Adaptive ${sc.adaptiveGroundedPct}%  |  Phụ trội: +${sc.extraLatencyMs} ms`;
-  },
-  render(f) {
-    const { g, t, time, narrow } = f;
-    const sc = GRADE_SCENARIOS[state.grade];
-    const rev = fast(t, 0.9);
-    const [topPane, mainPane] = split(f.safe, narrow ? [0.42, 1.58] : [0.34, 1.66], true, 12);
-
-    // Top Strip: Linear Naive RAG Pipe
-    const naiveCol = state.grade === 'relevant' ? C.lime : state.grade === 'ambiguous' ? C.amber : C.red;
-    g.panel(topPane.x, topPane.y, topPane.w, topPane.h, 'Naive RAG (Tuyến tính cố định — không kiểm định tài liệu)', naiveCol);
-    const nSteps = ['Query', 'Dense Top-k', 'Prompt + LLM', state.grade === 'incorrect' ? 'Ảo giác (21%)' : state.grade === 'ambiguous' ? 'Lẫn nhiễu (54%)' : 'Đáp án (86%)'];
-    const nPad = 18;
-    const nSpan = (topPane.w - nPad * 2) / nSteps.length;
-    const nBoxW = Math.min(148, nSpan * 0.74);
-    const nBoxH = Math.max(28, Math.min(38, topPane.h - 46));
-    const nY = topPane.y + 38 + (topPane.h - 44 - nBoxH) / 2;
-
-    nSteps.forEach((lbl, i) => {
-      const bx = topPane.x + nPad + i * nSpan + (nSpan - nBoxW) / 2;
-      const col = i === 3 ? naiveCol : C.cyan;
-      g.ctx.save();
-      g.ctx.fillStyle = alpha(col, i === 3 ? 0.18 : 0.08);
-      g.ctx.strokeStyle = alpha(col, i === 3 ? 0.9 : 0.45);
-      g.ctx.lineWidth = i === 3 ? 1.6 : 1;
-      g.ctx.beginPath();
-      g.ctx.roundRect(bx, nY, nBoxW, nBoxH, 7);
-      g.ctx.fill();
-      g.ctx.stroke();
-      g.ctx.restore();
-      g.text(lbl, bx + nBoxW / 2, nY + nBoxH / 2, { size: 10.5, color: i === 3 ? naiveCol : C.ink, align: 'center', weight: i === 3 ? 700 : 600 });
-      if (i < nSteps.length - 1) {
-        const nextX = topPane.x + nPad + (i + 1) * nSpan + (nSpan - nBoxW) / 2;
-        g.arrow(bx + nBoxW + 3, nY + nBoxH / 2, nextX - 3, nY + nBoxH / 2, alpha(naiveCol, 0.7), { width: 1.6, head: 7 });
-      }
-    });
-
-    // Main Pane: Adaptive Agentic + CRAG Control-Flow State Machine
-    const branchCol = state.grade === 'relevant' ? C.lime : state.grade === 'ambiguous' ? C.amber : C.magenta;
-    g.panel(mainPane.x, mainPane.y, mainPane.w, mainPane.h, `Vòng lặp Agentic + CRAG · Nhánh kích hoạt: ${sc.label}`, branchCol);
-    const mx = mainPane.x + 16;
-    const my = mainPane.y + 42;
-    const mw = mainPane.w - 32;
-    const mh = Math.max(120, mainPane.h - 56);
-
-    const nodes = {
-      decompose: { x: mx + mw * 0.10, y: my + mh * 0.34, w: Math.min(114, mw * 0.17), h: 40, label: 'Decompose', sub: 'Tách ý định', col: C.cyan },
-      retrieve: { x: mx + mw * 0.30, y: my + mh * 0.34, w: Math.min(114, mw * 0.17), h: 40, label: 'Retrieve', sub: 'BM25 + Dense', col: C.cyan },
-      grade: { x: mx + mw * 0.50, y: my + mh * 0.34, w: Math.min(118, mw * 0.18), h: 46, label: 'CRAG Grade', sub: `score ${vn(sc.evaluatorScore, 2)}`, col: branchCol },
-      strip: { x: mx + mw * 0.71, y: my + mh * 0.34, w: Math.min(116, mw * 0.17), h: 40, label: 'Recompose', sub: 'Lọc strip sạch', col: C.lime },
-      verify: { x: mx + mw * 0.90, y: my + mh * 0.34, w: Math.min(114, mw * 0.17), h: 44, label: 'Verify', sub: `Grounded ${sc.adaptiveGroundedPct}%`, col: C.lime },
-      rewrite: { x: mx + mw * 0.30, y: my + mh * 0.78, w: Math.min(132, mw * 0.21), h: 40, label: 'Rewrite Query', sub: 'Tối ưu từ khóa', col: C.magenta },
-      web: { x: mx + mw * 0.58, y: my + mh * 0.78, w: Math.min(144, mw * 0.23), h: 40, label: 'Web Fallback', sub: 'Bổ sung nguồn ngoài', col: C.amber },
-    };
-
-    // Draw control-flow edges
-    const edge = (
-      a: [number, number],
-      b: [number, number],
-      active: boolean,
-      col: string,
-      dashed = false,
-    ) => {
-      g.arrow(a[0], a[1], b[0], b[1], alpha(col, (active ? 0.92 : 0.22) * rev), {
-        width: active ? 2.2 : 1.1,
-        glow: active ? 8 : 0,
-        dash: dashed ? [5, 4] : [],
-        head: active ? 8 : 6,
-      });
-    };
-
-    edge([nodes.decompose.x + nodes.decompose.w / 2, nodes.decompose.y], [nodes.retrieve.x - nodes.retrieve.w / 2, nodes.retrieve.y], true, C.cyan);
-    edge([nodes.retrieve.x + nodes.retrieve.w / 2, nodes.retrieve.y], [nodes.grade.x - nodes.grade.w / 2, nodes.grade.y], true, C.cyan);
-    // Relevant direct edge
-    edge([nodes.grade.x + nodes.grade.w / 2, nodes.grade.y], [nodes.strip.x - nodes.strip.w / 2, nodes.strip.y], state.grade === 'relevant', C.lime);
-    // Ambiguous edge: grade -> web -> strip
-    edge([nodes.grade.x + 12, nodes.grade.y + nodes.grade.h / 2], [nodes.web.x - 8, nodes.web.y - nodes.web.h / 2], state.grade === 'ambiguous', C.amber, state.grade !== 'ambiguous');
-    edge([nodes.web.x + nodes.web.w / 2 - 12, nodes.web.y - nodes.web.h / 2], [nodes.strip.x, nodes.strip.y + nodes.strip.h / 2], state.grade !== 'relevant', state.grade === 'incorrect' ? C.magenta : C.amber, state.grade === 'relevant');
-    // Incorrect edge: grade -> rewrite -> web -> strip
-    edge([nodes.grade.x - 14, nodes.grade.y + nodes.grade.h / 2], [nodes.rewrite.x + 20, nodes.rewrite.y - nodes.rewrite.h / 2], state.grade === 'incorrect', C.magenta, state.grade !== 'incorrect');
-    edge([nodes.rewrite.x + nodes.rewrite.w / 2, nodes.rewrite.y], [nodes.web.x - nodes.web.w / 2, nodes.web.y], state.grade === 'incorrect', C.magenta, state.grade !== 'incorrect');
-    // Strip -> Verify
-    edge([nodes.strip.x + nodes.strip.w / 2, nodes.strip.y], [nodes.verify.x - nodes.verify.w / 2, nodes.verify.y], true, C.lime);
-
-    // Groundedness retry arc over top (faint dashed guardrail)
-    g.ctx.save();
-    g.ctx.beginPath();
-    g.ctx.moveTo(nodes.verify.x, nodes.verify.y - nodes.verify.h / 2);
-    g.ctx.quadraticCurveTo(nodes.grade.x + mw * 0.16, my - 4, nodes.grade.x, nodes.grade.y - nodes.grade.h / 2);
-    g.ctx.strokeStyle = alpha(C.violet, 0.36);
-    g.ctx.lineWidth = 1.2;
-    g.ctx.setLineDash([4, 4]);
-    g.ctx.stroke();
-    g.ctx.restore();
-    g.text('Not Supported → Retry (max 2)', (nodes.verify.x + nodes.grade.x) / 2, my + 8, { size: 9.2, color: C.violet, align: 'center', mono: true });
-
-    // Draw nodes
-    const drawNode = (
-      n: { x: number; y: number; w: number; h: number; label: string; sub: string; col: string },
-      active: boolean,
-      i: number,
-    ) => {
-      const a = vis(t, 0.2 + i * 0.2, 1.3 + i * 0.2);
-      g.ctx.save();
-      g.ctx.fillStyle = alpha(n.col, (active ? 0.20 : 0.06) * a);
-      g.ctx.strokeStyle = alpha(n.col, (active ? 0.94 : 0.32) * a);
-      g.ctx.lineWidth = active ? 1.8 : 1;
-      g.ctx.beginPath();
-      g.ctx.roundRect(n.x - n.w / 2, n.y - n.h / 2, n.w, n.h, 9);
-      g.ctx.fill();
-      g.ctx.stroke();
-      g.ctx.restore();
-      g.text(n.label, n.x, n.y - 6, { size: 10.2, color: active ? n.col : C.muted, align: 'center', weight: 700, alpha: a });
-      g.text(n.sub, n.x, n.y + 9, { size: 8.8, color: active ? C.ink : C.muted, align: 'center', mono: true, alpha: a });
-    };
-
-    drawNode(nodes.decompose, true, 0);
-    drawNode(nodes.retrieve, true, 1);
-    drawNode(nodes.grade, true, 2);
-    drawNode(nodes.strip, true, 3);
-    drawNode(nodes.verify, true, 4);
-    drawNode(nodes.rewrite, state.grade === 'incorrect', 5);
-    drawNode(nodes.web, state.grade !== 'relevant', 6);
-
-    // Animated packet gliding along active path
-    const waypoints: [number, number][] =
-      state.grade === 'relevant'
-        ? [
-            [nodes.decompose.x, nodes.decompose.y],
-            [nodes.retrieve.x, nodes.retrieve.y],
-            [nodes.grade.x, nodes.grade.y],
-            [nodes.strip.x, nodes.strip.y],
-            [nodes.verify.x, nodes.verify.y],
-          ]
-        : state.grade === 'ambiguous'
-          ? [
-              [nodes.decompose.x, nodes.decompose.y],
-              [nodes.retrieve.x, nodes.retrieve.y],
-              [nodes.grade.x, nodes.grade.y],
-              [nodes.web.x, nodes.web.y],
-              [nodes.strip.x, nodes.strip.y],
-              [nodes.verify.x, nodes.verify.y],
-            ]
-          : [
-              [nodes.decompose.x, nodes.decompose.y],
-              [nodes.retrieve.x, nodes.retrieve.y],
-              [nodes.grade.x, nodes.grade.y],
-              [nodes.rewrite.x, nodes.rewrite.y],
-              [nodes.web.x, nodes.web.y],
-              [nodes.strip.x, nodes.strip.y],
-              [nodes.verify.x, nodes.verify.y],
-            ];
-    const segTotal = waypoints.length - 1;
-    const pos = ((time * 0.65) % 1) * segTotal;
-    const segIdx = Math.min(segTotal - 1, Math.floor(pos));
-    const frac = pos - segIdx;
-    const px = lerp(waypoints[segIdx]![0], waypoints[segIdx + 1]![0], frac);
-    const py = lerp(waypoints[segIdx]![1], waypoints[segIdx + 1]![1], frac);
-    g.circle(px, py, 5.2, branchCol, { glow: 14, stroke: C.white, width: 1.5 });
-  },
-  metrics: () => {
-    const sc = GRADE_SCENARIOS[state.grade];
-    return [
-      { label: 'Naive RAG', value: `${sc.naiveGroundedPct}% grounded`, tone: sc.naiveGroundedPct < 60 ? 'red' : 'lime' },
-      { label: 'Adaptive CRAG', value: `${sc.adaptiveGroundedPct}% grounded`, tone: 'lime' },
-      { label: 'Độ trễ phụ trội', value: `+${sc.extraLatencyMs} ms`, tone: 'amber' },
-    ];
-  },
-};
-
-const chapter2: Scene = {
-  title: 'Self-RAG: Reflection Tokens ([Retrieve], [IsRel], [IsSup], [IsUse]) & Chấm điểm Beam',
-  duration: 11,
-  idle: false,
-  beats: () => {
-    const scored = scoreSelfRagBeams(state.wSup, state.retThreshold);
-    const active = scored.filter(s => !s.gatedOut).sort((a, b) => b.score - a.score);
-    const best = active[0] ?? scored[0]!;
-    return [
-      { at: 0, text: 'Self-RAG (arXiv:2310.11511) huấn luyện mô hình sinh ra các token tự phản chiếu ngay trong luồng giải mã để tự quyết định khi nào cần truy xuất và tự chấm điểm từng ứng viên.' },
-      { at: 3.8, text: `Với trọng số w_IsSup = ${vn(state.wSup, 1)} và ngưỡng [Retrieve] = ${vn(state.retThreshold, 2)}, ứng viên thắng cuộc là ${best.candidate.title} (điểm beam = ${vn(best.score, 2)}).` },
-      { at: 7.4, text: 'Thử kéo w_IsSup xuống thấp (~0,2): ứng viên P2 (văn phong trôi chảy nhưng tự suy diễn) vượt lên dẫn đầu; kéo w_IsSup ≥ 1,0 lập tức phạt nặng P2 và chọn P1 có [IsSup = Fully Sup].' },
-    ];
-  },
-  formula: () => {
-    const scored = scoreSelfRagBeams(state.wSup, state.retThreshold);
-    const best = [...scored].filter(s => !s.gatedOut).sort((a, b) => b.score - a.score)[0] ?? scored[0]!;
-    return `S(y_t, d) = P_LM + 0,8·IsRel + ${vn(state.wSup, 1)}·IsSup + 0,6·IsUse  |  Beam thắng: ${best.candidate.id} (${vn(best.score, 2)})`;
-  },
-  render(f) {
-    const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1.25, 1] : [1.42, 1], narrow);
-    const scored = scoreSelfRagBeams(state.wSup, state.retThreshold);
-    const active = scored.filter(s => !s.gatedOut);
-    const winner = [...active].sort((a, b) => b.score - a.score)[0] ?? scored[0]!;
-    const maxScore = 4.2;
-    const rev = fast(t, 0.9);
-
-    // Left: Candidate Passage Beam Matrix with Reflection Token Pills
-    g.panel(left.x, left.y, left.w, left.h, `Chấm điểm Beam song song theo Reflection Tokens (w_IsSup = ${vn(state.wSup, 1)})`, C.cyan);
-    const pad = 14;
-    const rowH = Math.max(54, (left.h - 70) / 4);
-
-    scored.forEach((item, i) => {
-      const c = item.candidate;
-      const y = left.y + 42 + i * (rowH + 6);
-      const isWin = item.candidate.id === winner.candidate.id && !item.gatedOut;
-      const col = item.gatedOut ? C.muted : isWin ? C.lime : c.isSup < 0.35 ? C.red : C.cyan;
-      const a = vis(t, 0.4 + i * 0.4, 1.8 + i * 0.4) * (item.gatedOut ? 0.42 : 1);
-
-      g.ctx.save();
-      g.ctx.fillStyle = alpha(col, (isWin ? 0.16 : 0.06) * a);
-      g.ctx.strokeStyle = alpha(col, (isWin ? 0.92 : 0.35) * a);
-      g.ctx.lineWidth = isWin ? 1.7 : 1;
-      g.ctx.beginPath();
-      g.ctx.roundRect(left.x + pad, y, left.w - pad * 2, rowH, 9);
-      g.ctx.fill();
-      g.ctx.stroke();
-      g.ctx.restore();
-
-      g.text(c.title + (isWin ? '  ★ CHỌN' : item.gatedOut ? '  (Bỏ qua do ngưỡng [Retrieve])' : ''), left.x + pad + 10, y + 14, {
-        size: 10.6,
-        color: isWin ? C.lime : col,
-        weight: 700,
-        alpha: a,
-      });
-      g.text(`S = ${vn(item.score, 2)}`, left.x + left.w - pad - 10, y + 14, {
-        size: 11,
-        color: isWin ? C.lime : C.ink,
-        align: 'right',
-        mono: true,
-        weight: 700,
-        alpha: a,
-      });
-
-      // Score progress bar
-      const barX = left.x + pad + 10;
-      const barW = left.w - pad * 2 - 20;
-      const barY = y + 27;
-      g.ctx.fillStyle = alpha(C.ink, 0.08);
-      g.ctx.fillRect(barX, barY, barW, 6);
-      g.ctx.fillStyle = alpha(col, 0.88 * a);
-      g.ctx.fillRect(barX, barY, barW * Math.min(1, item.score / maxScore) * rev, 6);
-
-      // Token badges row
-      const badgeY = y + rowH - 12;
-      g.text(
-        `P_LM=${vn(c.baseLogProb, 2)}  [IsRel:${c.relTag} ${vn(c.isRel, 2)}]  [IsSup:${c.supTag} ${vn(c.isSup, 2)}]  [IsUse:${vn(c.isUse, 2)}]`,
-        barX,
-        badgeY,
-        { size: 9.2, color: C.muted, mono: true, alpha: a },
-      );
-    });
-
-    // Right: Explanation & Retrieval Gate Telemetry
-    g.panel(right.x, right.y, right.w, right.h, 'Cơ chế kiểm soát ảo giác của Critic', C.amber);
-    const rx = right.x + 14;
-    const rw = right.w - 28;
-    const retrieveProb = 0.72;
-    const retrOn = retrieveProb >= state.retThreshold;
-
-    // Gate meter
-    g.text('Cổng [Retrieve] (P_query = 0,72 vs ngưỡng):', rx, right.y + 46, { size: 10.5, color: C.ink, weight: 650 });
-    const meterY = right.y + 62;
-    g.ctx.fillStyle = alpha(C.ink, 0.08);
-    g.ctx.fillRect(rx, meterY, rw, 14);
-    g.ctx.fillStyle = alpha(retrOn ? C.lime : C.amber, 0.78);
-    g.ctx.fillRect(rx, meterY, rw * retrieveProb, 14);
-    const thX = rx + rw * state.retThreshold;
-    g.line([[thX, meterY - 5], [thX, meterY + 19]], C.white, { width: 2 });
-    g.text(retrOn ? 'Bật truy xuất (Retrieve=Yes)' : 'Bỏ qua truy xuất (dùng P4 Parametric)', rx, meterY + 28, {
-      size: 10,
-      color: retrOn ? C.lime : C.amber,
-      weight: 700,
-    });
-
-    // Winning breakdown card
-    const cardY = meterY + 48;
-    const cardH = Math.max(100, right.y + right.h - cardY - 14);
-    const winCol = winner.candidate.id === 'P1' ? C.lime : winner.candidate.id === 'P2' ? C.red : C.amber;
-    g.ctx.save();
-    g.ctx.fillStyle = alpha(winCol, 0.12);
-    g.ctx.strokeStyle = alpha(winCol, 0.72);
-    g.ctx.lineWidth = 1.4;
-    g.ctx.beginPath();
-    g.ctx.roundRect(rx, cardY, rw, cardH, 10);
-    g.ctx.fill();
-    g.ctx.stroke();
-    g.ctx.restore();
-
-    g.text(`Đầu ra được chọn: ${winner.candidate.title}`, rx + 10, cardY + 20, { size: 10.8, color: winCol, weight: 700 });
-    g.text(
-      winner.candidate.id === 'P1'
-        ? 'An toàn: Mọi mệnh đề đều được hỗ trợ [Fully Sup].'
-        : winner.candidate.id === 'P2'
-          ? 'Cảnh báo ảo giác: w_IsSup quá thấp khiến P_LM mượt thắng thế!'
-          : 'Đang dùng tri thức tham số nội tại (P4) vì ngưỡng [Retrieve] cao.',
-      rx + 10,
-      cardY + 44,
-      { size: 9.8, color: C.ink },
-    );
-    g.text(
-      `Đóng góp w_IsSup·IsSup = ${vn(state.wSup * winner.candidate.isSup, 2)} điểm`,
-      rx + 10,
-      cardY + 68,
-      { size: 9.8, color: C.cyan, mono: true },
-    );
-    g.text(
-      'Đánh đổi: beam song song tăng tính toán inference tỷ lệ với số đoạn k.',
-      rx + 10,
-      cardY + Math.min(cardH - 14, 92),
-      { size: 9.4, color: C.muted },
-    );
-  },
-  metrics: () => {
-    const scored = scoreSelfRagBeams(state.wSup, state.retThreshold);
-    const winner = [...scored].filter(s => !s.gatedOut).sort((a, b) => b.score - a.score)[0] ?? scored[0]!;
-    return [
-      { label: 'Ứng viên thắng', value: winner.candidate.id, tone: winner.candidate.id === 'P1' ? 'lime' : winner.candidate.id === 'P2' ? 'red' : 'amber' },
-      { label: 'Điểm Beam', value: vn(winner.score, 2), tone: 'cyan' },
-      { label: 'Trạng thái [IsSup]', value: winner.candidate.supTag, tone: winner.candidate.supTag === 'Fully Sup' ? 'lime' : 'red' },
-    ];
-  },
-};
-
-const chapter3: Scene = {
-  title: 'Multi-Hop Recall vs Ngân sách Độ trễ & Tỷ lệ Nhiễu Kho Tài Liệu',
+const checkScene: Scene = {
+  title: 'Bi thấy là đọc luôn, Na soát rồi mới đọc',
   duration: 10,
-  idle: false,
   beats: () => {
-    const ev = evaluateMultiHop(state.maxHops, state.noisePct);
+    const paper = PAPERS[state.paper], action = decide(state.paper, state.trust, state.drop), out = carefulAnswer(state.paper, action);
+    if (action === 'skip') return [
+      { at: 0, text: 'Ba hỏi: “Đi bơi có cần mang đồ bơi không?”. Bi vẫn chạy đi lục ngăn kéo, vì hễ có câu hỏi là Bi lục.' },
+      { at: 3.4, text: 'Na tự hỏi trước: câu này mình biết chắc chưa? Chắc rồi, thì trả lời luôn.' },
+      { at: 6.8, text: 'Không tìm cũng là một lựa chọn. Vừa nhanh, vừa khỏi vớ phải tờ giấy làm mình rối.' },
+    ];
+    const why = {
+      drop: `Dưới ${vn(state.drop, 2)} nên Na bỏ hẳn tờ này, viết câu hỏi cho rõ hơn rồi gọi quầy vé. Na đáp ${out.text}.`,
+      mix: `Nằm giữa hai mức nên Na chỉ giữ dòng dùng được rồi hỏi thêm quầy vé. Na đáp: ${out.text}${out.ok ? '.' : ' Hai giá đá nhau, vì tờ cũ chưa bị bỏ.'}`,
+      trust: `Từ ${vn(state.trust, 2)} trở lên nên Na tin, nhưng cắt bỏ dòng thừa trước khi đọc. Na đáp: ${out.text}${out.ok ? '.' : ', chưa đủ rõ, vì mức tin đặt thấp quá.'}`,
+    }[action];
     return [
-      { at: 0, text: `Khi kho tài liệu chứa ${ev.noisePct}% đoạn nhiễu trùng từ khóa, Naive RAG tụt recall xuống ${vn(ev.naiveRecallPct, 1)}% vì không biết lọc đoạn rác.` },
-      { at: 3.4, text: `Với ${ev.hops} hop tối đa, Agentic Multi-Hop đạt ${vn(ev.agenticRecallPct, 1)}% recall (CRAG đạt ${vn(ev.cragRecallPct, 1)}%), nhưng lợi ích biên bão hòa rất nhanh sau hop thứ 3.` },
-      { at: 6.8, text: `Cái giá phải trả nằm ở biểu đồ thác độ trễ bên phải: mỗi hop cộng thêm vòng LLM Rewrite + Grader, đẩy p95 lên ${vn(ev.p95Ms / 1000, 2)} giây (p50 = ${vn(ev.p50Ms / 1000, 2)} giây).` },
+      { at: 0, text: `Ba hỏi: “Vé công viên nước bao nhiêu?”. Bi mở ngăn kéo, gặp tờ nào đọc tờ ấy. Lần này là “${paper.name}”, Bi đáp: ${paper.naive}.` },
+      { at: 3.4, text: `Na chấm tờ giấy trước, từ −1 (chẳng liên quan) tới 1 (đúng thứ cần tìm). Tờ này được ${vn(paper.score, 1)} điểm.` },
+      { at: 6.8, text: why },
     ];
   },
-  formula: () => {
-    const ev = evaluateMultiHop(state.maxHops, state.noisePct);
-    return `Hops = ${ev.hops} · Nhiễu = ${ev.noisePct}%  |  Recall: Naive ${vn(ev.naiveRecallPct, 0)}% · CRAG ${vn(ev.cragRecallPct, 0)}% · Agentic ${vn(ev.agenticRecallPct, 0)}%  |  p95 ≈ ${vn(ev.p95Ms / 1000, 2)}s`;
-  },
-  render(f) {
-    const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.12, 1], narrow);
-    const ev = evaluateMultiHop(state.maxHops, state.noisePct);
-    const rev = fast(t, 0.9);
-
-    // Left: Multi-Hop Recall Curves across Hops 1..4 at current noise ratio
-    g.panel(left.x, left.y, left.w, left.h, `Multi-Hop Recall (%) theo số Hop (Nhiễu kho = ${state.noisePct}%)`, C.lime);
-    const plot = new Plot(g, left, [0.8, 4.2], [10, 102], { l: 42, r: 16, t: 44, b: 36 });
-    plot.axes({
-      xTicks: [1, 2, 3, 4],
-      yTicks: [20, 40, 60, 80, 100],
-      fx: v => `${v} hop`,
-      fy: v => `${v}%`,
-      xLabel: 'Giới hạn Max Hops',
-    });
-
-    const hopsArr = [1, 2, 3, 4].map(h => evaluateMultiHop(h, state.noisePct));
-    plot.line(hopsArr.map(e => [e.hops, e.agenticRecallPct] as const), C.lime, { width: 2.8, glow: 8, alpha: rev });
-    plot.line(hopsArr.map(e => [e.hops, e.cragRecallPct] as const), C.cyan, { width: 2.2, alpha: rev });
-    plot.line(hopsArr.map(e => [e.hops, e.naiveRecallPct] as const), C.red, { width: 1.8, dash: [5, 4], alpha: rev });
-
-    const curX = plot.px(state.maxHops);
-    g.line([[curX, plot.box.y], [curX, plot.box.y + plot.box.h]], alpha(C.white, 0.35), { width: 1.2, dash: [3, 3] });
-    hopsArr.forEach(e => {
-      const hi = e.hops === state.maxHops;
-      g.circle(plot.px(e.hops), plot.py(e.agenticRecallPct), hi ? 6 : 3.2, C.lime, { glow: hi ? 14 : 0 });
-      g.circle(plot.px(e.hops), plot.py(e.cragRecallPct), hi ? 5 : 3, C.cyan);
-      g.circle(plot.px(e.hops), plot.py(e.naiveRecallPct), hi ? 4.5 : 2.8, C.red);
-    });
-
-    g.text('── Agentic Multi-Hop', plot.box.x + 8, plot.box.y + 12, { size: 10, color: C.lime, weight: 650 });
-    g.text('── CRAG (T5 + Web)', plot.box.x + 8, plot.box.y + 26, { size: 10, color: C.cyan, weight: 650 });
-    g.text('- - Naive RAG (1-shot)', plot.box.x + 8, plot.box.y + 40, { size: 10, color: C.red });
-
-    // Right: Latency Waterfall Breakdown (ms)
-    g.panel(right.x, right.y, right.w, right.h, `Thác độ trễ tuần tự (p50 ${vn(ev.p50Ms / 1000, 2)}s · p95 ${vn(ev.p95Ms / 1000, 2)}s)`, C.amber);
-    const pad = 14;
-    const maxMs = Math.max(2400, ev.p95Ms * 1.05);
-    const barAreaX = right.x + pad;
-    const barAreaW = right.w - pad * 2;
-    const rowH = Math.max(30, (right.h - 94) / ev.stagesMs.length);
-    let offsetMs = 0;
-
-    ev.stagesMs.forEach((st, i) => {
-      const y = right.y + 42 + i * (rowH + 5);
-      const col = st.kind === 'search' ? C.cyan : st.kind === 'eval' ? C.amber : C.violet;
-      const sx = barAreaX + (offsetMs / maxMs) * barAreaW;
-      const sw = Math.max(st.ms > 0 ? 6 : 0, (st.ms / maxMs) * barAreaW * rev);
-      offsetMs += st.ms;
-
-      g.text(st.label, barAreaX, y + 9, { size: 9.8, color: st.ms > 0 ? C.ink : C.muted, weight: 600 });
-      g.text(`${st.ms} ms`, barAreaX + barAreaW, y + 9, { size: 9.6, color: st.ms > 0 ? col : C.muted, align: 'right', mono: true });
-
-      g.ctx.fillStyle = alpha(C.ink, 0.06);
-      g.ctx.fillRect(barAreaX, y + 17, barAreaW, 9);
-      if (sw > 0) {
-        g.ctx.fillStyle = alpha(col, 0.85);
-        g.ctx.fillRect(sx, y + 17, sw, 9);
-      }
-    });
-
-    // p95 tail marker footer
-    const footY = right.y + right.h - 24;
-    const p95Tone = ev.p95Ms > 4000 ? C.red : ev.p95Ms > 2200 ? C.amber : C.lime;
-    g.text(
-      `Độ trễ đuôi p95 ≈ ${vn(ev.p95Ms / 1000, 2)}s (cộng dồn biến thiên của ${state.maxHops + 1} lượt gọi LLM)`,
-      right.x + right.w / 2,
-      footY,
-      { size: 10, color: p95Tone, align: 'center', weight: 650 },
-    );
-  },
-  metrics: () => {
-    const ev = evaluateMultiHop(state.maxHops, state.noisePct);
-    return [
-      { label: 'Agentic Recall', value: `${vn(ev.agenticRecallPct, 1)}%`, tone: 'lime' },
-      { label: 'Naive Recall', value: `${vn(ev.naiveRecallPct, 1)}%`, tone: 'red' },
-      { label: 'Độ trễ p95', value: `${vn(ev.p95Ms / 1000, 2)} s`, tone: ev.p95Ms > 4000 ? 'red' : 'amber' },
+  formula: () => `điểm ≥ ${vn(state.trust, 2)}: tin   |   điểm < ${vn(state.drop, 2)}: bỏ   |   còn lại: giữ một phần và tìm thêm\nCRAG chọn hai mức riêng cho từng bộ câu hỏi: PopQA 0,59 và −0,99; PubHealth 0,5 và −0,91; Biography 0,95 và −0,91.`,
+  render({ g, t, narrow, safe }) {
+    const paper = PAPERS[state.paper], action = decide(state.paper, state.trust, state.drop), out = carefulAnswer(state.paper, action);
+    const [top, main] = split(safe, narrow ? [0.54, 1.46] : [0.55, 1.45], true, narrow ? 8 : 14);
+    g.panel(top.x, top.y, top.w, top.h, 'Bi: tìm thấy là đọc luôn', C.red);
+    const lane = split({ x: top.x + 4, y: top.y + 38, w: top.w - 8, h: top.h - 42 }, [1.2, 1, 1], false, narrow ? 18 : 60);
+    const steps: [string, string, string][] = [
+      ['Ba hỏi', question(narrow), C.cyan],
+      [state.paper === 'known' ? 'Vẫn đi lục' : 'Gặp tờ này', state.paper === 'known' ? 'dù chẳng cần' : paper.name, C.cyan],
+      ['Bi đáp', paper.naive, paper.naiveOk ? C.lime : C.red],
     ];
-  },
-};
-
-const chapter4: Scene = {
-  title: 'Ma trận Quyết định: Khi nào Single-Shot Hybrid BM25+Rerank thắng Agentic RAG',
-  duration: 11,
-  idle: false,
-  beats: () => {
-    const wl = WORKLOADS.find(w => w.id === state.workload)!;
-    return [
-      { at: 0, text: 'Agentic RAG không phải bản nâng cấp miễn phí: mỗi vòng suy luận đều nhân chi phí token và đẩy độ trễ p95 vượt ngưỡng SLA của sản phẩm tương tác thời gian thực.' },
-      { at: 3.6, text: `Bài toán đang chọn: ${wl.label} (trần SLA ${vn(wl.slaSec, 1)}s). Đường nét đứt dọc phân tách rõ các kiến trúc đạt SLA bên trái và vi phạm SLA bên phải.` },
-      { at: 7.4, text: wl.rationale },
-    ];
-  },
-  formula: () => {
-    const wl = WORKLOADS.find(w => w.id === state.workload)!;
-    const rec = ARCHITECTURES.find(a => a.id === wl.recommendedId)!;
-    return `Bài toán: ${wl.label}  |  Khuyến nghị tối ưu: ${rec.shortName} (p95 ${vn(rec.p95Sec, 2)}s · ${rec.accuracyByWorkload[wl.id]}% · ${vn(rec.tokenMult, 1)}× token)`;
-  },
-  render(f) {
-    const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.18, 1], narrow);
-    const wl = WORKLOADS.find(w => w.id === state.workload)!;
-    const rev = fast(t, 0.9);
-
-    // Left: 2D SLA vs Accuracy Decision Plane
-    g.panel(left.x, left.y, left.w, left.h, `Không gian Quyết định · Trần SLA = ${vn(wl.slaSec, 1)}s`, C.cyan);
-    const plot = new Plot(g, left, [0, 7.2], [52, 98], { l: 42, r: 16, t: 44, b: 36 });
-    plot.axes({
-      xTicks: [0, 1.5, 3, 4.5, 6],
-      yTicks: [60, 70, 80, 90],
-      fx: v => `${vn(v, 1)}s`,
-      fy: v => `${v}%`,
-      xLabel: 'Độ trễ p95 (giây — nhỏ hơn tốt hơn)',
+    steps.forEach(([head, body, color], i) => {
+      const a = show(t, i * 0.7, i * 0.7 + 0.8);
+      card(g, lane[i]!, head, body, color, i === 2 || i === 1, a);
+      if (i) g.arrow(lane[i - 1]!.x + lane[i - 1]!.w + 3, lane[i]!.y + lane[i]!.h / 2, lane[i]!.x - 3, lane[i]!.y + lane[i]!.h / 2, C.muted, { width: 2, head: 9, alpha: a });
     });
 
-    // Shaded SLA violation zone to the right of wl.slaSec
-    const slaPx = plot.px(Math.min(7.1, wl.slaSec));
-    if (slaPx < plot.box.x + plot.box.w) {
-      g.ctx.fillStyle = alpha(C.red, 0.08);
-      g.ctx.fillRect(slaPx, plot.box.y, plot.box.x + plot.box.w - slaPx, plot.box.h);
-      g.line([[slaPx, plot.box.y], [slaPx, plot.box.y + plot.box.h]], alpha(C.red, 0.8), { width: 1.6, dash: [5, 4] });
-      g.text(`Vượt SLA >${vn(wl.slaSec, 1)}s`, Math.min(slaPx + 6, plot.box.x + plot.box.w - 88), plot.box.y + 14, { size: 9.5, color: C.red, weight: 700 });
+    g.panel(main.x, main.y, main.w, main.h, 'Na: soát trước, rồi mới đọc', C.lime);
+    const box = { x: main.x + 4, y: main.y + 38, w: main.w - 8, h: main.h - 40 };
+    if (action === 'skip') {
+      const a1 = show(t, 3.4, 4.4), a2 = show(t, 6.8, 7.8), row = split({ x: box.x, y: box.y + box.h * 0.2, w: box.w, h: Math.min(120, box.h * 0.5) }, [1, 1], false, narrow ? 26 : 90);
+      card(g, row[0]!, 'Mình biết chắc chưa?', 'Chắc rồi. Khỏi mở ngăn kéo.', C.cyan, true, a1);
+      g.arrow(row[0]!.x + row[0]!.w + 4, row[0]!.y + row[0]!.h / 2, row[1]!.x - 4, row[1]!.y + row[1]!.h / 2, C.lime, { width: 2.4, head: 10, alpha: a2 });
+      card(g, row[1]!, 'Na đáp', `${out.text}. Không tốn lượt tìm nào.`, C.lime, true, a2);
+      return;
     }
-
-    const palette = [C.lime, C.cyan, C.violet, C.amber];
-    ARCHITECTURES.forEach((arch, i) => {
-      const acc = arch.accuracyByWorkload[wl.id];
-      const [px, py] = plot.p([arch.p95Sec, acc]);
-      const isRec = arch.id === wl.recommendedId;
-      const overSla = arch.p95Sec > wl.slaSec;
-      const col = overSla ? C.red : palette[i]!;
-      const a = vis(t, 0.4 + i * 0.4, 1.6 + i * 0.4) * (overSla ? 0.6 : 1);
-      g.circle(px, py, isRec ? 10 : 6.5, col, { glow: isRec ? 18 : 8, stroke: isRec ? C.white : C.bg0, width: isRec ? 2.2 : 1.2, alpha: a * rev });
-      const align = arch.p95Sec > 4.2 ? 'right' : 'left';
-      const dx = align === 'right' ? -12 : 12;
-      g.text(arch.shortName + (isRec ? ' ★' : ''), px + dx, py - 5, { size: 10.2, color: col, weight: 700, align, alpha: a });
-      g.text(`${vn(arch.p95Sec, 2)}s · ${acc}% · ${vn(arch.tokenMult, 1)}× tok`, px + dx, py + 9, { size: 9.0, color: C.muted, mono: true, align, alpha: a });
+    // Thước chấm điểm từ −1 tới 1, chia ba vùng theo hai mức
+    const x0 = box.x + (narrow ? 6 : 24), x1 = box.x + box.w - (narrow ? 6 : 24), at = (v: number) => lerp(x0, x1, (v + 1) / 2);
+    const axis = box.y + (narrow ? 34 : 44), a = show(t, 3.4, 4.2);
+    bar(g, x0, axis, at(state.drop) - x0, 14, alpha(C.red, 0.34), a);
+    bar(g, at(state.drop), axis, at(state.trust) - at(state.drop), 14, alpha(C.amber, 0.3), a);
+    bar(g, at(state.trust), axis, x1 - at(state.trust), 14, alpha(C.lime, 0.34), a);
+    for (const v of [-1, state.drop, state.trust, 1]) {
+      g.line([[at(v), axis - 3], [at(v), axis + 18]], C.ink, { width: 1.4, alpha: a, cap: 'butt' });
+      const edge = v === -1 ? 'left' : v === 1 ? 'right' : 'center';
+      const hidden = (v === state.drop && at(v) - x0 < 46) || (v === state.trust && x1 - at(v) < 40);
+      if (!hidden) g.text(vn(v, Number.isInteger(v) ? 0 : 2), v === -1 ? x0 : v === 1 ? x1 : at(v), axis + 28, { size: 11.5, color: C.muted, align: edge, alpha: a });
+    }
+    // Ba cách xử lý, nối với vùng của mình
+    const cols = split({ x: box.x, y: axis + (narrow ? 56 : 76), w: box.w, h: narrow ? 102 : Math.min(104, box.h * 0.33) }, [1, 1, 1], false, narrow ? 8 : 26);
+    const middles = [(-1 + state.drop) / 2, (state.drop + state.trust) / 2, (state.trust + 1) / 2];
+    const b = show(t, 6.8, 7.6);
+    (['drop', 'mix', 'trust'] as const).forEach((key, i) => {
+      const item = ACTIONS[key], col = cols[i]!, on = key === action, a2 = on ? b : Math.min(b, 0.75);
+      g.line([[at(middles[i]!), axis + 38], [at(middles[i]!), axis + 44], [col.x + col.w / 2, col.y - 8], [col.x + col.w / 2, col.y]], on ? item.tone() : C.edge, { width: on ? 2.4 : 1.2, alpha: a2 });
+      card(g, col, item.head, item.body, item.tone(), on, a2);
     });
-
-    // Right: Scorecard across 4 architectures
-    g.panel(right.x, right.y, right.w, right.h, `So sánh theo bài toán: ${wl.label.split('(')[0]!.trim()}`, C.amber);
-    const pad = 12;
-    const ch = Math.max(46, (right.h - 68) / 4);
-    ARCHITECTURES.forEach((arch, i) => {
-      const y = right.y + 40 + i * (ch + 6);
-      const isRec = arch.id === wl.recommendedId;
-      const overSla = arch.p95Sec > wl.slaSec;
-      const col = isRec ? C.lime : overSla ? C.red : C.cyan;
-      const a = vis(t, 0.5 + i * 0.4, 1.7 + i * 0.4);
-      g.ctx.save();
-      g.ctx.fillStyle = alpha(col, (isRec ? 0.16 : 0.06) * a);
-      g.ctx.strokeStyle = alpha(col, (isRec ? 0.92 : 0.35) * a);
-      g.ctx.lineWidth = isRec ? 1.7 : 1;
-      g.ctx.beginPath();
-      g.ctx.roundRect(right.x + pad, y, right.w - pad * 2, ch, 8);
-      g.ctx.fill();
-      g.ctx.stroke();
-      g.ctx.restore();
-
-      g.text(arch.name + (isRec ? '  [Chọn]' : overSla ? '  [Quá SLA]' : ''), right.x + pad + 10, y + ch * 0.34, {
-        size: 10.2,
-        color: col,
-        weight: 700,
-        alpha: a,
-      });
-      g.text(
-        `Chính xác: ${arch.accuracyByWorkload[wl.id]}%  ·  p95: ${vn(arch.p95Sec, 2)}s  ·  Token: ${vn(arch.tokenMult, 1)}×`,
-        right.x + pad + 10,
-        y + ch * 0.72,
-        { size: 9.4, color: C.ink, mono: true, alpha: a },
-      );
-    });
+    // Điểm của tờ giấy trượt tới chỗ của nó
+    const px = lerp(at(-1), at(paper.score), seg(t, 3.8, 5.4)), half = g.measure(`${paper.name}: ${vn(paper.score, 1)}`, 11.5, 600) / 2 + 10;
+    g.polygon([[px, axis - 1], [px - 7, axis - 12], [px + 7, axis - 12]], alpha(C.ink, a));
+    if (t >= 3.4) g.tag(`${paper.name}: ${vn(paper.score, 1)}`, clamp(px, box.x + half, box.x + box.w - half), axis - 25, C.ink);
+    // Câu trả lời của Na
+    const from = cols[['drop', 'mix', 'trust'].indexOf(action)]!, w = Math.min(narrow ? 190 : 300, box.w), cx = from.x + from.w / 2;
+    const answer = { x: clamp(cx - w / 2, box.x, box.x + box.w - w), y: from.y + from.h + (narrow ? 18 : 30), w, h: narrow ? 38 : 64 }, c = show(t, 8, 8.8);
+    g.arrow(cx, from.y + from.h + 3, cx, answer.y - 3, out.ok ? C.lime : C.red, { width: 2.4, head: 9, alpha: c });
+    card(g, answer, `Na đáp: ${out.text}`, narrow ? '' : out.searches === 1 ? 'tốn một lượt tìm' : 'tốn hai lượt tìm', out.ok ? C.lime : C.red, true, c);
   },
   metrics: () => {
-    const wl = WORKLOADS.find(w => w.id === state.workload)!;
-    const rec = ARCHITECTURES.find(a => a.id === wl.recommendedId)!;
+    const paper = PAPERS[state.paper], out = carefulAnswer(state.paper, decide(state.paper, state.trust, state.drop));
     return [
-      { label: 'Kiến trúc tối ưu', value: rec.shortName, tone: 'lime' },
-      { label: 'Độ trễ p95', value: `${vn(rec.p95Sec, 2)} s`, tone: 'cyan' },
-      { label: 'Chi phí Token', value: `${vn(rec.tokenMult, 1)}×`, tone: rec.tokenMult > 3 ? 'amber' : 'lime' },
+      { label: 'Bi đáp', value: paper.naive, tone: paper.naiveOk ? 'lime' : 'red' },
+      { label: 'Na đáp', value: out.text, tone: out.ok ? 'lime' : 'red' },
+      { label: 'Số lượt tìm của Na', value: String(out.searches), tone: 'amber' },
     ];
-  },
-  table: () => {
-    const wl = WORKLOADS.find(w => w.id === state.workload)!;
-    return {
-      caption: `Đánh đổi độ chính xác, độ trễ p95 và chi phí token cho bài toán ${wl.label}`,
-      headers: ['Kiến trúc', 'Độ chính xác (%)', 'Độ trễ p95 (s)', 'Hệ số Token', 'Đạt SLA?'],
-      rows: ARCHITECTURES.map(a => [
-        a.name,
-        `${a.accuracyByWorkload[wl.id]}%`,
-        `${vn(a.p95Sec, 2)}s`,
-        `${vn(a.tokenMult, 1)}×`,
-        a.p95Sec <= wl.slaSec ? 'Đạt' : 'Vượt trần',
-      ]),
-    };
   },
 };
 
-export const initAgenticRagLab = () =>
-  glassLab('agentic-rag', [chapter1, chapter2, chapter3, chapter4], lab => {
-    lab.on('[data-grade]', 'click', el => {
-      state.grade = el.dataset.grade as GradeOutcome;
-      lab.root.querySelectorAll<HTMLElement>('[data-grade]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-      lab.invalidate();
+const PARTS = [
+  { name: 'nghe trôi chảy', tone: () => C.cyan }, { name: 'có bằng chứng', tone: () => C.lime }, { name: 'hai mục còn lại', tone: () => C.muted },
+] as const;
+const draftTone = (id: 'A' | 'B') => (id === 'A' ? C.red : C.violet);
+const winner = () => (Math.abs(state.weight - TIE) < 1e-9 ? null : state.weight > TIE ? DRAFTS[1]! : DRAFTS[0]!);
+
+const scoreScene: Scene = {
+  title: 'Hai câu trả lời, câu nào được giữ?',
+  duration: 10,
+  beats: () => {
+    const [a, b] = DRAFTS.map(draft => draftScore(draft, state.weight)) as [number, number], best = winner();
+    return [
+      { at: 0, text: 'Na viết sẵn hai câu. Câu A nghe hay hơn, nhưng chuyện tặng kem không có trong tờ giấy nào. Câu B khô khan, bù lại chỗ nào cũng dò lại được.' },
+      { at: 3.4, text: `Mỗi câu được cộng bốn mục. Hai mục cuối (đúng chuyện đang hỏi, có ích) hai câu bằng nhau. Bằng chứng đang nặng ${vn(state.weight, 2)} phần, nên câu A được ${vn(a, 2)} và câu B được ${vn(b, 2)}. ${best ? `Giữ câu ${best.id}.` : 'Hai câu hoà.'}` },
+      { at: 6.8, text: `Kéo bằng chứng xuống dưới ${vn(TIE, 2)} thì câu bịa thắng. Đặt cao hơn thì câu có nguồn thắng. Chỉ đổi một con số lúc trả lời, không phải dạy lại máy.` },
+    ];
+  },
+  formula: () => `điểm = trôi chảy + 1 × liên quan + w × bằng chứng + 0,5 × có ích,   w = ${vn(state.weight, 2)}\n1 ; 1 ; 0,5 là trọng số mặc định trong bài Self-RAG.`,
+  render({ g, t, narrow, safe }) {
+    const [left, right] = split(safe, narrow ? [1.12, 1] : [1.28, 1], narrow, narrow ? 10 : 26);
+    g.panel(left.x, left.y, left.w, left.h, 'Cộng điểm cho từng câu', C.cyan);
+    const x = left.x + 4, w = left.w - 8, best = winner();
+    let lx = x;
+    PARTS.forEach(part => { bar(g, lx, left.y + 40, 11, 11, part.tone()); g.text(part.name, lx + 16, left.y + 46, { size: 11.5, color: C.muted }); lx += g.measure(part.name, 11.5) + (narrow ? 26 : 34); });
+    const slot = (left.h - 62) / 2, scale = w / 3.9, thick = narrow ? 18 : Math.min(54, slot * 0.36), lift = narrow ? 0 : slot * 0.08;
+    DRAFTS.forEach((draft, i) => {
+      const y = left.y + 66 + i * slot + lift, a = show(t, i * 1.2, i * 1.2 + 0.9), grow = seg(t, 3.4 + i * 0.4, 5 + i * 0.4), on = best?.id === draft.id;
+      const next = write(g, `Câu ${draft.id}: ${draft.text}`, x, y + 8, w, { size: narrow ? 13 : 14.5, weight: 700, color: draftTone(draft.id), alpha: a });
+      let bx = x;
+      for (const [value, color] of [[draft.fluency, C.cyan], [state.weight * draft.support, C.lime], [SHARED, alpha(C.muted, 0.55)]] as const) { bar(g, bx, next, value * scale * grow, thick, color, a); bx += value * scale * grow; }
+      const total = draftScore(draft, state.weight);
+      if (grow > 0.95) g.text(vn(total, 2), bx + 8, next + thick / 2, { size: narrow ? 14 : 17, weight: 700, color: on ? C.lime : C.muted });
+      const sum = `${vn(draft.fluency, 1)} + ${vn(state.weight, 2)} × ${vn(draft.support, 1)} + ${vn(SHARED, 1)} = ${vn(total, 2)}${on ? '   được giữ' : ''}`;
+      g.text(sum, x, next + thick + (narrow ? 14 : 20), { size: narrow ? 12 : 13.5, color: on ? C.lime : C.muted, weight: on ? 700 : 500, alpha: show(t, 4.6, 5.4) });
     });
-    lab.range('wsup', v => vn(v, 1), v => {
-      state.wSup = v;
+
+    g.panel(right.x, right.y, right.w, right.h, 'Điểm đổi theo độ nặng của bằng chứng', C.violet);
+    const plot = new Plot(g, right, [0, 2], [1.6, 3.8], { l: 38, r: 12, t: 40, b: 38 }), b = show(t, 6.8, 7.6);
+    plot.axes({ xTicks: [0, 0.5, 1, 1.5, 2], yTicks: [2, 2.5, 3, 3.5], fx: v => vn(v, 1), fy: v => vn(v, 1), xLabel: 'bằng chứng nặng mấy phần' });
+    for (const draft of DRAFTS) {
+      plot.curve(v => draftScore(draft, v), draftTone(draft.id), { width: 3, alpha: b }, 2);
+      g.text(`câu ${draft.id}`, plot.px(1.72), plot.py(draftScore(draft, 1.72)) + (draft.id === 'A' ? 16 : -16), { size: 12, weight: 700, color: draftTone(draft.id), align: 'center', alpha: b });
+      g.circle(plot.px(state.weight), plot.py(draftScore(draft, state.weight)), 5.5, draftTone(draft.id), { stroke: C.bg0, width: 1.5, alpha: b });
+    }
+    plot.line([[state.weight, 1.6], [state.weight, 3.8]], C.muted, { width: 1.4, dash: [4, 4], alpha: b });
+    g.circle(plot.px(TIE), plot.py(draftScore(DRAFTS[0]!, TIE)), 8, null, { stroke: C.ink, width: 1.8, alpha: b });
+    g.text(`hoà ở ${vn(TIE, 2)}`, plot.px(TIE) + 2, plot.py(draftScore(DRAFTS[0]!, TIE)) + 20, { size: 11.5, color: C.ink, align: 'left', alpha: b });
+  },
+  metrics: () => {
+    const best = winner();
+    return [
+      { label: 'Câu A (bịa chuyện tặng kem)', value: vn(draftScore(DRAFTS[0]!, state.weight), 2), tone: best?.id === 'A' ? 'lime' : 'red' },
+      { label: 'Câu B (có nguồn)', value: vn(draftScore(DRAFTS[1]!, state.weight), 2), tone: best?.id === 'B' ? 'lime' : 'red' },
+      { label: 'Được giữ', value: best ? `Câu ${best.id}` : 'Hoà', tone: best?.id === 'B' ? 'lime' : 'red' },
+    ];
+  },
+};
+
+const row = (key: string) => READERS[state.reader]!.rows.find(item => item.key === key)!;
+const roundsScene: Scene = {
+  title: 'Tìm thêm vòng nữa: được bao nhiêu, mất bao nhiêu?',
+  duration: 10,
+  beats: () => {
+    const sum = Array.from({ length: state.rounds }, (_, i) => i + 1).join(' + '), one = row('one'), multi = row('multi'), oracle = row('oracle');
+    return [
+      { at: 0, text: `Vòng một Na đọc 1 tờ. Vòng hai nhặt thêm 1 tờ, nhưng phải đọc lại cả tờ cũ, vậy là 2. ${state.rounds > 1 ? `Hết vòng ${state.rounds}, Na đã đọc ${sum} = ${readsAfter(state.rounds)} lượt.` : 'Mới một vòng thì chưa tốn mấy.'}` },
+      { at: 3.4, text: `Đo thật trong bài Adaptive-RAG, mô hình ${READERS[state.reader]!.name}: tra một lần được ${vn(one.f1)} điểm. Câu nào cũng tra nhiều bước thì được ${vn(multi.f1)} điểm, mà chờ lâu gấp ${vn(multi.time)} lần.` },
+      { at: 6.8, text: `Nếu có người phân loại hoàn hảo, câu nào cần mới tra kỹ, thì được tới ${vn(oracle.f1)} điểm mà chỉ chờ ${vn(oracle.time)} lần. Biết lúc nào nên tìm lợi hơn cứ tìm thật nhiều.` },
+    ];
+  },
+  formula: () => `1 + 2 + … + h = h(h + 1)/2;   h = ${state.rounds} thì ${readsAfter(state.rounds)} lượt đọc\nMỗi tờ d token, câu hỏi q token: tổng số token phải đọc là h·q + d·h(h + 1)/2`,
+  render({ g, t, narrow, safe }) {
+    const [left, right] = split(safe, narrow ? [1, 1.12] : [1, 1.22], narrow, narrow ? 10 : 30);
+    g.panel(left.x, left.y, left.w, left.h, 'Vòng nào cũng đọc lại các tờ cũ', C.cyan);
+    const base = left.y + left.h - 24, colW = Math.min(76, (left.w - 12) / 6), size = Math.min(colW - 8, (base - left.y - 66) / 6), x0 = left.x + 4 + (left.w - 8 - colW * 6) / 2;
+    for (let i = 1; i <= 6; i++) {
+      const on = i <= state.rounds, a = on ? show(t, (i - 1) * 0.45, (i - 1) * 0.45 + 0.6) : 1, cx = x0 + (i - 0.5) * colW;
+      for (let k = 0; k < i; k++) {
+        const y = base - 12 - (k + 1) * size, fresh = k === i - 1;
+        g.ctx.save(); g.ctx.globalAlpha = a; g.ctx.fillStyle = on ? alpha(C.cyan, fresh ? 0.88 : 0.26) : 'transparent'; g.ctx.strokeStyle = on ? alpha(C.cyan, 0.9) : C.edge; g.ctx.lineWidth = 1.2;
+        g.ctx.beginPath(); g.ctx.rect(cx - size * 0.42, y + 2, size * 0.84, size - 4); g.ctx.fill(); g.ctx.stroke(); g.ctx.restore();
+      }
+      g.text(narrow ? String(i) : `vòng ${i}`, cx, base + 2, { size: 11.5, color: on ? C.ink : C.muted, align: 'center', weight: on ? 700 : 500 });
+      if (on) g.text(String(i), cx, base - 22 - i * size, { size: 13, weight: 700, color: C.cyan, align: 'center', alpha: a });
+    }
+    g.text(`Cộng lại: ${readsAfter(state.rounds)} lượt đọc`, left.x + 4, left.y + 44, { size: 13, weight: 700, color: C.cyan });
+    g.text('đậm: tờ mới, nhạt: đọc lại', left.x + 4, left.y + 63, { size: 11.5, color: C.muted });
+
+    g.panel(right.x, right.y, right.w, right.h, `Đo thật: ${READERS[state.reader]!.name} trên sáu bộ câu hỏi`, C.amber);
+    const x = right.x + 4, w = right.w - 8, nameW = narrow ? 0 : 158, half = (w - nameW - (narrow ? 0 : 6)) / 2, rows = READERS[state.reader]!.rows;
+    const pace = (right.h - 58) / rows.length, thick = Math.min(18, pace * (narrow ? 0.3 : 0.44));
+    g.text('điểm F1', x + nameW, right.y + 42, { size: 11.5, color: C.muted }); g.text(narrow ? 'chờ, so với tra một lần' : 'phải chờ, so với tra một lần', x + nameW + half + 8, right.y + 42, { size: 11.5, color: C.muted });
+    rows.forEach((item, i) => {
+      const y = right.y + 58 + i * pace, ideal = item.key === 'oracle', a = ideal ? show(t, 6.8, 7.6) : show(t, 3.4 + i * 0.4, 4 + i * 0.4), grow = ideal ? seg(t, 6.8, 7.8) : seg(t, 3.4 + i * 0.4, 4.4 + i * 0.4);
+      const by = narrow ? y + 18 : y + (pace - thick) / 2, room = half - 58;
+      g.text(item.name, x, narrow ? y + 8 : y + pace / 2, { size: 12.5, weight: ideal ? 700 : 600, color: ideal ? C.lime : C.ink, alpha: a });
+      bar(g, x + nameW, by, item.f1 / 65 * room * grow, thick, ideal ? C.lime : C.cyan, a);
+      g.text(vn(item.f1), x + nameW + item.f1 / 65 * room * grow + 6, by + thick / 2, { size: 12, weight: 600, alpha: a });
+      bar(g, x + nameW + half + 8, by, Math.max(2, item.time / 9 * room * grow), thick, C.amber, a);
+      g.text(`${vn(item.time)}×`, x + nameW + half + 8 + Math.max(2, item.time / 9 * room * grow) + 6, by + thick / 2, { size: 12, weight: 600, alpha: a });
+      if (i) g.line([[x, y], [x + w, y]], C.faint, { width: 1 });
     });
-    lab.range('ret', v => vn(v, 2), v => {
-      state.retThreshold = v;
+  },
+  metrics: () => [
+    { label: `Đọc hết ${state.rounds} vòng`, value: `${readsAfter(state.rounds)} lượt`, tone: 'cyan' },
+    { label: 'Luôn tra nhiều bước', value: `${vn(row('multi').f1)} điểm, ${vn(row('multi').time)}×`, tone: 'amber' },
+    { label: 'Phân loại hoàn hảo', value: `${vn(row('oracle').f1)} điểm, ${vn(row('oracle').time)}×`, tone: 'lime' },
+  ],
+  table: () => ({
+    caption: 'F1 trung bình trên SQuAD, NQ, TriviaQA, MuSiQue, HotpotQA, 2WikiMultiHopQA; thời gian so với cách tra một lần. Nguồn: Bảng 1, arXiv:2403.14403.',
+    headers: ['Cách làm', ...READERS.flatMap(reader => [`${reader.name}: F1`, 'thời gian'])],
+    rows: READERS[0]!.rows.map((item, i) => [item.name, ...READERS.flatMap(reader => [vn(reader.rows[i]!.f1), `${vn(reader.rows[i]!.time)}×`])]),
+  }),
+};
+
+const lanesScene: Scene = {
+  title: 'Cả xóm nhờ tra 100 câu: đừng bắt ai cũng chờ như nhau',
+  duration: 10,
+  beats: () => {
+    const l = lanes(state.easy, state.ratio, state.accuracy), hard = 100 - state.easy;
+    return [
+      { at: 0, text: `Trong 100 câu có ${state.easy} câu dễ như “mấy giờ mở cửa”, và ${hard} câu khó phải hỏi nhiều nơi. Câu dễ đi làn nhanh, tốn 1 đồng. Câu khó đi làn kỹ, tốn ${state.ratio} đồng.` },
+      { at: 3.4, text: `Chia hai làn thì tốn ${l.fast} × 1 + ${l.deep} × ${state.ratio} = ${vn(l.cost, 0)} đồng. Cho tất cả vào làn kỹ thì tốn ${vn(l.allDeep, 0)} đồng.` },
+      { at: 6.8, text: state.accuracy === 1 ? 'Ở đây quầy phân loại đang xếp đúng hết. Kéo nó xuống 90%: vài câu dễ bị xếp vào làn kỹ (tốn tiền), vài câu khó lọt vào làn nhanh (trả lời ẩu).' : `Quầy phân loại xếp nhầm: ${l.easyDeep} câu dễ vào làn kỹ, chỉ tốn tiền; ${l.hardFast} câu khó lọt vào làn nhanh, bị trả lời ẩu. Trong bài Adaptive-RAG, quầy phân loại thật chỉ xếp đúng 54,52% số câu.` },
+    ];
+  },
+  formula: () => { const l = lanes(state.easy, state.ratio, state.accuracy); return `chi phí = (câu ở làn nhanh) × 1 + (câu ở làn kỹ) × ${state.ratio} = ${l.fast} + ${l.deep * state.ratio} = ${vn(l.cost, 0)}`; },
+  render({ g, t, narrow, safe }) {
+    const l = lanes(state.easy, state.ratio, state.accuracy), hard = 100 - state.easy;
+    const [left, right] = split(safe, narrow ? [0.9, 1] : [1.2, 1], narrow, narrow ? 10 : 30);
+    g.panel(left.x, left.y, left.w, left.h, 'Quầy phân loại chia 100 câu vào hai làn', C.cyan);
+    const boxes = split({ x: left.x + 4, y: left.y + 38, w: left.w - 8, h: left.h - 62 }, [1, 1], false, narrow ? 14 : 30);
+    const fill = (r: Rect, title: string, good: number, bad: number, goodTone: string, badTone: string, from: number) => {
+      const total = good + bad, cols = 10, step = Math.min(r.w / cols, (r.h - 30) / 10), a = show(t, from, from + 0.8);
+      g.text(title, r.x, r.y + 8, { size: 12.5, weight: 700, alpha: a });
+      for (let i = 0; i < 100; i++) {
+        const cx = r.x + (i % cols + 0.5) * step, cy = r.y + 30 + (Math.floor(i / cols) + 0.5) * step;
+        if (i >= total) { g.circle(cx, cy, step * 0.12, C.edge); continue; }
+        const wrong = i >= good;
+        g.circle(cx, cy, step * 0.36, wrong ? badTone : goodTone, { stroke: wrong ? C.red : undefined, width: 2.4, alpha: a });
+      }
+    };
+    fill(boxes[0]!, `Làn nhanh: ${l.fast} câu`, l.fast - l.hardFast, l.hardFast, C.cyan, C.violet, 0);
+    fill(boxes[1]!, `Làn kỹ: ${l.deep} câu`, l.deep - l.easyDeep, l.easyDeep, C.violet, C.cyan, 1.2);
+    const ly = left.y + left.h - 8;
+    let lx = left.x + 4;
+    for (const [label, color, ring] of [['câu dễ', C.cyan, false], ['câu khó', C.violet, false], ['viền đỏ: xếp nhầm', C.bg0, true]] as const) { g.circle(lx + 6, ly, 5, color, { stroke: ring ? C.red : undefined, width: 2.2 }); g.text(label, lx + 16, ly + 1, { size: 11.5, color: C.muted }); lx += g.measure(label, 11.5) + 32; }
+
+    g.panel(right.x, right.y, right.w, right.h, 'Ba cách làm, tốn bao nhiêu đồng', C.amber);
+    const x = right.x + 4, w = right.w - 8, max = Math.max(l.allDeep, 1), pace = (right.h - 40) / 3, thick = Math.min(28, pace * (narrow ? 0.24 : 0.32));
+    const options: [string, number, string, string][] = [
+      ['Tất cả vào làn nhanh', 100, `${hard} câu khó bị trả lời ẩu`, C.red],
+      ['Chia hai làn', l.cost, l.hardFast ? `${l.hardFast} câu khó lọt vào làn nhanh, trả lời ẩu` : 'câu khó nào cũng được làm kỹ', C.lime],
+      ['Tất cả vào làn kỹ', l.allDeep, `${state.easy} câu dễ phải chờ vô ích`, C.amber],
+    ];
+    options.forEach(([name, cost, note, color], i) => {
+      const y = right.y + 40 + i * pace, a = show(t, 3.4 + i * 0.5, 4.2 + i * 0.5), grow = seg(t, 3.4 + i * 0.5, 4.6 + i * 0.5), room = w - 64;
+      g.text(name, x, y + 8, { size: 12.5, weight: 700, alpha: a });
+      bar(g, x, y + 20, cost / max * room * grow, thick, color, a);
+      g.text(vn(cost, 0), x + cost / max * room * grow + 8, y + 20 + thick / 2, { size: 13.5, weight: 700, color, alpha: a });
+      g.text(note, x, y + 20 + thick + 13, { size: 11.5, color: C.muted, alpha: a });
     });
-    lab.range('maxhops', v => `${v} hop`, v => {
-      state.maxHops = v;
-    });
-    lab.range('noise', v => `${v}%`, v => {
-      state.noisePct = v;
-    });
-    lab.on('[data-workload]', 'click', el => {
-      state.workload = el.dataset.workload as WorkloadId;
-      lab.root.querySelectorAll<HTMLElement>('[data-workload]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-      lab.invalidate();
-    });
+  },
+  metrics: () => {
+    const l = lanes(state.easy, state.ratio, state.accuracy);
+    return [
+      { label: 'Chia hai làn tốn', value: `${vn(l.cost, 0)} đồng`, tone: 'cyan' },
+      { label: 'Rẻ hơn làm kỹ hết', value: pct(1 - l.cost / l.allDeep), tone: 'lime' },
+      { label: 'Câu khó bị làm ẩu', value: `${l.hardFast} câu`, tone: l.hardFast ? 'red' : 'lime' },
+    ];
+  },
+};
+
+export const initAgenticRagLab = () => glassLab('agentic-rag', [checkScene, scoreScene, roundsScene, lanesScene], lab => {
+  const pick = (name: string, apply: (value: string) => void) => lab.on(`[data-${name}]`, 'click', element => {
+    apply(element.dataset[name]!);
+    lab.root.querySelectorAll<HTMLElement>(`[data-${name}]`).forEach(button => button.setAttribute('aria-pressed', String(button === element)));
   });
+  pick('paper', value => { state.paper = value as PaperId; });
+  pick('reader', value => { state.reader = Number(value); });
+  lab.range('trust', v => `${vn(v, 2)} điểm`, v => { state.trust = v; });
+  lab.range('drop', v => `${vn(v, 2)} điểm`, v => { state.drop = v; });
+  lab.range('weight', v => vn(v, 2), v => { state.weight = v; });
+  lab.range('rounds', v => `${v} vòng`, v => { state.rounds = v; });
+  lab.range('easy', v => `${v} câu`, v => { state.easy = v; });
+  lab.range('ratio', v => `${v} đồng`, v => { state.ratio = v; });
+  lab.range('accuracy', v => `${v}%`, v => { state.accuracy = v / 100; });
+});

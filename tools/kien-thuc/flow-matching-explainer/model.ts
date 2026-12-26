@@ -1,204 +1,130 @@
-// Analytical simulation model for Diffusion Transformers (Peebles & Xie, arXiv:2212.09748),
-// Flow Matching (Lipman et al., arXiv:2210.02747), Rectified Flow (Liu et al., arXiv:2209.03003),
-// and Stable Diffusion 3 Logit-Normal Rectified Flow (Esser et al., arXiv:2403.03206).
-
+// Phần tính của hình “hô mấy tiếng thì cả lớp vào đúng chỗ”. Mọi con số ở đây hoặc tính thật, hoặc chép từ bảng của bài báo
+// ghi ngay bên cạnh. Không có đường cong ước lượng nào.
 import type { Point } from '../../_shared/glass-lab/gfx';
 
-export interface TransportPair {
-  readonly id: number;
-  readonly x0: Point; // Source noise point in N((-2.2, 0), sigma^2 I)
-  readonly x1: Point; // Target data point in bimodal mixture near (+2.2, +-1.35)
-  readonly phase: number;
-  readonly curveSign: number;
+// ---- Phần 1: một bạn đi từ (0, 0) tới (4, 8). Ví dụ tự đặt. ------------------------------------------------------------
+export type Road = 'cong' | 'thang';
+export const GOAL: Point = [4, 8];
+/** Đường đúng: sang phải đều, còn lên thì đều (thẳng) hoặc chậm trước nhanh sau (cong). */
+export const roadAt = (road: Road, t: number): Point => [4 * t, road === 'cong' ? 8 * t * t : 8 * t];
+/** Hướng đúng ở thời điểm t: mỗi giờ lên bao nhiêu ô. */
+export const climb = (road: Road, t: number) => (road === 'cong' ? 16 * t : 8);
+/** Hô `calls` tiếng cách đều nhau, giữa hai tiếng thì đi thẳng (bước Euler). Trả về mọi chỗ đã dừng. */
+export function walk(road: Road, calls: number): Point[] {
+  const out: Point[] = [[0, 0]];
+  for (let k = 0; k < calls; k++) out.push([4 * (k + 1) / calls, out[k][1] + climb(road, k / calls) / calls]);
+  return out;
+}
+export const missed = (road: Road, calls: number) => GOAL[1] - walk(road, calls)[calls][1];
+
+// ---- Phần 2: cả lớp, bài toán một chiều có lời giải chính xác. ----------------------------------------------------------
+// Đầu giờ đứng theo N(0, 1). Cuối giờ đứng thành hai hàng quanh +2 và −2, mỗi hàng lệch 0,3.
+export type Way = 'thang' | 'lai' | 'cong';
+export const ROW = 2;
+export const SPREAD = 0.3;
+const ROWS = [ROW, -ROW] as const;
+
+/** x_t = a·(chỗ cuối) + b·(chỗ đầu); da, db là đạo hàm theo t. Đường cong là cách trộn cos, sin của diffusion. */
+function mixing(way: 'thang' | 'cong', t: number) {
+  if (way === 'thang') return { a: t, b: 1 - t, da: 1, db: -1 };
+  const k = Math.PI / 2;
+  return { a: Math.sin(k * t), b: Math.cos(k * t), da: k * Math.cos(k * t), db: -k * Math.sin(k * t) };
+}
+/** Hướng trung bình của mọi đường đi qua chỗ x lúc t: E[x₁ − x₀ | x_t = x] khi kẻ thẳng. Công thức đóng, không phải mạng. */
+export function direction(way: 'thang' | 'cong', x: number, t: number): number {
+  const { a, b, da, db } = mixing(way, t), v = a * a * SPREAD ** 2 + b * b;
+  const score = ROWS.map(m => -((x - a * m) ** 2) / (2 * v)), top = Math.max(...score);
+  const weight = score.map(s => Math.exp(s - top)), total = weight[0] + weight[1];
+  return ROWS.reduce((sum, m, i) => sum + weight[i] / total * (da * m + (a * da * SPREAD ** 2 + b * db) / v * (x - a * m)), 0);
 }
 
-/** Deterministic paired samples from left Gaussian cloud to right bimodal distribution. */
-export const TRANSPORT_PAIRS: readonly TransportPair[] = [
-  { id: 0, x0: [-2.45, 0.85], x1: [2.10, 1.55], phase: 0.4, curveSign: 1.0 },
-  { id: 1, x0: [-2.05, 0.58], x1: [2.35, 1.25], phase: 1.3, curveSign: -0.9 },
-  { id: 2, x0: [-2.60, 0.30], x1: [1.95, 1.08], phase: 2.1, curveSign: 1.1 },
-  { id: 3, x0: [-1.85, 0.14], x1: [2.25, 1.42], phase: 2.8, curveSign: -1.1 },
-  { id: 4, x0: [-2.30, -0.15], x1: [2.22, -1.15], phase: 0.9, curveSign: 1.1 },
-  { id: 5, x0: [-1.92, -0.45], x1: [1.95, -1.48], phase: 1.9, curveSign: -1.0 },
-  { id: 6, x0: [-2.52, -0.68], x1: [2.38, -1.32], phase: 3.1, curveSign: 0.9 },
-  { id: 7, x0: [-2.12, -0.92], x1: [2.05, -1.62], phase: 0.2, curveSign: -0.8 },
-];
+/** Φ và nghịch đảo của nó, đủ chính xác để vẽ. */
+function phi(z: number) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const tail = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI) * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z >= 0 ? 1 - tail : tail;
+}
+function solve(f: (x: number) => number, lo: number, hi: number) {
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (f(mid) < 0) lo = mid; else hi = mid; }
+  return (lo + hi) / 2;
+}
+const quantile = (p: number) => solve(x => phi(x) - p, -6, 6);
+/** Người đứng ở z lúc đầu sẽ về đâu nếu đi thật kỹ: ánh xạ tăng dần từ N(0, 1) sang hai hàng. */
+export const home = (z: number) => { const p = phi(z); return solve(x => 0.5 * phi((x - ROW) / SPREAD) + 0.5 * phi((x + ROW) / SPREAD) - p, -5, 5); };
 
-/**
- * Generates an NFE-step trajectory for a given noise-to-data pair:
- * - 'ddpm': curved stochastic score trajectory with curvature-induced Euler-Maruyama discretization error at low NFE.
- * - 'flow': straight Rectified Flow ODE path x_t = (1 - t) x0 + t x1 with near-zero curvature & negligible error even at 8 steps.
- */
-export function simulateTrajectory(pair: TransportPair, nfe: number, kind: 'ddpm' | 'flow'): Point[] {
-  const steps = Math.max(4, Math.min(50, Math.round(nfe)));
-  const [x0, y0] = pair.x0;
-  const [x1, y1] = pair.x1;
-  const pts: Point[] = [];
+const crowd = (n: number) => Array.from({ length: n }, (_, i) => quantile((i + 0.5) / n));
+export const KIDS = crowd(12).map(start => ({ start, end: home(start) }));
+/** Lúc dạy, chỗ đầu và chỗ cuối bốc bừa. Bi (số 3) phải lên hàng trên, Bo (số 8) phải xuống hàng dưới, nên hai đường cắt nhau. */
+export const BI = 3, BO = 8;
+const SHUFFLE = [7, 1, 10, 8, 2, 11, 0, 5, 3, 9, 4, 6];
+export const pairs = (way: Way) => KIDS.map((kid, i) => ({ start: kid.start, end: KIDS[way === 'lai' ? i : SHUFFLE[i]].end }));
+/** Đường nối một đôi, ở thời điểm t. */
+export const between = (way: Way, pair: { start: number; end: number }, t: number) => { const { a, b } = mixing(way === 'cong' ? 'cong' : 'thang', t); return a * pair.end + b * pair.start; };
 
-  // Discretization error decays ~ 1 / steps for curved DDPM SDE, tiny for straight Rectified Flow
-  const errScale = kind === 'ddpm' ? 4.8 / steps : 0.28 / steps;
-
-  for (let i = 0; i <= steps; i++) {
-    const s = i / steps;
-    if (kind === 'flow') {
-      // Nearly straight path with minimal residual curvature (reflowed velocity)
-      const wobble = Math.sin(Math.PI * s) * 0.08 * pair.curveSign;
-      const driftX = s * errScale * Math.cos(pair.phase) * 0.45;
-      const driftY = s * errScale * Math.sin(pair.phase) * 0.45;
-      pts.push([x0 + (x1 - x0) * s + driftX, y0 + (y1 - y0) * s + wobble + driftY]);
-    } else {
-      // Curved variance-preserving DDPM trajectory with non-linear schedule bend + stochastic jitter
-      const easeS = 1 - Math.cos((Math.PI * s) / 2);
-      const bendY = Math.sin(Math.PI * s) * (0.92 * pair.curveSign) + Math.sin(2 * Math.PI * s + pair.phase) * 0.34;
-      const bendX = Math.sin(Math.PI * s) * (-0.42 * pair.curveSign);
-      // Local Euler truncation error accumulates when step size dt = 1/NFE is large
-      const jitter = i === 0 ? 0 : Math.sin(i * 2.7 + pair.phase) * 0.14 * Math.min(1, 14 / steps);
-      const endErrX = s * errScale * Math.cos(pair.phase + 0.6) * 0.72;
-      const endErrY = s * errScale * Math.sin(pair.phase + 0.6) * 0.85;
-      pts.push([
-        x0 + (x1 - x0) * (0.55 * s + 0.45 * easeS) + bendX + endErrX,
-        y0 + (y1 - y0) * s + bendY + jitter + endErrY,
-      ]);
-    }
-  }
-  return pts;
+/** Đi từ `start`, hô `calls` tiếng. Nối lại rồi thì hướng của mỗi người không đổi suốt đường. */
+export function follow(way: Way, start: number, calls: number): Point[] {
+  const out: Point[] = [[0, start]], still = way === 'lai' ? home(start) - start : 0;
+  for (let k = 0; k < calls; k++) { const [t, x] = out[k]; out.push([(k + 1) / calls, x + (way === 'lai' ? still : direction(way, x, t)) / calls]); }
+  return out;
+}
+const memo = new Map<string, number>();
+/** Trung bình 12 bạn đứng lệch chỗ đúng bao nhiêu. */
+export function gap(way: Way, calls: number) {
+  const key = `${way}${calls}`;
+  if (!memo.has(key)) memo.set(key, KIDS.reduce((sum, kid) => sum + Math.abs(follow(way, kid.start, calls)[calls][1] - kid.end), 0) / KIDS.length);
+  return memo.get(key)!;
+}
+/** Đường đi thật kỹ của 48 bạn khác, để thấy chỗ đông chỗ thưa. */
+const shades = new Map<Way, Point[][]>();
+export function shade(way: Way) {
+  if (!shades.has(way)) shades.set(way, crowd(48).map(z => follow(way, z, way === 'lai' ? 1 : 160).filter((_, i) => way === 'lai' || i % 4 === 0)));
+  return shades.get(way)!;
 }
 
-/** Mean endpoint L2 transport error across all 8 trajectories at a given NFE step count. */
-export function meanEndpointError(nfe: number, kind: 'ddpm' | 'flow'): number {
-  let total = 0;
-  for (const p of TRANSPORT_PAIRS) {
-    const traj = simulateTrajectory(p, nfe, kind);
-    const end = traj.at(-1)!;
-    total += Math.hypot(end[0] - p.x1[0], end[1] - p.x1[1]);
-  }
-  return Number((total / TRANSPORT_PAIRS.length).toFixed(3));
+// ---- Phần 3: DiT. Bảng 4 của Peebles và Xie, arXiv:2212.09748: ImageNet 256 × 256, 400 nghìn bước học, không guidance. ----
+export interface PatchRow { p: 2 | 4 | 8; name: string; side: number; tokens: number; gflops: number; fid: number }
+export const LATENT = 32;
+export const PATCHES: readonly PatchRow[] = ([[8, 7.39, 106.41], [4, 29.05, 43.01], [2, 118.64, 19.47]] as const)
+  .map(([p, gflops, fid]) => ({ p, name: `DiT-XL/${p}`, side: LATENT / p, tokens: (LATENT / p) ** 2, gflops, fid }));
+
+/** Một tầng với cái núm, trên hai con số. Số tự đặt; phép tính là phép tính của adaLN-Zero. */
+export interface Gate { scale: Point; shift: Point; knob: Point; spoken: Point }
+export const GATES: Record<'dau' | 'sau', Gate> = {
+  dau: { scale: [0, 0], shift: [0, 0], knob: [0, 0], spoken: [-50, 80] },
+  sau: { scale: [0.2, -0.2], shift: [1, 1], knob: [0.5, 0.5], spoken: [4, -2] },
+};
+export const INPUT: Point = [10, 20];
+export function floor(when: 'dau' | 'sau') {
+  const g = GATES[when], mean = (INPUT[0] + INPUT[1]) / 2, sd = Math.abs(INPUT[1] - INPUT[0]) / 2;
+  const each = (f: (i: 0 | 1) => number): Point => [f(0), f(1)];
+  const normal = each(i => (INPUT[i] - mean) / sd);
+  const styled = each(i => (1 + g.scale[i]) * normal[i] + g.shift[i]);
+  const passed = each(i => g.knob[i] * g.spoken[i]);
+  return { ...g, normal, styled, passed, out: each(i => INPUT[i] + passed[i]) };
 }
 
-// Analytical Gaussian-to-Bimodal-Mixture Optimal Transport Flow parameters:
-// Source p0 = N((-2.1, 0), 0.55^2 I)
-// Target p1 = 0.5 N((+2.1, +1.35), 0.36^2 I) + 0.5 N((+2.1, -1.35), 0.36^2 I)
-const MU0: Point = [-2.1, 0.0];
-const SIG0 = 0.55;
-const MODES: readonly Point[] = [
-  [2.1, 1.35],
-  [2.1, -1.35],
-];
-const SIG1 = 0.36;
+// ---- Phần 4: số đo trong bài báo. ----------------------------------------------------------------------------------------
+/** Bảng 1(a) của Rectified Flow, arXiv:2209.03003, CIFAR-10, một bước Euler và bộ giải RK45. */
+export const RECTIFIED = [
+  { name: 'Cong kiểu cũ', paper: 'VP ODE', one: 451, many: 3.93, nfe: 140, distilled: 16.23 },
+  { name: 'Kẻ thẳng', paper: '1-Rectified Flow', one: 378, many: 2.58, nfe: 127, distilled: 6.18 },
+  { name: 'Nối lại một lần', paper: '2-Rectified Flow', one: 12.21, many: 3.36, nfe: 110, distilled: 4.85 },
+  { name: 'Nối lại hai lần', paper: '3-Rectified Flow', one: 8.15, many: 3.96, nfe: 104, distilled: 5.21 },
+] as const;
+/** Bảng 6 của Stable Diffusion 3, arXiv:2403.03206: điểm CLIP tụt bao nhiêu phần trăm so với 50 bước. */
+export const SD3_STEPS = [5, 10, 20] as const;
+export const SD3_DROP = [
+  { layers: 15, drop: [4.30, 0.86, 0.21] },
+  { layers: 30, drop: [3.59, 0.70, 0.24] },
+  { layers: 38, drop: [2.71, 0.14, 0.08] },
+] as const;
+/** Bảng 1 của cùng bài: hạng trung bình qua nhiều phép đo, 1 là tốt nhất. */
+export const SD3_RANK = { rfLognorm: 1.54, eps: 2.88, rf: 5.67 } as const;
 
-/** Exact marginal probability density p_t(x, y) under linear Gaussian-mixture conditional OT path. */
-export function marginalDensity(x: number, y: number, t: number): number {
-  const s = Math.max(0.001, Math.min(0.999, t));
-  const varT = (1 - s) * (1 - s) * SIG0 * SIG0 + s * s * SIG1 * SIG1;
-  const inv2Var = 1 / (2 * varT);
-  const norm = 1 / (2 * Math.PI * varT);
-  let dens = 0;
-  for (const [m1x, m1y] of MODES) {
-    const mx = (1 - s) * MU0[0] + s * m1x;
-    const my = (1 - s) * MU0[1] + s * m1y;
-    const d2 = (x - mx) ** 2 + (y - my) ** 2;
-    dens += 0.5 * norm * Math.exp(-d2 * inv2Var);
-  }
-  return dens;
+/** Mật độ logit-normal trên (0, 1): lúc dạy, bốc thời điểm nào nhiều hơn. */
+export function logitNormal(t: number, m = 0, s = 1): number {
+  if (t <= 0 || t >= 1) return 0;
+  return Math.exp(-((Math.log(t / (1 - t)) - m) ** 2) / (2 * s * s)) / (s * Math.sqrt(2 * Math.PI) * t * (1 - t));
 }
-
-/**
- * Closed-form marginal velocity field v_t(x, y) = E[x1 - x0 | x_t = (x, y)]
- * for the linear Gaussian-mixture probability path. Smoothly transports p0 → p1.
- */
-export function velocityField(x: number, y: number, t: number): Point {
-  const s = Math.max(0.01, Math.min(0.99, t));
-  const sig0Sq = SIG0 * SIG0;
-  const sig1Sq = SIG1 * SIG1;
-  const varT = (1 - s) * (1 - s) * sig0Sq + s * s * sig1Sq;
-  const dVarDt = 2 * s * sig1Sq - 2 * (1 - s) * sig0Sq;
-
-  let wSum = 0;
-  let vx = 0;
-  let vy = 0;
-
-  for (const [m1x, m1y] of MODES) {
-    const mx = (1 - s) * MU0[0] + s * m1x;
-    const my = (1 - s) * MU0[1] + s * m1y;
-    const d2 = (x - mx) ** 2 + (y - my) ** 2;
-    const w = Math.exp(-d2 / (2 * varT)) + 1e-12;
-    // Conditional Gaussian flow velocity for component k:
-    // u_t(x | k) = (mu_k' ) + (dVar/dt / (2 * varT)) * (x - mu_k(t))
-    const ux = (m1x - MU0[0]) + (dVarDt / (2 * varT)) * (x - mx);
-    const uy = (m1y - MU0[1]) + (dVarDt / (2 * varT)) * (y - my);
-    vx += w * ux;
-    vy += w * uy;
-    wSum += w;
-  }
-
-  return [vx / wSum, vy / wSum];
-}
-
-export interface DitPatchSpec {
-  readonly patchSize: 2 | 4 | 8;
-  readonly name: string;
-  readonly tokens: number; // Latent 32x32 -> (32 / p)^2
-  readonly gflops: number; // DiT-XL Gflops on 256x256 (Peebles & Xie, 2022)
-  readonly fid256: number; // ImageNet 256x256 FID-50K (cfg=1.5 reference)
-  readonly note: string;
-}
-
-export const DIT_PATCH_SPECS: readonly DitPatchSpec[] = [
-  {
-    patchSize: 2,
-    name: 'DiT-XL/2 (p = 2)',
-    tokens: 256,
-    gflops: 118.6,
-    fid256: 2.27,
-    note: 'SOTA ImageNet 256×256 (FID 2,27) · ImageNet 512×512 (FID 3,04)',
-  },
-  {
-    patchSize: 4,
-    name: 'DiT-XL/4 (p = 4)',
-    tokens: 64,
-    gflops: 29.1,
-    fid256: 6.83,
-    note: 'Giảm 4× số token & Gflops, đánh đổi chi tiết tần số cao',
-  },
-  {
-    patchSize: 8,
-    name: 'DiT-XL/8 (p = 8)',
-    tokens: 16,
-    gflops: 7.3,
-    fid256: 19.47,
-    note: 'Siêu nhanh nhưng nén quá thô, thiếu độ phân giải không gian',
-  },
-];
-
-export function getDitSpec(patchSize: number): DitPatchSpec {
-  return DIT_PATCH_SPECS.find(d => d.patchSize === patchSize) ?? DIT_PATCH_SPECS[0]!;
-}
-
-/**
- * Calibrated FID-50K proxy vs NFE Steps (4..50) contrasting:
- * - DDPM (stochastic curved SDE, breaks down below ~25 steps)
- * - DDIM (deterministic ODE on curved VP schedule, degrades below ~12 steps)
- * - Rectified Flow (straightened OT velocity field, crisp even at 8–12 steps)
- */
-export function fidAtNfe(method: 'ddpm' | 'ddim' | 'rf', nfe: number): number {
-  const n = Math.max(4, Math.min(50, nfe));
-  if (method === 'ddpm') {
-    const v = 3.1 + 92 * Math.exp(-0.115 * n) + 180 / (n * n);
-    return Number(Math.min(68, v).toFixed(1));
-  }
-  if (method === 'ddim') {
-    const v = 2.6 + 34 * Math.exp(-0.175 * n) + 55 / (n * n);
-    return Number(Math.min(48, v).toFixed(1));
-  }
-  // Rectified Flow (SD3 / Flux)
-  const v = 2.15 + 11.5 * Math.exp(-0.34 * n) + 14 / (n * n);
-  return Number(Math.min(28, v).toFixed(1));
-}
-
-/** SD3 Logit-Normal timestep density pi_ln(t; m=0, s=1) on t in (0, 1) (Esser et al., arXiv:2403.03206). */
-export function logitNormalPdf(t: number, m = 0, s = 1): number {
-  const u = Math.max(0.005, Math.min(0.995, t));
-  const logit = Math.log(u / (1 - u));
-  const coef = 1 / (s * Math.sqrt(2 * Math.PI) * u * (1 - u));
-  return coef * Math.exp(-((logit - m) ** 2) / (2 * s * s));
-}
+/** Phần bài tập rơi vào khoảng [from, to]. */
+export const share = (from: number, to: number) => { const z = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : phi(Math.log(t / (1 - t)))); return z(to) - z(from); };

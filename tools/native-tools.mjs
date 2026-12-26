@@ -1,4 +1,12 @@
 export const nativeTools = {
+  'ffn-swiglu-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/ffn-swiglu-explainer', article: 'ffn-va-swiglu' },
+  'minimal-pairs-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/minimal-pairs-explainer', article: 'uzblimp-cap-cau-toi-thieu' },
+  'behavior-dictionary-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/behavior-dictionary-explainer', article: 'tu-dien-hanh-vi-llm' },
+  'label-selection-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/label-selection-explainer', article: 'chon-su-kien-gan-nhan-lu' },
+  'team-score-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/team-score-explainer', article: 'diem-ca-nhan-va-hop-tac' },
+  'reranker-threshold-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/reranker-threshold-explainer', article: 'reranker-nguong-tu-choi' },
+  'hidden-state-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/hidden-state-explainer', article: 'trang-thai-an-hai-transformer' },
+  'cross-attention-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/cross-attention-explainer', article: 'cross-attention-nguon-va-dich' },
   // Hình tự dựng đi kèm một công cụ gốc: đứng trên, công cụ gốc nằm trong phần mở ra (xem [slug].astro).
   'diffusion-steps-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/diffusion-steps-explainer', article: 'diffusion-explainer', companionOf: 'diffusion-explainer' },
   'contrastive-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/contrastive-explainer', article: 'contrastive-learning-hoc-tu-cap' },

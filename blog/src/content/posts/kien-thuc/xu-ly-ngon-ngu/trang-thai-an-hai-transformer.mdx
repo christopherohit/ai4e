@@ -1,322 +1,273 @@
 ---
-title: "Khi nào hai Transformer đọc được trạng thái ẩn của nhau?"
-description: "Bóc tách Platonic Representation Hypothesis, Model Stitching và CKA (Centered Kernel Alignment): điều kiện toán học để hai LLM độc lập chiếu thẳng trạng thái ẩn sang nhau."
+title: "Trạng thái ẩn: hai máy có đọc được số trong đầu nhau không?"
+short: "Trạng thái ẩn của hai máy"
+description: "An và Bình xếp thẻ giống hệt nhau, chỉ khác là một tờ giấy bị quay ngang. Vì sao đọc số cho nhau thì nhầm hết, cách bắc cầu, và số đo thật khi cho hai Transformer dùng chung một quy ước."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
+viz: hidden-state-explainer
 tags: ["representation", "cka", "model-stitching", "transformer", "interpretability"]
 order: 218
 date: 2026-12-18
 cover: ../../../../assets/covers/trang-thai-an-hai-transformer.webp
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import Callout from '../../../../components/Callout.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+<Beginner>
 
-<StoryHook
-  question="Nếu bạn huấn luyện hai Transformer giống hệt nhau trên cùng dữ liệu nhưng chỉ đổi random seed, liệu vector trạng thái ẩn ở tầng giữa của chúng có dùng chung một 'ngôn ngữ tọa độ' không — và khi nào một phép xoay tuyến tính duy nhất đủ để hai model đọc thẳng suy nghĩ của nhau?"
-  analogy="Hai kiến trúc sư cùng vẽ bản đồ Sài Gòn trên giấy kẻ ô ly: một người đặt hướng Bắc lên trên, người kia đặt hướng Đông lên trên. Tọa độ (x, y) của Chợ Bến Thành trên hai tờ giấy khác hẳn nhau, thậm chí trực giao. Nhưng khoảng cách và góc tương đối giữa mọi tòa nhà giống hệt nhau — chỉ cần xoay một tờ đúng 90 độ là hai bản đồ chồng khít."
-  level="Trung cấp"
-  takeaways={[
-    "So sánh trực tiếp từng phần tử hay Cosine Similarity giữa hai model khác seed gần như vô nghĩa vì mạng nơ-ron bất biến với hoán vị và phép xoay trực giao trong không gian ẩn.",
-    "Linear CKA (Centered Kernel Alignment) đo sự tương đồng về hình học tương đối (cấu trúc ma trận Gram), bất biến tuyệt đối với phép xoay trực giao và đổi tỷ lệ đều.",
-    "Khi CKA tiến gần 1.0, một lớp tuyến tính hoặc phép xoay Procrustes duy nhất (Model Stitching) có thể nối thẳng nửa đầu model A vào nửa sau model B mà hiệu năng gần như không sụt giảm."
+## Hai tờ giấy ô ly
+
+Cô phát cho An và Bình ba tấm thẻ: **mèo**, **chó**, **cá**. Cô dặn: “Con nào hợp nhau thì dán gần nhau.” Hai bạn ngồi xa, không nhìn bài nhau.
+
+An dán mèo gần chó, vì cùng ở trong nhà. Mèo gần cá, vì mèo thích cá. Chó với cá thì xa. Bình nghĩ y hệt An. Nhưng tờ giấy của Bình **bị quay ngang**.
+
+Từ giữa tờ giấy, đếm số ô sang phải rồi số ô lên trên. Sang trái hay xuống dưới thì ghi dấu trừ. Mỗi thẻ thành hai con số:
+
+| Thẻ | An ghi | Bình ghi |
+| --- | --- | --- |
+| mèo | (−1; −1) | (−1; 1) |
+| chó | (2; −1) | (−1; −2) |
+| cá | (−1; 2) | (2; 1) |
+
+Máy đọc chữ cũng thế. Trong đầu máy, mỗi chữ là một hàng số, chỉ dài hơn nhiều. Hàng số ấy tên là **trạng thái ẩn**. Hai máy học riêng thì giống hai bạn cầm hai tờ giấy xoay hai kiểu.
+
+## Đọc thẳng cho nhau thì sao?
+
+An gọi điện: “trừ 1, trừ 1”, ý là *mèo*. Bình ghim đúng chỗ ấy trên giấy của mình. Thẻ gần nhất lại là **chó**!
+
+Cả ba thẻ đều bị đọc nhầm: <Try step={2}>quay tờ giấy của Bình về 45° xem có đỡ không</Try>.
+
+Đo bằng cosine, phép so hướng ở bài [Embedding](/kien-thuc/embedding-tra-bang/), hai thẻ *mèo* được **0** điểm, như thể chẳng liên quan gì. Vậy so số với số không cho biết hai bạn có nghĩ giống nhau hay không.
+
+## Đừng so số, hãy so khoảng cách
+
+Mèo cách chó mấy ô? Trên giấy của An: **3 ô**. Trên giấy của Bình: cũng **3 ô**. Mèo cách cá: 3 và 3. Chó cách cá: 4,24 và 4,24.
+
+Quay giấy kiểu gì thì khoảng cách cũng đứng yên. Hai bảng khoảng cách giống hệt nhau thì được **100%**. Cách so này tên là **CKA**: <Try step={3}>chọn “theo ý khác”, điểm tụt còn 60%</Try>.
+
+CKA có hai cái hay. Bình dùng giấy ô to gấp ba thì mọi khoảng cách cùng gấp ba, hình vẫn thế, vẫn 100%. Máy này ghi 768 số cho một chữ, máy kia ghi 4.096 số, vẫn so được, vì chỉ cần khoảng cách giữa các chữ.
+
+## Bắc một cây cầu
+
+Hai bạn cùng biết ba thẻ. Vậy cứ quay tờ của An cho tới khi ba thẻ khớp nhau, rồi nhớ góc quay. Ở đây là một góc vuông, làm tay được: **đổi chỗ hai số, rồi đổi dấu số sau**.
+
+Chó của An là (2; −1). Đổi chỗ: (−1; 2). Đổi dấu số sau: (−1; −2). Đúng số của Bình!
+
+Giờ lấy một thẻ mới, **vịt**. An ghi (1; 1), quay thành (1; −1). Trúng luôn: <Try step={4}>xem thẻ vịt</Try>.
+
+Nối nửa đầu máy này với nửa sau máy kia bằng một cây cầu như vậy gọi là **ghép máy**. Muốn cầu chắc thì cần ba điều:
+
+- hai bên ghi số to nhỏ cùng cỡ;
+- nối đúng tầng, vì tầng đầu mới nhìn mặt chữ, tầng sau đã nghĩ tới nghĩa;
+- dò góc bằng nhiều loại thẻ, đừng chỉ dùng tên con vật.
+
+Máy xem ảnh rồi trò chuyện cũng nối kiểu này. LLaVA đặt cầu giữa một máy nhìn và một máy viết, dạy riêng cây cầu bằng 595.000 cặp ảnh và lời, rồi mới chỉnh thêm máy viết.
+
+## Hay là hẹn nhau từ trước?
+
+Nếu cô phát giấy **in sẵn mũi tên chỉ lên trên** thì khỏi cần cầu.
+
+Năm 2026 có người thử thật, với rất nhiều máy tí hon học riêng cùng một trò tra bảng. Mỗi máy có hai cái bảng: **cửa vào** đổi chữ thành số, **cửa ra** đổi số thành chữ. Họ làm hỏng bài của máy này, đổ số từ đầu máy kia sang, rồi xem bài sống lại được mấy phần (1 là như chưa hỏng):
+
+| Dùng chung | Phần sống lại, đã trừ ăn may |
+| --- | --- |
+| cả hai cửa | 0,684 |
+| chỉ cửa vào | 0,003 |
+| chỉ cửa ra | **0,644** |
+| không chung gì | −0,005 |
+
+Thì ra mũi tên nằm ở **cửa ra**: <Try step={5}>xem bảng đo</Try>. Còn hai máy lớn hơn, học riêng từ đầu, không ai hẹn trước, thì không thấy đọc được gì của nhau.
+
+## Rồi mọi máy sẽ vẽ giống nhau?
+
+Có người đoán vậy: máy càng giỏi thì càng hiểu thế giới giống nhau. Lời đoán ấy tên là **giả thuyết Platon**. Đo giữa máy nhìn ảnh và máy đọc chữ thì điểm có tăng thật, nhưng mới tới 0,16 trên 1. Chưa ai chứng minh được.
+
+Nếu đọc được số của nhau, hai máy khỏi phải viết cả trang chữ để nhắn tin. Nhanh hơn, nhưng người đứng ngoài cũng hết đọc được chúng nói gì.
+
+<mark>Nghĩ giống nhau chưa đủ để đọc được nhau. Phải cùng một hướng giấy, hoặc có một cây cầu.</mark>
+
+<Vocab words={[
+  ['Trạng thái ẩn', 'Hàng số máy cất trong đầu cho mỗi chữ, ở giữa chừng, trước khi trả lời.'],
+  ['Hệ trục', 'Hướng của tờ giấy: đâu là ngang, đâu là dọc.'],
+  ['CKA', 'Điểm so hai bảng khoảng cách. 100% là hai hình chồng khít, dù một tờ bị quay.'],
+  ['Ghép máy', 'Nối nửa đầu máy này với nửa sau máy kia bằng một phép đổi số nhỏ ở giữa.'],
+]} />
+
+<QuizCheck
+  question="Hai máy học riêng. So thẳng từng số thì được gần 0, còn CKA được 96%. Điều nào đúng?"
+  options={[
+    { label: 'Hai máy nghĩ khác hẳn nhau, CKA cao là do may.', feedback: 'Gần 0 chỉ cho biết hai tờ giấy lệch hướng. Khoảng cách giữa các chữ thì gần như giống hệt.' },
+    { label: 'Hai máy xếp các chữ gần giống nhau, nhưng phải có cầu mới đọc được số của nhau.', correct: true, feedback: 'Hình giống nhau, hướng giấy khác nhau. Tìm được cách quay thì có cơ hội nối được.' },
+    { label: 'CKA cao rồi thì cứ cắm thẳng máy này vào máy kia.', feedback: 'Trong hình, CKA vẫn 100% đúng lúc Bình đọc nhầm cả ba thẻ.' },
   ]}
 />
 
-<MetricStrip
-  items={[
-    { value: "0.000", label: "Cosine trực tiếp", detail: "Khi không gian ẩn chỉ xoay 90°", accent: "muted" },
-    { value: "1.000", label: "Linear CKA", detail: "Bất biến tuyệt đối với xoay & scale", accent: "primary" },
-    { value: "1 lớp W", label: "Chi phí Stitching", detail: "Không cần fine-tune toàn bộ backbone", accent: "secondary" },
-    { value: "ICML 2024", label: "Platonic Hypothesis", detail: "Huh et al. chứng minh hội tụ đa phương thức", accent: "accent" }
-  ]}
-/>
+</Beginner>
 
-## 1. Tại sao hai bộ não giống nhau lại nói hai thứ tọa độ xa lạ?
+<Engineer>
 
-Giả sử bạn lấy một kiến trúc Transformer 12 tầng, cố định tập dữ liệu, cố định siêu tham số, rồi chạy huấn luyện hai lần với `seed=42` và `seed=99`. Sau khi hội tụ, cả hai đều đạt perplexity tương đương nhau. Bạn đưa cùng một câu *"Con mèo đang ngủ trên ghế"* vào cả hai mạng, trích xuất hidden state $h^{(6)} \in \mathbb{R}^{d}$ ở tầng 6 rồi bấm `torch.nn.functional.cosine_similarity(h_A, h_B)`.
+## Ba câu hỏi, ba phép đo
 
-Kết quả trả về thường xấp xỉ $0$ — trông như hai vector ngẫu nhiên chẳng liên quan gì đến nhau.
+Đưa cùng $n$ token qua hai máy, lấy trạng thái ẩn rồi trừ trung bình từng cột: $X \in \mathbb R^{n\times d_A}$, $Y \in \mathbb R^{n\times d_B}$. Một chiều đơn lẻ không có nghĩa riêng, vì với mọi ma trận trực giao $Q$:
 
-Không có gì hỏng cả. Vấn đề nằm ở **tính đối xứng xoay và hoán vị** của mạng nơ-ron sâu: nếu bạn nhân ma trận trọng số đầu ra của một lớp với ma trận trực giao $Q$ ($Q^T Q = I$) và nhân trọng số đầu vào của lớp kế tiếp với $Q^T$, hàm toán học mà toàn mạng tính ra không hề thay đổi:
+$$
+(xW_1Q)(Q^\top W_2) = xW_1W_2
+$$
 
-$$(x W_1 Q)(Q^T W_2) = x W_1 (Q Q^T) W_2 = x W_1 W_2$$
+Phép đối xứng này đúng tuyệt đối khi không có lớp chuẩn hoá. RMSNorm có hệ số riêng từng chiều nên chỉ còn hoán vị và đổi dấu, vẫn đủ làm lệch toạ độ.
 
-Khi khởi tạo ngẫu nhiên khác seed, quá trình tối ưu SGD/Adam có thể rơi vào hai điểm cực tiểu có cùng chức năng nhưng **khung trục tọa độ** trong $\mathbb{R}^d$ xoay lệch nhau một góc tùy ý.
+| Câu hỏi | Phép đo | Trong hình |
+| --- | --- | --- |
+| Hai máy xếp các mẫu giống nhau không? | CKA | bằng 1 ở mọi góc quay |
+| Có cầu nối đơn giản không? | Procrustes, ghép máy | chữ “vịt” để dành lệch 0 |
+| Dùng thẳng được không? | cấy nguyên trạng thái | nhầm 3/3 khi lệch 90° |
 
-<Callout type="eli10" title="Bản đồ thành phố xoay 90 độ">
-Hãy tưởng tượng hai người bạn cùng đi khảo sát thành phố và vẽ lại bản đồ trên giấy kẻ ô ly. Người thứ nhất quy ước hướng Bắc là trục $+y$, hướng Đông là trục $+x$. Người thứ hai xoay tờ giấy sao cho hướng Đông nằm ở trục $+y$.
+$$
+\text{CKA} = \frac{\lVert Y^\top X\rVert_F^2}{\lVert X^\top X\rVert_F\,\lVert Y^\top Y\rVert_F},
+\qquad
+\arg\min_{Q^\top Q=I}\lVert XQ-Y\rVert_F = VU^\top \ \text{ với }\ Y^\top X = U\Sigma V^\top
+$$
 
-Nếu bạn chỉ nhìn vào bảng số tọa độ: tòa nhà A ở bản đồ 1 là $(2, 1)$, ở bản đồ 2 là $(1, -2)$. Nếu so trực tiếp từng cặp số, bạn sẽ kết luận hai người này vẽ hai thành phố khác hẳn nhau. Nhưng thực tế, **hình học tương đối** — khoảng cách từ Chợ Bến Thành đến Nhà thờ Đức Bà, góc hợp bởi ba ngã tư — giống hệt nhau 100%. Chỉ cần đặt hai tờ giấy lên bàn và xoay đúng một góc cố định (một phép biến đổi tuyến tính trực giao), người này lập tức đọc vanh vách bản đồ của người kia.
-</Callout>
+$Y^\top X$ có cỡ $d_B \times d_A$, nên hai máy khác số chiều vẫn so được. Với ba chữ trong hình: $90/(\sqrt{90}\cdot\sqrt{90}) = 1$. Khi máy B xếp theo ý khác: $36/(\sqrt{90}\cdot\sqrt{40}) = 0{,}6$.
 
-Điều câu chuyện này chỉ ra rất sâu sắc: muốn biết hai Transformer có thực sự "nghĩ giống nhau" hay không, chúng ta không thể so **tọa độ tuyệt đối** của từng nơ-ron. Ta phải so **ma trận quan hệ** giữa các biểu diễn — tức cách model A đặt khái niệm *mèo* gần *chó* hơn *tủ lạnh* có khớp với cách model B sắp xếp không.
-
----
-
-## 2. Tính tay Linear CKA: phép đo miễn nhiễm với phép xoay
-
-Một thước đo chuẩn mực để kiểm chứng hình học tương đối giữa hai tập biểu diễn là **CKA (Centered Kernel Alignment)**, được Kornblith et al. (ICML 2019) đưa vào phân tích mạng nơ-ron.
-
-Cho $n$ mẫu (token hoặc câu) được đưa qua hai model, thu về hai ma trận trạng thái ẩn đã trừ trung bình theo từng cột (mean-centered):
-
-$$X \in \mathbb{R}^{n \times d_1}, \qquad Y \in \mathbb{R}^{n \times d_2}$$
-
-Lưu ý chi tiết kỹ thuật quan trọng: $d_1$ và $d_2$ **không cần bằng nhau**! Bạn hoàn toàn có thể đo độ tương đồng giữa một model 768 chiều và một model 4096 chiều miễn là cùng đánh giá trên $n$ mẫu chung.
-
-Bây giờ, ta tính tay trên một ví dụ siêu gọn với $n = 3$ token và $d = 2$ chiều. Giả sử sau khi trừ trung bình từng cột, trạng thái ẩn của Model A là:
-
-$$X = \begin{bmatrix} -1 & -1 \\ 2 & -1 \\ -1 & 2 \end{bmatrix}$$
-
-Kiểm tra nhanh: tổng cột 1 là $-1 + 2 - 1 = 0$, tổng cột 2 là $-1 - 1 + 2 = 0$ (đã tâm hóa chuẩn xác).
-
-Giả sử Model B lưu chính xác cùng cấu trúc hình học nhưng bị **xoay ngược chiều kim đồng hồ $90^\circ$** bởi ma trận trực giao:
-
-$$Q = \begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix}, \quad Q^T Q = \begin{bmatrix} 0 & 1 \\ -1 & 0 \end{bmatrix}\begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix} = I_2$$
-
-Khi đó ma trận biểu diễn của Model B là $Y = XQ$:
-
-$$Y = \begin{bmatrix} -1 & -1 \\ 2 & -1 \\ -1 & 2 \end{bmatrix}\begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix} = \begin{bmatrix} -1 & 1 \\ -1 & -2 \\ 2 & 1 \end{bmatrix}$$
-
-Trước tiên, hãy xem **Cosine Similarity trực tiếp** giữa từng hàng tương ứng của $X$ và $Y$ phán xét thế nào:
-
-- Token 1: $\cos([-1,-1], [-1,1]) = \frac{1 - 1}{\sqrt{2}\cdot\sqrt{2}} = 0.000$
-- Token 2: $\cos([2,-1], [-1,-2]) = \frac{-2 + 2}{\sqrt{5}\cdot\sqrt{5}} = 0.000$
-- Token 3: $\cos([-1,2], [2,1]) = \frac{-2 + 2}{\sqrt{5}\cdot\sqrt{5}} = 0.000$
-
-Cosine trực tiếp cho điểm **0 tròn trĩnh** trên cả 3 token! Giờ ta tính **Linear CKA** theo công thức dạng hiệp phương sai:
-
-$$\text{CKA}(X, Y) = \frac{\|Y^T X\|_F^2}{\|X^T X\|_F \, \|Y^T Y\|_F}$$
-
-**Bước 1 — Tính $X^T X$ và chuẩn Frobenius:**
-
-$$X^T X = \begin{bmatrix} (-1)^2 + 2^2 + (-1)^2 & 1 - 2 - 2 \\ 1 - 2 - 2 & (-1)^2 + (-1)^2 + 2^2 \end{bmatrix} = \begin{bmatrix} 6 & -3 \\ -3 & 6 \end{bmatrix}$$
-
-$$\|X^T X\|_F^2 = 6^2 + (-3)^2 + (-3)^2 + 6^2 = 36 + 9 + 9 + 36 = 90 \implies \|X^T X\|_F = \sqrt{90}$$
-
-**Bước 2 — Tính $Y^T Y$ và chuẩn Frobenius:**
-
-$$Y^T Y = \begin{bmatrix} (-1)^2 + (-1)^2 + 2^2 & -1 + 2 + 2 \\ -1 + 2 + 2 & 1^2 + (-2)^2 + 1^2 \end{bmatrix} = \begin{bmatrix} 6 & 3 \\ 3 & 6 \end{bmatrix}$$
-
-$$\|Y^T Y\|_F^2 = 6^2 + 3^2 + 3^2 + 6^2 = 90 \implies \|Y^T Y\|_F = \sqrt{90}$$
-
-**Bước 3 — Tính ma trận chéo $Y^T X$ và chuẩn Frobenius bình phương:**
-
-$$Y^T X = \begin{bmatrix} 1 - 2 - 2 & 1 + 1 + 4 \\ -1 - 4 - 1 & -1 + 2 + 2 \end{bmatrix} = \begin{bmatrix} -3 & 6 \\ -6 & 3 \end{bmatrix}$$
-
-$$\|Y^T X\|_F^2 = (-3)^2 + 6^2 + (-6)^2 + 3^2 = 9 + 36 + 36 + 9 = 90$$
-
-**Bước 4 — Ráp vào công thức Linear CKA:**
-
-$$\text{CKA}(X, XQ) = \frac{90}{\sqrt{90} \cdot \sqrt{90}} = \frac{90}{90} = \mathbf{1.000}$$
-
-Và nếu ta phóng to toàn bộ không gian ẩn của Model B lên $c = 3$ lần ($Z = 3Y$):
-
-- Tử số nhân $c^2 = 9$: $\|Z^T X\|_F^2 = 9 \cdot 90 = 810$.
-- Mẫu số nhân $c^2 = 9$: $\|Z^T Z\|_F = 9\sqrt{90}$.
-- Tỷ số vẫn đúng bằng $\frac{810}{\sqrt{90}\cdot 9\sqrt{90}} = \mathbf{1.000}$.
-
-Từ 0.000 của Cosine trực tiếp nhảy vọt lên **1.000 tuyệt đối** của Linear CKA — không sai lệch một phần nghìn!
-
-<MathFold title="Chứng minh tổng quát: Linear CKA, Model Stitching & Platonic Hypothesis" hint="Mở để xem tại sao CKA bất biến trực giao nhưng không bất biến affine tùy ý">
-
-### 1. Chứng minh bất biến của Linear CKA
-
-Bản chất của Linear CKA xuất phát từ **HSIC (Hilbert-Schmidt Independence Criterion)** với nhân tuyến tính $K = XX^T$ và $L = YY^T$ (khi $X, Y$ đã tâm hóa cột). Do tính chất cyclic của vết ma trận ($\operatorname{tr}(AB) = \operatorname{tr}(BA)$):
-
-$$\operatorname{tr}(KL) = \operatorname{tr}(XX^T YY^T) = \operatorname{tr}((Y^T X)^T (Y^T X)) = \|Y^T X\|_F^2$$
-
-Từ đó công thức dạng gọn tiết kiệm bộ nhớ (nhất là khi $n \gg d$) là:
-
-$$\text{CKA}(X, Y) = \frac{\|Y^T X\|_F^2}{\|X^T X\|_F \, \|Y^T Y\|_F}$$
-
-Thay $Y = \alpha X Q$ với $\alpha > 0$ và $Q$ trực giao ($Q^T Q = I$):
-
-- Tử số: $\|(\alpha X Q)^T X\|_F^2 = \alpha^2 \|Q^T X^T X\|_F^2 = \alpha^2 \|X^T X\|_F^2$ (vì chuẩn Frobenius bất biến khi nhân ma trận trực giao).
-- Mẫu số: $\|X^T X\|_F \cdot \|\alpha^2 Q^T X^T X Q\|_F = \alpha^2 \|X^T X\|_F^2$.
-
-Tỷ số triệt tiêu hoàn toàn $\alpha^2$ và $Q$, cho đúng $1$. Ngược lại, **CKA không bất biến** với phép biến đổi tuyến tính khả nghịch tùy ý $A$ (khác với CCA), nghĩa là nếu một chiều bị kéo giãn quá đà làm biến dạng hình học khoảng cách, CKA sẽ phát hiện ra ngay.
-
-### 2. Model Stitching & Orthogonal Procrustes
-
-Đặt một "cầu nối" tuyến tính duy nhất $W \in \mathbb{R}^{d_A \times d_B}$ giữa tầng $k$ của Model A ($f_A^{(1..k)}$) và tầng $k+1$ của Model B ($f_B^{(k+1..L)}$):
-
-$$\hat{y} = f_B^{(k+1..L)}\!\Big(W \, f_A^{(1..k)}(x) + b\Big)$$
-
-Toàn bộ trọng số của A và B đều bị đóng băng; ta chỉ học duy nhất $(W, b)$ (hoặc giải đóng bằng **Orthogonal Procrustes** nếu ràng buộc $W$ là phép xoay trực giao $Q^T Q = I$):
-
-$$Q^* = \arg\min_{Q^T Q = I} \|XQ - Y\|_F^2$$
-
-Đặt $Y^T X = U \Sigma V^T$ (phân rã SVD), nghiệm đóng tối ưu là $Q^* = V U^T$. Nếu chất lượng mô hình ghép $\text{Perf}(A_{1..k} \xrightarrow{W} B_{k+1..L})$ xấp xỉ $\text{Perf}(B)$, hai model **tương đương về mặt hàm biểu diễn** ở tầng $k$.
-
-### 3. Giả thuyết Platonic Representation (Huh et al., ICML 2024)
-
-Huh et al. đề xuất một góc nhìn táo bạo: khi kích thước mô hình, lượng dữ liệu và năng lực đa tác vụ tăng lên, không chỉ hai LLM khác seed mà cả **Vision Transformer** và **LLM** đều đang hội tụ về cùng một mô hình thống kê của thế giới thực (*bức tượng Platonic* chiếu xuống các cái bóng dữ liệu khác nhau). Dấu hiệu thực nghiệm là ma trận tương đồng kernel $K_X = XX^T$ (đo bằng mutual $k$-NN hoặc CKA) giữa ảnh và văn bản ngày càng khớp nhau chặt chẽ khi scale từ vài chục triệu lên hàng tỷ tham số.
-
-</MathFold>
-
-<CompareGrid
-  leftTitle="Cosine Similarity trực tiếp"
-  rightTitle="Linear CKA & Procrustes Stitching"
-  leftItems={[
-    "So sánh trực tiếp từng phần tử tọa độ giữa h_A và h_B cùng chỉ số chiều.",
-    "Sụp đổ về 0 nếu hai model khác random seed làm xoay trục tọa độ ẩn.",
-    "Yêu cầu cứng d_A == d_B nên không so được model khác kích thước.",
-    "Không cho biết liệu có tồn tại ma trận chiếu W để nối hai model hay không."
-  ]}
-  rightItems={[
-    "So sánh cấu trúc hình học tương đối (góc, khoảng cách) trên tập n mẫu.",
-    "Bất biến tuyệt đối với phép xoay trực giao Q và đổi tỷ lệ đều alpha.",
-    "Hoạt động mượt mà ngay cả khi d_A != d_B (ví dụ 768 vs 4096 chiều).",
-    "Đi đôi với Model Stitching / Procrustes để tìm trực tiếp cầu nối tuyến tính."
-  ]}
-  verdict="Dùng Cosine trực tiếp chỉ khi so vector trong CÙNG một không gian (cùng checkpoint). Khi so sánh hoặc ghép nối hai model độc lập, Linear CKA là bộ lọc chẩn đoán bắt buộc trước khi fit cầu nối Procrustes/MLP."
-/>
-
----
-
-## 3. Triển khai PyTorch: đo CKA và ghép trạng thái ẩn
-
-Đoạn code dưới đây chạy độc lập hoàn toàn trên CPU/GPU: tạo hai ma trận trạng thái ẩn $X, Y$, kiểm chứng ví dụ tính tay ở trên ($\cos = 0$, $\text{CKA} = 1$), sau đó dùng **Orthogonal Procrustes** để khôi phục ma trận xoay $Q^*$ và chiếu một batch token mới từ không gian ẩn Model A thẳng sang không gian ẩn Model B.
+## Code
 
 ```python
 import torch
 
-def linear_cka(x: torch.Tensor, y: torch.Tensor, eps: float = 1e-12) -> float:
-    """Tính Linear CKA giữa X (n, d1) và Y (n, d2) sau khi tâm hóa cột."""
-    x = x - x.mean(dim=0, keepdim=True)
-    y = y - y.mean(dim=0, keepdim=True)
+def cka(x, y):
+    x, y = x - x.mean(0), y - y.mean(0)                 # quên dòng này là hỏng
+    return ((y.T @ x) ** 2).sum() / ((x.T @ x).norm() * (y.T @ y).norm())
 
-    # Dùng dạng hiệp phương sai khi n lớn, tối ưu bộ nhớ O(d^2)
-    xtx = x.T @ x
-    yty = y.T @ y
-    ytx = y.T @ x
+def bridge(x, y):                                       # x, y đã trừ trung bình
+    u, _, vt = torch.linalg.svd(y.T @ x)
+    return vt.T @ u.T
 
-    num = (ytx * ytx).sum()
-    den = torch.sqrt((xtx * xtx).sum() * (yty * yty).sum()) + eps
-    return (num / den).item()
-
-def fit_orthogonal_procrustes(
-    x_src: torch.Tensor, y_tgt: torch.Tensor
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """
-    Tìm phép xoay trực giao Q* và vector dịch trung bình để chiếu X -> Y:
-        y_hat = (x - mu_x) @ Q* + mu_y
-    """
-    mu_x = x_src.mean(dim=0, keepdim=True)
-    mu_y = y_tgt.mean(dim=0, keepdim=True)
-    xc = x_src - mu_x
-    yc = y_tgt - mu_y
-
-    # Tối thiểu hóa ||Xc @ Q - Yc||_F^2 với Q^T @ Q = I
-    u, _, vt = torch.linalg.svd(yc.T @ xc, full_matrices=False)
-    q_star = vt.T @ u.T
-    return q_star, mu_x, mu_y
-
-def stitch_hidden_states(
-    x_test: torch.Tensor,
-    q_star: torch.Tensor,
-    mu_x: torch.Tensor,
-    mu_y: torch.Tensor,
-) -> torch.Tensor:
-    """Chiếu trạng thái ẩn từ Model A sang hệ tọa độ của Model B."""
-    return (x_test - mu_x) @ q_star + mu_y
-
-if __name__ == "__main__":
-    # 1. Kiểm chứng lại đúng ví dụ tính tay 3x2
-    X = torch.tensor([[-1.0, -1.0], [2.0, -1.0], [-1.0, 2.0]])
-    Q_true = torch.tensor([[0.0, -1.0], [1.0, 0.0]])
-    Y = X @ Q_true
-
-    raw_cos = torch.nn.functional.cosine_similarity(X, Y, dim=-1).mean().item()
-    print(f"Cosine truc tiep (X vs XQ):   {raw_cos:.3f}")
-    print(f"Linear CKA (X vs XQ):         {linear_cka(X, Y):.3f}")
-    print(f"Linear CKA (X vs 3*XQ):       {linear_cka(X, 3.0 * Y):.3f}")
-
-    # 2. Mô phỏng Model Stitching trên batch 256 token, d = 64
-    torch.manual_seed(0)
-    d = 64
-    rand_mat = torch.randn(d, d)
-    Q_hidden, _ = torch.linalg.qr(rand_mat)  # ma trận trực giao ngẫu nhiên
-
-    h_A_calib = torch.randn(256, d)
-    h_B_calib = h_A_calib @ Q_hidden + 0.05 * torch.randn(256, d) + 2.0
-
-    # Fit cầu nối trực giao từ tập hiệu chuẩn (calibration set)
-    Q_star, mu_x, mu_y = fit_orthogonal_procrustes(h_A_calib, h_B_calib)
-
-    # Kiểm thử trên token chưa từng thấy
-    h_A_test = torch.randn(64, d)
-    h_B_test = h_A_test @ Q_hidden + 2.0
-    h_B_stitched = stitch_hidden_states(h_A_test, Q_star, mu_x, mu_y)
-
-    err = (h_B_stitched - h_B_test).norm() / h_B_test.norm()
-    print(f"Linear CKA (calib d=64):      {linear_cka(h_A_calib, h_B_calib):.4f}")
-    print(f"Relative L2 error (stitch):   {err.item():.4f}")
+X = torch.tensor([[-1., -1], [2, -1], [-1, 2]])         # máy A: mèo, chó, cá
+Y = X @ torch.tensor([[0., -1], [1, 0]])                # máy B: cùng hình, quay 90°
+Z = torch.tensor([[-2., 0], [1, -1], [1, 1]])           # máy B: xếp theo ý khác
+print(torch.cosine_similarity(X, Y).tolist())           # [0.0, 0.0, 0.0]
+print([round(cka(X, other).item(), 3) for other in (Y, 3 * Y, Z)])     # [1.0, 1.0, 0.6]
+print((torch.tensor([1., 1]) @ bridge(X, Y)).round(decimals=2).tolist())
+# [1.0, -1.0]: "vịt" sang tới máy B, dù không có mặt lúc tìm Q
 ```
 
-Một mẹo sản xuất rất thực dụng: hàm `fit_orthogonal_procrustes` yêu cầu $d_A = d_B$ (nếu $d_A \neq d_B$, `Q_star` trở thành ma trận chiếu bán trực giao $d_A \times d_B$). Trong thực tế khi $d_A \neq d_B$ hoặc có độ lệch phi tuyến nhẹ giữa hai họ model, ta thay bằng **Ridge Regression** `W = (X^T X + λI)^{-1} X^T Y` để chống overfitting trên tập hiệu chuẩn nhỏ (chỉ khoảng vài nghìn token).
+Giờ huấn luyện máy thật, rất nhỏ: nhìn chữ thứ $i$, trả lời chữ thứ $i+1$. Thân máy khởi tạo khác nhau. Nhóm “riêng” dùng cùng bảng ra, chỉ tráo thứ tự và đổi dấu các trục.
 
-<Callout type="key" title="3 điều kiện thực tế để Stitching thành công">
-CKA cao là điều kiện **cần**, chưa phải điều kiện **đủ** duy nhất khi đưa vào sản xuất:
-1. **Khớp phân bố năng lượng (Scale & Bias):** Procrustes thuần chỉ giữ nguyên chuẩn vector. Nếu hai model có RMSNorm/LayerNorm khác hệ số gain, bạn bắt buộc phải căn chỉnh lại trung bình và phương sai (hoặc dùng affine $Wx + b$).
-2. **Đủ độ sâu biểu diễn (Layer Matching):** Tầng đầu của A hiếm khi ghép mượt vào tầng cuối của B vì độ trừu tượng khác nhau. Cần quét ma trận CKA chéo $L_A \times L_B$ để tìm đúng cặp tầng tương ứng $(k_A, k_B)$.
-3. **Đa dạng mẫu hiệu chuẩn:** Chỉ fit $W$ trên câu hỏi ngắn hoặc code Python sẽ khiến cầu nối sụp đổ khi suy luận văn bản dài ngoài phân bố.
-</Callout>
+```python
+N, D = 8, 16
+torch.manual_seed(0)
+read_in = torch.randn(N, D)                             # cửa vào, chung, đóng băng
+read_out = torch.linalg.qr(torch.randn(D, N))[0].T      # cửa ra, đóng băng
+order, sign = torch.randperm(D), torch.randint(0, 2, (D,)) * 2. - 1
+swap = lambda h: h[:, order] * sign                     # đổi hệ trục
+answer = torch.arange(N).roll(-1)
 
----
+def grow(seed, out, steps=300):
+    torch.manual_seed(seed)
+    body = torch.nn.Sequential(torch.nn.Linear(D, 32), torch.nn.ReLU(), torch.nn.Linear(32, D))
+    optim = torch.optim.Adam(body.parameters(), lr=.01)
+    for _ in range(steps):
+        loss = torch.nn.functional.cross_entropy(5 * body(read_in) @ out.T, answer)
+        optim.zero_grad(); loss.backward(); optim.step()
+    return body(read_in).detach()
 
-## 4. Từ lý thuyết ra sản xuất: cầu nối đa phương thức & đa agent
+right = lambda h, out: ((h @ out.T).argmax(1) == answer).float().mean().item()
+for name, out in (("chung cửa ra", read_out), ("riêng cửa ra", swap(read_out))):
+    rows = []
+    for seed in range(1, 9, 2):
+        a, b = grow(seed, read_out), grow(seed + 1, out)
+        rows.append([right(a, out), right(swap(a), out), cka(a, b).item()])
+    print(name, [round(v, 2) for v in torch.tensor(rows).mean(0).tolist()])
+# chung cửa ra [1.0, 0.19, 0.85]
+# riêng cửa ra [0.16, 1.0, 0.86]
+```
 
-<Callout type="warstory" title="LLaVA Projector & giao tiếp latent-to-latent giữa 2 Agent">
-Chiến thắng của kiến trúc **LLaVA** (Liu et al., NeurIPS 2023) là bằng chứng sống động nhất cho giả thuyết tương đương biểu diễn. Thay vì tốn hàng chục triệu USD huấn luyện lại cả bộ mã hóa ảnh lẫn LLM từ đầu, nhóm tác giả lấy một Vision Encoder đóng băng (CLIP ViT-L/14) và một LLM độc lập (Vicuna/Llama), rồi **chỉ chèn đúng một ma trận chiếu tuyến tính $W$** (sau này nâng cấp thành MLP 2 tầng) để ánh xạ patch embeddings của ảnh thẳng vào không gian token của LLM.
+Ba cột là: máy B đọc thẳng số của A, đọc sau khi đổi trục, và CKA. **CKA hai nhóm gần như nhau**, còn khả năng đọc thẳng thì một bên trọn vẹn, một bên gần mức đoán mò (0,125).
 
-Nó hoạt động ngay tức thì vì CLIP đã học trên cặp ảnh–chú thích nên cấu trúc hình học không gian của nó vốn đã có độ thẳng hàng (alignment) cực cao với không gian ngữ nghĩa của LLM. Lớp projector thực chất chỉ làm đúng nhiệm vụ của một **Model Stitcher** — xoay và căn tỷ lệ hai hệ tọa độ vốn đã nói cùng một "ngôn ngữ Platonic" ngầm bên dưới.
+## Số đo trong bài báo
 
-Cùng tư duy đó đang mở ra hướng **latent-to-latent communication** cho hệ thống Multi-Agent: thay vì để Agent A tốn chi phí giải mã vector ẩn thành hàng trăm token tiếng Anh rồi Agent B lại tốn FLOPs token hóa ngược lại (vừa chậm vừa mất thông tin tinh tế ở các nhánh xác suất bị cắt bởi greedy/top-p), người ta huấn luyện một adapter tuyến tính/MLP gọn nhẹ chiếu thẳng KV-cache hoặc hidden state của Agent A sang không gian của Agent B. Khi hai model chia sẻ hình học biểu diễn tốt (CKA cao), độ trễ giao tiếp giảm từ bậc $O(\text{số token giải mã})$ xuống chỉ còn một lần nhân ma trận.
-</Callout>
+Mỗi nhóm 50 Transformer hai khối, $d = 16$, 2.640 tham số học được, trò tra bảng 192 trường hợp. Mức phục hồi bằng 0 là bài vẫn hỏng, bằng 1 là như chưa hỏng.
 
-<Callout type="try" title="Thử ngay trên máy của bạn">
-Lấy hai checkpoint mã nguồn mở có sẵn trên Hugging Face (ví dụ hai model cùng họ nhưng khác kích thước hoặc khác bản fine-tune: Base vs Instruct). Đưa 500 câu đa dạng qua cả hai, trích xuất mean-pooled hidden state ở mỗi tầng rồi vẽ heatmap `CKA(layer_i, layer_j)`. Bạn sẽ thấy đường chéo sáng rực ở các tầng giữa, và tụt nhẹ ở tầng sát đầu vào/đầu ra (nơi phụ thuộc mạnh vào tokenizer và phân bố logits đích).
-</Callout>
+| Bảng vào | Bảng ra | Cấy số sạch | Đối chứng | Lợi |
+| --- | --- | --- | --- | --- |
+| chung | chung | 0,760 | 0,076 | **0,684** |
+| chung | riêng | 0,255 | 0,252 | 0,003 |
+| riêng | chung | 0,734 | 0,090 | **0,644** |
+| riêng | riêng | 0,246 | 0,251 | −0,005 |
+| chung | riêng, có đổi trục lại | 0,752 | 0,080 | 0,673 |
 
----
+## Nhìn từ nhiều phía
 
-## 5. Điểm chốt nhanh
+- **Hình học:** CKA là cosine giữa hai bảng $XX^\top$ và $YY^\top$. Biết hết khoảng cách thì dựng lại được hai bảng ấy.
+- **Tối ưu:** Adam chia từng toạ độ cho độ lớn gradient riêng của nó, nên không bất biến với phép quay. Hệ trục cuối cùng có thể mang dấu vết của nó.
+- **Hệ thống:** LLaVA học một ma trận chiếu ở giai đoạn một, tới giai đoạn hai thì chỉnh cả mô hình ngôn ngữ. Đó không phải cầu nối thuần.
 
-Khi bắt gặp hai Transformer độc lập có vector ẩn trực giao với nhau, đừng vội kết luận chúng học hai thứ hoàn toàn khác biệt. Sự khác biệt đó phần lớn chỉ là **ảo giác hệ tọa độ**. Linear CKA bóc trần lớp vỏ xoay–giãn ấy để trả về thước đo hình học thuần khiết, còn Orthogonal Procrustes và Model Stitching biến thước đo đó thành cầu nối chạy thật trong sản xuất.
+## Lỗi hay gặp
 
+- **So cosine giữa hai mô hình học riêng.** Bạn đang đo góc lệch của hệ trục.
+- **Quên trừ trung bình.** Cộng 10 vào mọi số, cặp 0,6 ở trên nhảy lên 0,998.
+- **Quá ít mẫu.** Hai bảng ngẫu nhiên 64 × 4.096 có CKA **0,98** dù chẳng liên quan. Đổi thành 4.096 × 64 thì còn 0,02.
+- **Khác số chiều.** Thay Procrustes bằng hồi quy ridge $W = (X^\top X + \lambda I)^{-1}X^\top Y$.
+- **Thử cầu trên chính câu đã dùng để dò**, hoặc nối lệch tầng. Quét bảng CKA giữa mọi cặp tầng trước.
 
-## Tài liệu tham khảo gốc
+<SeeAlso items={[
+  { id: 'embedding-tra-bang', why: 'Hàng số của mỗi chữ ở đâu ra, và vì sao các cột không có tên.' },
+  { id: 'khoi-tao-va-doi-xung', why: 'Vì sao bốc thăm khác nhau thì học ra lời giải khác nhau.' },
+  { id: 'pca', why: 'Cũng là quay hệ trục, nhưng để tìm hướng nhiều thông tin nhất.' },
+  { id: 'contrastive-learning-hoc-tu-cap', why: 'Ép ảnh và chữ dùng chung một không gian ngay từ đầu.' },
+]} />
 
-- [Bản tiền công bố của Alireza Bagheri, nộp 30/11/2026](https://arxiv.org/abs/2612.00530v1)
+**Nguồn gốc:** [When Can One Transformer Use Another Transformer’s Hidden State?](https://arxiv.org/abs/2612.00530) · [CKA](https://arxiv.org/abs/1905.00414) · [Ghép máy](https://arxiv.org/abs/2106.07682) · [LLaVA](https://arxiv.org/abs/2304.08485)
 
-<QuizCheck
-  question="Bạn đo trạng thái ẩn tầng giữa của hai Transformer có cùng kiến trúc nhưng huấn luyện với hai random seed khác nhau trên cùng tập dữ liệu. Kết quả thu được Cosine Similarity trung bình là 0.02, còn Linear CKA là 0.96. Kết luận kỹ thuật nào chính xác nhất?"
-  options={[
-    {
-      label: "Hai model học hai cách biểu diễn ngữ nghĩa hoàn toàn trái ngược nhau; Linear CKA cao chỉ là do nhiễu ngẫu nhiên.",
-      correct: false,
-      feedback: "Ngược lại! Cosine Similarity trực tiếp bị ảnh hưởng bởi phép xoay và hoán vị tọa độ giữa hai seed, trong khi CKA = 0.96 chứng minh cấu trúc hình học tương đối giữa các khái niệm rất khớp nhau."
-    },
-    {
-      label: "Cấu trúc hình học tương đối của hai không gian ẩn gần như giống hệt nhau nhưng bị xoay/lệch hệ trục tọa độ; một phép biến đổi tuyến tính hoặc Procrustes có khả năng ghép nối chúng hiệu quả.",
-      correct: true,
-      feedback: "Chính xác! CKA bất biến với phép xoay trực giao và đổi tỷ lệ đều. CKA = 0.96 kèm Cosine ≈ 0 là dấu hiệu kinh điển của hai hệ tọa độ xoay lệch nhau nhưng cùng biểu diễn một hình học."
-    },
-    {
-      label: "Có thể nối thẳng output tầng k của model A vào input tầng k+1 của model B mà không cần bất kỳ lớp chiếu W nào.",
-      correct: false,
-      feedback: "Không được. Cosine ≈ 0 nghĩa là hệ tọa độ đang lệch nhau nặng; nếu cắm thẳng không qua lớp chiếu W căn chỉnh, tầng k+1 của model B sẽ nhận rác."
-    },
-    {
-      label: "Bắt buộc phải fine-tune lại toàn bộ cả hai model thì mới có thể ánh xạ thông tin giữa hai không gian ẩn.",
-      correct: false,
-      feedback: "Khi CKA đã đạt 0.96, mối quan hệ giữa hai không gian rất gần với tuyến tính/trực giao. Chỉ cần fit một lớp tuyến tính hoặc phép xoay Procrustes (Model Stitching) là đủ."
-    }
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+“Hai máy có nghĩ giống nhau không” là câu hỏi sai. Câu đáng hỏi là **máy này có dùng được số của máy kia không**, và câu trả lời phụ thuộc vào quy ước ở giao diện nhiều hơn vào việc hai máy hiểu thế giới giống nhau cỡ nào. CKA, ghép máy và giả thuyết Platon hay được dẫn làm bằng chứng cho sự tương thích, nhưng không thứ nào đo trực tiếp nó.
+
+<Verdict
+  good={[
+    'CKA rẻ, so được hai máy khác số chiều; giữa các CNN khác seed, nó nhận đúng cặp tầng 99,3% số lần.',
+    'Cầu nối chỉ học một ma trận, hai máy giữ nguyên.',
+    'Cấy trạng thái kèm đối chứng cho kết luận nhân quả, không chỉ tương quan.',
   ]}
+  bad={[
+    'CKA cao không nói gì về việc đọc thẳng được hay không.',
+    'Cầu nối đủ mạnh có thể tự học hộ phần việc của máy.',
+    'Bằng chứng đọc thẳng mới có trên mô hình tổng hợp rất nhỏ.',
+  ]}
+  use="xem hai lần huấn luyện có cùng cấu trúc không, chọn cặp tầng để nối, kiểm tra một giao diện dùng chung."
+  avoid="kết luận hai mô hình hiểu như nhau, hoặc nối chúng trong sản phẩm chỉ vì CKA cao."
 />
+
+## Những chỗ chưa ổn
+
+**1. CKA đổi được mà máy không đổi.** [Davari và cộng sự](https://arxiv.org/abs/2210.16156) chỉnh biểu diễn cho CKA lên xuống đáng kể trong khi hành vi của mạng gần như giữ nguyên. Phép thử ở phần Kỹ thuật cho thấy chiều ngược lại: hai nhóm có CKA ngang nhau, một nhóm đọc thẳng được, một nhóm thì không.
+
+**2. Ghép được chưa chắc là giống.** [Smith và cộng sự](https://proceedings.mlr.press/v267/smith25a.html) ghép được cả nhiễu ngẫu nhiên gom cụm vào mạng đã huấn luyện. Lớp nối học theo loss thì chỉ cần đưa ra thứ nửa sau dùng được, không cần giữ nghĩa ban đầu. Vì thế LLaVA chạy tốt không chứng minh ảnh và chữ vốn đã thẳng hàng.
+
+**3. Bằng chứng rõ nhất nằm ở mô hình nhỏ nhất.** [Bagheri](https://arxiv.org/abs/2612.00530) thấy hiệu ứng mạnh ở mạng 2.640 tham số, không có LayerNorm. Trên hai bản Pythia-70M huấn luyện riêng, phần lợi là −0,005 nat, khoảng tin cậy phủ số 0. Phép đổi trục khôi phục 98,4% cũng được làm sau khi đã thấy kết quả, và tác giả ghi rõ như vậy.
+
+**4. Giả thuyết Platon bị trích mạnh hơn nó nói.** [Huh và cộng sự](https://arxiv.org/abs/2405.07987) đo mức trùng láng giềng giữa mô hình ảnh và mô hình chữ. Con số tăng theo quy mô nhưng mới tới 0,16 trên thang 1, và chính họ để ngỏ phần còn lại là nhiễu hay khác biệt thật. Hội tụ về hình học, nếu có, cũng chưa cho ta hệ trục chung.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Đóng băng một bảng ra chung cho cả họ mô hình | Mỏ neo mạnh nhất trong các thứ đã thử | Phần lợi khi cấy thẳng giữa hai seed, kèm loss phải trả |
+| Luôn kèm đối chứng cấy trạng thái hỏng | 0,255 trông như thành công một phần, cho tới khi thấy đối chứng 0,252 | Hiệu số, không phải mức phục hồi thô |
+| Mô tả trạng thái bằng độ giống với vài mẫu neo | [Relative representations](https://arxiv.org/abs/2209.15430) không đổi khi quay hay phóng to, không cần học thêm | Độ đúng khi ghép, theo số mẫu neo |
+| Giới hạn độ tự do của cầu | Cầu chỉ biết quay thì không bịa thêm được thông tin | Chênh lệch giữa cầu trực giao, tuyến tính và MLP trên tập để dành |
+
+## Góc nhìn dài hạn
+
+Các agent đang nói chuyện bằng chữ: chậm, nhưng ai cũng đọc được. Truyền thẳng trạng thái ẩn sẽ nhanh hơn, và thứ còn thiếu là một **chuẩn chung**, như chuẩn đầu cắm. Chuẩn ấy phải có phiên bản. Đổi bảng ra là đổi hệ trục, và mọi thứ nối vào sẽ hỏng mà không báo lỗi: số vẫn chảy, chỉ sai nghĩa. Điều tôi lo hơn cả: khi hai máy thôi dùng chữ, người giám sát mất luôn bản ghi để đọc. Trước khi mở kênh ấy, nên đòi một bộ dịch ngược trạng thái ra chữ, và đo xem nó dịch đúng tới đâu.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'suy-luan-tiem-an-va-activation-contexts', why: 'Bơm thẳng trạng thái vào máy khác thay cho viết ra chữ.' },
+  { id: 'tracefaith-can-thiep-bang-chung', why: 'Cùng tinh thần: muốn nói “gây ra” thì phải can thiệp rồi đo.' },
+  { id: 'tu-dien-hanh-vi-llm', why: 'Đặt tên cho những gì nằm trong trạng thái ẩn, và khi nào cái tên ấy đáng tin.' },
+]} />
+
+</Expert>

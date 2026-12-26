@@ -1,573 +1,337 @@
 import { glassLab, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Plot, alpha, clamp, ramp, seg, split, vn, type Point, rampRgb } from '../../_shared/glass-lab/gfx';
+import { C, Plot, alpha, clamp, seg, split, vn, type Gfx, type Point, type Rect } from '../../_shared/glass-lab/gfx';
 import {
-  DIT_PATCH_SPECS,
-  TRANSPORT_PAIRS,
-  fidAtNfe,
-  getDitSpec,
-  logitNormalPdf,
-  marginalDensity,
-  meanEndpointError,
-  simulateTrajectory,
-  velocityField,
+  BI, BO, GOAL, INPUT, KIDS, LATENT, PATCHES, RECTIFIED, SD3_DROP, SD3_RANK, SD3_STEPS,
+  between, floor, follow, gap, logitNormal, missed, pairs, roadAt, shade, share, walk,
+  type Road, type Way,
 } from './model';
 
 export const explainerKind = 'analytical-simulation';
-const vis = (t: number, a: number, b: number) => 0.68 + 0.32 * seg(t, a, b);
-const fast = (t: number, d = 0.8) => 0.85 + 0.15 * seg(t, 0, d);
 
-const state = {
-  nfe: 12,
-  timeT: 0.45,
-  patchSize: 2 as 2 | 4 | 8,
-  adalnInit: 'zero' as 'zero' | 'trained',
-  timeSampling: 'logit-normal' as 'uniform' | 'logit-normal',
-};
+const state = { calls: 4, way: 'thang' as Way, patch: 2 as 2 | 4 | 8, knob: 'dau' as 'dau' | 'sau', view: 'doan' as 'doan' | 'to' };
 
-const chapter1: Scene = {
-  title: 'Quỹ đạo cong DDPM SDE vs Đường thẳng Rectified Flow ODE trong không gian 2D',
-  duration: 11,
-  idle: false,
-  beats: () => {
-    const errDdpm = meanEndpointError(state.nfe, 'ddpm');
-    const errFlow = meanEndpointError(state.nfe, 'flow');
-    return [
-      {
-        at: 0,
-        text: 'Diffusion truyền thống (DDPM) biến đổi nhiễu thành dữ liệu bằng phương trình vi phân ngẫu nhiên (SDE) với quỹ đạo uốn cong và rung lắc liên tục — đòi hỏi 50–1.000 bước nhỏ để sai số rời rạc hóa không phá hỏng ảnh.',
-      },
-      {
-        at: 3.8,
-        text: `Flow Matching & Rectified Flow (Lipman et al., arXiv:2210.02747; Liu et al., arXiv:2209.03003) nối thẳng nhiễu x₀ tới dữ liệu x₁ theo nội suy tuyến tính x_t = (1 − t)x₀ + t·x₁ với vận tốc mục tiêu không đổi u_t = x₁ − x₀.`,
-      },
-      {
-        at: 7.4,
-        text: `Tại NFE = ${state.nfe} bước Euler: sai số đích của DDPM cong là ${vn(errDdpm, 2)} (văng khỏi hai cụm đích khi NFE thấp), trong khi Rectified Flow thẳng chỉ còn ${vn(errFlow, 2)} — đi gọn gàng trong 8–12 bước!`,
-      },
-    ];
-  },
-  formula: () =>
-    `Rectified Flow: x_t = (1 − t)x₀ + t·x₁  ·  dx/dt = v_θ(x_t, t) ≈ x₁ − x₀  |  NFE = ${state.nfe} bước  |  Sai số L2: DDPM ${vn(meanEndpointError(state.nfe, 'ddpm'), 2)} vs Flow ${vn(meanEndpointError(state.nfe, 'flow'), 2)}`,
-  render(f) {
-    const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, [1, 1], narrow);
-    const prog = fast(t, 1.4);
+/** Số gọn: bỏ số 0 thừa ở cuối. */
+const n = (v: number, digits = 2) => { const text = vn(v, digits); return text.includes(',') ? text.replace(/0+$/, '').replace(/,$/, '') : text; };
+const two = (p: Point, digits = 1) => `${n(p[0], digits)} ; ${n(p[1], digits)}`;
+const signed = (v: number) => (v < 0 ? n(v) : `+${n(v)}`);
 
-    const drawTransportPanel = (rect: typeof left, kind: 'ddpm' | 'flow') => {
-      const isFlow = kind === 'flow';
-      const err = meanEndpointError(state.nfe, kind);
-      g.panel(
-        rect.x,
-        rect.y,
-        rect.w,
-        rect.h,
-        isFlow
-          ? `Rectified Flow ODE thẳng (${state.nfe} bước Euler · lỗi ${vn(err, 2)})`
-          : `DDPM SDE quỹ đạo cong (${state.nfe} bước · lỗi ${vn(err, 2)})`,
-        isFlow ? C.lime : C.amber,
-      );
+// ---- 1. Một bạn, hai con đường ------------------------------------------------------------------------------------------
+function drawRoad(g: Gfx, rect: Rect, road: Road, k: number, narrow: boolean) {
+  const color = road === 'cong' ? C.amber : C.lime, calls = state.calls, miss = missed(road, calls);
+  g.panel(rect.x, rect.y, rect.w, rect.h, road === 'cong' ? 'Đường cong: hướng đổi từng lúc' : 'Đường thẳng: chỉ một hướng', color);
+  const plot = new Plot(g, rect, [0, 4.5], [0, 9], { l: 34, r: 12, t: 40, b: narrow ? 20 : 38 });
+  plot.axes({ xTicks: [0, 1, 2, 3, 4], yTicks: narrow ? [0, 4, 8] : [0, 2, 4, 6, 8], fx: v => vn(v, 0), fy: v => vn(v, 0), xLabel: narrow ? undefined : 'sang phải mấy ô' });
+  if (!narrow) g.text('lên mấy ô', plot.box.x + 8, plot.box.y + 10, { size: 11, color: C.muted });
+  plot.line(Array.from({ length: 41 }, (_, i) => roadAt(road, i / 40)), C.muted, { width: 1.6, dash: [5, 5] });
 
-      const plot = new Plot(g, rect, [-3.2, 3.2], [-2.2, 2.2], { l: 26, r: 16, t: 42, b: 30 });
+  const [gx, gy] = plot.p(GOAL);
+  g.circle(gx, gy, 10, null, { stroke: C.ink, width: 2 });
+  g.text('chỗ của Na', gx - 16, gy, { size: 11.5, color: C.ink, align: 'right', weight: 600 });
 
-      // Background Source Gaussian region (left) & Bimodal Target regions (right)
-      const [sx, sy] = plot.p([-2.15, 0]);
-      const rxS = Math.abs(plot.px(-1.25) - sx);
-      const ryS = Math.abs(plot.py(1.1) - sy);
-      g.ctx.save();
-      g.ctx.fillStyle = alpha(C.cyan, 0.08);
-      g.ctx.strokeStyle = alpha(C.cyan, 0.35);
-      g.ctx.setLineDash([4, 4]);
-      g.ctx.beginPath();
-      g.ctx.ellipse(sx, sy, rxS, ryS, 0, 0, Math.PI * 2);
-      g.ctx.fill();
-      g.ctx.stroke();
+  const stops = walk(road, calls), at = k * calls, done = Math.floor(at + 1e-6);
+  const trail: Point[] = stops.slice(0, done + 1);
+  if (done < calls) { const a = stops[done], b = stops[done + 1], f = at - done; trail.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); }
+  plot.line(trail, color, { width: 3 });
+  stops.slice(0, done + 1).forEach(([x, y], i) => { if (calls <= 16 || i === calls) g.circle(plot.px(x), plot.py(y), 4.5, color); });
+  if (calls <= 4 && !(narrow && calls > 2)) for (let i = 0; i < done; i++) {
+    const [a, b] = [stops[i], stops[i + 1]], up = b[1] - a[1];
+    g.text(signed(up), plot.px((a[0] + b[0]) / 2) + 8, plot.py((a[1] + b[1]) / 2) + (up ? 12 : -21), { size: 12, color, weight: 700 });
+  }
+  if (k >= 1) {
+    const [ex, ey] = plot.p(stops[calls]);
+    if (miss > 0.02) {
+      g.line([[ex, ey - 6], [ex, gy + 12]], C.red, { width: 2.4, dash: [3, 4] });
+      g.tag(`thiếu ${n(miss)} ô`, Math.min(ex + 6, plot.box.x + plot.box.w), ey + 22 > plot.box.y + plot.box.h ? ey - 22 : ey + 22, C.red, 'right');
+    } else g.tag('trúng chỗ', gx + 6, gy + 26, C.lime, 'right');
+  }
+}
 
-      for (const my of [1.35, -1.35]) {
-        const [tx, ty] = plot.p([2.15, my]);
-        const rxT = Math.abs(plot.px(2.75) - tx);
-        const ryT = Math.abs(plot.py(my + 0.58) - ty);
-        g.ctx.fillStyle = alpha(isFlow ? C.lime : C.magenta, 0.11);
-        g.ctx.strokeStyle = alpha(isFlow ? C.lime : C.magenta, 0.45);
-        g.ctx.beginPath();
-        g.ctx.ellipse(tx, ty, rxT, ryT, 0, 0, Math.PI * 2);
-        g.ctx.fill();
-        g.ctx.stroke();
-      }
-      g.ctx.restore();
-
-      g.text('Nhiễu p₀ = N(0,I)', sx, plot.box.y + 12, { size: 9.8, color: C.cyan, align: 'center', weight: 650 });
-      g.text('Dữ liệu p₁ (2 mode)', plot.px(2.15), plot.box.y + 12, { size: 9.8, color: isFlow ? C.lime : C.magenta, align: 'center', weight: 650 });
-
-      const strokeCol = isFlow ? C.lime : C.amber;
-      const showCount = Math.max(2, Math.round((state.nfe + 1) * prog));
-
-      plot.clip(() => {
-        for (const pair of TRANSPORT_PAIRS) {
-          const full = simulateTrajectory(pair, state.nfe, kind);
-          const partial = full.slice(0, showCount);
-          plot.line(partial, alpha(strokeCol, 0.78), { width: isFlow ? 2.0 : 1.8, glow: isFlow ? 6 : 3 });
-
-          // Discretized Euler step dots (clearly showing large jumps when NFE is small)
-          const stepStride = state.nfe > 22 ? 3 : state.nfe > 14 ? 2 : 1;
-          for (let i = 1; i < partial.length - 1; i += stepStride) {
-            const [px, py] = plot.p(partial[i]!);
-            g.circle(px, py, 2.0, strokeCol, { alpha: 0.72 });
-          }
-
-          // Start noise dot & target truth dot
-          const [x0p, y0p] = plot.p(pair.x0);
-          g.circle(x0p, y0p, 3.2, C.cyan);
-          const [x1p, y1p] = plot.p(pair.x1);
-          g.circle(x1p, y1p, 2.8, null, { stroke: alpha(C.white, 0.45), width: 1 });
-
-          // Moving particle head
-          const head = partial.at(-1)!;
-          const [hx, hy] = plot.p(head);
-          g.circle(hx, hy, 4.2, isFlow ? C.lime : C.magenta, { glow: 10, stroke: C.white, width: 1 });
-        }
-      });
-
-      g.text(
-        isFlow ? 'Đường thẳng → bước Euler lớn vẫn trúng tâm mode' : 'Đường cong → NFE thấp gây trượt sai số tích lũy',
-        rect.x + rect.w / 2,
-        rect.y + rect.h - 14,
-        { size: 9.8, color: isFlow ? C.lime : C.amber, align: 'center', weight: 650 },
-      );
-    };
-
-    drawTransportPanel(left, 'ddpm');
-    drawTransportPanel(right, 'flow');
+const alone: Scene = {
+  title: 'Cô hô hướng, Na nhắm mắt đi thẳng tới khi nghe tiếng hô sau',
+  duration: 9,
+  beats: () => [
+    { at: 0, text: 'Na đứng ở góc sân, cần tới chỗ cách đó 4 ô sang phải và 8 ô lên trên. Nét đứt là đường cô muốn Na đi.' },
+    { at: 3, text: `Đi đường cong thì hướng đúng đổi từng lúc. Hô ${state.calls} tiếng, Na tới độ cao ${n(8 - missed('cong', state.calls))}, còn thiếu ${n(missed('cong', state.calls))} ô.` },
+    { at: 6, text: `Đường thẳng chỉ có một hướng, nên hô ${state.calls} tiếng hay 1 tiếng đều trúng. Kéo thanh “Hô mấy tiếng” để thử: hô gấp đôi thì đường cong chỉ bớt lệch một nửa.` },
+  ],
+  formula: () => `chỗ mới = chỗ cũ + hướng × thời gian giữa hai tiếng hô (bước Euler)\nĐường cong y = 8t²: hô N tiếng thì thiếu 8/N ô. N = ${state.calls}: thiếu ${n(missed('cong', state.calls))} ô.`,
+  render({ g, t, safe, narrow }) {
+    const [left, right] = split(safe, [1, 1], narrow, narrow ? 10 : 26);
+    drawRoad(g, left, 'cong', seg(t, 3, 5.8), narrow);
+    drawRoad(g, right, 'thang', seg(t, 6, 8.8), narrow);
   },
   metrics: () => [
-    { label: 'Số bước NFE', value: `${state.nfe} bước`, tone: 'cyan' },
-    { label: 'Lỗi đích DDPM', value: vn(meanEndpointError(state.nfe, 'ddpm'), 2), tone: state.nfe < 20 ? 'red' : 'amber' },
-    { label: 'Lỗi đích Flow', value: vn(meanEndpointError(state.nfe, 'flow'), 2), tone: 'lime' },
+    { label: 'Hô', value: `${state.calls} tiếng`, tone: 'cyan' },
+    { label: 'Đường cong', value: `thiếu ${n(missed('cong', state.calls))} ô`, tone: 'amber' },
+    { label: 'Đường thẳng', value: 'trúng chỗ', tone: 'lime' },
   ],
+  table: () => ({ caption: 'Hô càng nhiều thì đường cong càng ít lệch. Đường thẳng không cần.', headers: ['Hô mấy tiếng', 'Đường cong thiếu', 'Đường thẳng thiếu'], rows: [1, 2, 4, 8, 16, 50].map(c => [c, `${n(missed('cong', c))} ô`, '0 ô']) }),
 };
 
-const chapter2: Scene = {
-  title: 'Trường vận tốc v_θ(x_t, t) & Sự tách nhánh mật độ xác suất p_t(x)',
+// ---- 2. Cả lớp ------------------------------------------------------------------------------------------------------------
+const WAYS: Record<Way, { name: string; tone: 'lime' | 'cyan' | 'amber'; taught: string; walked: string; once: string }> = {
+  thang: { name: 'Kẻ thẳng', tone: 'lime', taught: 'Lúc dạy: bốc bừa từng đôi, kẻ thẳng', walked: 'cả lớp vẫn đi cong', once: 'cả lớp dồn vào giữa' },
+  lai: { name: 'Nối lại', tone: 'cyan', taught: 'Lúc dạy: nối theo chỗ đã về, kẻ thẳng', walked: 'cả lớp đi thẳng', once: 'cả lớp về đúng chỗ' },
+  cong: { name: 'Cong kiểu cũ', tone: 'amber', taught: 'Lúc dạy: bốc bừa từng đôi, kẻ cong', walked: 'đường cong của diffusion', once: 'ai cũng đứng nguyên' },
+};
+const yard = (g: Gfx, rect: Rect, narrow: boolean) => {
+  const plot = new Plot(g, rect, [0, 1], [-3.05, 3.05], { l: 14, r: narrow ? 70 : 82, t: 40, b: narrow ? 22 : 34 });
+  g.line([[plot.box.x, plot.box.y], [plot.box.x, plot.box.y + plot.box.h]], C.edge, { width: 1 });
+  g.line([[plot.box.x + plot.box.w, plot.box.y], [plot.box.x + plot.box.w, plot.box.y + plot.box.h]], C.edge, { width: 1 });
+  g.text('đầu giờ', plot.box.x, plot.box.y + plot.box.h + 13, { size: 11, color: C.muted });
+  g.text('cuối giờ', plot.box.x + plot.box.w, plot.box.y + plot.box.h + 13, { size: 11, color: C.muted, align: 'right' });
+  g.text('hàng trên', plot.box.x + plot.box.w + 13, plot.py(2), { size: 11, color: C.ink, weight: 600 });
+  g.text('hàng dưới', plot.box.x + plot.box.w + 13, plot.py(-2), { size: 11, color: C.ink, weight: 600 });
+  return plot;
+};
+const together: Scene = {
+  title: 'Đường kẻ lúc dạy và đường cả lớp đi thật không giống nhau',
   duration: 11,
-  idle: false,
   beats: () => [
     {
       at: 0,
-      text: 'Thay vì dự đoán nhiễu ε như DDPM, mạng Flow Matching học trực tiếp trường vector vận tốc v_θ(x_t, t) sao cho lời giải ODE dx/dt = v_θ(x_t, t) đẩy đám mây mật độ p₀(x) chuyển mượt sang phân phối dữ liệu p₁(x).',
+      text: state.way === 'lai'
+        ? 'Cho cả lớp đi một lượt thật kỹ, nhớ ai đã về chỗ nào, rồi kẻ lại đường thẳng theo đúng từng đôi ấy. Các đường không còn cắt nhau.'
+        : 'Lúc dạy, ta bốc bừa một chỗ đứng đầu giờ và một chỗ cuối giờ rồi kẻ đường nối. Đường của Bi và Bo cắt nhau: Bi phải lên, Bo phải xuống.',
     },
     {
-      at: 3.8,
-      text: `Kéo thanh thời gian t ∈ [0, 1] (hiện tại t = ${vn(state.timeT, 2)}): mũi tên bên trái biểu diễn trường vận tốc giải tích v(x, t) tại mọi tọa độ, dẫn dòng các hạt màu sáng trôi dọc quỹ đạo xác suất.`,
+      at: 3.6,
+      text: state.way === 'lai'
+        ? 'Chỗ nào cũng chỉ có một đường đi qua, nên hướng trung bình chính là hướng đúng, và không đổi suốt giờ.'
+        : 'Lúc đi, mỗi chỗ chỉ nghe được một hướng, là trung bình của mọi đường qua đó. Chỗ Bi gặp Bo, trung bình là đi ngang. Vì thế cả lớp đi cong và không ai cắt đường ai.',
     },
     {
-      at: 7.4,
-      text: 'Bên phải là lát cắt mật độ p_t(x, y) ứng với cùng thời điểm t: từ một khối Gaussian đơn cực ở t = 0, dòng chảy tách mượt thành hai đỉnh dữ liệu sắc nét ở t = 1 — hoàn toàn không cần mô phỏng ODE trong lúc huấn luyện (simulation-free)!',
+      at: 7.2,
+      text: state.way === 'lai'
+        ? `Hô ${state.calls} tiếng, ai cũng về đúng chỗ. ${state.calls > 1 ? 'Kéo về 1 tiếng vẫn vậy.' : 'Một tiếng là đủ.'} Với tranh thật, nối lại chỉ làm đường thẳng hơn chứ không thẳng hẳn.`
+        : state.calls > 1
+          ? `Hô ${state.calls} tiếng thì mỗi bạn lệch trung bình ${n(gap(state.way, state.calls))} ô. Kéo thanh về 1 tiếng xem chuyện gì xảy ra.`
+          : state.way === 'thang'
+            ? 'Hô 1 tiếng: chỗ nào cũng nghe hướng trung bình, nên cả lớp dồn hết vào giữa sân, không vào hàng nào. Bấm “Nối lại rồi kẻ thẳng” để chữa.'
+            : 'Hô 1 tiếng: lúc xuất phát đường cong này chưa rẽ về đâu, nên ai cũng đứng nguyên một chỗ.',
     },
   ],
-  formula: () =>
-    `L_CFM(θ) = E_{t, x₀, x₁} [ ‖ v_θ((1−t)x₀ + t·x₁, t) − (x₁ − x₀) ‖² ]  |  Thời điểm đang xem: t = ${vn(state.timeT, 2)}`,
-  render(f) {
-    const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.18, 1], narrow);
-    const rev = fast(t, 0.9);
-    const tau = state.timeT;
+  formula: () => 'Hướng ở chỗ x lúc t = trung bình của (chỗ cuối − chỗ đầu) trên mọi đường đi qua x lúc t = E[x₁ − x₀ | x_t = x]\n'
+    + `Lệch trung bình khi hô ${state.calls} tiếng: kẻ thẳng ${n(gap('thang', state.calls))}, cong kiểu cũ ${n(gap('cong', state.calls))}, nối lại ${n(gap('lai', state.calls))}.`,
+  render({ g, t, safe, narrow }) {
+    const way = WAYS[state.way], color = C[way.tone];
+    const [left, right] = split(safe, [1, 1], narrow, narrow ? 10 : 26);
 
-    // Left: 2D Vector Field Grid v(x, t) + Live Transported Particles at time t
-    g.panel(left.x, left.y, left.w, left.h, `Trường vector vận tốc v_θ(x, t) tại t = ${vn(tau, 2)}`, C.cyan);
-    const p1 = new Plot(g, left, [-3.1, 3.1], [-2.2, 2.2], { l: 38, r: 14, t: 42, b: 32 });
-    p1.axes({
-      xTicks: [-2, 0, 2],
-      yTicks: [-1.5, 0, 1.5],
-      fx: v => vn(v, 0),
-      fy: v => vn(v, 1),
-      xLabel: 'Trục không gian x₁',
+    g.panel(left.x, left.y, left.w, left.h, way.taught, C.violet);
+    const a = yard(g, left, narrow), drawn = seg(t, 0, 2.8);
+    pairs(state.way).forEach((pair, i) => {
+      const star = i === BI || i === BO, ink = i === BI ? C.cyan : i === BO ? C.red : C.muted;
+      const line = Array.from({ length: 25 }, (_, k) => [k / 24 * drawn, between(state.way, pair, k / 24 * drawn)] as const);
+      a.line(line, star ? ink : alpha(ink, 0.45), { width: star ? 3 : 1.6 });
+      g.circle(a.px(0), a.py(pair.start), star ? 5 : 3.2, ink);
+      if (drawn >= 1) g.circle(a.px(1), a.py(pair.end), star ? 5 : 3.2, ink);
+      if (star) g.text(i === BI ? 'Bi' : 'Bo', a.px(0) + 9, a.py(pair.start) + (i === BI ? 15 : -14), { size: 12.5, color: ink, weight: 700 });
     });
+    if (state.way === 'thang' && t > 3.6) {
+      const list = pairs('thang'), slope = list[BI].end - list[BI].start, meet = -list[BI].start / slope;
+      const cx = a.px(meet), cy = a.py(0);
+      g.circle(cx, cy, 13, alpha(C.lime, 0.14), { stroke: C.lime, width: 2 });
+      g.arrow(cx, cy, cx + (narrow ? 58 : 84), cy, C.lime, { width: 3.4, head: 11 });
+      g.text('trung bình', cx + (narrow ? 63 : 90), cy, { size: 12, color: C.lime, weight: 700, shadow: true });
+    }
 
-    const cols = 11;
-    const rows = 8;
-    p1.clip(() => {
-      for (let i = 0; i < cols; i++) {
-        for (let j = 0; j < rows; j++) {
-          const x = -2.75 + (i / (cols - 1)) * 5.5;
-          const y = -1.85 + (j / (rows - 1)) * 3.7;
-          const [vx, vy] = velocityField(x, y, tau);
-          const mag = Math.hypot(vx, vy);
-          const scale = Math.min(0.42, 0.14 + mag * 0.045) * rev;
-          const ux = (vx / Math.max(1e-5, mag)) * scale;
-          const uy = (vy / Math.max(1e-5, mag)) * scale;
-          const [x1p, y1p] = p1.p([x - ux * 0.45, y - uy * 0.45]);
-          const [x2p, y2p] = p1.p([x + ux * 0.55, y + uy * 0.55]);
-          const dens = clamp(marginalDensity(x, y, tau) * 3.8, 0.18, 1);
-          const col = dens > 0.55 ? C.lime : C.cyan;
-          g.arrow(x1p, y1p, x2p, y2p, alpha(col, 0.32 + 0.62 * dens), { width: 1.35, head: 5.5 });
-        }
-      }
-
-      // Overlay live particles interpolated at time tau along linear OT trajectories
-      for (const pair of TRANSPORT_PAIRS) {
-        const px = (1 - tau) * pair.x0[0] + tau * pair.x1[0];
-        const py = (1 - tau) * pair.x0[1] + tau * pair.x1[1];
-        const [sx, sy] = p1.p(pair.x0);
-        const [cx, cy] = p1.p([px, py]);
-        g.line([[sx, sy], [cx, cy]], alpha(C.amber, 0.42), { width: 1.2, dash: [3, 3] });
-        g.circle(cx, cy, 4.8, C.amber, { glow: 12, stroke: C.white, width: 1.2 });
-      }
+    g.panel(right.x, right.y, right.w, right.h, `Lúc đi, hô ${state.calls} tiếng: ${state.calls === 1 ? way.once : way.walked}`, color);
+    const b = yard(g, right, narrow), moved = seg(t, 3.8, 7);
+    for (const line of shade(state.way)) b.line(line, alpha(C.muted, 0.22), { width: 1.1 });
+    KIDS.forEach((kid, i) => {
+      const star = i === BI || i === BO, ink = i === BI ? C.cyan : i === BO ? C.red : color;
+      const path = follow(state.way, kid.start, state.calls), at = moved * state.calls, done = Math.floor(at + 1e-6), part: Point[] = path.slice(0, done + 1);
+      if (done < state.calls) { const [p, q] = [path[done], path[done + 1]], f = at - done; part.push([p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]); }
+      b.line(part, star ? ink : alpha(ink, 0.75), { width: star ? 3 : 1.8 });
+      if (state.calls <= 12) part.forEach(([x, y]) => g.circle(b.px(x), b.py(y), star ? 4 : 2.8, ink));
+      if (moved >= 1) g.circle(b.px(1), b.py(kid.end), 6, null, { stroke: C.muted, width: 1.4 });
+      if (star) g.text(i === BI ? 'Bi' : 'Bo', b.px(0) + 9, b.py(kid.start) + (i === BI ? 15 : -14), { size: 12.5, color: ink, weight: 700 });
     });
-
-    // Right: Marginal Probability Density Heatmap p_t(x, y) at time t
-    g.panel(right.x, right.y, right.w, right.h, `Bản đồ mật độ xác suất p_t(x) tại t = ${vn(tau, 2)}`, C.violet);
-    const p2 = new Plot(g, right, [-3.1, 3.1], [-2.2, 2.2], { l: 38, r: 14, t: 42, b: 32 });
-    const peakEst = Math.max(0.4, marginalDensity(-2.1 * (1 - tau) + 2.1 * tau, 1.35 * tau, tau) * 1.12);
-    p2.heat(
-      (x, y) => clamp(marginalDensity(x, y, tau) / peakEst),
-      v => rampRgb(v * 0.8),
-      70,
-    );
-    p2.contours(
-      (x, y) => clamp(marginalDensity(x, y, tau) / peakEst),
-      [0.18, 0.42, 0.70],
-      (_, idx) => alpha(C.white, 0.35 + idx * 0.18),
-      { width: 1.1 },
-      56,
-    );
-    p2.axes({
-      xTicks: [-2, 0, 2],
-      yTicks: [-1.5, 0, 1.5],
-      fx: v => vn(v, 0),
-      fy: v => vn(v, 1),
-      xLabel: tau < 0.25 ? 'Gần nhiễu p₀' : tau > 0.75 ? 'Hội tụ 2 mode dữ liệu p₁' : 'Đang tách nhánh mật độ',
-    });
-    g.tag(`t = ${vn(tau, 2)}`, p2.box.x + p2.box.w - 40, p2.box.y + 18, C.amber);
   },
   metrics: () => [
-    { label: 'Thời gian t', value: vn(state.timeT, 2), tone: 'amber' },
-    { label: 'Trạng thái phân phối', value: state.timeT < 0.25 ? 'Nhiễu Gaussian p₀' : state.timeT > 0.75 ? 'Dữ liệu 2 mode p₁' : 'Đang vận chuyển OT', tone: 'lime' },
-    { label: 'Chế độ huấn luyện', value: 'Simulation-Free MSE', tone: 'cyan' },
+    { label: 'Hô', value: `${state.calls} tiếng`, tone: 'violet' },
+    ...(['thang', 'lai', 'cong'] as const).map(w => ({ label: `${WAYS[w].name}, lệch trung bình`, value: `${n(gap(w, state.calls))} ô`, tone: WAYS[w].tone })),
   ],
+  table: () => ({ caption: 'Lệch trung bình của 12 bạn so với đi thật kỹ. Tính thật trong trình duyệt, trên bài toán một chiều này.', headers: ['Hô mấy tiếng', 'Kẻ thẳng', 'Cong kiểu cũ', 'Nối lại'], rows: [1, 2, 4, 8, 16, 50].map(c => [c, ...(['thang', 'cong', 'lai'] as const).map(w => vn(gap(w, c), 3))]) }),
 };
 
-const chapter3: Scene = {
-  title: 'Kiến trúc DiT: Patchify + Khối adaLN-Zero thay thế hoàn toàn U-Net Conv',
+// ---- 3. Cắt tranh thành ô, và cái núm ở số 0 -----------------------------------------------------------------------------
+/** Tranh con thuyền 32 × 32, độ đậm 0…1. Chỉ để thấy cách cắt ô. */
+function boat(r: number, c: number): number {
+  if (r >= 25) return (r + Math.round(Math.sin(c / 2.2))) % 3 ? 0.42 : 0.6;
+  if (r >= 21) return c >= 5 + (r - 21) && c <= 26 - (r - 21) ? 0.95 : 0.06;
+  if (c === 16 && r >= 3) return 0.95;
+  if (c < 16 && r >= 4 && c >= 15 - (r - 4) * 0.62) return 0.7;
+  if (c > 16 && r >= 8 && c <= 17 + (r - 8) * 0.55) return 0.45;
+  if ((r - 6) ** 2 + (c - 27) ** 2 <= 9) return 0.55;
+  return 0.06;
+}
+const sheet: Scene = {
+  title: 'Cắt tranh thành mảnh, rồi cho qua 28 tầng giống hệt nhau',
   duration: 11,
-  idle: false,
   beats: () => {
-    const spec = getDitSpec(state.patchSize);
+    const now = PATCHES.find(x => x.p === state.patch)!, f = floor(state.knob);
     return [
+      { at: 0, text: `Ảnh 256 × 256 được nén thành bản thu nhỏ ${LATENT} × ${LATENT} ô, rồi cắt thành mảnh ${now.p} × ${now.p}: ${now.side} × ${now.side} = ${now.tokens} mảnh. Máy đọc từng mảnh, gọi là token.` },
+      { at: 3.6, text: 'Mảnh nhỏ đi một nửa thì số mảnh gấp bốn và việc cũng gấp bốn. Đổi lại, tranh giống thật hơn hẳn: độ lệch FID từ 106 xuống 43 rồi 19.' },
       {
-        at: 0,
-        text: 'Peebles & Xie (DiT, arXiv:2212.09748) chứng minh thiên kiến quy nạp tích chập của U-Net không còn thiết yếu cho diffusion: thay bằng Vision Transformer trên lưới latent đã chia mảnh (Patchify) mở khóa quy luật mở rộng Gflops cực mượt.',
-      },
-      {
-        at: 3.8,
-        text: `Với latent 32×32×4 (ảnh 256×256 qua VAE): chọn cỡ mảnh p = ${spec.patchSize} tạo ra N = ${spec.tokens} token (${vn(spec.gflops, 1)} Gflops/pass). DiT-XL/2 (p = 2) đạt SOTA FID 2,27 trên ImageNet 256×256 (3,04 trên 512×512).`,
-      },
-      {
-        at: 7.4,
-        text:
-          state.adalnInit === 'zero'
-            ? 'Bí quyết hội tụ sâu nằm ở adaLN-Zero: MLP từ (t + c) hồi quy 6 vector (γ₁, β₁, α₁, γ₂, β₂, α₂), trong đó hai cổng α₁, α₂ khởi tạo bằng 0 → tại Bước 0 toàn khối DiT là hàm đồng nhất f(x) = x!'
-            : 'Sau khi huấn luyện, cổng α₁, α₂ mở dần để điều biến chính xác cường độ Self-Attention và MLP theo từng mức nhiễu t và điều kiện văn bản/nhãn c — nền tảng trực tiếp cho MM-DiT trong SD3 và Flux.',
+        at: 7.2,
+        text: state.knob === 'dau'
+          ? 'Mỗi tầng có một cái núm. Ngày đầu tầng chưa học gì, nói bừa −50 và 80. Núm để ở 0 nên lời bừa không lọt ra: vào 10 và 20, ra vẫn 10 và 20.'
+          : `Học rồi thì núm mở dần. Tầng nói 4 và −2, núm mở một nửa, nên ra ${two(f.out)}. Đồng hồ và câu dặn quyết định núm mở bao nhiêu.`,
       },
     ];
   },
-  formula: () => {
-    const sp = getDitSpec(state.patchSize);
-    return `Latent 32×32 → Patch p=${sp.patchSize} → N=${sp.tokens} tokens · ${vn(sp.gflops, 1)} Gflops · FID=${vn(sp.fid256, 2)}  |  adaLN-Zero: x' = x + α·Sublayer((1+γ)·LN(x)+β)`;
-  },
-  render(f) {
-    const { g, t, narrow } = f;
-    const spec = getDitSpec(state.patchSize);
-    const isZero = state.adalnInit === 'zero';
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.02, 1.28], narrow);
-    const rev = fast(t, 0.9);
-
-    // Left: Latent Grid Patchify Visual + Scaling Comparison
-    g.panel(left.x, left.y, left.w, left.h, `Patchify Latent 32×32 → ${spec.tokens} Tokens (${spec.name})`, C.cyan);
-    const gridCells = spec.patchSize === 2 ? 8 : spec.patchSize === 4 ? 6 : 4;
-    const gridSize = Math.min(left.w * 0.46, left.h - 150, 146);
-    const gx = left.x + 22;
-    const gy = left.y + 48;
-    const cell = gridSize / gridCells;
-
-    for (let r = 0; r < gridCells; r++) {
-      for (let c = 0; c < gridCells; c++) {
-        const v = 0.25 + 0.55 * Math.sin(r * 0.7 + c * 0.5) * 0.5 + 0.25;
-        g.ctx.fillStyle = alpha(C.cyan, clamp(v * 0.55 * rev, 0.12, 0.55));
-        g.ctx.strokeStyle = alpha(C.cyan, 0.72);
-        g.ctx.lineWidth = 0.8;
-        g.ctx.fillRect(gx + c * cell, gy + r * cell, cell - 1, cell - 1);
-        g.ctx.strokeRect(gx + c * cell, gy + r * cell, cell - 1, cell - 1);
-      }
+  formula: () => { const f = floor(state.knob); return `ra = vào + α ⊙ Attention((1 + γ) ⊙ LN(vào) + β)\n${two(INPUT)}  +  (${two(f.knob)}) ⊙ (${two(f.spoken)})  =  ${two(f.out)}`; },
+  render({ g, t, safe, narrow }) {
+    const now = PATCHES.find(x => x.p === state.patch)!;
+    const [left, right] = split(safe, narrow ? [1, 1.12] : [1.32, 1], narrow, narrow ? 10 : 26);
+    g.panel(left.x, left.y, left.w, left.h, `Mảnh ${now.p} × ${now.p}: có ${now.tokens} mảnh`, C.cyan);
+    const size = Math.floor(Math.min(left.w * (narrow ? 0.4 : 0.52), left.h - (narrow ? 44 : 84)) / LATENT) * LATENT;
+    const px = left.x + 6, py = left.y + 42, dot = size / LATENT, cut = seg(t, 0.2, 2.6);
+    for (let r = 0; r < LATENT; r++) for (let c = 0; c < LATENT; c++) { g.ctx.fillStyle = alpha(C.cyan, boat(r, c)); g.ctx.fillRect(px + c * dot, py + r * dot, dot + 0.5, dot + 0.5); }
+    for (let i = 1; i < now.side; i++) {
+      const at = i * now.p * dot, long = size * cut;
+      g.line([[px + at, py], [px + at, py + long]], C.bg0, { width: now.p === 2 ? 1.6 : 3, cap: 'butt' });
+      g.line([[px, py + at], [px + long, py + at]], C.bg0, { width: now.p === 2 ? 1.6 : 3, cap: 'butt' });
     }
-    g.text(`p = ${spec.patchSize}×${spec.patchSize}`, gx + gridSize / 2, gy + gridSize + 14, { size: 10, color: C.cyan, align: 'center', mono: true, weight: 700 });
+    if (!narrow) g.text(`mỗi mảnh: ${now.p} × ${now.p} ô × 4 lớp = ${now.p * now.p * 4} số`, px, py + size + 18, { size: 11.5, color: C.muted });
 
-    // Arrow to flattened token strip
-    const ax1 = gx + gridSize + 10;
-    const ax2 = ax1 + 26;
-    const ay = gy + gridSize / 2;
-    g.arrow(ax1, ay, ax2, ay, C.amber, { width: 2, head: 7 });
-
-    // Token Sequence box on right half of left panel
-    const tx = ax2 + 10;
-    const tw = Math.max(70, left.x + left.w - tx - 18);
-    g.ctx.fillStyle = alpha(C.amber, 0.12);
-    g.ctx.strokeStyle = alpha(C.amber, 0.72);
-    g.ctx.lineWidth = 1.1;
-    g.ctx.beginPath();
-    g.ctx.roundRect(tx, gy + 8, tw, gridSize - 16, 8);
-    g.ctx.fill();
-    g.ctx.stroke();
-    g.text(`N = ${spec.tokens}`, tx + tw / 2, gy + gridSize * 0.34, { size: 14, color: C.amber, align: 'center', mono: true, weight: 700 });
-    g.text('patch tokens', tx + tw / 2, gy + gridSize * 0.54, { size: 10, color: C.ink, align: 'center' });
-    g.text('+ 2D Sin-Cos Pos', tx + tw / 2, gy + gridSize * 0.72, { size: 9.2, color: C.muted, align: 'center', mono: true });
-
-    // Scaling comparison table inside bottom of left panel
-    const listY = gy + gridSize + 36;
-    const rowH = Math.min(26, (left.y + left.h - listY - 10) / 3);
-    DIT_PATCH_SPECS.forEach((d, i) => {
-      const ry = listY + i * rowH;
-      const active = d.patchSize === spec.patchSize;
-      if (active) {
-        g.ctx.fillStyle = alpha(C.lime, 0.16);
-        g.ctx.strokeStyle = alpha(C.lime, 0.75);
-        g.ctx.beginPath();
-        g.ctx.roundRect(left.x + 14, ry - 9, left.w - 28, rowH - 3, 6);
-        g.ctx.fill();
-        g.ctx.stroke();
-      }
-      g.text(d.name, left.x + 22, ry + 3, { size: 10.2, color: active ? C.lime : C.muted, weight: active ? 700 : 500 });
-      g.text(`${vn(d.gflops, 1)} Gflops`, left.x + left.w * 0.58, ry + 3, { size: 10, color: active ? C.ink : C.muted, align: 'center', mono: true });
-      g.text(`FID ${vn(d.fid256, 2)}`, left.x + left.w - 22, ry + 3, { size: 10.2, color: active ? C.amber : C.muted, align: 'right', mono: true, weight: active ? 700 : 500 });
+    // Bảng ba cỡ ô
+    const tx = px + size + (narrow ? 12 : 26), tw = left.x + left.w - tx - 4, cols = [0, 0.5, 1].map(k => tx + tw * k), rh = Math.min(narrow ? 40 : 62, (size - 26) / 3);
+    const heads = narrow ? ['mảnh', 'tỉ phép', 'FID'] : ['số mảnh', 'tỉ phép tính', 'độ lệch FID'];
+    heads.forEach((head, i) => g.text(head, cols[i], py + 8, { size: 11, color: C.muted, align: (['left', 'center', 'right'] as const)[i] }));
+    PATCHES.forEach((row, i) => {
+      const y = py + 26 + rh * (i + 0.5), on = row.p === now.p, a = clamp(0.35 + 0.65 * seg(t, 3.6 + i * 0.7, 4.6 + i * 0.7));
+      if (on) { g.ctx.fillStyle = alpha(C.cyan, 0.14); g.ctx.fillRect(tx - 8, y - rh / 2 + 3, tw + 14, rh - 6); }
+      const values = [vn(row.tokens, 0), n(row.gflops, 1), vn(row.fid, 0)], style = { size: narrow ? 12 : 15, weight: on ? 700 : 500, alpha: on ? 1 : a };
+      values.forEach((value, c) => g.text(value, cols[c], y, { ...style, color: c === 2 ? C.amber : on ? C.ink : C.muted, align: (['left', 'center', 'right'] as const)[c] }));
     });
+    if (!narrow) { g.text('FID đo khoảng cách tới ảnh thật, thấp là tốt.', tx - 8, py + 26 + rh * 3 + 16, { size: 11, color: C.muted }); g.text('Cả ba cùng học 400 nghìn bước.', tx - 8, py + 26 + rh * 3 + 34, { size: 11, color: C.muted }); }
 
-    // Right: adaLN-Zero DiT Block Architectural Schematic
-    g.panel(
-      right.x,
-      right.y,
-      right.w,
-      right.h,
-      isZero ? 'Khối DiT với adaLN-Zero (Bước 0: α₁ = α₂ = 0 → f(x) = x)' : 'Khối DiT với adaLN-Zero (Đã học: điều biến đầy đủ γ, β, α)',
-      isZero ? C.amber : C.lime,
-    );
-
-    const padX = 16;
-    const condW = Math.min(134, right.w * 0.34);
-    const condX = right.x + padX;
-    const mainX = condX + condW + 24;
-    const mainW = right.x + right.w - mainX - 28;
-    const topY = right.y + 44;
-    const availH = right.h - 62;
-
-    // Conditioning branch (left inside right panel): t + c -> MLP -> (gamma1, beta1, alpha1, gamma2, beta2, alpha2)
-    const condH = Math.min(120, availH * 0.56);
-    const condY = topY + (availH - condH) / 2;
-    g.ctx.fillStyle = alpha(C.violet, 0.16);
-    g.ctx.strokeStyle = alpha(C.violet, 0.85);
-    g.ctx.lineWidth = 1.3;
-    g.ctx.beginPath();
-    g.ctx.roundRect(condX, condY, condW, condH, 9);
-    g.ctx.fill();
-    g.ctx.stroke();
-    g.text('Điều kiện (t + c)', condX + condW / 2, condY + 20, { size: 10.5, color: C.violet, align: 'center', weight: 700 });
-    g.text('SiLU → Linear MLP', condX + condW / 2, condY + 42, { size: 9.8, color: C.ink, align: 'center', mono: true });
-    g.text('Hồi quy 6 vector:', condX + condW / 2, condY + 66, { size: 9.4, color: C.muted, align: 'center' });
-    g.text('(γ₁, β₁, α₁)', condX + condW / 2, condY + 84, { size: 10, color: C.cyan, align: 'center', mono: true, weight: 700 });
-    g.text('(γ₂, β₂, α₂)', condX + condW / 2, condY + 102, { size: 10, color: C.lime, align: 'center', mono: true, weight: 700 });
-
-    // Main vertical stack inside right panel (5 compact architectural blocks)
-    const stack = [
-      { label: 'LN + Scale/Shift (γ₁, β₁)', col: C.cyan, gate: false },
-      { label: 'Multi-Head Self-Attention', col: C.cyan, gate: false },
-      { label: isZero ? 'Gate × α₁ (= 0 · Identity!)' : 'Gate × α₁ (Active)', col: isZero ? C.amber : C.lime, gate: true },
-      { label: 'LN + Scale/Shift (γ₂, β₂) → MLP', col: C.violet, gate: false },
-      { label: isZero ? 'Gate × α₂ (= 0 · Identity!)' : 'Gate × α₂ (Active)', col: isZero ? C.amber : C.lime, gate: true },
+    // Một tầng với cái núm
+    const f = floor(state.knob), closed = state.knob === 'dau';
+    g.panel(right.x, right.y, right.w, right.h, closed ? 'Một tầng, ngày đầu: núm ở 0' : 'Một tầng, sau khi học: núm ở 0,5', C.amber);
+    const rows = [
+      { name: 'Vào', value: two(INPUT), color: C.cyan },
+      { name: 'Chuẩn hoá', value: two(f.normal), color: C.muted },
+      { name: 'Co giãn, dời', value: two(f.styled), color: C.violet, note: closed ? 'chưa đổi gì' : 'nhân 1,2 và 0,8, cộng 1' },
+      { name: 'Các mảnh hỏi nhau', value: two(f.spoken), color: C.magenta, note: closed ? 'chưa học, nói bừa' : 'đã học, nói có ý' },
+      { name: 'Qua cái núm', value: two(f.passed), color: C.amber, note: `nhân ${n(f.knob[0])}` },
+      { name: 'Ra: cộng lối tắt', value: two(f.out), color: C.lime },
     ];
-    const gap = 8;
-    const bh = Math.max(26, (availH - gap * (stack.length - 1)) / stack.length);
-
-    // Residual bypass rail on the far right of main stack
-    const railX = mainX + mainW + 14;
-    g.line([[railX, topY + 6], [railX, topY + availH - 6]], isZero ? C.amber : alpha(C.white, 0.42), {
-      width: isZero ? 2.4 : 1.4,
-      glow: isZero ? 10 : 0,
+    const top = right.y + 38, step = (right.h - 46) / rows.length, nameX = right.x + 6, valueX = right.x + right.w * (narrow ? 0.62 : 0.53), rail = right.x + right.w - (narrow ? 14 : 30);
+    const yOf = (i: number) => top + step * (i + 0.5);
+    rows.forEach((row, i) => {
+      const a = clamp(0.4 + 0.6 * seg(t, 7.2 + i * 0.4, 8 + i * 0.4)), y = yOf(i);
+      g.text(row.name, nameX, y, { size: narrow ? 12 : 13.5, color: C.ink, weight: 600, alpha: a });
+      g.text(row.value, valueX, y, { size: narrow ? 13 : 16, color: row.color === C.muted ? C.ink : row.color, weight: 700, align: 'center', alpha: a });
+      if (row.note && !narrow) g.text(row.note, valueX, y + 18, { size: 11, color: C.muted, align: 'center', alpha: a });
+      if (i) g.arrow(valueX, yOf(i - 1) + (rows[i - 1].note && !narrow ? 28 : 12), valueX, y - 12, i === 5 && closed ? C.faint : C.muted, { width: 1.6, head: 7, alpha: a });
     });
-    g.text('+x', railX, topY - 4, { size: 9.2, color: isZero ? C.amber : C.muted, align: 'center', mono: true, weight: 700 });
-
-    stack.forEach((b, i) => {
-      const by = topY + i * (bh + gap);
-      const a = vis(t, i * 0.5, 1.2 + i * 0.5);
-      g.ctx.fillStyle = alpha(b.col, (b.gate ? 0.24 : 0.14) * a);
-      g.ctx.strokeStyle = alpha(b.col, (b.gate ? 0.95 : 0.68) * a);
-      g.ctx.lineWidth = b.gate ? 1.5 : 1.1;
-      g.ctx.beginPath();
-      g.ctx.roundRect(mainX, by, mainW, bh, 7);
-      g.ctx.fill();
-      g.ctx.stroke();
-
-      g.text(b.label, mainX + mainW / 2, by + bh / 2, {
-        size: 10.2,
-        color: b.gate && isZero ? C.amber : C.ink,
-        align: 'center',
-        weight: b.gate ? 700 : 600,
-        alpha: a,
-      });
-
-      // Arrows from conditioning block to modulate & gate layers
-      if (i === 0 || i === 2 || i === 3 || i === 4) {
-        g.arrow(condX + condW, condY + condH * ((i + 0.8) / 5.8), mainX - 2, by + bh / 2, alpha(b.col, 0.72), { width: 1.2, head: 5 });
-      }
-      // Connect gate outputs into residual rail
-      if (b.gate) {
-        g.line([[mainX + mainW, by + bh / 2], [railX, by + bh / 2]], isZero ? C.amber : C.lime, { width: 1.4 });
-        g.circle(railX, by + bh / 2, 4, isZero ? C.amber : C.lime, { glow: 8 });
-      }
-    });
+    const y0 = yOf(0), y5 = yOf(5), reach = valueX + (narrow ? 34 : 52);
+    g.line([[reach, y0], [rail, y0], [rail, y5]], C.cyan, { width: closed ? 4 : 2.6 });
+    g.arrow(rail, y5, reach, y5, C.cyan, { width: closed ? 4 : 2.6, head: 10 });
+    if (!narrow) g.text('lối tắt', rail - 10, (y0 + y5) / 2, { size: 12, color: C.cyan, align: 'right', weight: 650 });
   },
   metrics: () => {
-    const sp = getDitSpec(state.patchSize);
+    const now = PATCHES.find(x => x.p === state.patch)!;
     return [
-      { label: 'Cấu hình DiT', value: sp.name, tone: 'cyan' },
-      { label: 'Tokens / Gflops', value: `${sp.tokens} tok · ${vn(sp.gflops, 1)} GF`, tone: 'amber' },
-      { label: 'ImageNet 256 FID', value: vn(sp.fid256, 2), tone: 'lime' },
+      { label: 'Số mảnh phải đọc', value: vn(now.tokens, 0), tone: 'cyan' },
+      { label: 'Tỉ phép tính mỗi lượt', value: n(now.gflops, 1), tone: 'violet' },
+      { label: 'Độ lệch FID, 400 nghìn bước học', value: vn(now.fid, 2), tone: 'amber' },
     ];
   },
+  table: () => ({
+    caption: 'DiT-XL trên ImageNet 256 × 256. Ba dòng đầu: 400 nghìn bước học, không guidance. Nguồn: Bảng 2 và Bảng 4, arXiv:2212.09748.',
+    headers: ['Mô hình', 'Số mảnh', 'Tỉ phép tính mỗi lượt', 'FID'],
+    rows: [...PATCHES.map(x => [x.name, x.tokens, vn(x.gflops, 2), vn(x.fid, 2)]), ['DiT-XL/2, học 7 triệu bước', 256, '118,64', '9,62'], ['Như trên, guidance 1,5', 256, '118,64', '2,27']],
+  }),
 };
 
-const chapter4: Scene = {
-  title: 'FID theo số bước NFE (DDPM vs DDIM vs Rectified Flow) & Lấy mẫu thời gian SD3',
+// ---- 4. Số đo thật --------------------------------------------------------------------------------------------------------
+const measured: Scene = {
+  title: 'Hô một tiếng thì tranh ra sao? Số đo trong bài báo',
   duration: 11,
-  idle: false,
-  beats: () => {
-    const fDdpm = fidAtNfe('ddpm', state.nfe);
-    const fDdim = fidAtNfe('ddim', state.nfe);
-    const fRf = fidAtNfe('rf', state.nfe);
-    return [
-      {
-        at: 0,
-        text: 'Điểm ăn tiền lớn nhất của Rectified Flow trong sản xuất (Stable Diffusion 3, Flux) là độ dốc FID cực phẳng khi giảm số bước lấy mẫu NFE: thay vì 50 bước như DDPM, ảnh đã sắc nét ngay ở 8–20 bước.',
-      },
-      {
-        at: 3.8,
-        text: `Tại NFE = ${state.nfe} bước: DDPM vọt lên FID ~${vn(fDdpm, 1)} (nhiễu nặng), DDIM ở mức ~${vn(fDdim, 1)}, còn Rectified Flow duy trì FID thấp ~${vn(fRf, 1)} — giảm 3×–5× chi phí GPU inference trên mỗi ảnh.`,
-      },
-      {
-        at: 7.4,
-        text:
-          state.timeSampling === 'logit-normal'
-            ? 'Esser et al. (SD3, arXiv:2403.03206) còn phát hiện lấy mẫu thời gian Logit-Normal (m=0, s=1) dồn ngân sách huấn luyện vào vùng giữa t ≈ 0,5 — nơi bài toán dự đoán vận tốc khó và quyết định bố cục/chữ viết nhất.'
-            : 'Lấy mẫu đều Uniform U[0, 1] tốn tới một nửa compute vào hai biên dễ (t ≈ 0 thuần nhiễu hoặc t ≈ 1 gần như xong ảnh) — SD3 chứng minh Logit-Normal thắng rõ rệt cả về FID lẫn khả năng viết chữ (typography).',
-      },
-    ];
-  },
-  formula: () =>
-    `NFE = ${state.nfe}  |  FID ước lượng: Rectified Flow ${vn(fidAtNfe('rf', state.nfe), 1)} vs DDIM ${vn(fidAtNfe('ddim', state.nfe), 1)} vs DDPM ${vn(fidAtNfe('ddpm', state.nfe), 1)}  |  SD3 Sampling: ${state.timeSampling === 'logit-normal' ? 'Logit-Normal (m=0, s=1)' : 'Uniform U[0, 1]'}`,
-  render(f) {
-    const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.22, 1], narrow);
-    const prog = fast(t, 1.0);
-
-    // Left: FID vs NFE Steps comparison curve
-    g.panel(left.x, left.y, left.w, left.h, 'FID (càng thấp càng tốt) theo số bước suy luận NFE (4 → 50)', C.lime);
-    const plot = new Plot(g, left, [4, 50], [0, 56], { l: 44, r: 16, t: 44, b: 38 });
-    plot.axes({
-      xTicks: [4, 10, 20, 30, 40, 50],
-      yTicks: [0, 10, 20, 30, 40, 50],
-      fx: v => `${v}`,
-      fy: v => `${v}`,
-      xLabel: 'Số bước đánh giá mạng NFE (Number of Function Evaluations)',
+  beats: () => [
+    { at: 0, text: 'Bộ ảnh nhỏ CIFAR-10, chấm bằng FID: càng về bên trái càng giống ảnh thật. Chấm đặc là hô một tiếng, chấm rỗng là đi trên một trăm bước.' },
+    { at: 3.6, text: 'Kẻ thẳng lần đầu mà hô một tiếng thì hỏng: 378, gần như cách cũ. Nối lại một lần còn 12,21, hai lần còn 8,15. Đổi lại, khi đi nhiều bước thì điểm kém dần: 2,58 rồi 3,36 rồi 3,96.' },
+    {
+      at: 7.2,
+      text: state.view === 'doan'
+        ? `Stable Diffusion 3 sửa thêm một chỗ: lúc dạy, bốc đoạn giữa đường nhiều hơn. Kẻ thẳng mà bốc đều chỉ được hạng trung bình ${n(SD3_RANK.rf)}, thua cách cũ ${n(SD3_RANK.eps)} (hạng 1 là tốt nhất). Bốc đoạn giữa nhiều hơn thì lên ${n(SD3_RANK.rfLognorm)}.`
+        : 'Máy càng to càng chịu được đi ít bước. Đi 10 bước thay vì 50, máy 15 tầng mất 0,86% điểm khớp câu dặn, máy 38 tầng chỉ mất 0,14%.',
+    },
+  ],
+  formula: () => 'Mật độ logit-normal: π(t) = 1 / (√(2π) · t(1 − t)) · exp(−logit(t)² / 2)\n'
+    + `Nửa giữa của đường đi nhận ${vn(share(0.25, 0.75) * 100, 0)}% số bài tập, thay vì 50% khi bốc đều.`,
+  render({ g, t, safe, narrow }) {
+    const [left, right] = split(safe, narrow ? [1.12, 1] : [1.3, 1], narrow, narrow ? 10 : 26);
+    g.panel(left.x, left.y, left.w, left.h, 'Độ lệch FID trên CIFAR-10 (thấp là tốt)', C.lime);
+    const plot = new Plot(g, left, [Math.log10(1.7), Math.log10(700)], [0, 4], { l: 8, r: 14, t: 38, b: narrow ? 20 : 34 });
+    plot.axes({ xTicks: (narrow ? [2, 10, 100] : [2, 5, 10, 50, 100, 500]).map(Math.log10), fx: v => vn(10 ** v, 0) });
+    RECTIFIED.forEach((row, i) => {
+      const a = clamp(0.3 + 0.7 * seg(t, 0.4 + i * 0.6, 1.4 + i * 0.6)), y = plot.py(4 - i - (narrow ? 0.68 : 0.64)), x1 = plot.px(Math.log10(row.many)), x2 = plot.px(Math.log10(row.one));
+      const far = x1 + (x2 - x1) * seg(t, 1 + i * 0.6, 2.4 + i * 0.6), color = i > 1 ? C.lime : i ? C.ink : C.amber;
+      g.text(row.name, plot.box.x, plot.py(4 - i) + (narrow ? 8 : 16), { size: narrow ? 11 : 13, weight: 650, color, alpha: a });
+      g.line([[x1, y], [far, y]], alpha(color, 0.5), { width: 5, cap: 'butt' });
+      g.circle(x1, y, 6, C.bg0, { stroke: color, width: 2.6 });
+      g.circle(far, y, 7, color);
+      if (!narrow) g.text(`${n(row.many)} (${row.nfe} bước)`, x1 + 12, y - 15, { size: 11, color: C.muted });
+      const text = `${n(row.one)}`;
+      if (t > 1.4 + i * 0.6) g.text(text, far + (i < 2 ? -12 : 13), y - (i < 2 ? 15 : 0), { size: 13, weight: 700, color, align: i < 2 ? 'right' : 'left' });
     });
 
-    const nPts = Math.max(2, Math.round(47 * prog));
-    const curveOf = (m: 'ddpm' | 'ddim' | 'rf'): Point[] =>
-      Array.from({ length: nPts }, (_, i) => {
-        const x = 4 + i;
-        return [x, fidAtNfe(m, x)] as const;
+    if (state.view === 'doan') {
+      g.panel(right.x, right.y, right.w, right.h, 'Lúc dạy, bốc đoạn nào nhiều?', C.violet);
+      const p = new Plot(g, right, [0, 1], [0, 1.9], { l: 12, r: 12, t: 40, b: narrow ? 20 : 34 });
+      const half = Array.from({ length: 41 }, (_, i) => 0.25 + i / 80), curve = Array.from({ length: 101 }, (_, i) => i / 100);
+      g.polygon([p.p([0.25, 0]), ...half.map(x => p.p([x, logitNormal(x)])), p.p([0.75, 0])], alpha(C.violet, 0.2));
+      p.line([[0, 1], [1, 1]], C.amber, { width: 2, dash: [6, 5] });
+      p.line(curve.map(x => [x, logitNormal(x)] as const), C.violet, { width: 3 });
+      g.line([[p.box.x, p.py(0)], [p.box.x + p.box.w, p.py(0)]], C.edge, { width: 1.4 });
+      g.text('toàn nhiễu', p.box.x, p.box.y + p.box.h + 13, { size: 11, color: C.muted });
+      g.text('thành tranh', p.box.x + p.box.w, p.box.y + p.box.h + 13, { size: 11, color: C.muted, align: 'right' });
+      g.text(`${vn(share(0.25, 0.75) * 100, 0)}% bài tập`, p.px(0.5), p.py(0.62), { size: 15, weight: 700, color: C.violet, align: 'center' });
+      if (!narrow) g.text('nằm ở nửa giữa đường', p.px(0.5), p.py(0.62) + 20, { size: 11.5, color: C.ink, align: 'center' });
+      g.text('bốc đều', p.box.x + 2, p.py(1) - 11, { size: 11.5, color: C.amber, weight: 600 });
+    } else {
+      g.panel(right.x, right.y, right.w, right.h, 'Đi ít bước, điểm khớp câu dặn tụt mấy %', C.violet);
+      const p = new Plot(g, right, [-0.45, 2.45], [0, 4.9], { l: 30, r: 10, t: 40, b: narrow ? 20 : 34 });
+      p.axes({ yTicks: [0, 2, 4], fy: v => `${v}%` });
+      const tones = [C.muted, C.amber, C.violet];
+      SD3_STEPS.forEach((steps, s) => {
+        g.text(`${steps} bước`, p.px(s), p.box.y + p.box.h + 13, { size: 11, color: C.muted, align: 'center' });
+        SD3_DROP.forEach((row, k) => {
+          const w = Math.min(34, p.box.w / 13), x = p.px(s) + (k - 1) * (w + 4), y = p.py(row.drop[s]);
+          g.ctx.fillStyle = tones[k]; g.ctx.fillRect(x - w / 2, y, w, p.py(0) - y);
+          if (!narrow) g.text(n(row.drop[s]), x, y - 9, { size: 11, color: tones[k], align: 'center', weight: 650 });
+        });
       });
-
-    plot.clip(() => {
-      plot.line(curveOf('ddpm'), C.red, { width: 2.2, dash: [5, 4] });
-      plot.line(curveOf('ddim'), C.amber, { width: 2.5, glow: 5 });
-      plot.line(curveOf('rf'), C.lime, { width: 3.1, glow: 10 });
-    });
-
-    // Live cursor at selected NFE
-    const px = plot.px(state.nfe);
-    g.line([[px, plot.box.y], [px, plot.box.y + plot.box.h]], alpha(C.white, 0.35), { width: 1.2, dash: [3, 3] });
-    const yDdpm = fidAtNfe('ddpm', state.nfe);
-    const yDdim = fidAtNfe('ddim', state.nfe);
-    const yRf = fidAtNfe('rf', state.nfe);
-    if (yDdpm <= 56) g.circle(px, plot.py(yDdpm), 4.5, C.red, { glow: 8 });
-    if (yDdim <= 56) g.circle(px, plot.py(yDdim), 4.8, C.amber, { glow: 10 });
-    g.circle(px, plot.py(yRf), 6, C.lime, { glow: 14, stroke: C.white, width: 1.4 });
-
-    // Legend top-right
-    const rx = plot.box.x + plot.box.w - 8;
-    g.text('- - DDPM (SDE cong)', rx, plot.box.y + 12, { size: 10, color: C.red, align: 'right', weight: 650 });
-    g.text('── DDIM (ODE cong)', rx, plot.box.y + 27, { size: 10, color: C.amber, align: 'right', weight: 650 });
-    g.text('── Rectified Flow (SD3 / Flux)', rx, plot.box.y + 42, { size: 10.5, color: C.lime, align: 'right', weight: 700 });
-
-    // Right: SD3 Logit-Normal vs Uniform Timestep Sampling Density pi(t)
-    g.panel(right.x, right.y, right.w, right.h, 'Trọng số thời gian huấn luyện p(t): Uniform vs Logit-Normal (SD3)', C.cyan);
-    const p2 = new Plot(g, right, [0, 1], [0, 2.0], { l: 42, r: 16, t: 44, b: 38 });
-    p2.axes({
-      xTicks: [0, 0.25, 0.5, 0.75, 1],
-      yTicks: [0, 0.5, 1.0, 1.5, 2.0],
-      fx: v => vn(v, 2),
-      fy: v => vn(v, 1),
-      xLabel: 'Thời điểm t ∈ (0, 1)  [0: nhiễu · 1: ảnh sạch]',
-    });
-
-    const isLN = state.timeSampling === 'logit-normal';
-    const samples = 64;
-    const lnPts: Point[] = Array.from({ length: samples + 1 }, (_, i) => {
-      const u = 0.01 + (i / samples) * 0.98;
-      return [u, logitNormalPdf(u, 0, 1)] as const;
-    });
-
-    // Shaded active density area
-    p2.clip(() => {
-      if (isLN) {
-        const poly: Point[] = [[p2.px(0.01), p2.py(0)], ...lnPts.map(pt => p2.p(pt)), [p2.px(0.99), p2.py(0)]];
-        g.polygon(poly, alpha(C.cyan, 0.20));
-      } else {
-        g.ctx.fillStyle = alpha(C.amber, 0.16);
-        g.ctx.fillRect(p2.px(0), p2.py(1.0), p2.px(1) - p2.px(0), p2.py(0) - p2.py(1.0));
-      }
-      p2.line([[0, 1.0], [1, 1.0]], isLN ? alpha(C.amber, 0.55) : C.amber, { width: isLN ? 1.6 : 2.8, dash: isLN ? [4, 4] : undefined, glow: isLN ? 0 : 8 });
-      p2.line(lnPts, isLN ? C.cyan : alpha(C.cyan, 0.45), { width: isLN ? 3.0 : 1.6, glow: isLN ? 10 : 0 });
-    });
-
-    g.text('Vùng khó nhất (bố cục + chữ)', p2.px(0.5), p2.py(1.78), { size: 9.8, color: isLN ? C.cyan : C.muted, align: 'center', weight: 700 });
-    g.text('── Logit-Normal (SD3)', p2.box.x + 8, p2.box.y + 14, { size: 10, color: C.cyan, weight: 700 });
-    g.text(isLN ? '- - Uniform U[0,1]' : '── Uniform U[0,1]', p2.box.x + 8, p2.box.y + 28, { size: 10, color: C.amber, weight: 650 });
+      SD3_DROP.forEach((row, k) => g.text(`${row.layers} tầng`, p.box.x + p.box.w, p.box.y + 10 + k * 18, { size: 12, color: tones[k], align: 'right', weight: 650 }));
+    }
   },
   metrics: () => [
-    { label: 'Rectified Flow FID', value: vn(fidAtNfe('rf', state.nfe), 1), tone: 'lime' },
-    { label: 'DDIM / DDPM FID', value: `${vn(fidAtNfe('ddim', state.nfe), 1)} / ${vn(fidAtNfe('ddpm', state.nfe), 1)}`, tone: 'amber' },
-    { label: 'Lấy mẫu t', value: state.timeSampling === 'logit-normal' ? 'Logit-Normal (SD3)' : 'Uniform U[0,1]', tone: 'cyan' },
+    { label: 'Hô một tiếng, kẻ thẳng lần đầu', value: 'FID 378', tone: 'red' },
+    { label: 'Hô một tiếng, nối lại một lần', value: 'FID 12,21', tone: 'lime' },
+    { label: 'Đi 127 bước, kẻ thẳng lần đầu', value: 'FID 2,58', tone: 'cyan' },
   ],
+  table: () => ({
+    caption: 'CIFAR-10. Nguồn: Bảng 1(a), arXiv:2209.03003. “Chưng cất” là dạy thêm một máy nhảy thẳng tới đích.',
+    headers: ['Cách nối', 'Một bước', 'Một bước, có chưng cất', 'Nhiều bước', 'Số bước'],
+    rows: RECTIFIED.map(r => [`${r.name} (${r.paper})`, n(r.one), n(r.distilled), n(r.many), r.nfe]),
+  }),
 };
 
 export const initFlowMatchingLab = () =>
-  glassLab('flow-matching', [chapter1, chapter2, chapter3, chapter4], lab => {
-    lab.range('nfe', v => `${v} bước`, v => {
-      state.nfe = v;
+  glassLab('flow-matching', [alone, together, sheet, measured], lab => {
+    lab.range('calls', v => `${v} tiếng`, v => { state.calls = v; });
+    const chips = (name: string, set: (value: string) => void) => lab.on(`[data-${name}]`, 'click', el => {
+      set(el.dataset[name]!);
+      lab.root.querySelectorAll<HTMLElement>(`[data-${name}]`).forEach(b => b.setAttribute('aria-pressed', String(b === el)));
     });
-    lab.range('timet', v => `t = ${vn(v, 2)}`, v => {
-      state.timeT = v;
-    });
-    lab.on('[data-patch]', 'click', el => {
-      state.patchSize = Number(el.dataset.patch) as 2 | 4 | 8;
-      lab.root.querySelectorAll<HTMLElement>('[data-patch]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-      lab.invalidate();
-    });
-    lab.on('[data-adaln]', 'click', el => {
-      state.adalnInit = el.dataset.adaln as 'zero' | 'trained';
-      lab.root.querySelectorAll<HTMLElement>('[data-adaln]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-      lab.invalidate();
-    });
-    lab.on('[data-tsamp]', 'click', el => {
-      state.timeSampling = el.dataset.tsamp as 'uniform' | 'logit-normal';
-      lab.root.querySelectorAll<HTMLElement>('[data-tsamp]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-      lab.invalidate();
-    });
+    chips('way', v => { state.way = v as Way; });
+    chips('patch', v => { state.patch = Number(v) as 2 | 4 | 8; });
+    chips('knob', v => { state.knob = v as 'dau' | 'sau'; });
+    chips('view', v => { state.view = v as 'doan' | 'to'; });
   });

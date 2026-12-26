@@ -1,160 +1,167 @@
-import { glassLab, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Plot, alpha, seg, split, vn } from '../../_shared/glass-lab/gfx';
-import { barChart, categoryChart } from '../../_shared/glass-lab/views';
-import { HEALING_PROFILES, blockCompressionRatio, estimatedSlowdown, kvMemoryGb } from './model';
+// Phần "Số đo thật" của bài nén KV cache: kho nặng bao nhiêu, các lớp có giống nhau không, được gì và mất gì.
+import { glassLab, type Frame, type Scene } from '../../_shared/glass-lab/engine';
+import { C, Plot, ramp, seg, split, vn, type Rect } from '../../_shared/glass-lab/gfx';
+import { barChart } from '../../_shared/glass-lab/views';
+import { CONFIGS, GPU_GB, LONGBENCH, SEARCH, SITE, SPEED, WEIGHTS_GB, crossLayerSimilarity, effectiveRatio, estimatedSlowdown, kvMemoryGb, nominalRatio } from './model';
 
-export const explainerKind = 'analytical-simulation';
-const vis = (t: number, a: number, b: number) => 0.72 + 0.28 * seg(t, a, b);
+export const explainerKind = 'measured-replay';
 
-const state = { ctxK: 256, blockLayers: 16, latentDim: 768 };
-
-const ratioNow = () => blockCompressionRatio(state.blockLayers, state.latentDim);
+const state = { ctxK: 256, cost: 'ms' as 'ms' | 'gb' | 'search' };
+const tokens = () => state.ctxK * 1000;
+const full = (n = tokens()) => kvMemoryGb(n, 1);
+const packed = (k: number, n = tokens()) => kvMemoryGb(n, effectiveRatio(n, nominalRatio(CONFIGS[k])));
+const room = GPU_GB - WEIGHTS_GB;
+const gb = (v: number) => vn(v, v < 10 ? 2 : 1);
 
 const chapter1: Scene = {
-  title: 'Vì sao KV Cache làm tràn VRAM ở ngữ cảnh 1 triệu token?',
-  duration: 10,
+  title: 'Văn bản càng dài, kho ghi chép càng nặng',
+  duration: 9,
   beats: () => [
-    { at: 0, text: `Trên Llama-3.1-8B (32 lớp, FP16), mỗi token tốn 128 KB KV cache. Với ${state.ctxK}K token, chỉ riêng KV cache cho 1 người dùng đã chiếm ${vn(kvMemoryGb(state.ctxK * 1000, 1), 1)} GB.` },
-    { at: 3.5, text: 'Nếu tăng lên 1M token, Full KV Cache phình lên ~131 GB — vượt hẳn một GPU 80 GB ngay cả khi trọng số chỉ 16 GB.' },
-    { at: 7, text: `Nén ${vn(ratioNow(), 1)}× kiểu Healing kéo ${vn(state.ctxK)}K token từ ${vn(kvMemoryGb(state.ctxK * 1000, 1), 1)} GB xuống còn ${vn(kvMemoryGb(state.ctxK * 1000, ratioNow()), 2)} GB.` },
+    { at: 0, text: `Llama 3.1 cỡ 8 tỉ ghi 128 KB cho mỗi chữ đã đọc. Đọc ${vn(state.ctxK, 0)} nghìn chữ thì kho nặng ${gb(full())} GB, trong khi cả bộ não chỉ nặng ${WEIGHTS_GB} GB.` },
+    { at: 3, text: `Một card ${GPU_GB} GB nạp xong bộ não thì còn ${room} GB. Đường xanh vượt mức ấy ở khoảng ${vn(room / kvMemoryGb(1000, 1), 0)} nghìn chữ, dù chỉ phục vụ một người.` },
+    { at: 6, text: `Cất thẻ chung cho mỗi 16 tầng thì kho ấy còn ${gb(packed(0))} GB, hoặc ${gb(packed(1))} GB nếu viết mỗi số bằng 4 bit.` },
   ],
-  formula: () => `KV(Full) = ${state.ctxK}K × 128 KB ≈ ${vn(kvMemoryGb(state.ctxK * 1000, 1), 1)} GB  |  Healing (${vn(ratioNow(), 1)}×) ≈ ${vn(kvMemoryGb(state.ctxK * 1000, ratioNow()), 2)} GB`,
+  formula: () => `KV gốc = ${vn(state.ctxK, 0)}.000 × 131.072 byte = ${gb(full())} GB\nMức nén thật = T / ((T − 68)/c + 68), với c = 32, 64, 128. Ở ${vn(state.ctxK, 0)} nghìn chữ: ${CONFIGS.map(c => `${vn(effectiveRatio(tokens(), nominalRatio(c)), 1)}×`).join(', ')}`,
   render(f) {
     const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.15, 1], narrow);
-    const ratios = [1, 20, 27, 47];
-    const labels = ['Full 1×', 'Prior 20×', 'Heal 27×', 'Heal 47×'];
-    const vals = ratios.map(r => kvMemoryGb(state.ctxK * 1000, r));
-    barChart(f, left, `VRAM KV Cache tại ${state.ctxK}K token (GB)`, labels, vals, {
-      reveal: vis(t, 0.2, 3),
-      format: v => `${vn(v, 1)}G`,
-      colors: [C.red, C.amber, C.cyan, C.lime],
-      highlight: 3,
-    });
-    g.panel(right.x, right.y, right.w, right.h, 'Đường cong VRAM theo ngữ cảnh (GB)', C.cyan);
-    const plot = new Plot(g, right, [32, 1024], [0, 140], { l: 48, r: 16, t: 42, b: 32 });
-    plot.axes({ xTicks: [128, 256, 512, 1024], yTicks: [0, 40, 80, 120], fx: v => `${v}K`, fy: v => `${v}G` });
-    plot.line([[32, 80], [1024, 80]], alpha(C.red, 0.5), { width: 1.5, dash: [4, 4] });
-    g.text('Giới hạn 1 GPU 80 GB', plot.px(680), plot.py(85), { size: 10.5, color: C.red });
-    const k = vis(t, 3, 7);
-    const xs = [32, 128, 256, 512, 768, 1024].filter(x => x <= 32 + (1024 - 32) * k + 1);
-    plot.line(xs.map(x => [x, kvMemoryGb(x * 1000, 1)] as const), C.red, { width: 2.4, glow: 8 });
-    plot.line(xs.map(x => [x, kvMemoryGb(x * 1000, 27)] as const), C.cyan, { width: 2.4, glow: 8 });
-    plot.line(xs.map(x => [x, kvMemoryGb(x * 1000, 47)] as const), C.lime, { width: 2.6, glow: 10 });
+    const [left, right] = split(f.safe, narrow ? [1, 1.1] : [1, 1.1], narrow);
+    barChart(f, left, `Kho nặng bao nhiêu GB, đọc ${vn(state.ctxK, 0)} nghìn chữ`, ['đủ sổ', 'nén 32×', 'nén 64×', 'nén 128×'], [full(), packed(0), packed(1), packed(2)], { reveal: 0.25 + 0.75 * seg(t, 0, 2), format: v => (narrow ? gb(v) : `${gb(v)} GB`), colors: [C.cyan, C.amber, C.amber, C.amber], accent: C.amber });
+    g.panel(right.x, right.y, right.w, right.h, 'Kho lớn dần theo độ dài văn bản (GB)', C.cyan);
+    const plot = new Plot(g, right, [0, 1000], [0, 140], { l: 44, r: 18, t: 42, b: 36 });
+    plot.axes({ xTicks: [0, 250, 500, 750, 1000], yTicks: [0, 40, 80, 120], fx: v => vn(v, 0), fy: v => vn(v, 0), xLabel: 'nghìn chữ' });
+    plot.line([[0, room], [1000, room]], C.red, { width: 1.6, dash: [5, 4] });
+    g.text(`chỗ trống trên một card ${GPU_GB} GB`, plot.px(12), plot.py(room) - 10, { size: 11, color: C.red });
+    const end = 40 + 960 * seg(t, 1, 4.5);
+    plot.line([[0, 0], [end, full(end * 1000)]], C.cyan, { width: 3 });
+    plot.line([[0, 0], [end, packed(0, end * 1000)]], C.amber, { width: 3 });
+    if (end > 990) { g.text('đủ sổ', plot.px(870), plot.py(full(870_000)) - 12, { size: 12, color: C.cyan, weight: 700, align: 'right' }); g.text('nén 32×', plot.px(990), plot.py(packed(0, 990_000)) - 13, { size: 12, color: C.amber, weight: 700, align: 'right' }); }
+    g.circle(plot.px(state.ctxK), plot.py(full()), 5, C.cyan, { stroke: C.bg0 });
+    g.circle(plot.px(state.ctxK), plot.py(packed(0)), 5, C.amber, { stroke: C.bg0 });
   },
   metrics: () => [
-    { label: 'Full KV', value: `${vn(kvMemoryGb(state.ctxK * 1000, 1), 1)} GB`, tone: 'red' },
-    { label: `Nén ${vn(ratioNow(), 1)}×`, value: `${vn(kvMemoryGb(state.ctxK * 1000, ratioNow()), 2)} GB`, tone: 'lime' },
+    { label: 'Đủ sổ', value: `${gb(full())} GB`, tone: 'cyan' },
+    { label: 'Nén 32×', value: `${gb(packed(0))} GB`, tone: 'amber' },
+    { label: 'Nén 64×', value: `${gb(packed(1))} GB`, tone: 'amber' },
   ],
+  table: () => ({ caption: 'KV cache của Llama-3.1-8B, số 16 bit, một người dùng.', headers: ['Độ dài', 'Đủ sổ (GB)', ...CONFIGS.map(c => `${c.name} (GB)`)], rows: [32, 128, 256, 512, 1000].map(k => [`${vn(k, 0)} nghìn`, gb(full(k * 1000)), ...CONFIGS.map((_, i) => gb(packed(i, k * 1000)))]) }),
 };
 
-const chapter2: Scene = {
-  title: 'Kiến trúc Healing: 16 lớp chia sẻ 1 vector tiềm ẩn',
-  duration: 10,
-  beats: () => [
-    { at: 0, text: `Thay vì lưu riêng lẻ K và V cho từng lớp trong ${state.blockLayers} lớp liên tiếp, Encoder tuyến tính nén tất cả xuống 1 vector ${state.latentDim} chiều.` },
-    { at: 3.5, text: `Khi model chạy qua từng lớp, Decoder nhẹ tái tạo lại K, V on-the-fly — không bao giờ giữ full cache trên VRAM (${vn(ratioNow(), 1)}× nén).` },
-    { at: 7, text: 'Bộ Encoder/Decoder được train offline bằng cách distill logits & hidden state từ exact cache trong khi weights gốc giữ nguyên ("healing").' },
-  ],
-  formula: () => `Tỉ lệ nén = (${state.blockLayers} lớp × 2.048 chiều KV) / ${state.latentDim} chiều latent ≈ ${vn(ratioNow(), 1)}×`,
-  render(f) {
-    const { g, t } = f;
-    const { x, y, w, h } = f.safe;
-    g.panel(x, y, w, h, `Sơ đồ khối nén chéo: ${state.blockLayers} lớp → 1 Latent (${vn(ratioNow(), 1)}×)`, C.violet);
-    const nShow = Math.min(state.blockLayers, 16);
-    const leftX = x + 36, midX = x + w * 0.48, rightX = x + w - 180;
-    const slotH = Math.min(20, (h - 90) / nShow);
-    const startY = y + 54;
-    const flow = vis(t, 1, 6);
-    for (let i = 0; i < nShow; i++) {
-      const ly = startY + i * slotH;
-      g.ctx.fillStyle = alpha(C.cyan, 0.45);
-      g.ctx.fillRect(leftX, ly, 92, slotH - 3);
-      g.text(`L${i + 1}`, leftX + 6, ly + (slotH - 3) / 2, { size: 9.5, color: C.ink });
-      if (flow > 0.05) {
-        g.line([[leftX + 94, ly + (slotH - 3) / 2], [midX - 24, y + h / 2]], alpha(C.cyan, 0.25 * flow), { width: 1 });
-      }
-      g.ctx.fillStyle = alpha(C.amber, 0.45 * flow);
-      g.ctx.fillRect(rightX, ly, 125, slotH - 3);
-      if (flow > 0.35) {
-        g.line([[midX + 24, y + h / 2], [rightX - 4, ly + (slotH - 3) / 2]], alpha(C.amber, 0.28 * flow), { width: 1, dash: [3, 3] });
-      }
-    }
-    const latH = Math.max(46, Math.min(180, (state.latentDim / 4096) * 200));
-    g.ctx.fillStyle = alpha(C.lime, 0.28);
-    g.ctx.strokeStyle = C.lime;
-    g.ctx.lineWidth = 2;
-    g.ctx.beginPath(); g.ctx.roundRect(midX - 22, y + h / 2 - latH / 2, 44, latH, 10); g.ctx.fill(); g.ctx.stroke();
-    g.text('Latent', midX, y + h / 2 - 8, { size: 11, color: C.lime, align: 'center', weight: 700 });
-    g.text(`${state.latentDim}d`, midX, y + h / 2 + 10, { size: 10.5, color: C.ink, align: 'center', mono: true });
-    g.text('Encoder nhẹ', leftX + 108, startY - 12, { size: 10.5, color: C.cyan });
-    g.text('Decoder on-the-fly', rightX, startY - 12, { size: 10.5, color: C.amber });
-  },
-  metrics: () => [
-    { label: 'Block size', value: `${state.blockLayers} lớp`, tone: 'cyan' },
-    { label: 'Tỉ lệ nén', value: `${vn(ratioNow(), 1)}×`, tone: 'lime' },
-  ],
-};
-
-const chapter3: Scene = {
-  title: 'LongBench giữ 96,9% ở 47× — nhưng đổi lấy gì?',
-  duration: 10,
-  beats: () => [
-    { at: 0, text: 'Trên LongBench, Healing giữ 97,7% điểm trung bình ở 27× và 96,9% ở 47× — mức mà phương pháp cũ chỉ chạm tới ở 20×.' },
-    { at: 4, text: 'Tuy nhiên cái giá phải trả là thời gian giải mã chậm đi 1,6–2,3× vì mỗi token phải chạy Decoder tái tạo K, V.' },
-    { at: 7.5, text: 'Đặc biệt trên 30×, tác vụ tìm kiếm đa tài liệu (multi-document search) rớt 3–14 điểm — không nên nén quá tay cho RAG đa nguồn.' },
-  ],
-  formula: () => `47× Healing: 96,9% LongBench | Decode chậm lại ~${vn(estimatedSlowdown(47), 1)}× | Multi-doc: −3 đến −14 điểm`,
-  render(f) {
-    const { t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.05, 1], narrow);
-    const cats = HEALING_PROFILES.map(p => `${p.ratio}×`);
-    categoryChart(
-      f, left, 'Điểm LongBench trung bình (%)', cats,
-      [{ label: 'LongBench %', values: HEALING_PROFILES.map(p => p.longBenchPct), color: C.lime, format: v => `${vn(v, 1)}%` }],
-      [88, 101], 3, vis(t, 0.2, 5), v => `${v}%`,
-    );
-    barChart(
-      f, right, 'Chi phí đánh đổi: Độ trễ decode (×) & Rớt multi-doc',
-      ['Full 1×', '20× cũ', 'Heal 27×', 'Heal 47×'],
-      HEALING_PROFILES.map(p => p.slowdownMax),
-      { reveal: vis(t, 3, 7), format: v => `${vn(v, 1)}×`, colors: [C.cyan, C.amber, C.amber, C.magenta], highlight: 3 },
-    );
-  },
-  metrics: () => [
-    { label: '27× LongBench', value: '97,7%', tone: 'lime' },
-    { label: '47× LongBench', value: '96,9%', tone: 'cyan' },
-    { label: 'Decode chậm', value: '1,6–2,3×', tone: 'magenta' },
-  ],
-};
-
-const chapter4: Scene = {
-  title: 'Senior Decision Matrix: Nén 27× hay dừng ở PagedAttention?',
-  duration: 8,
-  beats: () => [
-    { at: 0, text: 'Nếu hệ thống đang rảnh VRAM và người dùng nhạy độ trễ (chat live / voice): giữ Full KV + PagedAttention.' },
-    { at: 4, text: 'Nếu phục vụ context 1–2M token hoặc kẹt cứng VRAM trên 1 GPU (RAG một tài liệu lớn, code review): bật Healing 20–27× + per-context correction.' },
-  ],
-  formula: 'Latency-bound → Full KV / FP8 KV  |  VRAM-bound 1–2M token → Healing 27×',
-  render(f) {
-    const { t } = f;
-    const sw = estimatedSlowdown(ratioNow());
-    const labels = ['VRAM cần (256K)', 'Độ trễ tương đối (×)', 'An toàn Multi-doc'];
-    const safeScore = ratioNow() > 30 ? 60 : ratioNow() > 20 ? 85 : 98;
-    barChart(f, f.safe, `Cấu hình hiện tại: nén ${vn(ratioNow(), 1)}×`, labels, [
-      Math.max(1, kvMemoryGb(256000, ratioNow())), sw * 10, safeScore,
-    ], { reveal: seg(t, 0.2, 3), format: v => vn(v, 1), colors: [C.cyan, C.magenta, C.lime] });
-  },
-  metrics: () => [
-    { label: 'Nén đang chọn', value: `${vn(ratioNow(), 1)}×`, tone: 'cyan' },
-    { label: 'Slowdown ước tính', value: `${vn(estimatedSlowdown(ratioNow()), 2)}×`, tone: 'amber' },
-  ],
-};
-
-export function initKvCompressionLab() {
-  glassLab('kv-compression', [chapter1, chapter2, chapter3, chapter4], lab => {
-    lab.range('ctx', v => `${v}K token`, v => { state.ctxK = v; });
-    lab.range('block', v => `${v} lớp`, v => { state.blockLayers = v; });
-    lab.range('latent', v => `${v} chiều`, v => { state.latentDim = v; });
-  });
+/** Bản đồ giống nhau giữa các lớp: ô đậm là giống, ô trắng là không liên quan. */
+function likeness(f: Frame, rect: Rect, reveal: number) {
+  const { g } = f, m = SITE.simMatrixSample, n = m.length;
+  g.panel(rect.x, rect.y, rect.w, rect.h, 'Đặt sổ mục lục của hai tầng cạnh nhau', C.violet);
+  const side = Math.min(rect.w - 74, rect.h - 92), cell = side / n, x0 = rect.x + (rect.w - side) / 2 + 14, y0 = rect.y + 44;
+  m.forEach((row, i) => row.forEach((v, j) => {
+    if ((i + j) / (2 * n) > reveal) return;
+    g.ctx.fillStyle = ramp(Math.abs(v));
+    g.ctx.fillRect(x0 + j * cell, y0 + i * cell, cell - 1, cell - 1);
+  }));
+  for (const k of [0, 4, 9, 13]) {
+    g.text(String(2 * k + 1), x0 - 8, y0 + (k + 0.5) * cell, { size: 11, color: C.muted, align: 'right' });
+    g.text(String(2 * k + 1), x0 + (k + 0.5) * cell, y0 + side + 12, { size: 11, color: C.muted, align: 'center' });
+  }
+  g.text('tầng thứ mấy, cả hai chiều', x0 + side, y0 + side + 30, { size: 11, color: C.muted, align: 'right' });
 }
+const RUNS = SITE.sweep.filter(run => run.ratio > 1);
+const run28 = RUNS.find(run => run.ratio === 28)!, run45 = RUNS.at(-1)!;
+const chapter2: Scene = {
+  title: 'Không giống nhau, mà vẫn chung một nguồn',
+  duration: 9,
+  beats: () => [
+    { at: 0, text: `Trang này tự đo trên Qwen2.5-1.5B. Mỗi ô so sổ mục lục của hai tầng khi đọc cùng một chữ: đậm là giống. Ngoài đường chéo gần như trắng, độ giống trung bình chỉ ${vn(crossLayerSimilarity, 2)}.` },
+    { at: 3, text: `Vậy mà dồn 14 tầng vào một thẻ chung, nhẹ đi 28 lần, vẫn dựng lại được mục lục giống ${vn(run28.cosK, 2)}. Các tầng không giống nhau, chúng chỉ chung một nguồn.` },
+    { at: 6, text: `Quyển nội dung khó hơn: ${vn(run28.cosV, 2)} ở cùng mức nén, còn ${vn(run45.cosV, 2)} khi nhẹ đi 45 lần. Nó có nhiều chuyện riêng hơn. Đây là thẻ đổi tính bằng SVD, chưa được chữa lành.` },
+  ],
+  formula: () => 'Độ giống = cosin giữa hai vector: 1 là cùng hướng, 0 là không liên quan.\nĐo trên 1.024 token WikiText-2; SVD khớp và chấm trên cùng đoạn ấy nên con số hơi lạc quan.',
+  render(f) {
+    const { g, t, narrow } = f;
+    const [left, right] = split(f.safe, narrow ? [1.15, 1] : [1, 1.25], narrow);
+    likeness(f, left, 0.2 + 0.8 * seg(t, 0, 2));
+    g.panel(right.x, right.y, right.w, right.h, 'Dựng lại từ thẻ chung thì giống bản gốc mấy phần', C.amber);
+    const plot = new Plot(g, right, [-0.5, RUNS.length - 0.5], [0.7, 1.02], { l: 44, r: 18, t: 42, b: 36 });
+    plot.axes({ xTicks: RUNS.map((_, i) => i), yTicks: [0.7, 0.8, 0.9, 1], fx: i => `${vn(RUNS[i].ratio, RUNS[i].ratio % 1 ? 1 : 0)}×`, fy: v => vn(v, 1), xLabel: 'nhẹ đi mấy lần' });
+    const show = (key: 'cosK' | 'cosV', color: string, name: string, from: number) => {
+      const on = seg(t, from, from + 1.5), pts = RUNS.map((run, i) => [i, run[key]] as const);
+      plot.line(pts, color, { width: 3, alpha: 0.2 + 0.8 * on });
+      pts.forEach(([x, y]) => { g.circle(plot.px(x), plot.py(y), 5, color, { stroke: C.bg0, alpha: on }); g.text(vn(y, 2), plot.px(x), plot.py(y) + (key === 'cosK' ? -15 : 17), { size: 12, color, align: 'center', weight: 700, alpha: on }); });
+      g.text(name, plot.px(3) + 14, plot.py(pts[3][1]) + (key === 'cosK' ? -36 : 38), { size: 12, color, weight: 700, align: 'right', alpha: on });
+    };
+    show('cosK', C.red, 'mục lục (key)', 2.5); show('cosV', C.lime, 'nội dung (value)', 5);
+  },
+  metrics: () => [
+    { label: 'Hai tầng khác nhau', value: vn(crossLayerSimilarity, 2), tone: 'violet' },
+    { label: 'Mục lục, nhẹ đi 28×', value: vn(run28.cosK, 2), tone: 'red' },
+    { label: 'Nội dung, nhẹ đi 28×', value: vn(run28.cosV, 2), tone: 'lime' },
+  ],
+  table: () => ({ caption: 'Qwen2.5-1.5B-Instruct, 28 lớp, 1.024 token, SVD chưa huấn luyện.', headers: ['Mức nén', 'Số lớp mỗi khối', 'Cosin K', 'Cosin V'], rows: RUNS.map(run => [`${vn(run.ratio, 1)}×`, run.blockSize, vn(run.cosK, 3), vn(run.cosV, 3)]) }),
+};
+
+/** Từng cặp cột: gốc và đã nén. */
+function pairs(f: Frame, rect: Rect, title: string, labels: string[], values: readonly (readonly number[])[], reveal: number, names: [string, string], digits: (v: number) => number, xLabel: string) {
+  const { g } = f;
+  g.panel(rect.x, rect.y, rect.w, rect.h, title, C.amber);
+  const box = { x: rect.x + 10, y: rect.y + 78, w: rect.w - 20, h: rect.h - 126 }, slot = box.w / labels.length, bw = Math.min(34, slot * 0.36), max = Math.max(...values.flat());
+  g.line([[box.x, box.y + box.h], [box.x + box.w, box.y + box.h]], C.edge, { width: 1 });
+  labels.forEach((label, i) => {
+    const mid = box.x + slot * (i + 0.5);
+    values[i].forEach((v, k) => {
+      const h = box.h * v / max * reveal, x = mid + (k ? 2 : -bw - 2), color = k ? C.amber : C.cyan;
+      g.ctx.fillStyle = color; g.ctx.fillRect(x, box.y + box.h - h, bw, h);
+      g.text(vn(v, digits(v)), x + bw / 2, box.y + box.h - h - 10, { size: 11.5, color: C.ink, align: 'center', weight: 650 });
+    });
+    g.text(label, mid, box.y + box.h + 15, { size: 11, color: C.muted, align: 'center' });
+  });
+  g.text(xLabel, box.x + box.w, box.y + box.h + 34, { size: 11, color: C.muted, align: 'right' });
+  g.text(names[0], rect.x + 6, rect.y + 46, { size: 12, color: C.cyan, weight: 700 });
+  g.text(names[1], rect.x + 22 + g.measure(names[0], 12, 700), rect.y + 46, { size: 12, color: C.amber, weight: 700 });
+}
+const LEVELS = ['20× (cũ)', '27×', '47×', '74×'];
+const mean = (k: number) => LONGBENCH.reduce((s, row) => s + row.kept[k], 0) / LONGBENCH.length;
+const kilo = SPEED.map(row => `${Math.round(row.tokens / 1024)}K`);
+const chapter3: Scene = {
+  title: 'Nhẹ đi 27 lần thì mất gì?',
+  duration: 9,
+  beats: () => [
+    { at: 0, text: `Bài thi đọc hiểu dài LongBench. Nhẹ đi 27 lần, ba mô hình giữ trung bình ${vn(mean(1), 1)}% điểm; 47 lần còn ${vn(mean(2), 1)}%. Cách cũ tốt nhất đạt ${vn(mean(0), 1)}% ở 20 lần. Qwen tụt nhanh hơn hai mô hình kia.` },
+    { at: 3, text: 'Cái giá ở khung bên phải. Mỗi chữ mới, máy phải dựng lại cả quyển mục lục, nên viết chậm đi 1,6 tới 2,3 lần. Văn bản càng dài càng thấy rõ.' },
+    { at: 6, text: 'Bấm các nút để xem ba mặt khác nhau: viết chậm hơn, nhẹ bộ nhớ hơn, và kém đi khi phải lục nhiều tài liệu cùng lúc.' },
+  ],
+  formula: () => `Trung bình ba mô hình: ${LEVELS.map((l, k) => `${l} ${vn(mean(k), 1)}%`).join('  ·  ')}\nViết chậm hơn, trung vị của Bảng 4: ${vn(estimatedSlowdown(27), 1)} lần`,
+  render(f) {
+    const { g, t, narrow } = f;
+    const [left, right] = split(f.safe, narrow ? [1, 1] : [1, 1.05], narrow);
+    g.panel(left.x, left.y, left.w, left.h, 'Còn giữ mấy phần trăm điểm LongBench', C.violet);
+    const plot = new Plot(g, left, [-0.35, 3.35], [88, 101], { l: 48, r: 14, t: 42, b: 36 }), show = 0.3 + 0.7 * seg(t, 0, 2);
+    plot.axes({ xTicks: [0, 1, 2, 3], yTicks: [88, 92, 96, 100], fx: i => LEVELS[i], fy: v => `${v}%`, xLabel: 'kho nhẹ đi mấy lần' });
+    plot.line([[0.5, 88], [0.5, 101]], C.edge, { width: 1, dash: [4, 4] });
+    [C.cyan, C.lime, C.red].forEach((color, m) => {
+      const { model, kept } = LONGBENCH[m];
+      plot.line([1, 2, 3].map(k => [k, kept[k]] as const), color, { width: 3, alpha: show });
+      kept.forEach((v, k) => g.circle(plot.px(k), plot.py(v), 5, color, { stroke: C.bg0, alpha: show }));
+      g.text(model, plot.px(0.62), plot.py(92.6) + m * 19, { size: 12, color, weight: 700 });
+    });
+    if (state.cost === 'search') {
+      g.panel(right.x, right.y, right.w, right.h, 'Lục nhiều tài liệu: mất mấy điểm chính xác', C.red);
+      const box = { x: right.x + 10, y: right.y + 74, w: right.w - 20, h: right.h - 120 }, slot = box.w / SEARCH.length, bw = Math.min(34, slot * 0.32);
+      g.text('nén 32×', right.x + 6, right.y + 46, { size: 12, color: C.amber, weight: 700 }); g.text('nén 64×', right.x + 86, right.y + 46, { size: 12, color: C.red, weight: 700 });
+      g.line([[box.x, box.y], [box.x + box.w, box.y]], C.ink, { width: 1.2 });
+      SEARCH.forEach((row, i) => { const mid = box.x + slot * (i + 0.5); row.change.forEach((v, k) => { const h = box.h * -v / 9, x = mid + (k ? 2 : -bw - 2); g.ctx.fillStyle = k ? C.red : C.amber; g.ctx.fillRect(x, box.y, bw, h); g.text(vn(v, 1), x + bw / 2, box.y + h + 11, { size: 11.5, color: C.ink, align: 'center', weight: 650 }); }); row.model.split(narrow ? ' ' : '|').forEach((part, line) => g.text(part, mid, right.y + right.h - (narrow ? 30 : 14) + line * 14, { size: 11, color: C.muted, align: 'center' })); });
+    } else if (state.cost === 'gb') pairs(f, right, 'Bộ nhớ lúc đọc đề (GB)', kilo, SPEED.map(row => row.gb), 1, ['đủ sổ', 'nén 32×'], v => (v < 10 ? 1 : 0), 'văn bản dài mấy chữ');
+    else pairs(f, right, 'Viết một chữ mất mấy phần nghìn giây', kilo, SPEED.map(row => row.ms), 0.3 + 0.7 * seg(t, 2.5, 5), ['đủ sổ', 'nén 32×'], () => 0, 'văn bản dài mấy chữ');
+  },
+  metrics: () => [
+    { label: 'Nhẹ đi 27 lần', value: `${vn(mean(1), 1)}%`, tone: 'lime' },
+    { label: 'Nhẹ đi 47 lần', value: `${vn(mean(2), 1)}%`, tone: 'lime' },
+    { label: 'Viết chậm hơn', value: '1,6 tới 2,3 lần', tone: 'red' },
+  ],
+  table: () => ({ caption: 'Bảng 4 của bài báo: PiedPiperKV-32 trên Llama-3.1-8B. Ở 524.288 token bản gốc phải dùng hai GPU.', headers: ['Số token', 'ms mỗi chữ, đủ sổ', 'ms mỗi chữ, nén', 'Chậm hơn', 'GB, đủ sổ', 'GB, nén'], rows: SPEED.map(row => [vn(row.tokens, 0), row.ms[0], row.ms[1], `${vn(row.ms[1] / row.ms[0], 1)}×`, vn(row.gb[0], row.gb[0] < 10 ? 1 : 0), vn(row.gb[1], row.gb[1] < 10 ? 1 : 0)]) }),
+};
+
+export const initKvCompressionLab = () => glassLab('kv-compression', [chapter1, chapter2, chapter3], lab => {
+  lab.range('ctx', v => `${vn(v, 0)} nghìn chữ`, v => { state.ctxK = v; });
+  lab.on('[data-cost]', 'click', el => {
+    state.cost = el.dataset.cost as typeof state.cost;
+    lab.root.querySelectorAll<HTMLElement>('[data-cost]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
+    lab.invalidate();
+  });
+});
