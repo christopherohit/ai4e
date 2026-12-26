@@ -2,9 +2,9 @@
 
 export const SITE = {
   name: 'AI4E',
-  tagline: 'Học AI qua ví dụ và mô phỏng',
+  tagline: 'Học AI bằng cách nhìn nó tính',
   description:
-    'Học AI bằng tiếng Việt qua các ví dụ và mô phỏng. Chọn một câu hỏi để bắt đầu, hoặc đọc sâu hơn về cách xây dựng và chạy mô hình.',
+    'Học AI bằng tiếng Việt. Mỗi bài có hình chạy phép tính thật và ba cách đọc: dễ hiểu, kỹ thuật, chuyên gia.',
   author: 'Nhan Huynh (AI4E)',
   year: 2026,
 } as const;
@@ -25,7 +25,7 @@ export const CATEGORIES: Record<CategorySlug, CategoryMeta> = {
     slug: 'kien-thuc',
     label: 'Kiến thức',
     description:
-      'Những khái niệm nền tảng của học sâu — mạng tích chập, Transformer, mô hình khuếch tán, GAN — được giải thích qua trực quan hóa bạn có thể tự tay khám phá.',
+      'Từ cách máy sửa một lần đoán sai, tới cách một mô hình ngôn ngữ chọn từ tiếp theo. Mỗi bài một ý, một hình và ba cách đọc.',
     icon: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
     href: '/kien-thuc/',
   },
@@ -33,7 +33,7 @@ export const CATEGORIES: Record<CategorySlug, CategoryMeta> = {
     slug: 'du-an',
     label: 'Dự án',
     description:
-      'Các công cụ nghiên cứu giúp diễn giải, đánh giá và cải thiện mô hình AI: từ phân tích cơ chế chú ý, kiểm tra tính công bằng đến ước lượng năng lượng tiêu thụ.',
+      'Những ý ấy khi đem ra dùng: bản đồ cơ thể người, nhân vật biết nói, agent sửa file kỹ thuật, công cụ soi thiên lệch và điện năng của AI.',
     icon: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
     href: '/du-an/',
   },

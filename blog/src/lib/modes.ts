@@ -4,7 +4,7 @@
  * The reader's choice is stored in localStorage and applied to <html data-mode>,
  * so every article (and every visualization) opens in the mode picked last time.
  */
-import { readingTime } from './reading-time';
+import { countWords, WORDS_PER_MINUTE } from './reading-time';
 
 export const MODE_IDS = ['beginner', 'engineer', 'expert'] as const;
 export type ModeId = (typeof MODE_IDS)[number];
@@ -39,10 +39,17 @@ export interface ModeInfo extends ModeMeta {
   minutes: number;
 }
 
+/** Words at normal speed, plus time to work through code and display math, which readers do line by line. */
+export function modeMinutes(source: string): number {
+  const code = [...source.matchAll(/```[\s\S]*?```/g)].reduce((lines, match) => lines + match[0].split('\n').length - 2, 0);
+  const math = (source.match(/\$\$/g)?.length ?? 0) / 2;
+  return Math.max(1, Math.round(countWords(source) / WORDS_PER_MINUTE + code / 20 + math * 0.5));
+}
+
 /** Modes present in an article, in reading order, with their reading time. */
 export function articleModes(body = ''): ModeInfo[] {
   return MODES.flatMap((mode) => {
     const source = modeSource(body, mode.tag);
-    return source ? [{ ...mode, minutes: readingTime(source) }] : [];
+    return source ? [{ ...mode, minutes: modeMinutes(source) }] : [];
   });
 }
