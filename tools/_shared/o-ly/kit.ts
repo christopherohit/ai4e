@@ -10,11 +10,12 @@ export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matc
 export const say = (text: Text | undefined): string =>
   typeof text === 'string' ? text : text ? text[mode()] ?? text.engineer ?? text.beginner ?? text.expert ?? '' : '';
 
-/** Số kiểu Việt Nam: dấu phẩy thập phân, dấu trừ thật, không có số 0 thừa ở cuối. */
+/** Số kiểu Việt Nam: dấu phẩy thập phân, dấu chấm hàng nghìn, dấu trừ thật, không có số 0 thừa ở cuối. */
 export function vn(value: number, digits = 2): string {
   if (!Number.isFinite(value)) return value > 0 ? '∞' : value < 0 ? '−∞' : '?';
   const text = String(Number(value.toFixed(digits)));
-  return (text === '-0' ? '0' : text).replace('-', '−').replace('.', ',');
+  const [whole, rest] = (text === '-0' ? '0' : text).replace('-', '−').split('.');
+  return whole.replace(/\B(?=(\d{3})+$)/g, '.') + (rest ? `,${rest}` : '');
 }
 export const pct = (value: number, digits = 0) => `${vn(value * 100, digits)}%`;
 
