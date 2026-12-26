@@ -109,7 +109,7 @@ const chapter3: Scene = {
   beats: () => [
     { at: 0, text: 'Mỗi mũi tên mờ là bước mà một lô ngẫu nhiên khác sẽ cho. Lô càng nhỏ, các mũi tên càng tản.' },
     { at: 3, text: `Với 1 khu, độ lệch của gradient là ${vn(NOISE_START[0], 1)}, gấp ${vn(NOISE_START[0] / GRAD_START, 0)} lần độ lớn gradient thật (${vn(GRAD_START, 2)}). Nhiễu lấn át tín hiệu.` },
-    { at: 6.5, text: 'Lấy trung bình B khu chia độ lệch cho khoảng √B: lô 64 giảm 8 lần, lô 4.096 giảm 64 lần.' },
+    { at: 6.5, text: 'Lấy trung bình B khu chia độ lệch cho khoảng √B: lô 64 giảm 8 lần, lô 4.096 giảm 71 lần (nhỉnh hơn 64 vì lô đã chiếm một phần năm dữ liệu).' },
     { at: 9.5, text: 'Mini-batch vừa đủ ít nhiễu để đi thẳng, vừa có hàng trăm bước mỗi epoch, lại khớp với phép tính song song trên GPU.' },
   ],
   formula: 'ĝ = (1/B) Σ_{i ∈ lô} ∇ℓᵢ(θ)\nđộ lệch(ĝ) = σ · √((N − B) / (B (N − 1)))',

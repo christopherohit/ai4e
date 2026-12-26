@@ -1,7 +1,7 @@
 ---
 title: "Backpropagation: lần ngược từ cái sai về từng con số"
 short: "Backpropagation"
-description: "Một mạng tí hon hai trọng số. Đi tới để đoán, đi ngược để hỏi từng con số: bạn góp bao nhiêu vào cái sai này? Tính tay hết, rồi tự viết autograd 30 dòng."
+description: "Một mạng tí hon hai trọng số. Đi tới để đoán, đi ngược để hỏi từng con số: bạn góp bao nhiêu vào cái sai này? Tính tay hết, rồi tự viết autograd chưa tới 40 dòng."
 category: kien-thuc
 topic: nen-tang
 viz: backprop-explainer
@@ -231,7 +231,7 @@ Lưu mọi kích hoạt tốn $O(L)$ theo số lớp. Chỉ lưu $\sqrt L$ mốc
 
 - **Quên `optimizer.zero_grad()`.** `.grad` cộng dồn qua các bước, learning rate hiệu dụng tăng dần rồi loss nổ.
 - **Sửa tại chỗ.** `x += 1` hay `relu_` ghi đè lên giá trị mà lượt ngược cần. PyTorch báo “modified by an inplace operation”.
-- **Đứt đồ thị.** `.item()`, `.detach()`, `.numpy()`, hoặc tính trong `torch.no_grad()` làm gradient bằng `None` mà không báo lỗi.
+- **Đứt đồ thị.** `.item()`, `.detach()`, `.data`, hoặc tính trong `torch.no_grad()` làm gradient bằng `None` mà không báo lỗi.
 - **Giữ cả đồ thị trong log.** `total += loss` cất nguyên đồ thị của mọi bước, bộ nhớ tăng dần. Dùng `loss.item()`.
 - **Gradient tắt hoặc nổ.** Sigmoid có đạo hàm tối đa 0,25; qua 20 lớp còn $0{,}25^{20} \approx 10^{-12}$. Xem chuẩn gradient theo từng lớp trước khi đổi kiến trúc.
 - **Tự viết hàm mà không kiểm tra.** `torch.autograd.gradcheck` so với sai phân hữu hạn ở độ chính xác kép.
@@ -272,11 +272,11 @@ Backprop không có gì bí ẩn: nó là quy hoạch động trên đồ thị 
 
 **1. Gradient đúng chưa chắc có ích.** Khi trải một hệ động lực dài hàng nghìn bước, gradient tính ra chính xác mà phương sai khổng lồ, vì Jacobian tích có trị riêng lớn hơn 1. [Metz và cộng sự](https://arxiv.org/abs/2111.05803) cho thấy ở chế độ này, ước lượng thô kiểu nhiễu loạn ngẫu nhiên còn tốt hơn. Ai định học mô phỏng vật lý hay meta-learning bằng cách backprop xuyên suốt nên đo phổ này trước.
 
-**2. Khoá cập nhật giới hạn cách chia máy.** Pipeline parallelism phải lấp đầy các chỗ trống bằng micro-batch. [Synthetic gradients](https://arxiv.org/abs/1608.05343) thử đoán trước tín hiệu ngược để bỏ khoá, nhưng chưa ai mở rộng được. Đây vẫn là một bài toán mở có giá trị kinh tế lớn.
+**2. Khoá cập nhật giới hạn cách chia máy.** Pipeline parallelism phải lấp đầy các chỗ trống bằng micro-batch. [Synthetic gradients](https://arxiv.org/abs/1608.05343) thử đoán trước tín hiệu ngược để bỏ khoá, nhưng đến nay chưa thành cách làm thông dụng. Đây vẫn là một bài toán mở có giá trị kinh tế lớn.
 
-**3. Bộ não có lẽ không làm thế này.** Lượt ngược cần đúng chuyển vị của trọng số lượt xuôi. [Feedback alignment](https://arxiv.org/abs/1411.0247) cho thấy trọng số ngược ngẫu nhiên vẫn học được, [Forward-Forward](https://arxiv.org/abs/2212.13345) bỏ hẳn lượt ngược. Cả hai đều hụt hơi khi bài toán lớn lên; [một đánh giá có hệ thống](https://arxiv.org/abs/1807.04587) chỉ ra điều đó trên ImageNet. Giống não không phải là một lý do kỹ thuật. Tiết kiệm bộ nhớ và học cục bộ trên chip thì có.
+**3. Bộ não có lẽ không làm thế này.** Lượt ngược cần đúng chuyển vị của trọng số lượt xuôi. [Feedback alignment](https://arxiv.org/abs/1411.0247) cho thấy trọng số ngược ngẫu nhiên vẫn học được, [Forward-Forward](https://arxiv.org/abs/2212.13345) bỏ hẳn lượt ngược. Cách đầu hụt hơi khi bài toán lớn lên: [một đánh giá có hệ thống](https://arxiv.org/abs/1807.04587) thấy nó kém hẳn backprop trên CIFAR-10 và ImageNet. Cách sau mới thử ở MNIST và CIFAR-10, và chính bài gốc nói chưa biết nó có lớn lên được không. Giống não không phải là một lý do kỹ thuật. Tiết kiệm bộ nhớ và học cục bộ trên chip thì có.
 
-**4. Đi qua chỗ rời rạc bằng niềm tin.** Lượng tử hoá, chọn chuyên gia, lấy mẫu token đều không có đạo hàm. [Straight-through estimator](https://arxiv.org/abs/1308.3432) giả vờ đạo hàm bằng 1. Nó chạy được trong nhiều trường hợp, và không ai có lý thuyết tốt để biết khi nào nó sẽ hỏng.
+**4. Đi qua chỗ rời rạc bằng niềm tin.** Lượng tử hoá, chọn chuyên gia, lấy mẫu token đều không có đạo hàm. [Straight-through estimator](https://arxiv.org/abs/1308.3432) giả vờ đạo hàm bằng 1. Nó chạy được trong nhiều trường hợp, còn lý thuyết cho biết khi nào nó hỏng thì rất ít, chẳng hạn mới chứng minh được [cho mạng hai lớp](https://arxiv.org/abs/1903.05662).
 
 ## Nên tối ưu ở đâu
 

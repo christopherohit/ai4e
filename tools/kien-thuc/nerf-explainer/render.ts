@@ -13,7 +13,7 @@ export const explanations: Explanations = [
     text: { beginner: 'Ở mỗi chỗ dừng, máy trả lời hai câu: hạt ở đây chắn bao nhiêu ánh sáng, và nó màu gì. Cột cao là chắn nhiều.', engineer: 'σ chỉ phụ thuộc vị trí, c phụ thuộc cả hướng nhìn. Đoạn dài δ với mật độ σ chắn một phần α ánh sáng.', expert: 'σ chỉ cần làm ảnh huấn luyện khớp. Không có gì ép nó thành một mặt mỏng, nên muốn lấy lưới tam giác từ NeRF phải thêm ràng buộc.' } },
   { level: 4, formula: 'C = Σ Tᵢ·αᵢ·cᵢ',
     name: { beginner: 'Gom màu', engineer: 'Dựng màu' }, title: { beginner: 'Gom màu dọc đường', engineer: 'Kết xuất thể tích', expert: 'Phép cộng khiến việc dựng hình học được' },
-    text: { beginner: 'Mỗi hạt lấy bớt ánh sáng, nên hạt phía trước che hạt phía sau. Gom hết lại là màu của điểm ảnh. Bấm “Đi dọc tia” để xem màu hiện dần.', engineer: 'w = T·α. Phép này khả vi, nên sai số màu ở một điểm ảnh sửa được cả mật độ lẫn màu dọc tia.', expert: 'Nhiều cách xếp mật độ cho cùng một màu, nên sương lơ lửng có thể sống sót. Thử bấm vào hai vệt mờ thẳng đứng trên ảnh.' } },
+    text: { beginner: 'Mỗi hạt lấy bớt ánh sáng, nên hạt phía trước che hạt phía sau. Gom hết lại là màu của điểm ảnh. Bấm “Đi dọc tia” để xem màu hiện dần.', engineer: 'w = T·α. Phép này khả vi, nên sai số màu ở một điểm ảnh sửa được cả mật độ lẫn màu dọc tia.', expert: 'Nhiều cách xếp mật độ cho cùng một màu, nên sương có thể sống sót. Thử bấm vào vệt mờ thẳng đứng giữa ảnh: ngoài đời đó là một cột ăng-ten khung sắt mảnh, mô hình dựng thành sương.' } },
 ];
 
 // ---------- NeRF: baked orbit + real per-sample traces ----------

@@ -346,7 +346,7 @@ const chapter4: Scene = {
       const y = plot.box.y + 12 + i * 17, x = plot.box.x + plot.box.w - 8;
       g.text(line.name, x, y, { size: 11, color: line.color, align: 'right', weight: line.key === 'yarn32' ? 700 : 500 });
     });
-    g.text('vỡ', plot.px(42), plot.box.y + 12, { size: 11, color: C.magenta, align: 'right' });
+    g.text('vỡ', plot.px(45), plot.box.y + 12, { size: 11, color: C.magenta });
     g.tag('2,37', plot.px(128) - 2, plot.py(2.37) - 16, C.lime);
 
     // Right: Evolution to 1M+ Tokens (ABF + YaRN + Dual Chunk Attention)
