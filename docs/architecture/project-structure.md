@@ -7,18 +7,13 @@ The loader derives the public ID from the filename, not its directory. URLs stay
 `/<category>/<slug>/`. Each filename must be unique across the collection.
 The schema validates that each topic belongs to the selected category.
 
-| Category | Topic | Tools |
-| --- | --- | --- |
-| kien-thuc | nen-tang | gradient-descent-explainer, mini-batch-sgd-explainer, naive-bayes-explainer, svm-explainer, bias-variance-explainer, regularization-explainer, activation-explainer, pca-explainer, hypothesis-testing-explainer, classifier-metrics-explainer |
-| kien-thuc | thi-giac-may-tinh | cnn-explainer, nerf-explainer, gaussian-splatting-explainer |
-| kien-thuc | xu-ly-ngon-ngu | transformer-explainer |
-| kien-thuc | mo-hinh-sinh | diffusion-explainer, ganlab |
-| kien-thuc | toi-uu-llm | inference-engineering-explainer, paged-attention-explainer, jev-explainer, moe-explainer, quantization-explainer |
-| du-an | giai-thich-mo-hinh | dodrio |
-| du-an | danh-gia-thien-lech | FairVis, VisCUIT |
-| du-an | nang-luong-ai | EnergyVis |
-| du-an | nhan-vat-so | synctalk, instag, synctalk-pipeline, instag-pipeline |
-| du-an | medlab | medlab-body-atlas |
+| Category | Topic |
+| --- | --- |
+| kien-thuc | nen-tang, thi-giac-may-tinh, xu-ly-ngon-ngu, mo-hinh-sinh, toi-uu-llm |
+| du-an | giai-thich-mo-hinh, danh-gia-thien-lech, nang-luong-ai, nhan-vat-so, agent-ky-thuat, medlab |
+
+The learning path on the home page (six chapters, 33 lessons) is defined in `blog/src/lib/path.ts`.
+`tools/native-tools.mjs` lists every local tool with the article that uses it.
 
 Topics organize articles; tags link related concepts across these groups.
 
@@ -32,6 +27,8 @@ are not renamed automatically. These conventions also apply to future articles.
 - `tools/<category>/<tool>/`: editable tool sources and their local build workflows.
 - `tools/_shared/`: shared visualization UI, math, lifecycle and source datasets.
 - `tools/native-tools.mjs`: registry of local Astro-native visualization entries.
+- `blog/src/lib/modes.ts`, `blog/src/lib/remark-modes.mjs`, `blog/src/components/ModeSwitch.astro`: the three reading modes. The chosen mode is `<html data-mode>`; figures listen to the `modechange` event.
+- `blog/src/lib/path.ts`: chapters and lessons of the learning path.
 - `blog/src/components/`: general UI, content callouts, cards and navigation.
 - `blog/src/integrations/`: thin tool mounting adapters, including local Astro-native entries.
 - `blog/src/integrations/runtime/`: mounting, localization and technical terms.
