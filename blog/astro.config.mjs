@@ -4,6 +4,7 @@ import sitemap from '@astrojs/sitemap';
 import { unified } from '@astrojs/markdown-remark';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+import { rehypeKatexViet } from './src/lib/rehype-katex-viet.mjs';
 import { remarkModes } from './src/lib/remark-modes.mjs';
 
 export default defineConfig({
@@ -18,7 +19,7 @@ export default defineConfig({
     shikiConfig: { themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false },
     processor: unified({
       remarkPlugins: [remarkMath, remarkModes],
-      rehypePlugins: [rehypeKatex],
+      rehypePlugins: [rehypeKatex, rehypeKatexViet],
     }),
   },
 });
