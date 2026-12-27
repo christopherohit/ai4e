@@ -1,5 +1,4 @@
-# qwen3-8-flash-next-explainer
+# Toà nhà 48 tầng đọc một triệu chữ
 
-Glass lab (tools/_shared/glass-lab) for blog/src/content/posts/kien-thuc/xu-ly-ngon-ngu/qwen3-8-flash-next.mdx.
-model.ts holds the published architecture numbers (layers, heads, QSA budget, experts, memory formulas) and the seeded
-toy router and residual vectors; render.ts animates six chapters. No Qwen weights are run.
+Hình tương tác cho bài `qwen3-8-flash-next`. `model.ts` giữ số liệu kiến trúc đã công bố (số tầng, số đầu, ngân sách QSA, số chuyên gia,
+công thức bộ nhớ) và các ví dụ hai con số; `render.ts` vẽ bảy bước. Không chạy trọng số Qwen.

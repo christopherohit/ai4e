@@ -77,11 +77,6 @@ const guides: Record<string, readonly [question: string, observation: string, in
     "So bộ nhớ khi mọi tầng giữ lịch sử attention với khi mô hình dùng thêm các tầng có trạng thái cố định.",
     "Lưu từng token tạo bộ nhớ lớn dần. Nén lịch sử vào trạng thái cố định là một đánh đổi, không phải cách giữ nguyên mọi chi tiết miễn phí."
   ],
-  "qwen3-8-flash-next": [
-    "Một token đi qua những loại tầng nào trước khi thành dự đoán?",
-    "Theo đường đi từ phần biểu diễn đầu vào qua các tầng đánh dấu GDN và QSA. Đếm theo loại, không cần nhớ tên từng tầng.",
-    "Các tầng không làm cùng một việc: một số cập nhật trạng thái, một số đọc lại ngữ cảnh. Sơ đồ mô tả cấu hình của bài này."
-  ],
   "lora": [
     "Muốn sửa cách mô hình trả lời, có cần cập nhật cả ma trận lớn?",
     "So số tham số của ma trận gốc với số tham số của hai ma trận nhỏ được học thêm.",

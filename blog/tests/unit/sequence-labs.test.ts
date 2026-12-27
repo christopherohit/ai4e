@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { outer, readOut, softmax } from '../../../tools/_shared/sequence-lab/math';
 import { ANSWERS, TOKENS as GDN_TOKENS, read, simulate } from '../../../tools/kien-thuc/gated-delta-net-explainer/model';
 import { BLOCK, LENGTH, allowed, completeBlocks, coverage, indexerScores, tailStart, topBlocks, weights } from '../../../tools/kien-thuc/sparse-attention-explainer/model';
-import { CONFIG, coreReads, memory, mixerOf, residual, route } from '../../../tools/kien-thuc/qwen3-8-flash-next-explainer/model';
+import { CONFIG, DIALS, KEYS, LANES, POUR, address, coreReads, lanes, lens, memory, mixerOf, route } from '../../../tools/kien-thuc/qwen3-8-flash-next-explainer/model';
 import { scenarios as bswmdScenarios } from '../../../tools/du-an/bswmd/model';
 
 const best = (values: number[]) => ANSWERS[values.indexOf(Math.max(...values))];
@@ -89,11 +89,16 @@ describe('qwen architecture lab', () => {
     expect(routed.reduce((sum, item) => sum + item.weight, 0)).toBeCloseTo(1);
     expect(route('attention', 4)).toEqual(routed);
   });
-  it('writes the same sublayer output into every branch with its own scalar', () => {
-    const result = residual([1, 1, 1, 1], [1.5, 0.5, 1, 0.2]);
-    result.gates.flat().forEach(gate => { expect(gate).toBeGreaterThan(0); expect(gate).toBeLessThan(1); });
-    const delta = (branch: number) => result.updated[branch].map((value, channel) => value - residual([1, 1, 1, 1], [0, 0, 0, 0]).updated[branch][channel]);
-    delta(0).forEach((value, channel) => expect(value).toBeCloseTo(1.5 * result.y[channel]));
+  it('gated residual: đọc bốn làn thành một, ghi lại từng làn theo liều riêng', () => {
+    const { x, y, next } = lanes(LANES, DIALS, POUR);
+    expect(x[0]).toBeCloseTo(2); expect(x[1]).toBeCloseTo(1); expect(y).toEqual([x[1], x[0]]);
+    expect(next[0][0]).toBeCloseTo(5.4); expect(next[0][1]).toBeCloseTo(4.8); expect(next[3][1]).toBeCloseTo(4.6);
+  });
+  it('kính lúp QSA: gom bốn chữ, chấm điểm, mở một nhóm và luôn giữ phần đuôi', () => {
+    const { blocks, scores, kept } = lens(KEYS, [1, -2]);
+    expect(blocks).toEqual([[2, 0], [0, 3]]); expect(scores).toEqual([2, 0]);
+    expect(kept).toEqual([true, true, true, true, false, false, false, false, true, true]);
+    expect(address(['đi', 'chợ'])).toBe(address(['đi', 'chợ'])); expect(address(['đi', 'chợ'])).toBeLessThan(20_000_000);
   });
 });
 
