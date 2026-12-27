@@ -1,4 +1,5 @@
 export const nativeTools = {
+  'removal-sensitivity-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/removal-sensitivity-explainer', article: 'rsprune-token-anh' },
   'video-retrieval-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/video-retrieval-explainer', article: 'fastlvu-truy-hoi-video-dai' },
   'residual-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/residual-explainer', article: 'residual-va-duong-tat' },
   'fact-position-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/fact-position-explainer', article: 'vi-tri-du-kien-trong-finetuning' },
