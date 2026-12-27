@@ -1,4 +1,5 @@
 export const nativeTools = {
+  'tabular-struggle-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/tabular-struggle-explainer', article: 'struggletab-du-lieu-bang' },
   'noise-or-gain-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/noise-or-gain-explainer', article: 'chon-cai-tien-khong-chon-nhieu' },
   'token-merging-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/token-merging-explainer', article: 'gop-token-do-thi-tin-hieu' },
   'syllable-segmentation-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/syllable-segmentation-explainer', article: 'tach-am-tiet-mo-hinh-tieng-noi' },
