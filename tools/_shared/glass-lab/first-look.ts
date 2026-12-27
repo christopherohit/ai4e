@@ -92,11 +92,6 @@ const guides: Record<string, readonly [question: string, observation: string, in
     "So lượng đọc và ghi ở bộ nhớ ngoài khi giữ toàn bộ ma trận trung gian với khi xử lý từng khối nhỏ.",
     "Điểm khác biệt ở đây là lượng dữ liệu phải chuyển. Ít dữ liệu di chuyển không đồng nghĩa ít đi cùng một tỷ lệ phép nhân."
   ],
-  "mla": [
-    "Có cần lưu một bộ key và value đầy đủ cho từng đầu attention?",
-    "So số phần tử được lưu cho một token ở cùng một tầng giữa MHA, GQA và MLA.",
-    "MLA giữ một biểu diễn nén để phục vụ nhiều đầu. Hãy so cùng đơn vị token và tầng trước khi nhìn tỷ lệ giảm."
-  ],
   "rope-yarn": [
     "Làm sao phép xoay biểu diễn được khoảng cách giữa hai vị trí?",
     "Nhìn hai kim như hai vector và so độ lệch góc của chúng, thay vì chỉ nhìn từng kim quay bao xa.",
@@ -146,11 +141,6 @@ const guides: Record<string, readonly [question: string, observation: string, in
     "Với một kết quả dạng JSON, vì sao sinh tuần tự có thể mất nhiều lượt?",
     "Theo các token của câu trả lời, rồi đối chiếu số lượt mô hình đã chạy để tạo chuỗi đó.",
     "Trong cách sinh tuần tự, token sau phải chờ token trước. Đó là mốc để so với cách xử lý từng trường ở các chương sau."
-  ],
-  "moe-tpu-multimodal": [
-    "Khi tăng số chuyên gia được chọn, hai con số tham số thay đổi ra sao?",
-    "Đối chiếu số tham số kích hoạt cho token với tổng số tham số của mô hình trong hình.",
-    "Một mô hình có thể giữ nhiều chuyên gia nhưng chỉ dùng một phần mỗi bước. Bảng đang mô tả cấu hình giả định của lần so sánh."
   ],
   "looped-llm": [
     "Cùng một mô hình, dùng ít mức trọng số hơn sẽ giảm phần lưu trữ nào?",
