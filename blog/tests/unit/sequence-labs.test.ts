@@ -3,7 +3,7 @@ import { outer, readOut, softmax } from '../../../tools/_shared/sequence-lab/mat
 import { ANSWERS, TOKENS as GDN_TOKENS, read, simulate } from '../../../tools/kien-thuc/gated-delta-net-explainer/model';
 import { BLOCK, LENGTH, allowed, completeBlocks, coverage, indexerScores, tailStart, topBlocks, weights } from '../../../tools/kien-thuc/sparse-attention-explainer/model';
 import { CONFIG, DIALS, KEYS, LANES, POUR, address, coreReads, lanes, lens, memory, mixerOf, route } from '../../../tools/kien-thuc/qwen3-8-flash-next-explainer/model';
-import { scenarios as bswmdScenarios } from '../../../tools/du-an/bswmd/model';
+import { PEOPLE, PERMIT, checks, judge, refines } from '../../../tools/du-an/bswmd/model';
 
 const best = (values: number[]) => ANSWERS[values.indexOf(Math.max(...values))];
 
@@ -103,7 +103,7 @@ describe('qwen architecture lab', () => {
 });
 
 describe('sdvx modeler lab', async () => {
-  const { DATA, PROPOSALS, STAGES, run } = await import('../../../tools/du-an/sdvx-modeler/model');
+  const { CHANGES, DATA, EDITS, LINE, PLAIN, PROPOSALS, QUESTIONS, STAGES, WANT, allows, bill, patch, poll, rightAnswer, run } = await import('../../../tools/du-an/sdvx-modeler/model');
   it('lists the 13 validation stages in pipeline order', () => {
     expect(STAGES.map(stage => stage.id)).toEqual(['WORKSPACE_ADMISSIBILITY', 'STRICT_ROUNDTRIP', 'XSD_SCHEMA', 'REFERENCE_INTEGRITY', 'ECUC_CONSTRAINT', 'ECUC_CONFORMANCE', 'DOMAIN_INVARIANT', 'SCOPED_BASELINE', 'DUPLICATE_IDENTIFIER', 'EFFECT_DIFF', 'CLOSURE_ACCOUNTING', 'TEXTUAL_CHURN', 'EXTERNAL_TOOLCHAIN']);
   });
@@ -119,6 +119,21 @@ describe('sdvx modeler lab', async () => {
     expect(Object.values(outcome).filter(value => value === 'FAIL')).toHaveLength(0);
     expect(outcome.EXTERNAL_TOOLCHAIN).toBe('SKIPPED');
   });
+  it('dán từ đầu tới cuối thì hỏng, từ cuối lên đầu thì đúng', () => {
+    expect(patch(LINE, EDITS)).toEqual(['A=1; B=2', 'A=100; B=2', 'A=100; 9=2']);
+    expect(patch(LINE, [EDITS[1], EDITS[0]]).at(-1)).toBe(WANT);
+  });
+  it('chỉ luật so từng lỗi mới xử đúng cả ba trường hợp', () => {
+    const right = (rule: 'het' | 'ke' | 'dem' | 'so') => CHANGES.filter((c) => allows(rule, c) === rightAnswer(c)).length;
+    expect([right('het'), right('ke'), right('dem'), right('so')]).toEqual([2, 1, 2, 3]);
+  });
+  it('trọng số nghịch xác suất trả lại đúng 70%', () => {
+    expect(poll(0.25).naive).toBeCloseTo(0.625); expect(poll(0.25).fair).toBeCloseTo(0.7); expect(poll(1).naive).toBeCloseTo(0.7);
+    expect(bill(100, 90)).toEqual({ right: 190, twice: 1090 });
+  });
+  it('mỗi trạm có một câu hỏi, mỗi đề nghị có một lời kể', () => {
+    expect(QUESTIONS).toHaveLength(STAGES.length); expect(Object.keys(PLAIN).sort()).toEqual(PROPOSALS.map((p) => p.id).sort());
+  });
   it('keeps measured figures consistent with the sources', () => {
     expect(DATA.fileRoles.reduce((sum, [, count]) => sum + count, 0)).toBe(101);
     expect(DATA.dialects.reduce((sum, count) => sum + count, 0)).toBe(107);
@@ -128,10 +143,20 @@ describe('sdvx modeler lab', async () => {
 });
 
 describe('bswmd lab', () => {
-  it('keeps authority visible in each validation outcome', () => {
-    expect(bswmdScenarios.valid.status).toBe('PASS');
-    expect(bswmdScenarios.invalid.status).toBe('FAIL');
-    expect(bswmdScenarios.missing.status).toBe('DEGRADED');
-    expect(bswmdScenarios.missing.authority).toBe('OBSERVED_CONGRUENCE');
+  it('phán quyết đi theo thẩm quyền của nguồn, không theo việc giá trị trông có ổn không', () => {
+    expect([20, 65, 0, 63].map((v) => judge(v, 'hang'))).toEqual(['PASS', 'FAIL', 'FAIL', 'PASS']);
+    expect(judge(20, 'cho')).toBe('PASS');
+    expect([20, 65].map((v) => judge(v, 'nhin'))).toEqual(['DEGRADED', 'DEGRADED']);
+    expect(judge(20, 'hai')).toBe('CONFLICT');
+  });
+  it('mỗi bạn hỏng đúng câu luật mà bài nói tới', () => {
+    expect(PEOPLE.map((p) => checks(p).map(Number).join(''))).toEqual(['1111', '1011', '1110', '1101', '0111']);
+  });
+  it('nhà cung cấp chỉ được thu hẹp luật chung', () => {
+    expect(refines(1, 63)).toBe(true); expect(refines(1, 101)).toBe(false); expect(refines(0, 63)).toBe(false); expect(refines(50, 40)).toBe(false);
+  });
+  it('tệp do công cụ sinh ra không bao giờ được ghi, kể cả khi đạt', () => {
+    expect(Object.values(PERMIT).every(([, generated]) => generated === 'khong')).toBe(true);
+    expect(PERMIT.PASS[0]).toBe('ghi'); expect(PERMIT.DEGRADED[0]).toBe('hoi');
   });
 });
