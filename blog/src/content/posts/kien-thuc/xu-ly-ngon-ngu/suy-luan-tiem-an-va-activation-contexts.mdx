@@ -1,6 +1,7 @@
 ---
-title: 'Latent Reasoning & Activation Contexts: Khi AI bỏ thói quen "nói thành tiếng"'
-description: 'Vì sao PLAR thay 486 token CoT bằng 10 vector latent (thắng 60% vs 32%) và Activation Contexts nạp thẳng tri thức vào KV/residual để tiết kiệm 9–19× token.'
+title: "Nghĩ thầm, hay phải nói ra thành lời?"
+short: "Suy luận tiềm ẩn"
+description: "Bắt máy viết ra từng ý nghĩ thì vừa lâu vừa hay sai. Xem một mô hình giải đố bằng mười ý nghĩ thầm, và cách một mô hình chuyền điều nó biết sang mô hình khác mà không cần viết chữ."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
 tags: ['Latent Reasoning', 'PLAR', 'Activation Contexts', 'Multi-Agent', 'ASR']
@@ -10,283 +11,239 @@ order: 9
 date: 2026-12-12
 ---
 
-import Diagram from '../../../../assets/figures/editorial/plar-activation-contexts.svg';
-import Callout from '../../../../components/Callout.astro';
-import StoryHook from '../../../../components/StoryHook.astro';
-import Figure from '../../../../components/Figure.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
-import ToyExample from '../../../../components/ToyExample.astro';
+<Beginner>
 
-<StoryHook
-  level="Chuyên sâu"
-  question="Vì sao hai mạng nơ-ron vốn tư duy bằng vector hàng nghìn chiều lại phải dịch ý nghĩ ra hàng trăm chữ rời rạc rồi đọc ngược lại — mất cả chi tiết, tốc độ lẫn độ chính xác?"
-  takeaways={[
-    '<strong>Suy nghĩ trong im lặng (PLAR):</strong> Thay 486 token Text CoT bằng đúng <strong>10 vector latent</strong> bị khóa qua mặt nạ chú ý, nâng tỷ lệ thắng trên Qwen3-VL-4B từ <strong>32% lên 60%</strong> (và 67% với RL, 72% với memory latents).',
-    '<strong>Giao tiếp thẳng ở tầng bộ nhớ (Activation Contexts):</strong> Đóng băng LLM chính, chỉ huấn luyện sub-encoder bơm thông tin trực tiếp vào embedding, residual hoặc KV cache — giảm <strong>9–19× token</strong> và đẩy DeepMath-103K lên <strong>86,6%</strong>.',
-    '<strong>Công thức ghép modality mới (ASR 1B):</strong> Pipeline 3 chặng <strong>CTC → SFT → GRPO</strong> trên decoder chứng minh RL hậu huấn luyện giảm rõ rệt Word Error Rate so với chỉ nối adapter bằng SFT.'
-  ]}
-  analogy="Bắt hai AI trao đổi qua bản tóm tắt 500 token giống như bắt hai lập trình viên senior đọc chung một bộ nhớ RAM rồi... viết tiểu thuyết dài 2.000 chữ gửi qua email cho nhau thay vì truyền thẳng con trỏ dữ liệu."
-/>
+## Lan giải đố
 
-## 1. Nút cổ chai ẩn sau mọi hệ thống Multi-Agent hiện nay
+Lan chơi mê cung. Có luật lạ: trước mỗi nước đi, Lan phải **nói to** mọi điều mình nghĩ. “Tớ đang ở góc dưới bên trái, bên phải là ô trống, xa hơn có bức tường…” Nói mãi mới đi được một bước.
 
-Hãy mở nhật ký chạy (*log*) của một hệ thống **Multi-Agent** (nhiều trợ lý AI cùng phối hợp chia việc) bất kỳ ngoài thực tế hôm nay và bạn sẽ thấy cùng một kịch bản lặp lại: **99% lập trình viên đang nối các agent bằng đúng một "ống nước" duy nhất — ngôn ngữ tự nhiên (token text)**.
+Nhiều máy bây giờ cũng làm thế. Trước mỗi nước, chúng viết ra trung bình **486 chữ**. Một ván 20 nước là 9.720 chữ.
 
-Agent A đọc 100 trang log hệ thống, cố nén suy luận thành một bản tóm tắt **500 token** rồi đẩy sang Agent B. Ở chiều đi, việc ép một **trạng thái vector liên tục** $h \in \mathbb{R}^{d}$ (danh sách hàng nghìn con số thực mịn màng bên trong "bộ não" mạng nơ-ron) chui qua nút cổ chai từ vựng rời rạc làm rơi rụng vô số sắc thái tinh vi; ở chiều đến, Agent B lại phải tốn hàng trăm bước **prefill** (đọc lại đầu vào) chỉ để giải mã ngược lại đoạn văn đó thành vector trong đầu nó!
+Sao không cho nghĩ thầm? Có một cách tên **PLAR**: mỗi nước máy chỉ nghĩ 10 ý. Mỗi ý không phải là chữ, mà là một *dãy số dài* nằm trong đầu máy. Ván 20 nước chỉ còn 200 ý.
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+<Try step={1}>Kéo cho ván dài thêm, xem đống chữ phải viết to tới đâu.</Try>
 
-Tưởng tượng hai bạn nhỏ đang đứng cạnh nhau cùng **ghép một bức tranh 1.000 mảnh** trên bàn.
+Lạ nhất là nghĩ thầm không chỉ nhanh hơn mà còn *giỏi hơn*. Nói ra thì giải được 32 trên 100 đề khó. Nghĩ thầm giải được 60.
 
-- **Cách cũ (ép phải "nói thành tiếng" từng chữ):** Thay vì đưa thẳng mảnh ghép cho bạn xem, Bạn A giấu mảnh ghép đi rồi đứng miêu tả bằng miệng dài tới **500 câu chữ**: *"Mảnh màu xanh da trời hơi ngả ngọc, có hai mấu tròn bên trái, đặt ở hàng 14 cột 27..."*. Bạn B nghe xong phải tự vẽ lại hình mảnh ghép trong đầu! Vừa lâu, vừa dễ tả thiếu sắc thái màu nên ghép nhầm liên tục!
-- **Cách mới (Suy luận tiềm ẩn & Bơm trực tiếp vào trí nhớ):** Thay vì dịch ý nghĩ ra hàng trăm chữ rồi đọc lại, AI suy nghĩ thẳng bằng **vài "thẻ ký ức nén đặc"** gồm toàn con số liên tục (*vector tiềm ẩn* — latent), hoặc cất thẳng thông tin nén vào **ngăn nhớ sẵn** của AI kia. Vừa nhanh hơn hàng chục lần, vừa giữ trọn mọi chi tiết tinh tế mà lời nói không diễn tả hết!
+## Nghĩ thầm thì phải có người dạy
 
-</Callout>
+Bảo “cứ nghĩ thầm đi” thì chưa đủ. Lỡ máy ngồi đó mà chẳng nghĩ gì?
 
-Loạt công trình đột phá cuối năm 2026 đặt ra một câu hỏi táo bạo: **Nếu bạn có quyền chạm vào bên trong mô hình, tại sao còn ép AI phải "nói thành tiếng" thay vì suy luận và truyền tin trực tiếp bằng vector liên tục (Latent & KV)?**
+Vì vậy lúc tập có một **người thầy** biết sẵn đường ngắn nhất. Thầy hỏi: “Từ mười ý trong đầu trò, đọc ra cho thầy: sau 1 nước, 2 nước, 3 nước, 4 nước nữa thì trò đứng ở đâu?” Đọc sai thì sửa, sửa tới khi đúng.
 
-<Figure
-  src={Diagram}
-  label="HÌNH 01 · TỪ ỐNG CHỮ RỜI RẠC SANG SUY LUẬN LATENT & BƠM KV TRỰC TIẾP"
-  alt="Sơ đồ so sánh 3 cơ chế giao tiếp AI: trên cùng là cách cũ qua ống chữ Text CoT tốn 486 token mỗi bước và chỉ đạt 32% trên Qwen3-VL-4B; bên dưới trái là PLAR dùng Privileged Solver và Attention Mask chặn text để ép Action đi qua 10 vector latent đạt 60% (+RL 67%, memory latents 72%); bên dưới phải là Activation Contexts dùng Sub-Model Encoder bơm trực tiếp vào Input Embedding, Hidden Residual và KV Cache của Frozen Main LLM, giảm 9-19x token, nhanh hơn 5,6x và đạt 86,6% trên DeepMath-103K."
-  caption="Khung trên phơi bày nút cổ chai của Text CoT (486 token/bước, độ chính xác chỉ 32%). Hai nhánh bên dưới mở đường cao tốc vector liên tục: PLAR (trái) nén kế hoạch nhiều bước vào 10 vector latent bắt buộc, còn Activation Contexts (phải) giữ nguyên LLM gốc và bơm thẳng tri thức nén vào tầng Embedding, Residual hoặc KV Cache."
-/>
+Tập xong thì thầy đi về. Trò tự chơi một mình.
 
-<MetricStrip
-  title="Bước nhảy hiệu năng khi rời bỏ nút cổ chai văn bản rời rạc"
-  source="PLAR (arXiv:2612.15943) & Activation Contexts (arXiv:2612.15697)"
-  items={[
-    { value: '32% → 60%', label: 'PLAR (10 latents) vs Text CoT', detail: 'Thay 486 token/nước trên Qwen3-VL-4B (+RL: 67%)', accent: 'primary' },
-    { value: '34% → 72%', label: 'Bổ sung Memory Latents', detail: 'Nhảy vọt hơn gấp đôi trên các bài memory puzzle', accent: 'slate' },
-    { value: '9–19×', label: 'Tiết kiệm Token (Retrieval QA)', detail: 'Activation Contexts bơm thẳng vào KV / Residual', accent: 'sage' },
-    { value: '86,6%', label: 'Multi-Agent DeepMath-103K', detail: 'Vượt xa mức 76,5–77,2% của tổng hợp bằng text', accent: 'sage' },
-  ]}
-/>
+<Try step={2}>Bấm vào vài ô để xây tường. Thầy tìm đường khác, năm bàn cờ đổi theo.</Try>
 
-<Callout type="try">
+## Phải che đường tắt
 
-Kéo thanh **Số bước lập kế hoạch** và **Số vector Latent** ở công cụ tương tác phía trên để so sánh chi phí token của Text CoT (486 token/bước) với nút cổ chai PLAR (10 latents) và hiệu năng Activation Contexts!
+Còn một chuyện nữa. Nếu lúc ra tay máy vẫn được nhìn vào chữ, nó sẽ lười.
 
-</Callout>
+Phần chữ hấp dẫn 10 điểm. Mười ý thầm chỉ được 2 điểm. Máy chia sự chú ý theo điểm: chữ được 99,97%, ý thầm được **0,03%**. Coi như bỏ xó.
 
-## 2. PLAR: Ép Agent tư duy bằng 10 vector thay vì viết 486 chữ mỗi nước
+Người ta che phần chữ lại. Giờ máy buộc phải nhìn cả 100% vào mười ý thầm. Muốn đi đúng, mười ý ấy phải chứa kế hoạch thật.
 
-Trong các môi trường giả lập như trò chơi chiến thuật hay giải đố thị giác, bộ mô phỏng (*simulator / game engine*) nắm rõ trạng thái thật của bàn cờ, còn thuật toán tìm kiếm biết chính xác kế hoạch tối ưu (**privileged solver** — "thầy kèm đặc quyền" có toàn quyền nhìn xuyên trò chơi lúc huấn luyện). Thay vì dạy tác nhân thị giác viết nhật ký bằng chữ (**Text CoT** — chuỗi suy nghĩ bằng văn bản) dài lê thê trước khi ra nước đi, [PLAR (arXiv:2612.15943)](https://arxiv.org/abs/2612.15943) **chưng cất** (nén kiến thức từ thầy sang trò) thẳng kế hoạch của solver vào đúng một cụm vector **latent** bằng hai đòn kỹ thuật cực sắc:
+<Try step={3}>Bật tấm che lên, xem sự chú ý chạy đi đâu.</Try>
 
-- **Multi-step Lookahead (Nhìn trước nhiều nước):** Mỗi nhóm vector latent được huấn luyện để giải mã chính xác trạng thái bàn cờ ở các bước tương lai $t+1, t+2 \dots$ — ép không gian ẩn học được quy luật vận động của thế giới chứ không chỉ đoán phản xạ ngắn hạn.
-- **Latent Bottleneck (Mặt nạ chú ý bắt buộc):** Một **mặt nạ chú ý (*attention mask*)** đóng vai bức tường chặn mắt, **cấm tuyệt đối** đầu ra Hành động (*Action*) nhìn trực tiếp vào các suy nghĩ bằng chữ; để chọn nước đi, Action *bắt buộc phải đọc xuyên qua các vector latent*. Không có đường tắt nào để mô hình "lười" quay lại thói quen sinh chữ!
+Đo thật: bỏ tấm che thì chỉ còn giải được 47 trên 100 đề. Bỏ người thầy thì còn 40, *kém hơn cả đi luôn không nghĩ*.
 
-Hãy bấm thử một phép tính nhỏ để thấy sức mạnh tuyệt đối của mặt nạ $-\infty$ và khoảng cách tốc độ giữa `486 token/nước` với `10 latents/nước`!
+<Try step={4}>Xem thêm trò lật thẻ: mang theo ý thầm thì nhớ được tới đâu.</Try>
 
-<ToyExample
-  title="Kiểm chứng Mặt nạ chú ý (−∞) trong PLAR & Tính số bước cho ván cờ 20 nước"
-  subtitle="Vì sao chỉ cần cộng −∞ vào bảng điểm chú ý là cắt đứt 100% đường tắt đọc chữ, và nén được gần 50 lần số bước"
->
+<mark>Nghĩ thầm chỉ có ích khi có người dạy nghĩ đúng, và khi mọi quyết định phải đi qua ý nghĩ ấy.</mark>
 
-**Phần A — Cách mặt nạ $M(a_t \leftarrow c_t) = -\infty$ ép hành động chỉ được nhìn vào vector latent:**
+## Chuyền ý nghĩ cho nhau
 
-Giả sử khi chọn hành động $a_t$, mô hình đứng trước 2 ô thông tin:
-- Ô 1 là suy nghĩ bằng chữ $c_t$ có điểm thô chưa chặn là `10` (quá dễ đọc nên mô hình rất dễ ỷ lại!).
-- Ô 2 là vector latent $z_t$ có điểm thô là `2`.
+Lan đang bận giải đố, nhờ Tú đọc hộ quyển luật dày 100 trang. Đọc xong, Tú làm sao cho Lan biết?
 
-1. **Khi KHÔNG có mặt nạ chặn:** Đưa `[10, 2]` qua hàm $\text{softmax}$ ($e^{10} \approx 22.026$, $e^2 \approx 7{,}39$):
-   - Tỷ trọng nhìn vào chữ $c_t$: $\dfrac{22.026}{22.026 + 7{,}39} \approx \mathbf{99{,}97\%}$.
-   - Tỷ trọng nhìn vào latent $z_t$: chỉ **0,03%**! Mô hình bỏ mặc vector latent thành đồ trang trí!
-2. **Khi bật Latent Bottleneck ($M = -\infty$ lên $c_t$, $0$ lên $z_t$):** Điểm cộng mặt nạ thành `[10 + (−∞), 2 + 0] = [−∞, 2]`. Qua $\text{softmax}$:
-   - Tỷ trọng nhìn vào chữ $c_t$: $e^{-\infty} = \mathbf{0}$ (**0% tuyệt đối!**).
-   - Tỷ trọng nhìn vào latent $z_t$: $\dfrac{e^2}{0 + e^2} = \mathbf{1{,}00}$ (**100%** thông tin buộc phải đi qua $z_t$!).
+Cách thường thấy là viết một bản tóm tắt rồi đưa Lan đọc. Vừa lâu, vừa rơi rớt. Cách mới tên **Activation Context**: Tú gói điều mình hiểu thành vài dãy số rồi *đặt thẳng vào đầu* Lan. Có ba cửa:
 
-**Phần B — Đếm tổng số bước suy luận trung gian cho một ván chơi dài 20 nước đi (Qwen3-VL-4B):**
-- **Text World Model (486 token/nước):** $20 \times 486 = \mathbf{9.720}$ token chữ phải sinh nối tiếp nhau — mà tỷ lệ thắng chỉ đạt **32%**.
-- **PLAR (10 vector latent/nước):** $20 \times 10 = \mathbf{200}$ bước latent — gọn hơn tới $\dfrac{486}{10} = \mathbf{48{,}6\text{ lần}}$ (gần **50 lần**!) mà tỷ lệ thắng vọt gần gấp đôi lên **60%**!
+- **Cửa đầu vào:** đặt trước câu hỏi, như một lời dặn.
+- **Cửa giữa chừng:** cộng vào dòng suy nghĩ đang chảy. 3 cộng 2 thành 5.
+- **Cửa trí nhớ:** viết thẳng vào trí nhớ, như thể Lan đã đọc rồi.
 
-</ToyExample>
+Đầu óc của Lan không bị sửa gì cả. Chỉ có Tú phải tập gói cho khéo.
 
-Kết quả đo thực nghiệm trên **Qwen3-VL-4B** cho thấy sức mạnh áp đảo của mật độ vector liên tục:
-- **Text World Model:** Phải viết tới **486 token mỗi nước**, chậm chạp nhưng chỉ đạt **32%**.
-- **Action-only SFT** (tinh chỉnh có giám sát trực tiếp ra nước đi, bỏ suy luận trung gian): đạt **49%**.
-- **PLAR với chỉ 10 latents/nước:** Đạt ngay **60%** — giảm gần 50 lần số bước sinh trung gian mà độ chính xác gần gấp đôi Text CoT!
-- **Mở rộng với RL (học tăng cường) và bộ nhớ:** Thêm RL trên các puzzle khó đẩy điểm vọt lên **67%**, còn bổ sung **memory latents** (vector latent chuyên giữ trí nhớ qua nhiều lượt) giúp các bài memory puzzle nhảy vọt từ **34% lên 72%**!
+<Try step={5}>Bấm vào từng cửa xem tin nhắn màu đỏ cam nằm ở đâu.</Try>
 
-<Callout type="analogy" title="Hình dung đời thường: Đại kiện tướng cờ vua không đọc bản mô tả bằng văn xuôi">
+Đo thật: tra 100 đoạn tài liệu, từ 12.100 chữ chỉ còn cỡ 1.300 ý, mà trả lời đúng nhiều hơn một chút.
 
-Khi tính trước 5 nước cờ, một đại kiện tướng không bao giờ thầm đọc *"Nếu tốt trắng lên ô e4 thì mã đen có thể nhảy sang f6 rồi tượng..."* dài 486 từ. Họ thao tác trực tiếp trên một **bản đồ hình học nén gọn trong đầu** (latent state) và chỉ bật ra đúng nước đi cuối cùng (Action). PLAR dạy visual agent xây đúng bản đồ hình học đó nhờ thầy kèm đặc quyền (privileged solver).
+<Try step={6}>Việc nào được lợi nhiều nhất?</Try>
 
-</Callout>
+Có một cái giá. Chữ viết ra thì người đọc được. Ý thầm thì không ai đọc được cả. Máy nghĩ sai cũng khó biết vì sao.
 
-<Callout type="note">
-
-**Giới hạn Junior cần nhớ:** PLAR tỏa sáng khi môi trường có bộ mô phỏng (*simulator*) hoặc solver sinh được kế hoạch tối ưu (game, lập lịch, điều khiển robot) — không dùng thay thế trực tiếp cho các câu hỏi mở ngoài đời thật nơi chưa có môi trường kiểm chứng trạng thái tương lai.
-
-</Callout>
-
-## 3. Activation Contexts: Bơm thẳng tri thức vào KV Cache & Residual
-
-Nếu PLAR dạy *một* agent tự suy nghĩ bằng vector, thì [Activation Contexts (arXiv:2612.15697)](https://arxiv.org/abs/2612.15697) giải bài toán lớn hơn cho toàn bộ hệ thống **Harness & Multi-Agent**: làm sao chuyển cả một kho tài liệu hay hành trình thao tác (*trajectory*) của agent con vào bộ não LLM chính mà không cần viết lại thành chữ?
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Đóng băng đầu bếp trưởng, chỉ dạy anh phụ bếp">
-
-Tưởng tượng nhà hàng có một **bếp trưởng siêu giỏi** biết nấu trăm món ngon (đó chính là LLM chính), và ta muốn bếp trưởng đọc hiểu thật nhanh cuốn sổ đặt món dài **100 trang**.
-
-Nếu bắt bếp trưởng đi học lại từ đầu cách đọc sổ siêu tốc, rất dễ làm bếp trưởng **quên mất tay nghề nấu mấy món cũ**! **Activation Contexts** xử lý khéo hơn hẳn: giữ **nguyên xi toàn bộ kỹ năng của bếp trưởng (đóng băng 100%)**, chỉ huấn luyện thêm một **anh phụ bếp (sub-encoder)** chuyên đọc 100 trang sổ rồi nén gọn thành **10 thẻ ghi chú đặc biệt** đặt thẳng lên bàn sơ chế (*Embedding*), kệ gia vị giữa bếp (*Residual*), hoặc bảng ghim đơn (*KV Cache*) của bếp trưởng! Bếp trưởng chẳng quên món cũ nào, mà đọc xong cả 100 trang nhanh gấp 10 lần!
-
-</Callout>
-
-Nước cờ thông minh của bài báo là **giữ đóng băng hoàn toàn LLM chính** ($\Theta_{\text{frozen}}$) — bạn không phải đụng hay làm hỏng năng lực tổng quát của mô hình nền. Thay vào đó, nhóm chỉ huấn luyện các **sub-model encoder chuyên biệt** ($E_\phi$) để nén tài liệu, trajectory hoặc báo cáo của sub-agent rồi **bơm trực tiếp vào đầu vào embedding, dòng chảy ẩn residual hoặc cặp Key–Value (KV)** của mô hình chính!
-
-| Tác vụ kiểm chứng | Giao tiếp bằng Text truyền thống | Activation Contexts (KV / Latent) |
-| --- | --- | --- |
-| **Retrieval QA** | Chuẩn token gốc | Giảm **9–19× token**, accuracy bằng hoặc cao hơn |
-| **Nén corpus LongHealth** | Full text (79,5%) / Cartridges (69%) | **79,5% → 81,5%** với **10× ít token hơn** |
-| **Nén & khôi phục Trajectory** | Text summarization | **Nhanh hơn 5,6×**, giữ trọn ngữ cảnh đầy đủ |
-| **Multi-Agent DeepMath-103K** | 76,5–77,2% (text synthesis) | **86,6%** chọn đúng lời giải |
-
-Con số trên **LongHealth** đặc biệt đáng suy ngẫm: không chỉ ngắn hơn **10×** so với nhồi full text (và bỏ xa Cartridges ở mức 69%), bản nén vector còn **nhỉnh hơn cả full text gốc** (81,5% so với 79,5%) vì nó lọc bớt nhiễu bề mặt trong khi giữ nguyên tín hiệu sâu cho các tầng attention!
-
-Hãy tự tay thực hiện phép ghép/cộng ở **cả 3 cổng tiêm** trên những vector 2 chiều bé xíu để không còn thấy ký hiệu toán nào xa lạ!
-
-<ToyExample
-  title="Cầm giấy bút thử cả 3 cổng tiêm của Activation Contexts (vector 2 chiều) & Đếm số token LongHealth"
-  subtitle="Xem tài liệu 100 token nén vào 1 vector được bơm vào Embedding, Residual hay KV Cache cụ thể ra sao"
->
-
-**Phần A — Thử 3 cổng tiêm trên câu hỏi 1 token (vector 2 chiều):**
-
-Giả sử câu hỏi gốc của người dùng tại bước hiện tại có:
-- Vector đầu vào: $X_0 = [1,\; 2]$
-- Dòng tín hiệu ẩn ở lớp $\ell$: $H_\ell = [3,\; 4]$
-- Cặp nhớ KV của câu hỏi ở lớp $\ell$: $K_\ell = [1,\; 0],\; V_\ell = [5,\; 1]$
-
-Sub-encoder $E_\phi$ đọc xong tài liệu $D$ dài **100 token** và nén gọn thành đúng **1 vector kích hoạt** để bơm vào một trong 3 cổng của LLM đóng băng:
-1. **Cổng Embedding** (với $E_\phi^{\text{emb}}(D) = [9,\; 8]$):
-   Ghép nối ngay trước câu hỏi $\implies X_0' = \big[\,[9,\; 8],\; [1,\; 2]\,\big]$.
-   *(Thay vì đọc $100 + 1 = 101$ token, LLM chỉ phải đọc đúng **2 vị trí**!)*
-2. **Cổng Residual** (với $E_\phi^{\text{res}}(D) = [2,\; -1]$):
-   Cộng thẳng từng phần tử vào dòng tín hiệu ở lớp $\ell$: $H_\ell' = [3,\; 4] + [2,\; -1] = \mathbf{[5,\; 3]}$ *(không tăng thêm bất kỳ vị trí chuỗi nào!)*.
-3. **Cổng KV Cache** (với $K_\ell^{\text{inj}} = [0,\; 1],\; V_\ell^{\text{inj}} = [10,\; 20]$):
-   Chèn thẳng cặp KV nén trước cặp KV của câu hỏi: $K_\ell' = \big[\,[0,\; 1],\; [1,\; 0]\,\big]$ và $V_\ell' = \big[\,[10,\; 20],\; [5,\; 1]\,\big]$ *(tầng attention của LLM chính chỉ cần nhìn vào đúng 1 ô KV nén thay vì quét lại 100 ô KV rời rạc!)*.
-
-**Phần B — Quy đổi sang quy mô thực nghiệm trên LongHealth (10×) và Retrieval QA (9–19×):**
-- Một hồ sơ bệnh án **LongHealth** dài **20.000 token**: nạp Full Text tốn đủ `20.000` token (đạt `79,5%`); qua Activation Contexts (**10× ít token hơn**) co gọn còn $\dfrac{20.000}{10} = \mathbf{2.000}$ vị trí kích hoạt mà độ chính xác còn vọt lên **81,5%**!
-- Một tập tài liệu **Retrieval QA** dài **19.000 token** ở mức nén **19×** co xuống đúng $\dfrac{19.000}{19} = \mathbf{1.000}$ vị trí kích hoạt!
-
-</ToyExample>
-
-<MathFold
-  open
-  title="Công thức toán học của PLAR & Activation Contexts + Từ điển dịch ký hiệu"
-  hint="Đối chiếu mặt nạ chú ý bắt buộc của PLAR và ba cổng tiêm vector với hai ví dụ số vừa tính"
->
-
-**1. Mặt nạ chú ý bắt buộc & hàm mất mát Lookahead trong PLAR:**
-
-Gọi $o_t$ là quan sát hình ảnh, $z_t = (z_{t,1}, \dots, z_{t,K})$ là $K = 10$ vector latent, $c_t$ là dấu vết suy luận text (chỉ có lúc train nếu dùng) và $a_t$ là hành động. Mặt nạ chú ý $M$ áp đặt nút cổ chai nghiêm ngặt lên phân phối hành động:
-
-$$
-M(a_t \leftarrow c_t) = -\infty,
-\qquad
-p_\theta(a_t \mid o_t, z_t) \text{ chỉ được đọc qua } z_t
-$$
-
-Đồng thời, bộ giải mã phụ trợ tối ưu dự đoán đa bước từ trạng thái thật $s^{\star}_{t+\Delta}$ của privileged solver:
-
-$$
-\mathcal{L}_{\text{PLAR}} = \mathcal{L}_{\text{action}}(a_t, a_t^{\star}) + \lambda \sum_{\Delta = 1}^{H} \mathcal{L}_{\text{lookahead}}\big(\hat s_{t+\Delta}(z_t),\, s^{\star}_{t+\Delta}\big)
-$$
-
-*Đọc từng ký hiệu ra tiếng người:*
-- $M(a_t \leftarrow c_t) = -\infty$: đặt điểm chặn âm vô cùng lên mũi tên từ chữ $c_t$ sang hành động $a_t$ để softmax triệt tiêu xác suất về đúng `0` (như ta vừa kiểm chứng $e^{-\infty} = 0$).
-- $a_t^\star$: nước đi tối ưu từ thầy kèm đặc quyền; $\mathcal{L}_{\text{action}}$ đo độ lệch giữa nước đi dự đoán $a_t$ và đáp án chuẩn $a_t^\star$.
-- $\Delta = 1 \dots H$: nhìn trước từ 1 bước tới $H$ bước tương lai; $\hat s_{t+\Delta}(z_t)$ là trạng thái bàn cờ tương lai giải mã ra từ 10 vector latent $z_t$, đối chiếu với trạng thái thật $s_{t+\Delta}^\star$.
-- $\lambda$: trọng số cân bằng tầm quan trọng giữa việc chọn đúng nước đi hiện tại và đoán chuẩn tương lai nhiều bước.
-
-**2. Ba cổng tiêm tín hiệu của Activation Contexts trên LLM chính đóng băng ($\Theta_{\text{frozen}}$):**
-
-Cho ngữ cảnh nguồn $D$ (kho tài liệu hoặc hành trình trajectory), sub-encoder $E_\phi$ có tham số học được $\phi$ nén $D$ thành chuỗi kích hoạt ngắn ($M \ll |D|$, ký hiệu $\ll$ nghĩa là "nhỏ hơn rất nhiều") và bơm vào một trong ba vị trí ở lớp $\ell$:
-
-$$
-\text{Embedding: } X_0' = [E_\phi^{\text{emb}}(D);\, X_0],
-\qquad
-\text{Residual: } H_\ell' = H_\ell + E_\phi^{\text{res}}(D),
-\qquad
-\text{KV Cache: } (K_\ell', V_\ell') = \big([K_\ell^{\text{inj}}; K_\ell],\, [V_\ell^{\text{inj}}; V_\ell]\big)
-$$
-
-*Đọc từng ký hiệu ra tiếng người:*
-- Dấu `;` trong ngoặc vuông `[A ; B]` là phép **ghép nối theo chiều độ dài chuỗi** (nhét vector nén vào trước câu hỏi $X_0$ hoặc trước bảng nhớ $K_\ell, V_\ell$); dấu `+` ở cổng Residual là phép **cộng từng phần tử** trực tiếp lên dòng tín hiệu $H_\ell$ (như $[3,4] + [2,-1] = [5,3]$ ở ví dụ trên).
-- Vì toàn bộ trọng số $\Theta_{\text{frozen}}$ của LLM chính được khóa cứng, **gradient** (tín hiệu sửa lỗi chảy ngược lúc huấn luyện) chỉ chảy về cập nhật riêng $\phi$ của sub-encoder — đảm bảo LLM chính không bị quên kiến thức gốc trong khi vẫn khai thác được kênh bộ nhớ siêu nén.
-
-</MathFold>
-
-<Callout type="warstory" title="Chuyện thực chiến: Vì sao kỹ thuật này chưa thể cắm ngay vào API đóng?">
-
-Đọc xong bảng 9–19× token và 86,6% DeepMath, phản xạ đầu tiên của nhiều kỹ sư ứng dụng là hỏi: *"Có gắn Activation Contexts vào endpoint API đám mây đang dùng được không?"*
-
-**Câu trả lời thẳng thắn là không!** Cái giá phải trả cho mật độ thông tin khủng khiếp đó là bạn phải **tự huấn luyện sub-encoder phụ tương thích với không gian ẩn của đúng checkpoint đích**, đồng thời kiểm soát trọn vẹn **hệ thống vận hành tự chủ (*self-hosted runtime*) cho phép can thiệp và ghi thẳng vào KV cache hoặc hidden residual** giữa vòng suy luận. Mọi nhà cung cấp API hộp đen (*black-box*) chỉ mở cổng gửi–nhận văn bản JSON đều bị chặn ngoài cuộc chơi này.
-
-</Callout>
-
-<CompareGrid
-  leftBadge="Kiến trúc cũ · Giao tiếp qua Text / API đóng"
-  leftTitle="Tương thích mọi nơi nhưng nghẽn băng thông"
-  leftItems={[
-    'Mọi agent và mọi bước suy luận đều phải serialize ra chuỗi token rời rạc (tốn tới 486 token/nước).',
-    'Nén log bằng text summarization làm rơi chi tiết nhỏ, khiến Multi-Agent DeepMath dừng ở <strong>76,5–77,2%</strong>.',
-    'Ưu điểm lớn nhất: chạy ngay trên mọi API đóng mà không cần hạ tầng GPU riêng.'
-  ]}
-  rightBadge="Kiến trúc mới · Latent & KV Injection (Self-Hosted)"
-  rightTitle="Siêu nén, nhanh hơn và giàu ngữ nghĩa hơn"
-  rightItems={[
-    'Giữ trọn biểu diễn liên tục: PLAR chỉ dùng <strong>10 latents</strong> (60–72%), Activation Contexts giảm <strong>9–19× token</strong>.',
-    'Nén trajectory <strong>nhanh hơn 5,6×</strong>, vượt cả full text trên LongHealth (81,5%) và chạm <strong>86,6%</strong> trên DeepMath-103K.',
-    'Đánh đổi bắt buộc: cần tự train encoder/solver và sở hữu runtime self-hosted mở quyền ghi KV/residual.'
-  ]}
-  verdict="Nếu bạn chỉ ghép ứng dụng nhanh qua API thương mại, Text Harness vẫn là lựa chọn thực tế; nhưng ở quy mô hệ thống agent tự vận hành (self-hosted), giao tiếp tầng vector đang mở ra một đẳng cấp hiệu năng hoàn toàn khác."
-/>
-
-## 4. Công thức huấn luyện Frontier Speech-to-LLM mới (CTC → SFT → GRPO)
-
-Cũng nằm trong làn sóng kết nối trực tiếp tín hiệu phi văn bản vào không gian biểu diễn của LLM, bài báo [How to Train a Frontier LLM-based ASR Model (arXiv:2612.15931)](https://arxiv.org/abs/2612.15931) công bố toàn bộ bảng ablation cho thấy công thức **3 giai đoạn** để đạt chuẩn SoTA nhận dạng tiếng nói tiếng Anh (**English ASR**) ngay ở quy mô gọn nhẹ **~1 tỷ tham số**:
-
-1. **Giai đoạn 1 — CTC Pretraining:** Huấn luyện riêng bộ mã hóa âm thanh (*acoustic encoder*) với hàm mất mát **CTC** (căn chỉnh thời gian tự động giữa sóng âm và âm vị) để xây nền biểu diễn vững chắc trước khi chạm tới LLM.
-2. **Giai đoạn 2 — SFT nối Adapter:** Gắn cầu nối (**audio adapter**) để ánh xạ đặc trưng âm thanh thẳng vào không gian đầu vào của bộ giải mã LLM qua tinh chỉnh có giám sát.
-3. **Giai đoạn 3 — RL Post-training bằng GRPO cho riêng Decoder:** Đây là đòn quyết định của bài báo — thay vì dừng ở SFT thuần, áp dụng tối ưu hóa chính sách theo nhóm **GRPO** trên riêng phần decoder giúp kéo **Word Error Rate (WER)** (tỷ lệ lỗi từ) giảm rõ rệt!
+<Vocab words={[
+  ['Suy luận bằng chữ', 'Máy viết ra từng ý nghĩ trước khi trả lời.'],
+  ['Suy luận tiềm ẩn', 'Máy nghĩ bằng dãy số trong đầu, không viết ra.'],
+  ['Nút cổ chai', 'Chỗ hẹp mà mọi thông tin phải đi qua.'],
+  ['Mặt nạ', 'Tấm che, không cho máy nhìn vào một chỗ nào đó.'],
+  ['Đóng băng', 'Giữ nguyên một mô hình, không sửa gì bên trong.'],
+]} />
 
 <QuizCheck
-  question="Trong PLAR, vai trò quyết định của 'Latent Bottleneck' (mặt nạ chú ý đặc biệt) là gì?"
+  question="Vì sao phải che phần chữ khi dạy máy nghĩ thầm?"
   options={[
-    {
-      label: 'Nén toàn bộ trọng số Qwen3-VL-4B xuống 4-bit để chạy nhanh hơn trên điện thoại.',
-      correct: false,
-      feedback: 'Latent Bottleneck là mặt nạ chú ý (attention mask) kiểm soát luồng thông tin giữa suy luận và hành động, không phải kỹ thuật lượng tử hóa trọng số.'
-    },
-    {
-      label: 'Cấm đầu ra Action nhìn trực tiếp vào suy nghĩ bằng văn bản, ép mọi thông tin lập kế hoạch phải chảy xuyên qua 10 vector latent.',
-      correct: true,
-      feedback: 'Chính xác! Nếu không có mặt nạ chặn này, mô hình sẽ đi đường tắt đọc thẳng text lúc huấn luyện và các vector latent sẽ trở thành vô dụng khi bỏ text ở pha suy luận.'
-    },
-    {
-      label: 'Cho phép PLAR hoạt động ngay trên mọi bài toán mở ngoài đời thật mà không cần simulator hay privileged solver.',
-      correct: false,
-      feedback: 'PLAR vẫn cần privileged solver hoặc simulator để cung cấp tín hiệu giám sát kế hoạch nhiều bước (multi-step lookahead) trong quá trình chưng cất.'
-    }
+    { label: 'Để máy buộc phải dùng ý thầm mà quyết định.', correct: true, feedback: 'Đúng. Còn đường tắt thì máy sẽ đi đường tắt.' },
+    { label: 'Vì chữ làm máy chạy nóng hơn.', feedback: 'Chữ tốn thời gian thật, nhưng tấm che là để máy không ỷ lại.' },
+    { label: 'Để người khác không đọc trộm được.', feedback: 'Che là che với máy, không phải với người.' },
   ]}
 />
 
-<Callout type="key" title="Ghi nhớ nhanh">
+</Beginner>
 
-- **PLAR (`arXiv:2612.15943`):** Chưng cất kế hoạch từ privileged solver bằng multi-step lookahead + mặt nạ Latent Bottleneck — thay **486 token/nước** (32%) bằng **10 vector latent** (60%, +RL đạt 67%, thêm memory latents đạt 72% từ 34% trên Qwen3-VL-4B).
-- **Activation Contexts (`arXiv:2612.15697`):** Đóng băng LLM chính, train sub-encoder bơm trực tiếp vào embedding, residual hoặc KV cache — giảm **9–19× token** ở Retrieval QA, đạt **81,5%** LongHealth (10× ít token), nén trajectory **nhanh hơn 5,6×** và đạt **86,6%** trên DeepMath-103K.
-- **Điều kiện triển khai:** Muốn hưởng lợi từ giao tiếp tầng vector, đội ngũ phải tự chủ **self-hosted runtime** có quyền can thiệp tầng KV/residual thay vì phụ thuộc API đóng.
-- **Speech-to-LLM ASR (`arXiv:2612.15931`):** Công thức **CTC pretraining → SFT nối adapter → GRPO RL cho decoder** là chìa khóa đạt SoTA English ASR ở cỡ ~1B tham số.
+<Engineer>
 
-</Callout>
+## Hai ống dẫn đang bị nghẽn
 
-## Nguồn tham khảo
+Hệ nhiều tác tử thường nối với nhau bằng chữ. Chữ vừa chậm (mỗi token một lượt chạy), vừa làm rơi thông tin (trạng thái liên tục bị ép thành từ). Hai bài báo tháng 12/2026 sửa hai chỗ khác nhau:
 
-- [PLAR: Distilling Privileged Solver Plans into Latent Reasoning](https://arxiv.org/abs/2612.15943) (arXiv:2612.15943).
-- [Activation Contexts: Harness/Model Co-Design via Latent and KV Injection](https://arxiv.org/abs/2612.15697) (arXiv:2612.15697).
-- [How to Train a Frontier LLM-based ASR Model](https://arxiv.org/abs/2612.15931) (arXiv:2612.15931).
+| | PLAR | Activation Context |
+| --- | --- | --- |
+| Thay cái gì | đoạn suy nghĩ trước mỗi hành động | bản tóm tắt chuyền giữa các tác tử |
+| Bằng gì | 10 vector mỗi nước | embedding, phần dư, hoặc cặp K, V |
+| Cái gì được học | cả mô hình, qua LoRA | bộ mã hoá; mô hình đọc đóng băng |
+| Cần gì | bộ giải chính xác lúc huấn luyện | quyền ghi vào bên trong mô hình |
+
+## PLAR
+
+Mỗi nước có 5 nhóm, mỗi nhóm 2 vector. Nhóm thứ $j$ học giải mã ra bàn cờ sau $j$ nước theo lời giải tối ưu, cùng nước đi, khoảng cách tới đích và nhãn ngõ cụt. Mặt nạ chú ý chỉ cho token hành động nhìn vào các vector này:
+
+$$
+\alpha=\text{softmax}(s+M),\qquad M=\begin{cases}0 & \text{vector ẩn}\\ -\infty & \text{ảnh, chữ}\end{cases}
+$$
+
+| Qwen3-VL-4B, bộ đề khó | Giải được | Đơn vị mỗi nước |
+| --- | --- | --- |
+| Mô hình thế giới bằng chữ | 32,1 | 486 |
+| Tinh chỉnh ra thẳng hành động | 49,1 | 0 |
+| Coconut | 51,7 | |
+| PLAR | 59,6 | 10 |
+| PLAR và học tăng cường | **66,7** | 10 |
+
+Loại trừ từng phần: không nhãn của bộ giải còn 39,6; không nút cổ chai còn 47,0; chỉ giải mã bàn cờ hiện tại còn 51,3. Trên đề phải nhớ, mang vector qua các nước đưa điểm từ 34,3 lên 71,5.
+
+```python
+from collections import deque
+import numpy as np
+
+softmax = lambda x: np.exp(x - x.max()) / np.exp(x - x.max()).sum()
+
+# 1. Mặt nạ: hành động được nhìn vào chữ, hay chỉ vào các vector ẩn
+diem = np.array([10., 2.])                          # chữ, vector ẩn
+print(softmax(diem).round(4), softmax(diem + np.array([-np.inf, 0.])))
+# [9.997e-01 3.000e-04] [0. 1.]
+
+# 2. Nhãn nhìn trước: bộ giải cho biết vị trí ở t, t+1, ..., t+4
+TUONG, N = {6, 7, 11, 13, 16, 18, 22}, 5
+
+def giai(dau, dich):
+    truoc, hang = {dau: None}, deque([dau])
+    while hang:
+        o = hang.popleft()
+        if o == dich:
+            duong = [o]
+            while truoc[duong[-1]] is not None:
+                duong.append(truoc[duong[-1]])
+            return duong[::-1]
+        for dr, dc in ((0, 1), (-1, 0), (0, -1), (1, 0)):
+            r, c = o // N + dr, o % N + dc
+            m = r * N + c
+            if 0 <= r < N and 0 <= c < N and m not in TUONG and m not in truoc:
+                truoc[m] = o
+                hang.append(m)
+
+duong = giai(20, 4)
+print(len(duong) - 1, "nước, nhãn:", duong[:5])     # 8 nước, nhãn: [20, 15, 10, 5, 0]
+
+# 3. Ghi K, V vào bộ nhớ đệm thì y như đã đọc tài liệu
+rng = np.random.default_rng(0)
+Wk, Wv, Wq = rng.normal(size=(3, 8, 8))
+tai_lieu, cau_hoi = rng.normal(size=(100, 8)), rng.normal(size=(1, 8))
+tra = lambda K, V, q: softmax((K @ q.T).ravel() / 8 ** .5) @ V
+ca_hai = np.vstack([tai_lieu, cau_hoi])
+da_doc = tra(ca_hai @ Wk, ca_hai @ Wv, cau_hoi @ Wq)
+K_ghi, V_ghi = tai_lieu @ Wk, tai_lieu @ Wv         # ai ghi vào cũng được
+chi_hoi = tra(np.vstack([K_ghi, cau_hoi @ Wk]), np.vstack([V_ghi, cau_hoi @ Wv]),
+              cau_hoi @ Wq)
+print(np.allclose(da_doc, chi_hoi))                 # True
+```
+
+Đoạn 3 là lý do cửa trí nhớ hoạt động: mô hình không phân biệt được K, V do chính nó tính hay do bộ khác ghi. Bộ mã hoá chỉ việc học cách ghi *ít hàng hơn* mà vẫn trả lời đúng.
+
+## Activation Context
+
+| Tác vụ | Bằng chữ | Bằng vector |
+| --- | --- | --- |
+| HotpotQA, 100 đoạn | 54,4%, 12.100 token | **58,0%**, 1.300 token |
+| LongHealth | 79,5% khi đọc đủ | **81,5%** sau 1 triệu token huấn luyện |
+| Nén hành trình viết mã | tóm tắt 6,16 giây, giải 70,5% | **1,09 giây**, giải 69,5% |
+| Chọn lời giải đúng, DeepMath | 76,5 tới 77,2%, 43,6 giây | **86,6%**, 1,45 giây |
+
+## Lỗi hay gặp
+
+- **Quên mặt nạ.** Thêm vector ẩn mà vẫn cho nhìn ảnh thì mô hình bỏ qua chúng.
+- **Dùng qua API đóng.** Cả hai cách đều cần chạm vào bên trong mô hình.
+- **Bỏ bước tập khôi phục.** Với hai cửa đầu, không cho bộ mã hoá tập đọc lại nguyên văn trước thì độ đúng kẹt quanh 21%.
+- **Mô hình lai.** Ghi K, V vào mọi tầng đòi mô hình thuần attention.
+
+<SeeAlso items={[
+  { id: 'trang-thai-an-hai-transformer', why: 'Hai Transformer trao đổi trạng thái ẩn.' },
+  { id: 'llm-asr-speech-va-ctc-grpo', why: 'Nối âm thanh thẳng vào mô hình, không qua chữ.' },
+  { id: 'nen-kv-cache-xuyen-lop-healing', why: 'Nén chính bộ nhớ K, V ấy.' },
+  { id: 'mcp-va-kien-truc-multi-agent', why: 'Nối các tác tử bằng chữ, cách phổ biến hiện nay.' },
+]} />
+
+**Nguồn gốc:** [PLAR](https://arxiv.org/abs/2612.15943), [Activation Context](https://arxiv.org/abs/2612.15697)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Chữ là giao diện dành cho người. Không có lý do gì để nó cũng là định dạng tốt nhất cho việc *lập kế hoạch*. Nhưng kết quả quan trọng nhất của PLAR lại là một lời cảnh báo: bỏ chữ mà không thay bằng một nguồn giám sát khác thì tệ hơn không nghĩ gì (39,6 so với 49,1). Không gian ẩn không tự sinh ra suy luận. Mục tiêu dự đoán tương lai mới sinh ra nó.
+
+<Verdict
+  good={[
+    'Vừa ít lượt chạy hơn vừa giải được nhiều hơn.',
+    'Thí nghiệm loại trừ rõ: thầy, cổ chai, nhìn trước đều cần.',
+    'Activation Context giữ nguyên mô hình đọc, nên không sợ quên tay nghề cũ.',
+  ]}
+  bad={[
+    'Không đọc được, nên không kiểm tra được từng bước.',
+    'PLAR cần bộ giải chính xác; đời thật hiếm khi có.',
+    'Vector gắn chặt với một mô hình, đổi mô hình là phải học lại.',
+  ]}
+  use="môi trường mô phỏng được, tra cứu lặp lại trên kho tài liệu cố định, hệ tự vận hành trọng số mở."
+  avoid="nơi con người phải duyệt lý do của từng quyết định."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Đếm “10 so với 486” là đếm hơi rộng tay.** Đó là số lượt chạy, không phải lượng thông tin. Một vector có hàng nghìn số thực, một token chỉ mang chừng mười mấy bit. Lợi về thời gian là thật, nhưng [bài báo](https://arxiv.org/abs/2612.15943) không đo độ trễ.
+
+**2. Mất cửa sổ để nhìn vào.** Chuỗi suy nghĩ bằng chữ tuy không hoàn hảo vẫn là [một cơ hội hiếm để giám sát](https://arxiv.org/abs/2507.11473). PLAR có sẵn các đầu giải mã đọc được kế hoạch, rồi lại vứt đi sau khi huấn luyện. Nên giữ chúng lại.
+
+**3. Người thầy hoàn hảo che mất câu hỏi khó.** Bảy loại câu đố đều có luật rõ và lời giải tối ưu. Khi thế giới bất định, “bàn cờ sau bốn nước” là một phân phối, không phải một đáp án.
+
+**4. Kết quả nén hành trình khá mỏng.** Trên Long Code Arena, giải 69,5% bằng vector, 69,0% khi giữ đủ, 70,5% khi tóm tắt bằng chữ. Cái lợi là thời gian, chưa phải chất lượng. Khi chọn lời giải, [bộ chọn tinh chỉnh bằng LoRA](https://arxiv.org/abs/2612.15697) vẫn nhỉnh hơn: 88,3% so với 86,6%.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Giữ đầu giải mã khi chạy thật | Đọc được kế hoạch, báo động khi hành động lệch kế hoạch | Tỉ lệ bắt được lỗi trước khi ra tay |
+| Thay bộ giải bằng mô hình thế giới học được | Mở ra những bài không có lời giải sẵn | Điểm khi mô hình thế giới có sai số |
+| Dự đoán phân phối tương lai | Thế giới thật không chắc chắn | Độ hiệu chỉnh của kế hoạch |
+| Một dạng vector dùng chung cho nhiều mô hình | Đỡ phải học lại khi đổi mô hình đọc | Độ đúng khi chuyển sang mô hình mới |
+
+## Góc nhìn dài hạn
+
+Ta không lái xe bằng cách tự kể cho mình nghe từng động tác. Ta có một mô hình bên trong về chuyện sắp xảy ra, và chỉ nói ra khi cần giải thích cho người khác. Tôi nghĩ hệ tác tử tốt cũng sẽ như thế: lập kế hoạch trong không gian ẩn được huấn luyện để *dự đoán thế giới*, và dịch ra lời khi có người hỏi. Điều còn thiếu là sự bảo đảm rằng bản dịch ấy trung thực.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'tracefaith-can-thiep-bang-chung', why: 'Lời giải thích có đúng là lý do không?' },
+  { id: 'test-time-compute-va-grpo', why: 'Phía bên kia: nghĩ dài hơn bằng chữ.' },
+  { id: 'distillation-hoc-phan-phoi', why: 'Học từ một người thầy biết nhiều hơn.' },
+]} />
+
+</Expert>
