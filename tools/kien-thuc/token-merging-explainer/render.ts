@@ -36,7 +36,7 @@ explorer('token-merging-explainer', (ex) => {
     PAPER.rows.forEach((row, k) => {
       const tone = css(['k', 'w', 'v'][k]), pts = [[0, PAPER.full] as const, ...PAPER.budgets.map((b, i) => [b, row.error[i]] as const)];
       plane.line(pts.slice(0, 2), tone, 1.6, { 'stroke-dasharray': '5 6', opacity: 0.55 }); plane.line(pts.slice(1), tone, 3.2); pts.slice(1).forEach(([x, y]) => plane.dot(x, y, 6, tone));
-      const last = pts.at(-1)!; plane.text(row.name, last[0], last[1], thin.matches ? { dx: 0, dy: k === 2 ? 24 : k === 0 ? -12 : 5, 'text-anchor': k === 1 ? 'end' : 'middle', style: `fill:${tone};font-weight:700` } : { dx: 14, dy: k === 2 ? 14 : k === 0 ? 0 : 6, style: `fill:${tone};font-weight:700` });
+      const last = pts.at(-1)!; plane.text(row.name, last[0], last[1], thin.matches ? { dx: k === 1 ? -14 : 0, dy: k === 2 ? 24 : k === 0 ? -12 : 5, 'text-anchor': k === 1 ? 'end' : 'middle', style: `fill:${tone};font-weight:700` } : { dx: 14, dy: k === 2 ? 14 : k === 0 ? 0 : 6, style: `fill:${tone};font-weight:700` });
     });
   };
 

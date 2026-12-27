@@ -57,7 +57,7 @@ const chapter2: Scene = {
     plot.clip(() => { for (const b of [1, 5, 20, 50]) plot.line([[0, Math.log10(b)], [2.1, Math.log10(b) + 2.1]], alpha(C.ink, 0.25), { width: 1.2, alpha: on }); plot.line([[0, Math.log10(state.base)], [2.1, Math.log10(state.base) + 2.1]], C.cyan, { width: 2.6 }); });
     for (const b of [1, 5, 20, 50]) g.text(`gốc ${b}%`, plot.px(0.02), plot.py(Math.log10(b)) - 21, { size: 11, color: C.muted, alpha: on });
     const show = 0.25 + 0.75 * seg(t, 5, 6.5);
-    ([['chập ba chiều', PAPER.conv3d], ['nhân ma trận', PAPER.gemm]] as const).forEach(([name, p]) => { const x = plot.px(Math.log10(p.speedup)), y = plot.py(Math.log10(p.ceiling)); g.circle(x, y, 8, C.amber, { stroke: C.bg0, width: 2, alpha: show }); g.text(`${name}, ${p.ceiling}%`, x + (p.ceiling > 50 ? 2 : 14), y + (p.ceiling > 50 ? -17 : 14), { size: 12.5, color: C.amber, weight: 700, alpha: show }); });
+    ([['chập ba chiều', PAPER.conv3d], ['nhân ma trận', PAPER.gemm]] as const).forEach(([name, p]) => { const x = plot.px(Math.log10(p.speedup)), y = plot.py(Math.log10(p.ceiling)); g.circle(x, y, 8, C.amber, { stroke: C.bg0, width: 2, alpha: show }); if (show > 0.5) g.tag(`${name}, ${p.ceiling}%`, x, y + 28, C.amber); });
     const bad = reached() > 100, x = plot.px(Math.min(2.08, state.gain)), y = plot.py(Math.min(2.45, Math.log10(reached())));
     g.circle(x, y, 7, bad ? C.red : C.cyan, { stroke: C.bg0, width: 2 });
   },
