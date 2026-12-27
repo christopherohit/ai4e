@@ -112,6 +112,7 @@ const chapter3: Scene = {
 const Q = TOKENS.length - 1;
 function toyStrip(f: Frame, rect: Rect, t: number) {
   const { g } = f, scores = indexerScores(Q), blocks = topBlocks(Q, state.toyBudget), keep = allowed('qsa', Q, state.toyBudget), w = weights(Q, keep);
+  if (f.narrow) return toyRows(f, rect, t, scores, blocks, keep, w);
   const cw = (rect.w - 30) / TOKENS.length, y0 = rect.y + 54, ox = rect.x + 15, k = Math.min(1.9, Math.max(1, (rect.h - 176) / 118)); // kéo giãn cho đầy khung
   const s1 = seg(t, 2, 4), s2 = seg(t, 4.5, 6.5), s3 = seg(t, 7, 9);
   const maxScore = Math.max(...scores.map(s => s ?? 0)) || 1;
@@ -135,6 +136,24 @@ function toyStrip(f: Frame, rect: Rect, t: number) {
   g.text('điểm trợ lý chấm cho từng thẻ', ox, y0 + 58, { size: 11, color: C.violet, alpha: s1 });
   g.text('phần chú ý sau khi mở các thẻ đã chọn', ox, y0 + 100 + 50 * k, { size: 11, color: C.amber, alpha: s3 });
   g.text(`chữ đang hỏi: “${TOKENS[Q].text}”`, ox + rect.w - 30, y0 - 18, { size: 11.5, color: C.ink, align: 'right' });
+}
+/** Màn hẹp: bốn hàng, mỗi hàng hai thẻ; điểm của thẻ ở trên, cột chú ý nằm ngay dưới từng chữ. */
+function toyRows(f: Frame, rect: Rect, t: number, scores: ReturnType<typeof indexerScores>, blocks: readonly number[], keep: readonly number[], w: readonly number[]) {
+  const { g } = f, s1 = seg(t, 2, 4), s2 = seg(t, 4.5, 6.5), s3 = seg(t, 7, 9), rows = BLOCKS / 2, gap = 10, top = Math.max(...w) || 1, best = Math.max(...scores.map((s) => s ?? 0)) || 1;
+  const card = (rect.w - gap) / 2, y0 = rect.y + 62, row = (rect.h - 70) / rows, cw = card / BLOCK, bar = Math.max(8, row - 66);
+  g.text(`chữ đang hỏi: “${TOKENS[Q].text}”`, rect.x + rect.w - 4, rect.y + 13, { size: 11, color: C.ink, align: 'right' });
+  g.text('điểm trợ lý chấm, viền xanh là thẻ được mở', rect.x + 4, rect.y + 42, { size: 11, color: C.violet, alpha: Math.max(0.3, s1) });
+  for (let b = 0; b < BLOCKS; b++) {
+    const x = rect.x + (b % 2) * (card + gap), y = y0 + Math.floor(b / 2) * row, picked = blocks.includes(b), score = scores[b];
+    if (b < completeBlocks(Q) && score !== null) { g.ctx.fillStyle = alpha(picked ? C.lime : C.violet, 0.8); g.ctx.fillRect(x + 34, y + 3, (card - 40) * (score / best) * s1, 8); g.text(vn(score, 1), x + 28, y + 7, { size: 10, color: C.muted, align: 'right', alpha: s1 }); }
+    g.ctx.strokeStyle = alpha(picked && s2 > 0 ? C.lime : C.white, 0.25 + 0.6 * (picked ? s2 : 0)); g.ctx.lineWidth = picked ? 2 : 1; g.ctx.strokeRect(x + 1, y + 18, card - 2, 28);
+    for (let i = 0; i < BLOCK; i++) {
+      const j = b * BLOCK + i, token = TOKENS[j]; if (!token) continue;
+      const open = keep.includes(j), cx = x + cw * (i + 0.5), h = bar * (w[j] / top) * s3;
+      g.text(token.text, cx, y + 32, { size: 11, color: open || s2 === 0 ? C.ink : alpha(C.muted, 0.45), align: 'center', max: cw - 2 });
+      g.ctx.fillStyle = C.amber; g.ctx.fillRect(cx - cw * 0.3, y + 50, cw * 0.6, h);
+    }
+  }
 }
 const chapter4: Scene = {
   title: 'Trợ lý chấm thẻ trước, rồi mới đọc kỹ',

@@ -8,21 +8,21 @@ const two = (word: string) => (word.includes(' ') ? word.replace(' ', '<br>') : 
 
 explorer('video-retrieval-explainer', (ex) => {
   let frames = 64, hide = SCENE_AT, q = QUESTIONS[0], k = 2, wide = false, strip = true;
-  const thin = matchMedia('(max-width: 1000px)'), names = CLIPS.map((c) => c.name), lines = () => (thin.matches ? names : CLIPS.length);
+  const thin = matchMedia('(max-width: 1000px)'), names = CLIPS.map((c) => c.name), lines = () => (thin.matches ? names : CLIPS.length), brief = ['xe', 'áo đỏ', 'tủ lạnh', 'sữa', 'mèo', 'chìa khoá', 'ra phố', 'cuối phim'];
   thin.addEventListener('change', () => ex.refresh());
   const chosen = () => open(q, k, wide), toy = () => strip;
 
   // Bước 1: dải phim. Bấm vào đâu là giấu cảnh ở đó.
-  const W = 1100, X = (t: number) => 10 + (t / FILM) * (W - 20), tape = s('svg', { viewBox: `0 0 ${W} 128`, role: 'img', 'aria-label': 'Dải phim 79 phút, vạch xanh là khung hình được xem' }) as SVGSVGElement;
+  const W = thin.matches ? 520 : 1100, X = (t: number) => 10 + (t / FILM) * (W - 20), tape = s('svg', { viewBox: `0 0 ${W} 128`, role: 'img', 'aria-label': 'Dải phim 79 phút, vạch xanh là khung hình được xem' }) as SVGSVGElement;
   tape.addEventListener('click', (event) => { const box = tape.getBoundingClientRect(); hide = Math.max(0, Math.min(FILM - SCENE, ((event.clientX - box.left) / box.width * W - 10) / (W - 20) * FILM - SCENE / 2)); ex.refresh(); });
   const film: CustomBlock = {
     id: 'film', el: h('div', { class: 'vr-strip ex-plug' }, tape), wide: true, hidden: () => !strip, title: { beginner: 'Phim dài 79 phút', engineer: 'Lấy mẫu đều trên 79 phút' }, note: { beginner: 'vạch xanh là khung được xem, vệt cam là cảnh cần tìm. Bấm vào phim để giấu cảnh chỗ khác.', engineer: 'vệt cam: chứng cứ dài 26 giây, bấm để dời' },
     render: () => {
       const hit = (t: number) => t >= hide && t <= hide + SCENE;
       tape.replaceChildren(s('rect', { class: 'vr-film', x: 10, y: 34, width: W - 20, height: 58 }),
-        ...shots(frames).map((t) => s('line', { class: `vr-shot${hit(t) ? ' is-hit' : ''}`, x1: X(t), x2: X(t), y1: hit(t) ? 28 : 40, y2: hit(t) ? 98 : 86 })),
+        ...shots(frames).map((t) => s('line', { class: `vr-shot${hit(t) ? ' is-hit' : ''}`, style: hit(t) ? '' : `stroke-width:${Math.min(2.2, W / frames / 2.2).toFixed(2)}`, x1: X(t), x2: X(t), y1: hit(t) ? 28 : 40, y2: hit(t) ? 98 : 86 })),
         s('rect', { class: 'vr-scene', x: X(hide) - 1.5, y: 28, width: (SCENE / FILM) * (W - 20) + 3, height: 70 }),
-        s('text', { x: Math.min(W - 150, Math.max(130, X(hide))), y: 18, 'text-anchor': 'middle' }, `cảnh 26 giây, từ phút ${clock(hide)}`),
+        s('text', { x: Math.min(W - 130, Math.max(130, X(hide))), y: 18, 'text-anchor': 'middle' }, `cảnh 26 giây, từ phút ${clock(hide)}`),
         ...[0, 20, 40, 60, 79].map((m) => s('text', { x: X(m * 60), y: 120, 'text-anchor': m === 0 ? 'start' : m === 79 ? 'end' : 'middle' }, `phút ${m}`)));
     },
   };
@@ -43,7 +43,7 @@ explorer('video-retrieval-explainer', (ex) => {
 
   ex.graph([
     film, clips,
-    { id: 'memory', tone: 'q', hidden: toy, title: { beginner: 'Sổ nhớ: mỗi đoạn 16 điểm', engineer: 'Trí nhớ cục bộ (đồ chơi)' }, note: { beginner: 'thấy nhiều thì được nhiều điểm', engineer: 'p(từ | đoạn) = điểm / 16' }, rows: lines, cols: () => WORDS.map(two), value: (i, w) => CLIPS[i].memory[w], shade: (v) => v / 10, toneOf: (_, w) => (q.words.includes(w) ? 'w' : 'q'), where: (i, w) => `${names[i]}, ${WORDS[w]}`,
+    { id: 'memory', tone: 'q', hidden: toy, title: { beginner: 'Sổ nhớ: mỗi đoạn 16 điểm', engineer: 'Trí nhớ cục bộ (đồ chơi)' }, note: { beginner: 'thấy nhiều thì được nhiều điểm', engineer: 'p(từ | đoạn) = điểm / 16' }, rows: () => (thin.matches ? brief : CLIPS.length), cols: () => WORDS.map(two), value: (i, w) => CLIPS[i].memory[w], shade: (v) => v / 10, toneOf: (_, w) => (q.words.includes(w) ? 'w' : 'q'), where: (i, w) => `${names[i]}, ${WORDS[w]}`,
       trace: (i, w) => ({ calc: { beginner: `Trong đoạn “${names[i]}”, sổ dành <mark>${CLIPS[i].memory[w]}</mark> trên 16 điểm cho “${WORDS[w]}”. ${CLIPS[i].memory[w] === 1 ? 'Gần như không thấy.' : CLIPS[i].memory[w] >= 4 ? 'Thấy rõ.' : 'Có thoáng qua.'}`, engineer: `p(${WORDS[w]} | đoạn ${i + 1}) = ${CLIPS[i].memory[w]}/16 = <mark>${vn(CLIPS[i].memory[w] / 16, 3)}</mark>`, expert: 'Máy thật không có bảng đếm này. Mỗi đoạn được nén thành một trạng thái, rồi giải mã ra bản vá LoRA cho mô hình ngôn ngữ.' } }) },
     { id: 'shock', tone: 'k', hidden: toy, title: { beginner: 'Câu hỏi lạ tai cỡ nào?', engineer: '−log₂ p và trung bình' }, note: { beginner: 'càng nhỏ càng quen', engineer: 'NLL của câu hỏi, bit' }, rows: lines, cols: () => [...q.words.map((w) => two(WORDS[w])), 'trung<br>bình'], value: (i, c) => (c < q.words.length ? shock(i, q.words[c]) : score(i, q)), digits: 1, toneOf: (_, c) => (c < q.words.length ? 'k' : 'out'), shade: (v) => Math.max(0, (4.4 - v) / 4), where: (i, c) => `${names[i]}, ${c < q.words.length ? WORDS[q.words[c]] : 'trung bình'}`,
       trace: (i, c) => {

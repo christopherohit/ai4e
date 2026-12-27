@@ -2,6 +2,7 @@
 // likelihoods, add up the evidence of a message token by token, then check the real test-set results and calibration.
 import { glassLab, type Frame, type Scene } from '../../_shared/glass-lab/engine';
 import { C, Plot, alpha, clamp, ease, seg, split, vn, type Rect } from '../../_shared/glass-lab/gfx';
+import { confusion } from '../../_shared/glass-lab/views';
 import { CALIBRATION, EXAMPLES, EXTREME, METRICS, PRIOR_SPAM, TEST, TOTAL, TRAIN, V, VOCAB, evidence, likelihood, logRatio, strongest } from './model';
 
 export const explainerKind = 'educational-simulation';
@@ -121,7 +122,7 @@ const chapter2: Scene = {
       if (t > 3) for (const word of LABELLED) {
         const [s, h] = likelihood(word, a), x = plot.px(Math.log10(h)), y = plot.py(Math.log10(s));
         g.circle(x, y, 4, C.white, { glow: 10, alpha: seg(t, 3, 4) });
-        g.text(word, x + 7, y - 7, { size: 12, weight: 650, color: Math.log(s / h) > 0 ? C.magenta : C.cyan, alpha: seg(t, 3, 4) });
+        g.float(word, [[x + 7, y - 7], [x + 7, y + 9], [x - 7, y - 7, 'right'], [x - 7, y + 9, 'right'], [x + 7, y - 22], [x + 7, y + 24], [x + 7, y + 38], [x - 7, y + 24, 'right']], { size: 12, weight: 650, color: Math.log(s / h) > 0 ? C.magenta : C.cyan, alpha: seg(t, 3, 4) });
       }
     });
     g.text('vùng spam', plot.px(low + 0.3), plot.py(-1.5), { size: 12, color: C.magenta, weight: 650 });
@@ -153,10 +154,11 @@ function detail(f: Frame, rect: Rect, word: string) {
     ['trong spam', `${nf(row[1])} lần`, C.magenta], ['trong tin thường', `${nf(row[2])} lần`, C.cyan],
     ['P(từ | spam)', prob(s), C.magenta], ['P(từ | thường)', prob(h), C.cyan], ['mỗi lần xuất hiện cộng', `${r >= 0 ? '+' : ''}${vn(r, 2)} vào log-odds`, r >= 0 ? C.magenta : C.cyan],
   ];
-  const step = Math.min(42, (rect.h - 110) / lines.length);
-  lines.forEach(([label, value, color], i) => {
-    g.text(label, x, rect.y + 56 + i * step, { size: 11.5, color: C.muted });
-    g.text(value, x, rect.y + 56 + i * step + 17, { size: 15, weight: 650, color, mono: true });
+  const stack = rect.h > 330, step = Math.min(42, (rect.h - (stack ? 110 : 84)) / lines.length);
+  lines.forEach(([label, value, color], i) => { // khung thấp: tên bên trái, số bên phải, mỗi mục một dòng
+    const y = rect.y + (stack ? 56 : 48) + i * step;
+    g.text(label, x, y, { size: 11.5, color: C.muted });
+    if (stack) g.text(value, x, y + 17, { size: 15, weight: 650, color }); else g.text(value, rect.x + rect.w - 12, y, { size: 12.5, weight: 650, color, align: 'right' });
   });
   g.text(`= nhân P(spam)/P(thường) với ${Math.exp(r) >= 1 ? vn(Math.exp(r), Math.exp(r) > 100 ? 0 : 1) : '1/' + vn(1 / Math.exp(r), Math.exp(-r) > 100 ? 0 : 1)}`, x, rect.y + rect.h - 22, { size: 12, color: C.ink });
 }
@@ -249,21 +251,10 @@ const chapter4: Scene = {
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1, 1.3], narrow);
     const m = METRICS[state.alphaIndex], p = seg(t, 0.5, 2.5);
     g.panel(left.x, left.y, left.w, left.h, `Ma trận nhầm lẫn · α = ${vn(m.alpha, 2)}`, C.cyan);
-    const size = Math.min((left.w - 120) / 2, (left.h - 150) / 2), x0 = left.x + 90, y0 = left.y + 70;
-    const cells: [number, string, string][] = [[m.tn, 'thường → thường', C.cyan], [m.fp, 'thường → spam', C.red], [m.fn, 'spam → thường', C.amber], [m.tp, 'spam → spam', C.magenta]];
-    cells.forEach(([value, label, color], i) => {
-      const cx = x0 + (i % 2) * (size + 8), cy = y0 + Math.floor(i / 2) * (size + 8);
-      const strength = i === 0 || i === 3 ? 0.28 : 0.12 + Math.min(0.3, value / 60);
-      g.ctx.save(); g.ctx.fillStyle = alpha(color, strength * p); g.ctx.strokeStyle = alpha(color, 0.7); g.ctx.beginPath(); g.ctx.roundRect(cx, cy, size, size, 12); g.ctx.fill(); g.ctx.stroke(); g.ctx.restore();
-      g.text(nf(value * p), cx + size / 2, cy + size / 2 - 6, { size: Math.min(34, size / 3), weight: 700, align: 'center', mono: true, color });
-      g.text(label, cx + size / 2, cy + size / 2 + size / 5, { size: 11, align: 'center', color: C.muted });
-    });
-    g.text('thật: thường', x0 - 10, y0 + size / 2, { size: 11, color: C.muted, align: 'right' });
-    g.text('thật: spam', x0 - 10, y0 + size * 1.5 + 8, { size: 11, color: C.muted, align: 'right' });
-    g.text('dự đoán: thường', x0 + size / 2, y0 - 14, { size: 11, color: C.muted, align: 'center' });
-    g.text('dự đoán: spam', x0 + size * 1.5 + 8, y0 - 14, { size: 11, color: C.muted, align: 'center' });
+    const cells: [number, string, string][] = [[m.tn, 'để yên đúng', C.cyan], [m.fp, 'chặn nhầm', C.red], [m.fn, 'để lọt', C.amber], [m.tp, 'chặn đúng', C.magenta]];
+    confusion(f, { x: left.x + 4, y: left.y + 34, w: left.w - 8, h: left.h - 78 }, cells.map(([value, label, color], i) => ({ value: nf(value * p), label, color, fill: (i === 0 || i === 3 ? 0.28 : 0.12 + Math.min(0.3, value / 60)) * p })), ['thật: thường', 'thật: spam'], ['dự đoán: thường', 'dự đoán: spam']);
     const stats: [string, number, string][] = [['độ chính xác', m.accuracy, C.lime], ['precision', m.precision, C.magenta], ['recall', m.recall, C.amber]];
-    stats.forEach(([label, value, color], i) => g.text(`${label} ${vn(value * 100, 1)}%`, left.x + 20 + i * (left.w - 40) / 3, left.y + left.h - 24, { size: 12.5, weight: 650, color }));
+    stats.forEach(([label, value, color], i) => { const slot = (left.w - 8) / 3; g.text(`${label} ${vn(value * 100, 1)}%`, left.x + 4 + slot * (i + 0.5), left.y + left.h - 20, { size: 12.5, weight: 650, color, align: 'center', max: slot - 8 }); });
     calibration(f, right, seg(t, 5.5, 8));
   },
   metrics: () => { const m = METRICS[state.alphaIndex]; return [{ label: 'Độ chính xác', value: `${vn(m.accuracy * 100, 1)}%`, tone: 'lime' }, { label: 'Precision', value: `${vn(m.precision * 100, 1)}%`, tone: 'magenta' }, { label: 'Recall', value: `${vn(m.recall * 100, 1)}%`, tone: 'amber' }]; },
@@ -284,12 +275,12 @@ function calibration(f: Frame, rect: Rect, p: number) {
     const extreme = i === 0 || i === CALIBRATION.length - 1;
     g.ctx.save(); g.ctx.fillStyle = C.cyan; if (extreme) { g.ctx.shadowColor = C.cyan; g.ctx.shadowBlur = 12; }
     g.ctx.fillRect(x, box.y + box.h - hh, w, hh); g.ctx.fillStyle = C.magenta; g.ctx.fillRect(x, box.y + box.h - hh - hs, w, hs); g.ctx.restore();
-    if (bin.spam + bin.ham) g.text(`${bin.ham ? bin.ham : ''}${bin.ham && bin.spam ? ' + ' : ''}${bin.spam ? bin.spam : ''}`, x + w / 2, box.y + box.h - hh - hs - 10, { size: 10.5, align: 'center', color: C.ink, mono: true });
+    if (bin.spam + bin.ham) g.text(`${bin.ham ? bin.ham : ''}${bin.ham && bin.spam ? ' + ' : ''}${bin.spam ? bin.spam : ''}`, x + w / 2, box.y + box.h - hh - hs - (width < 52 && bin.ham && bin.spam ? 17 : 10), { size: 10.5, align: 'center', color: C.ink, max: width - 2 });
     g.ctx.save(); g.ctx.translate(x + w / 2, box.y + box.h + 10); g.ctx.rotate(-Math.PI / 6);
     g.text(labels[i], 0, 0, { size: 10.5, color: extreme ? C.amber : C.muted, align: 'right' }); g.ctx.restore();
   });
   g.line([[box.x, box.y + box.h], [box.x + box.w, box.y + box.h]], C.faint, { width: 1 });
-  g.text('xanh: tin thường thật · hồng: spam thật', rect.x + rect.w - 16, rect.y + 17, { size: 11, color: C.muted, align: 'right' });
+  g.text('xanh: tin thường thật · hồng: spam thật', rect.x + rect.w - 6, rect.y + 41, { size: 11, color: C.muted, align: 'right' });
   const wrong = CALIBRATION[0].spam;
   if (p > 0.6) g.tag(`${wrong} tin spam bị chấm P(spam) < 10⁻⁶`, box.x + width * 1.2, box.y + box.h * 0.32, C.amber, 'left');
 }

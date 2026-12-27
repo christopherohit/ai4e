@@ -16,10 +16,16 @@ explorer('contrastive-explainer', (ex) => {
       svg.replaceChildren(s('circle', { cx: C, cy: C, r: R, fill: 'none', stroke: 'var(--color-border-strong)', 'stroke-width': 1.6 }));
       all.forEach((i) => { const [x1, y1] = at(pairs.a[i]), [x2, y2] = at(pairs.b[i]); svg.append(s('path', { d: `M${x1} ${y1}Q${C} ${C} ${x2} ${y2}`, fill: 'none', stroke: 'var(--color-text)', 'stroke-width': 1.8, 'stroke-dasharray': '3 5' })); });
       (['a', 'b'] as const).forEach((kind) => all.forEach((i) => {
-        const [x, y] = at(pairs[kind][i]), [tx, ty] = at(pairs[kind][i], R + 31), color = kind === 'a' ? 'var(--q)' : 'var(--k)';
+        const [x, y] = at(pairs[kind][i]), color = kind === 'a' ? 'var(--q)' : 'var(--k)';
         const grab = (event: Event) => { drag = { kind, i }; svg.setPointerCapture((event as PointerEvent).pointerId); event.preventDefault(); };
-        svg.append(kind === 'a' ? s('circle', { class: 'handle', cx: x, cy: y, r: 11, fill: color, onpointerdown: grab }) : s('rect', { class: 'handle', x: x - 10, y: y - 10, width: 20, height: 20, fill: color, onpointerdown: grab }), s('text', { x: tx, y: ty + 5, 'text-anchor': 'middle', class: 'strong' }, names[i]));
+        svg.append(kind === 'a' ? s('circle', { class: 'handle', cx: x, cy: y, r: 11, fill: color, onpointerdown: grab }) : s('rect', { class: 'handle', x: x - 10, y: y - 10, width: 20, height: 20, fill: color, onpointerdown: grab }));
       }));
+      // Tên ảnh ở ngoài vòng, tên chú thích ở trong vòng; những tên đứng quá sát nhau thì gộp thành một nhãn.
+      (['a', 'b'] as const).forEach((kind) => {
+        const groups: number[][] = [];
+        for (const i of all) { const near = groups.find((g) => Math.cos(pairs[kind][g[0]] - pairs[kind][i]) > 0.982); if (near) near.push(i); else groups.push([i]); }
+        for (const g of groups) { const text = g.map((i) => names[i]).join(', '), half = text.length * 4 + 4, [x, y] = at(pairs[kind][g[0]], kind === 'a' ? R + 31 : R - 32); svg.append(s('text', { x: Math.min(W - half, Math.max(half, x)), y: y + 5, 'text-anchor': 'middle', class: 'strong', style: `fill:var(--${kind === 'a' ? 'q' : 'k'});paint-order:stroke;stroke:var(--color-surface);stroke-width:5;stroke-linejoin:round` }, text)); }
+      });
     },
   };
   ex.graph([

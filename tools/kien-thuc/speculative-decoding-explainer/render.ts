@@ -28,6 +28,7 @@ const state = {
 const SAMPLE_TOKENS = ['def', 'solve', '(x):', 'return', 'x', '*', 'x', '+', '1'];
 
 const chapter1: Scene = {
+  tall: 720,
   title: 'Dòng thời gian Draft-Then-Verify: 1 Token/Pass vs K Draft + 1 Verify Song song',
   duration: 11,
   idle: false,
@@ -53,7 +54,7 @@ const chapter1: Scene = {
     `K = ${state.lookaheadK} · α = ${vn(state.alphaRate, 2)} · c = ${vn(state.costRatioC, 2)}  |  E[#tokens] = (1 − α^(K+1))/(1 − α) = ${vn(expectedTokensPerCycle(state.alphaRate, state.lookaheadK), 2)}  |  Speedup = ${vn(speculativeSpeedup(state.alphaRate, state.lookaheadK, state.costRatioC), 2)}×`,
   render(f) {
     const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.45, 1], narrow);
+    const [left, right] = split(f.safe, narrow ? [1.5, 1] : [1.45, 1], narrow);
     const tau = expectedTokensPerCycle(state.alphaRate, state.lookaheadK);
     const sp = speculativeSpeedup(state.alphaRate, state.lookaheadK, state.costRatioC);
     const prog = fast(t, 1.2);
@@ -70,7 +71,7 @@ const chapter1: Scene = {
     const pxPerUnit = laneW / totalUnits;
 
     // Lane 1: Vanilla Autoregressive (emittedCount sequential heavy Target passes)
-    const y1 = left.y + 62;
+    const y1 = left.y + (narrow ? 74 : 62);
     g.text(`1. Autoregressive chuẩn (${emittedCount} lần đọc trọn vẹn trọng số Target LLM từ HBM)`, left.x + padX, y1 - 14, {
       size: 10.8,
       color: C.amber,
@@ -99,7 +100,7 @@ const chapter1: Scene = {
     });
 
     // Lane 2: Speculative Decoding (K small Draft steps + 1 parallel Target Verify pass)
-    const y2 = y1 + blockH + 54;
+    const y2 = y1 + blockH + (narrow ? 64 : 54);
     const specTime = state.lookaheadK * state.costRatioC + 1.0;
     g.text(`2. Speculative Decoding (K = ${state.lookaheadK} bước Draft siêu nhẹ + 1 lượt Target Verify song song)`, left.x + padX, y2 - 14, {
       size: 10.8,
@@ -128,7 +129,7 @@ const chapter1: Scene = {
 
     // 1 Parallel Target Verify pass immediately after Draft blocks
     const vx = left.x + padX + totalDraftVisualW + 6;
-    const vw = Math.max(76, pxPerUnit);
+    const vw = Math.max(116, pxPerUnit);
     const aVer = vis(t, 2.2, 3.6);
     g.ctx.save();
     g.ctx.fillStyle = alpha(C.lime, 0.24 * aVer);
@@ -204,8 +205,8 @@ const chapter1: Scene = {
       },
       {
         title: 'Vì sao Verify song song gần như miễn phí?',
-        val: 'Batch-1 Decode chỉ dùng < 1% Tensor Cores',
-        sub: 'Đọc trọng số 1 lần cho K+1 token tăng cường độ số học lên (K+1)×',
+        val: 'Sinh từng token chỉ dùng chưa tới 1% sức tính',
+        sub: 'Đọc trọng số một lần, dùng cho K + 1 token',
         col: C.violet,
       },
     ];
@@ -221,9 +222,10 @@ const chapter1: Scene = {
       g.ctx.roundRect(right.x + pad, cy, right.w - pad * 2, ch, 9);
       g.ctx.fill();
       g.ctx.stroke();
-      g.text(c.title, right.x + pad + 10, cy + ch * 0.24, { size: 10.2, color: c.col, weight: 700, alpha: a });
-      g.text(c.val, right.x + pad + 10, cy + ch * 0.54, { size: 11.4, color: C.ink, weight: 700, alpha: a });
-      g.text(c.sub, right.x + pad + 10, cy + ch * 0.80, { size: 9.4, color: C.muted, alpha: a });
+      const max = right.w - pad * 2 - 20;
+      g.text(c.title, right.x + pad + 10, cy + ch * 0.22, { size: 10.2, color: c.col, weight: 700, alpha: a, max });
+      g.text(c.val, right.x + pad + 10, cy + ch * 0.5, { size: 11.4, color: C.ink, weight: 700, alpha: a, max });
+      g.text(c.sub, right.x + pad + 10, cy + ch * 0.8, { size: 9.4, color: C.muted, alpha: a, max });
     });
   },
   metrics: () => [
@@ -234,6 +236,7 @@ const chapter1: Scene = {
 };
 
 const chapter2: Scene = {
+  tall: 690,
   title: 'Chứng minh Lossless Rejection Sampling: p(x) vs q(x) & Phân phối phần dư',
   duration: 11,
   idle: false,
@@ -311,15 +314,14 @@ const chapter2: Scene = {
     });
 
     // Legend
-    g.text('■ Target p(x)', plot.box.x + 8, plot.box.y + 10, { size: 10, color: C.cyan, weight: 700 });
-    g.text('■ Draft q(x)', plot.box.x + 92, plot.box.y + 10, { size: 10, color: C.amber, weight: 700 });
-    g.text('■ Phần dư (p−q)₊', plot.box.x + 170, plot.box.y + 10, { size: 10, color: C.magenta, weight: 700 });
+    let legendX = plot.box.x + 4;
+    for (const [label, color] of [['■ Target p', C.cyan], ['■ Draft q', C.amber], ['■ phần dư p − q', C.magenta]] as const) { g.text(label, legendX, plot.box.y + 10, { size: 10, color, weight: 700 }); legendX += g.measure(label, 10, 700) + 14; }
 
     // Right: Residual Resampling Distribution norm(max(0, p - q)) & Exact Identity Verification
     g.panel(right.x, right.y, right.w, right.h, `Phân phối phần dư norm((p−q)₊) & Kiểm chứng P_out ≡ p`, C.magenta);
     const pad = 16;
-    const rowH = Math.min(34, (right.h - 118) / audit.rows.length);
-    const barMaxW = right.w - pad * 2 - 120;
+    const rowH = Math.min(34, (right.h - 124) / audit.rows.length);
+    const barMaxW = right.w - pad * 2 - 142;
 
     g.text('Token', right.x + pad, right.y + 44, { size: 9.5, color: C.muted, weight: 700 });
     g.text('Phần dư p′(x)', right.x + pad + 56, right.y + 44, { size: 9.5, color: C.magenta, weight: 700 });
@@ -369,13 +371,14 @@ const chapter2: Scene = {
     g.ctx.fill();
     g.ctx.stroke();
     g.text(`Khối chấp nhận β = ${vn(audit.beta, 2)}  ·  Bù phần dư (1−β) = ${vn(1 - audit.beta, 2)}`, right.x + right.w / 2, boxY + 13, {
+      max: right.w - pad * 2 - 16,
       size: 10.2,
       color: C.ink,
       align: 'center',
       mono: true,
       weight: 650,
     });
-    g.text('Định lý: ∀x, P_spec(x) = min(p,q) + max(0,p−q) ≡ p(x) (Lossless 100%)', right.x + right.w / 2, boxY + 29, {
+    g.text('min(p, q) + max(0, p − q) = p, đúng với mọi từ', right.x + right.w / 2, boxY + 29, {
       size: 9.6,
       color: C.lime,
       align: 'center',
@@ -393,6 +396,7 @@ const chapter2: Scene = {
 };
 
 const chapter3: Scene = {
+  tall: 790,
   title: 'EAGLE-2 Dynamic Draft Tree & Ma trận Tree-Masked Attention 1-Pass',
   duration: 11,
   idle: false,
@@ -424,7 +428,7 @@ const chapter3: Scene = {
     const { g, t, narrow } = f;
     const tree = buildDraftTree(state.treeMode, state.regime);
     const mask = buildTreeAttentionMask(tree.nodes);
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.28, 1], narrow);
+    const [left, right] = split(f.safe, narrow ? [1.25, 1] : [1.28, 1], narrow);
 
     // Left: Draft Tree Diagram
     g.panel(
@@ -440,7 +444,7 @@ const chapter3: Scene = {
     const padX = 28;
     const topY = left.y + 52;
     const usableW = left.w - padX * 2;
-    const usableH = left.h - 92;
+    const usableH = left.h - (narrow ? 124 : 112);
     const stepY = usableH / maxDepth;
 
     const pos = (id: number): Point => {
@@ -486,7 +490,7 @@ const chapter3: Scene = {
       g.ctx.restore();
 
       g.text(`${nd.id}:${nd.token}`, nx, ny - 2, { size: 9.6, color: C.white, align: 'center', mono: true, weight: 700, alpha: a });
-      g.text(`p=${vn(nd.cumConf, 2)}`, nx, ny + 18, { size: 8.6, color: col, align: 'center', mono: true, alpha: a });
+      g.text(`p=${vn(nd.cumConf, 2)}`, nx, ny + 21, { size: 8.6, color: col, align: 'center', mono: true, alpha: a });
     }
 
     g.text(
@@ -534,7 +538,7 @@ const chapter3: Scene = {
       color: C.ink,
       align: 'center',
     });
-    g.text('Flatten 9 nút thành 1 chuỗi 1D + mask cây → 1 lượt Target duy nhất!', right.x + right.w / 2, right.y + right.h - 16, {
+    g.text('9 nút trải thành một chuỗi, che theo cây, soát trong một lượt.', right.x + right.w / 2, right.y + right.h - 16, {
       size: 9.8,
       color: C.cyan,
       align: 'center',

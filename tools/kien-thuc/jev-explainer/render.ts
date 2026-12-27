@@ -37,6 +37,7 @@ function box(f: Frame, x: number, y: number, w: number, h: number, title: string
 // ---------- Chapter 1: autoregressive ----------
 const chapter1: Scene = {
   title: 'Tự viết cả tờ phiếu, từng mảnh một',
+  tall: 770,
   duration: 14,
   beats: () => [
     { at: 0, text: 'Bên trái là lá thư thật đã đưa cho máy (bằng tiếng Anh) và mẫu phiếu ba câu hỏi. Máy phải viết câu trả lời từng mảnh một.' },
@@ -48,7 +49,7 @@ const chapter1: Scene = {
   render(f) {
     const { g, t, narrow } = f; currentT = t;
     const d = doc();
-    const [left, right] = split(f.safe, narrow ? [1, 1.3] : [1, 1.4], narrow);
+    const [left, right] = split(f.safe, narrow ? [1, 1.52] : [1, 1.4], narrow);
     g.panel(left.x, left.y, left.w, left.h, `Lá thư: ${d.title}`, C.violet);
     let y = paragraph(f, d.text, left.x + 16, left.y + 52, left.w - 32, narrow ? 11.5 : 12.5, C.ink);
     g.text('Mẫu phiếu', left.x + 16, y + 18, { size: 11, color: C.muted, weight: 650 });
@@ -67,8 +68,8 @@ const chapter1: Scene = {
     });
     const rows = Math.ceil(tokens.length / cols), by = right.y + 54 + rows * (cell.h + 10) + 14;
     if (t > 11.5) {
-      g.text('{' + d.autoregressive.text.slice(1), right.x + 16, by, { size: 12.5, color: C.ink, mono: true });
-      g.tag(d.autoregressive.valid ? 'đọc được' : 'hỏng, máy tính không đọc được', right.x + 16, by + 30, d.autoregressive.valid ? C.lime : C.red, 'left');
+      g.text('{' + d.autoregressive.text.slice(1), right.x + 16, by + (narrow ? 6 : 0), { size: 12.5, color: C.ink, mono: true });
+      g.tag(d.autoregressive.valid ? 'đọc được' : 'hỏng, máy tính không đọc được', right.x + 16, by + (narrow ? 42 : 30), d.autoregressive.valid ? C.lime : C.red, 'left');
     }
   },
   metrics: () => { const a = doc().autoregressive; const n = Math.floor(seg(currentT, 2, 11) * a.tokens.length); return [{ label: 'Số lượt', value: `${Math.max(n, currentT > 2 ? 1 : 0)} / ${a.forwardPasses}`, tone: 'amber' }, { label: 'Thời gian', value: `${vn(a.seconds, 2)} giây`, tone: 'violet' }, { label: 'Tờ phiếu', value: a.valid ? 'đọc được' : 'hỏng', tone: a.valid ? 'lime' : 'red' }]; },
@@ -91,7 +92,7 @@ const chapter2: Scene = {
     const d = doc(), n = d.parallel.promptTokens, L = JEV.layers;
     const area = f.safe;
     g.panel(area.x, area.y, area.w, area.h, `${n} mảnh đi qua ${L} tầng cùng lúc`, C.violet);
-    const gutter = narrow ? 0 : 48, left = area.x + 20 + gutter, top = area.y + 56, w = area.w - 40 - gutter, h = area.h - 110;
+    const gutter = narrow ? 0 : 48, left = area.x + 20 + gutter, top = area.y + 56, w = area.w - 40 - gutter, h = area.h - (narrow ? 142 : 110);
     const colW = w / n, rowH = h / L;
     const pass = seg(t, 2, 7.5) * (L + 2);
     for (let l = 0; l < L; l++) {
@@ -106,7 +107,7 @@ const chapter2: Scene = {
     // token strip
     for (let i = 0; i < n; i++) { g.ctx.fillStyle = alpha(C.white, 0.18 + 0.25 * ((i * 37) % 5) / 5); g.ctx.fillRect(left + i * colW, top + h + 10, Math.max(1, colW - 0.6), 12); }
     g.text(`${n} mảnh của lá thư và mẫu phiếu`, left, top + h + 38, { size: 11.5, color: C.muted });
-    if (t > 5) g.tag('ghi nhớ của mọi tầng', area.x + area.w - 20, top + h + 38, C.lime, 'right');
+    if (t > 5) g.tag('ghi nhớ của mọi tầng', area.x + area.w - 20, top + h + (narrow ? 68 : 38), C.lime, 'right');
   },
   metrics: () => [{ label: 'Số mảnh phải đọc', value: String(doc().parallel.promptTokens), tone: 'violet' }, { label: 'Thời gian đọc', value: `${vn(doc().parallel.prefillSeconds * 1000, 0)} ms`, tone: 'amber' }, { label: 'Chồng ghi nhớ', value: `${vn(kvBytes(doc().parallel.promptTokens) / 1e6, 2)} MB`, tone: 'lime' }],
 };
@@ -114,6 +115,7 @@ const chapter2: Scene = {
 // ---------- Chapter 3: scoring one field ----------
 const chapter3: Scene = {
   title: 'Chấm một câu hỏi',
+  tall: 740,
   duration: 15,
   beats: () => {
     const f = doc().parallel.fields[FIELDS[state.field]];
@@ -129,7 +131,7 @@ const chapter3: Scene = {
   render(f) {
     const { g, t, narrow } = f; currentT = t;
     const field = FIELDS[state.field], data = doc().parallel.fields[field], color = fieldColor(state.field);
-    const [a, b, c] = split(f.safe, narrow ? [1, 0.7, 1.3] : [1, 0.75, 1.35], narrow, 12);
+    const [a, b, c] = split(f.safe, narrow ? [1, 0.95, 1.35] : [1, 0.75, 1.35], narrow, 12);
     // a: hidden state grid
     g.panel(a.x, a.y, a.w, a.h, `${vn(JEV.hidden, 0)} con số trong đầu máy`, C.violet);
     const cols = 48, rows = Math.ceil(data.hidden.length / cols), cs = Math.min((a.w - 32) / cols, (a.h - 120) / rows);
@@ -150,12 +152,12 @@ const chapter3: Scene = {
       const y = sy + cand.id / JEV.vocab * sh;
       g.ctx.fillStyle = alpha(color, show); g.ctx.fillRect(sx - 2, y - 2, sw + 4, 4);
       if (pick > 0) {
-        const ly = sy + 20 + k * 30;
+        const ly = sy + (narrow ? 12 + k * 26 : 20 + k * 30);
         g.line([[sx + sw + 2, y], [sx + sw + 24, ly]], alpha(color, 0.6 * pick), { width: 1 });
         g.text(`${tk(cand.token)} · ${vn(cand.logit, 1)}`, sx + sw + 28, ly, { size: 11, color: C.ink, mono: true, alpha: pick });
       }
     });
-    g.text(`cao nhất ${vn(data.vocabLogitStats.max, 1)}, trung bình ${vn(data.vocabLogitStats.mean, 1)}`, sx, b.y + b.h - 22, { size: 10.5, color: C.muted });
+    g.text(`cao nhất ${vn(data.vocabLogitStats.max, 1)}, trung bình ${vn(data.vocabLogitStats.mean, 1)}`, narrow ? b.x + b.w - 6 : sx, b.y + b.h - (narrow ? 14 : 22), { size: 10.5, color: C.muted, align: narrow ? 'right' : 'left' });
     // c: candidate probabilities
     g.panel(c.x, c.y, c.w, c.h, FIELD_LABEL[field], C.lime);
     const bar = seg(t, 11, 13);
@@ -164,7 +166,7 @@ const chapter3: Scene = {
       const y = by0 + k * (bh + 10), best = cand.value === data.answer;
       g.text(cand.value, bx, y + bh / 2 - 6, { size: 13, color: best ? C.lime : C.ink, weight: 650, mono: true });
       g.text(`${cand.tokens.map(tk).join('')}  log p = ${vn(cand.logprob, 2)}`, bx, y + bh / 2 + 10, { size: 10.5, color: C.muted, mono: true });
-      const x0 = bx + Math.min(200, bw * 0.5), w = (c.x + c.w - 80 - x0) * cand.p * bar;
+      const x0 = bx + (narrow ? 156 : Math.min(200, bw * 0.5)), w = (c.x + c.w - 80 - x0) * cand.p * bar;
       g.ctx.save(); g.ctx.fillStyle = best ? C.lime : alpha(color, 0.75);
       g.ctx.fillRect(x0, y + 4, Math.max(1, w), bh - 8); g.ctx.restore();
       g.text(`${vn(cand.p * 100, cand.p < 0.01 ? 2 : 1)}%`, x0 + w + 8, y + bh / 2, { size: 12, color: C.ink, weight: 650 });

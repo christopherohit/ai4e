@@ -22,6 +22,8 @@ export interface Scene {
   table?(): Table;
   pointer?(event: PointerEvent2, frame: Frame): boolean | void;
   enter?(): void;
+  /** Chiều cao khung trên màn hẹp (px), khi cảnh cần nhiều chỗ hơn mặc định. */
+  tall?: number;
 }
 
 export interface LabApi {
@@ -69,9 +71,9 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   function resize() {
     const rect = screen.getBoundingClientRect();
     const w = Math.round(rect.width);
-    if (!w || w === Math.round(state.width)) return;
     const narrow = rect.width < 720;
-    const height = narrow ? Math.min(Math.max(rect.width * 1.18, 420), 620) : Math.min(Math.max(rect.width * 0.46, 380), 580);
+    const height = narrow ? Math.max(scene().tall ?? 0, Math.min(Math.max(rect.width * 1.62, 560), 700)) : Math.min(Math.max(rect.width * 0.46, 380), 580);
+    if (!w || (w === Math.round(state.width) && height === state.height)) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     state.width = rect.width; state.height = height;
     canvas.width = Math.round(rect.width * dpr); canvas.height = Math.round(height * dpr);
@@ -91,6 +93,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
     const s = scene();
     g.background();
     s.render(frame(now));
+    g.flush();
     updateHud();
   }
 
@@ -159,6 +162,7 @@ function start(root: HTMLElement, scenes: Scene[], setup: (lab: LabApi) => void)
   function enterChapter(index: number, finalSnapshot = false) {
     state.chapter = index;
     const s = scene();
+    resize(); // mỗi cảnh có thể xin một chiều cao riêng trên màn hẹp
     s.enter?.();
     chapters.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
     $('[data-title]').textContent = s.title;

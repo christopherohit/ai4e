@@ -47,8 +47,8 @@ const chapter1: Scene = {
     const { g, t, narrow } = f;
     const base = currentBase();
     const delta = state.posM - state.posN;
-    const [topArea, botArea] = split(f.safe, narrow ? [1.35, 1] : [1.45, 0.82], true, 12);
-    const clocks = split(topArea, [1, 1, 1], narrow, 12);
+    const [topArea, botArea] = split(f.safe, narrow ? [1, 1.25] : [1.45, 0.82], true, 12);
+    const clocks = split(topArea, [1, 1, 1], false, narrow ? 6 : 12);
     const rev = fast(t, 0.85);
 
     const dialSpecs = [
@@ -67,8 +67,8 @@ const chapter1: Scene = {
       const angM = state.posM * theta;
       const angN = state.posN * theta;
       const cx = box.x + box.w / 2;
-      const cy = box.y + box.h * 0.54;
-      const rad = Math.max(28, Math.min(box.w * 0.3, box.h * 0.34));
+      const cy = box.y + box.h * (narrow ? 0.5 : 0.54);
+      const rad = Math.max(28, Math.min(box.w * (narrow ? 0.34 : 0.3), box.h * 0.34));
 
       // Polar dial circle & crosshair
       g.circle(cx, cy, rad, alpha(C.ink, 0.03), { stroke: alpha(spec.col, 0.35), width: 1.2 });
@@ -97,12 +97,13 @@ const chapter1: Scene = {
       g.arrow(cx, cy, qx, qy, C.cyan, { width: 2.6, head: 8, glow: 8 });
       g.circle(cx, cy, 3.5, C.white);
 
-      g.text(`kₙ`, kx + Math.cos(angN) * 11, ky - Math.sin(angN) * 11, { size: 10.5, color: C.amber, align: 'center', weight: 700, mono: true });
-      g.text(`qₘ`, qx + Math.cos(angM) * 12, qy - Math.sin(angM) * 12, { size: 10.5, color: C.cyan, align: 'center', weight: 700, mono: true });
+      const beside = (x: number, y: number, turn: number) => [0, 0.42, -0.42, 0.8, -0.8].map((d) => [x + Math.cos(turn + d) * 13, y - Math.sin(turn + d) * 13] as const);
+      g.float('kₙ', beside(kx, ky, angN), { size: 10.5, color: C.amber, align: 'center', weight: 700 });
+      g.float('qₘ', beside(qx, qy, angM), { size: 10.5, color: C.cyan, align: 'center', weight: 700 });
 
       const cosVal = Math.cos(delta * theta);
       const waveTxt = wave >= 1e6 ? `${vn(wave / 1e6, 1)}M` : wave >= 1000 ? `${vn(wave / 1000, 1)}K` : vn(wave, 1);
-      g.text(`một vòng: ${waveTxt} chữ, cos = ${vn(cosVal, 2)}`, box.x + box.w / 2, box.y + box.h - 14, { size: 9.8, color: spec.col, align: 'center', mono: true, weight: 650 });
+      g.text(`một vòng: ${waveTxt} chữ, cos = ${vn(cosVal, 2)}`, box.x + box.w / 2, box.y + box.h - (narrow ? 26 : 14), { size: 9.8, color: spec.col, align: 'center', weight: 650, max: box.w });
     });
 
     // Bottom panel: Dot-product kernel K(Δ) = (1/64) Σ cos(Δ · θ_i) across relative distance Δ

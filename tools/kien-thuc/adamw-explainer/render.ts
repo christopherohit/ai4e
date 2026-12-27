@@ -20,7 +20,8 @@ explorer('adamw-explainer', (ex) => {
         const path = all[key].slice(0, t + 1).map((step) => step.p);
         plane.line(path, css(color), 2.6);
         path.forEach((p, j) => plane.dot(p[0], p[1], j === path.length - 1 ? 7 : 2.4, css(color)));
-        plane.add(s('circle', { cx: 440, cy: 28 + i * 24, r: 6, fill: css(color) }), s('text', { x: 454, y: 33 + i * 24, class: 'strong' }, `${name}: L = ${vn(loss(path.at(-1)!))}`));
+        const left = matchMedia('(max-width: 1000px)').matches ? 372 : 440; // chữ to hơn trên màn hẹp nên chú giải lùi vào
+        plane.add(s('circle', { cx: left, cy: 28 + i * 24, r: 6, fill: css(color) }), s('text', { x: left + 14, y: 33 + i * 24, class: 'strong' }, `${name}: L = ${vn(loss(path.at(-1)!))}`));
       });
     },
   };

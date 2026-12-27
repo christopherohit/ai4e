@@ -66,7 +66,8 @@ const chapter2: Scene = {
   render(f) {
     const { g, t, narrow } = f;
     const s = MOE.balanced.samples[state.sample], area = f.safe;
-    g.panel(area.x, area.y, area.w, area.h, `Lớp MoE: ảnh chữ số ${s.label} → router → 2 expert`, C.violet);
+    g.panel(area.x, area.y, area.w, area.h, `Lớp MoE: ảnh số ${s.label}, router, rồi hai expert`, C.violet);
+    if (narrow) return upright(f, s);
     const size = Math.min(110, area.h * 0.3), dx = area.x + 24, dy = area.y + area.h / 2 - size / 2;
     digit(f, dx, dy, size, s.pixels);
     const rx = dx + size + (narrow ? 20 : 50), rw = narrow ? 70 : 100;
@@ -93,6 +94,26 @@ const chapter2: Scene = {
   metrics: () => { const s = MOE.balanced.samples[state.sample]; return [{ label: 'Chữ số', value: String(s.label), tone: 'violet' }, { label: 'Expert chọn', value: s.experts.map(e => e + 1).join(' + '), tone: 'amber' }, { label: 'Dự đoán', value: String(s.pred), tone: s.pred === s.label ? 'lime' : 'red' }]; },
   table: () => ({ headers: ['Chữ số', ...Array.from({ length: 8 }, (_, e) => `E${e + 1}`), 'Chọn', 'Dự đoán'], rows: MOE.balanced.samples.map(s => [s.label, ...s.routerProbs.map(p => `${vn(p * 100, 0)}%`), s.experts.map(e => e + 1).join('+'), s.pred]) }),
 };
+
+/** Màn hẹp: ảnh và router ở trên, tám expert xếp dọc, kết quả ở dưới cùng. */
+function upright(f: Frame, s: (typeof MOE.balanced.samples)[number]) {
+  const { g, t } = f, area = f.safe, probsOn = seg(t, 2, 4.5), pick = seg(t, 5, 6.5), mix = seg(t, 8, 9.5);
+  const size = 78, y0 = area.y + 40, router = { x: area.x + 116, y: y0 + 13, w: 118, h: 52 }, bus = area.x + 18, exit = area.x + area.w - 10;
+  digit(f, area.x + 8, y0, size, s.pixels);
+  g.arrow(area.x + 8 + size + 4, y0 + size / 2, router.x - 4, y0 + size / 2, C.muted, { width: 1.4 });
+  node(f, router.x, router.y, router.w, router.h, 'Router', C.white, seg(t, 1.5, 2.5), 'W_r · x');
+  const top = y0 + size + 34, step = Math.min(42, (area.y + area.h - 84 - top) / 8), eh = step - 8, ex = area.x + 34, ew = 92, last = top + 8 * step + 14;
+  for (let e = 0; e < 8; e++) {
+    const y = top + e * step, chosen = s.experts.includes(e), p = s.routerProbs[e], mid = y + eh / 2;
+    g.line([[router.x + 20, router.y + router.h], [router.x + 20, top - 14], [bus, top - 14], [bus, mid], [ex - 2, mid]], alpha(EXPERT[e], (chosen ? 0.25 + 0.6 * pick : 0.2 * (1 - pick)) * probsOn), { width: chosen ? 2 : 1 });
+    node(f, ex, y, ew, eh, `Expert ${e + 1}`, EXPERT[e], chosen ? Math.max(0.3, pick) : 0.3 * (1 - pick) + 0.12);
+    const w = 88 * p * probsOn;
+    g.ctx.fillStyle = alpha(EXPERT[e], 0.8); g.ctx.fillRect(ex + ew + 8, mid - 6, w, 12);
+    g.text(`${vn(p * 100, 0)}%`, ex + ew + 14 + w, mid, { size: 11, color: chosen && pick > 0.5 ? C.ink : C.muted });
+    if (chosen && mix > 0) g.line([[ex + ew + 52 + w, mid], [exit, mid], [exit, last + 26], [area.x + area.w / 2 + 92, last + 26]], alpha(EXPERT[e], 0.7 * mix), { width: 2 });
+  }
+  if (mix > 0) node(f, area.x + area.w / 2 - 88, last, 176, 52, `Dự đoán: ${s.pred}`, s.pred === s.label ? C.lime : C.red, mix, `${vn(s.gates[0], 2)} · E${s.experts[0] + 1} + ${vn(s.gates[1], 2)} · E${s.experts[1] + 1}`);
+}
 
 // ---------- Chapter 3: specialisation ----------
 function heatmap(f: Frame, rect: Rect, heat: number[][], title: string, accent: string, reveal = 1) {

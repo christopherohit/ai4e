@@ -42,7 +42,7 @@ explorer('syllable-segmentation-explainer', (ex) => {
   const TESTS = [{ name: { beginner: 'nhận ra từ có thật', engineer: 'sWUGGY' }, tone: 'q' }, { name: { beginner: 'chọn câu đúng ngữ pháp', engineer: 'sBLIMP' }, tone: 'w' }, { name: { beginner: 'chọn đoạn kết hợp lý', engineer: 'tSC' }, tone: 'v' }] as const;
   const drawChart = () => {
     chart.clear().axes([], [50, 55, 60, 65, 70], '', '', undefined, (v) => `${v}%`).add(s('text', { class: 'strong', x: 8, y: 16 }, 'trả lời đúng'));
-    PAPER.forEach((p) => chart.add(s('line', { class: 'rule', x1: chart.x(p.f1), x2: chart.x(p.f1), y1: 34, y2: 292 }), s('text', { x: chart.x(p.f1), y: 312, 'text-anchor': p.f1 === 100 && thin.matches ? 'end' : 'middle' }, say(p.name)), s('text', { class: 'strong', x: chart.x(p.f1), y: 330, 'text-anchor': p.f1 === 100 && thin.matches ? 'end' : 'middle' }, `${p.f1}%`)));
+    PAPER.forEach((p) => chart.add(s('line', { class: 'rule', x1: chart.x(p.f1), x2: chart.x(p.f1), y1: 34, y2: 292 }), s('text', { x: chart.x(p.f1) + (thin.matches && p.f1 === 100 ? 8 : 0), y: 312, 'text-anchor': p.f1 === 100 && thin.matches ? 'end' : 'middle' }, thin.matches ? say(p.name).replace('theo ', '') : say(p.name)), s('text', { class: 'strong', x: chart.x(p.f1), y: 330, 'text-anchor': p.f1 === 100 && thin.matches ? 'end' : 'middle' }, `${p.f1}%`)));
     chart.line([[70, 50], [104, 50]], css('color-text'), 1.8, { 'stroke-dasharray': '6 6' }); chart.text('đoán mò', 70, 50, { dx: 6, dy: -7 });
     TESTS.forEach((t, k) => {
       chart.line(PAPER.map((p) => [p.f1, p.scores[k]] as const), css(t.tone), 3);

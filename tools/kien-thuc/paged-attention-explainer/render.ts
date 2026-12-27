@@ -92,6 +92,7 @@ function avgUtil(s: Strategy) { const r = run(s); let a = 0; for (let i = 100; i
 // ---------- Chapter 3: paging ----------
 const chapter3: Scene = {
   title: 'Chia KV cache thành trang',
+  tall: 700,
   duration: 13,
   idle: false,
   beats: () => [
@@ -103,7 +104,7 @@ const chapter3: Scene = {
   formula: 'khối vật lý = block_table[vị trí token ÷ 16],  ô trong khối = vị trí token mod 16\nkernel attention đọc K, V theo bảng khối thay vì một mảng liền mạch',
   render(f) {
     const { g, t, narrow } = f; currentT = t;
-    const [left, right] = split(f.safe, narrow ? [1.5, 1] : [1.75, 1], narrow);
+    const [left, right] = split(f.safe, narrow ? [1.2, 1] : [1.75, 1], narrow);
     const step = stepNow(1, 12), r = run('paged'), table = r.tableAt(step);
     const m = memory(f, left, r, step, `PagedAttention · bước ${step}`, C.lime, table?.id ?? -1);
     legend(f, left.x + 14, left.y + left.h - 14);
@@ -111,6 +112,16 @@ const chapter3: Scene = {
     if (!table) return;
     const req = r.reqs[table.id];
     g.text(`${req.prompt} token câu hỏi + ${Math.min(req.generated, req.output)}/${req.output} token trả lời`, right.x + 14, right.y + 50, { size: 11.5, color: C.muted });
+    if (narrow) { // hai cột, mỗi dòng “khối logic → khối vật lý” và mức đầy
+      const show = table.blocks.slice(0, 24), rowH = Math.min(20, (right.h - 78) / 12), color = PALETTE[table.id % PALETTE.length], half = (right.w - 24) / 2;
+      show.forEach((b, k) => {
+        const x = right.x + 10 + Math.floor(k / 12) * (half + 8), y = right.y + 66 + (k % 12) * rowH;
+        g.text(`${k} → ${b}`, x, y + rowH / 2, { size: 11, color });
+        g.ctx.fillStyle = alpha(C.ink, 0.08); g.ctx.fillRect(x + 72, y + rowH * 0.25, half - 80, rowH * 0.5);
+        g.ctx.fillStyle = alpha(color, 0.85); g.ctx.fillRect(x + 72, y + rowH * 0.25, (half - 80) * r.fill[step][b] / BLOCK, rowH * 0.5);
+      });
+      return;
+    }
     const rowH = Math.min(24, (right.h - 90) / Math.max(1, table.blocks.length));
     table.blocks.slice(0, Math.floor((right.h - 90) / rowH)).forEach((b, k) => {
       const y = right.y + 70 + k * rowH;
@@ -142,7 +153,7 @@ const chapter4: Scene = {
     const colors = [C.red, C.amber, C.lime];
     lossChart(f, left, STRATEGIES.map((s, k) => ({ values: run(s.key).steps.map(x => x.running).slice(0, cursor + 1), color: colors[k] })), cursor, 100, null, 'Số yêu cầu chạy cùng lúc theo bước', 'bước giải mã', STEPS - 1);
     barChart(f, right, `Token sinh ra sau ${STEPS} bước`, ['giữ 2.048', 'biết trước', 'paged'], STRATEGIES.map(s => run(s.key).steps.at(-1)!.generated), { colors: colors, reveal: seg(t, 6, 8), format: v => vn(v, 0), accent: C.lime });
-    f.g.text('đỏ: giữ 2.048 · cam: biết trước · xanh: paged', left.x + 14, left.y + left.h - 12, { size: 11, color: C.muted });
+    f.g.float('đỏ: giữ 2.048 · cam: biết trước · xanh: paged', [[left.x + 56, left.y + 52], [left.x + 56, left.y + 72]], { size: 11, color: C.muted });
   },
   metrics: () => STRATEGIES.map((s, k) => ({ label: s.key === 'reserve' ? 'Giữ 2.048' : s.key === 'exact' ? 'Biết trước' : 'Paged', value: `${vn(avgRunning(s.key), 0)} yêu cầu`, tone: (['red', 'amber', 'lime'] as const)[k] })),
   table: () => ({ headers: ['Cách cấp phát', 'TB yêu cầu đồng thời', 'Bộ nhớ đã cấp chứa token', 'Token sinh ra', 'Yêu cầu xong', 'Bị ưu tiên lại'], rows: STRATEGIES.map(s => { const r = run(s.key), last = r.steps.at(-1)!; return [s.label, vn(avgRunning(s.key), 1), `${vn(avgUtil(s.key) * 100, 1)}%`, vn(last.generated, 0), last.finished, last.preempted]; }) }),

@@ -132,15 +132,16 @@ const chapter4: Scene = {
       if (t < 3 + k * 1.2 && b !== 1) return;
       const ai = decodeIntensity(P7B, b, 1024, KV7B), y = Math.log10(attainable(gpu, ai));
       g.circle(plot.px(Math.log10(ai)), plot.py(y), b === state.batch ? 8 : 5, b === state.batch ? C.amber : C.cyan, { glow: 10 });
-      g.text(`B=${b}`, plot.px(Math.log10(ai)) + 8, plot.py(y) + 14, { size: 11, color: C.ink });
+      const bx = plot.px(Math.log10(ai)), by = plot.py(y);
+      g.float(`B=${b}`, [[bx + 9, by + 14], [bx + 9, by - 12], [bx - 9, by - 12, 'right']], { size: 11, color: C.ink });
     });
     const sel = decodeIntensity(P7B, state.batch, 1024, KV7B);
     g.circle(plot.px(Math.log10(sel)), plot.py(Math.log10(attainable(gpu, sel))), 8, C.amber, { glow: 14 });
     const pre = prefillIntensity(P7B, 2048);
     g.circle(plot.px(Math.min(3.95, Math.log10(pre))), plot.py(Math.log10(attainable(gpu, pre))), 6, C.lime, { glow: 10 });
     g.text('prefill 2.048 token', plot.px(Math.min(3.95, Math.log10(pre))) - 6, plot.py(Math.log10(attainable(gpu, pre))) + 18, { size: 11, color: C.lime, align: 'right' });
-    g.text('memory-bound', plot.px(0.2), plot.py(12.2), { size: 12, color: C.red });
-    g.text('compute-bound', plot.px(3), plot.py(15.1), { size: 12, color: C.lime });
+    g.float('nghẽn ở bộ nhớ', [[plot.px(0.5), plot.py(11.6)], [plot.px(0.9), plot.py(11.35)]], { size: 12, color: C.red });
+    g.float('nghẽn ở phép tính', [[plot.px(3.95), plot.py(15.2), 'right'], [plot.px(3.95), plot.py(13.8), 'right']], { size: 12, color: C.lime });
     const batchMaxY = Math.ceil(Math.max(...M.batch.map(b => b.tokensPerSecond)) * 1.15 / 100) * 100;
     categoryChart(f, right, 'Đo thật trên NVIDIA L4: token/s theo batch', M.batch.map(b => String(b.batch)), [{ label: 'token/s', values: M.batch.map(b => b.tokensPerSecond), color: C.amber, format: v => vn(v, 0) }], [0, batchMaxY], M.batch.findIndex(b => b.batch >= state.batch), seg(t, 9.5, 11.5), v => vn(v, 0), 'batch');
   },

@@ -50,7 +50,7 @@ const chapter1: Scene = {
     const reveal = seg(t, 3, 5);
     DIFF.forEach((v, i) => { if (i / 10 > reveal) return; const stack = DIFF.slice(0, i).filter(u => Math.abs(u - v) < 0.25).length; g.circle(dp.px(v), dp.py(0.12 + stack * 0.12), 7, C.amber, { glow: 8 }); });
     if (t > 6) { dp.line([[0, 0], [0, 0.9]], C.white, { width: 1.5, dash: [5, 4] }); g.tag('H₀: μ_d = 0', dp.px(0), dp.py(0.9) - 10, C.white); }
-    if (t > 3.5) { dp.line([[OBS, 0], [OBS, 0.75]], C.lime, { width: 2.4, glow: 10 }); g.tag(`d̄ = ${vn(OBS, 2)}`, dp.px(OBS), dp.py(0.75) - 10, C.lime); }
+    if (t > 3.5) { dp.line([[OBS, 0], [OBS, 0.75]], C.lime, { width: 2.4, glow: 10 }); g.tag(`trung bình ${vn(OBS, 2)}`, dp.px(OBS), dp.py(0.75) - 10, C.lime); }
   },
   metrics: () => [{ label: 'n', value: '10 cặp', tone: 'violet' }, { label: 'd̄', value: `${vn(OBS, 2)} giờ`, tone: 'lime' }],
   table: () => ({ headers: ['Bệnh nhân', 'Thuốc 1', 'Thuốc 2', 'd'], rows: DIFF.map((d, i) => [i + 1, vn(S.sleep.drug1[i], 1), vn(S.sleep.drug2[i], 1), vn(d, 1)]) }),
@@ -70,9 +70,9 @@ const chapter2: Scene = {
   render(f) {
     const { g, t } = f; currentT = t;
     const area = f.safe;
-    g.panel(area.x, area.y, area.w, area.h, 'Phân phối của d̄ khi đổi dấu ngẫu nhiên (1.024 tổ hợp)', C.violet);
+    g.panel(area.x, area.y, area.w, area.h, 'Trung bình d khi đổi dấu ngẫu nhiên (1.024 tổ hợp)', C.violet);
     const plot = new Plot(g, area, [-2, 2], [0, 1], { l: 30, r: 20, t: 40, b: 34 });
-    plot.axes({ xTicks: [-2, -1.58, -1, 0, 1, 1.58, 2], yTicks: [], fx: v => vn(v, 2), xLabel: 'd̄ (giờ)' });
+    plot.axes({ xTicks: [-2, -1.58, -1, 0, 1, 1.58, 2], yTicks: [], fx: v => vn(v, 2), xLabel: 'trung bình d (giờ)' });
     const bins = 60, counts = new Array(bins).fill(0), shown = Math.floor(seg(t, 3, 7) * FLIPS.length);
     FLIPS.slice(0, shown).forEach(m => { counts[Math.min(bins - 1, Math.max(0, Math.floor((m + 2) / 4 * bins)))]++; });
     const peak = 75;
@@ -83,7 +83,7 @@ const chapter2: Scene = {
       g.ctx.fillRect(plot.px(x0) + 0.5, plot.py(0) - h, plot.px(x1) - plot.px(x0) - 1, h);
     });
     [-OBS, OBS].forEach(v => plot.line([[v, 0], [v, 0.95]], C.lime, { width: 2, glow: 8, dash: v < 0 ? [5, 4] : undefined }));
-    g.tag(`d̄ quan sát = ${vn(OBS, 2)}`, plot.px(OBS), plot.py(0.95) - 10, C.lime);
+    g.tag(`quan sát được ${vn(OBS, 2)}`, plot.px(OBS), plot.py(0.95) - 10, C.lime);
     if (t > 7) g.tag(`p = ${vn(EXACT_P, 4)}`, plot.px(0), plot.py(0.95) - 10, C.red);
   },
   metrics: () => [{ label: 'Tổ hợp', value: '1.024', tone: 'violet' }, { label: 'p (chính xác)', value: vn(EXACT_P, 4), tone: 'red' }, { label: 'p (t-test)', value: vn(S.sleep.p, 4), tone: 'amber' }],
@@ -154,7 +154,7 @@ const chapter4: Scene = {
       plot.axes({ xTicks: k === 0 ? [-2, 0, 2, 4, 6] : [20, 30, 40], yTicks: [], xLabel: k === 0 ? 'giờ' : 'dặm/gallon' });
       const groups = k === 0 ? [[S.sleep.drug1, C.cyan], [S.sleep.drug2, C.amber]] as const : [[S.mpg.europe, C.cyan], [S.mpg.japan, C.amber]] as const;
       groups.forEach(([vals, color], gi) => { vals.forEach((v, i) => g.circle(plot.px(v), plot.py(0.25 + gi * 0.4 + ((i * 37) % 11) * 0.012), 3.6, color, { alpha: 0.8 })); const m = mean([...vals]); plot.line([[m, 0.18 + gi * 0.4], [m, 0.42 + gi * 0.4]], color, { width: 3, glow: 10 }); });
-      g.text(k === 0 ? 'thuốc 1 (dưới) · thuốc 2 (trên)' : 'châu Âu (dưới) · Nhật (trên)', left.x + 16, left.y + left.h - 14, { size: 11, color: C.muted });
+      g.text(k === 0 ? 'thuốc 1 (dưới) · thuốc 2 (trên)' : 'châu Âu (dưới) · Nhật (trên)', left.x + 16, left.y + 41, { size: 11, color: C.muted });
     } else if (k === 2) {
       barChart(f, { x: left.x + 4, y: left.y + 30, w: left.w - 8, h: left.h - 34 }, 'Tỷ lệ sống sót', ['nữ', 'nam'], [fr * 100, mr * 100], { colors: [C.amber, C.cyan], max: 100, format: v => `${vn(v, 1)}%` });
     } else {

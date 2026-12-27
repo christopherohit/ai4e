@@ -14,7 +14,12 @@ explorer('cross-entropy-explainer', (ex) => {
     render: () => {
       plane.clear().axes([0, 0.25, 0.5, 0.75, 1], [0, 1, 2, 3, 4, 5], 'xác suất cho đáp án đúng', 'điểm phạt', (v) => pct(v));
       plane.curve((x) => -Math.log(Math.max(x, 1e-6)), css('pen'));
-      p.forEach((x, i) => { const y = Math.min(5, -Math.log(x)); plane.dot(x, y, 7, css('k')); plane.text(words[i], x, y, { dx: x > 0.85 ? -10 : 12, dy: -9, class: 'strong', 'text-anchor': x > 0.85 ? 'end' : 'start' }); });
+      p.forEach((x) => plane.dot(x, Math.min(5, -Math.log(x)), 7, css('k')));
+      // Những chữ cùng xác suất đứng chung một điểm, nên chung một nhãn; điểm ở sát trần thì nhãn xuống dưới tên trục.
+      [...new Set(p)].forEach((x) => {
+        const y = Math.min(5, -Math.log(x)), crowded = p.some((other) => other > x && other - x < 0.13), end = x > 0.8 || crowded; // có điểm sát bên phải thì nhãn lùi xuống bên trái
+        plane.text(words.filter((_, i) => p[i] === x).join(', '), x, y, { dx: end ? -10 : 12, dy: y > 4.2 ? 16 : crowded ? 18 : -9, class: 'strong', 'text-anchor': end ? 'end' : 'start' });
+      });
     },
   };
   ex.graph([

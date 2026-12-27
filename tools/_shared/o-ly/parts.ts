@@ -19,6 +19,11 @@ export class Plane {
   readonly el: SVGSVGElement;
   constructor(readonly w: number, readonly hgt: number, readonly xr: Pt, readonly yr: Pt, readonly pad = { l: 46, r: 14, t: 14, b: 34 }, label = 'Biểu đồ') {
     this.el = s('svg', { class: 'ex-plot ex-plug', viewBox: `0 0 ${w} ${hgt}`, style: `max-width:${Math.round(w * 1.12)}px`, role: 'img', 'aria-label': label }) as SVGSVGElement;
+    // Màn hẹp thu cả hình lại: phóng chữ lên cho không nhỏ hơn 10,8px thật.
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(([entry]) => {
+      const shrink = entry.contentRect.width / w;
+      if (shrink > 0) this.el.style.setProperty('--chu', Math.min(1.6, Math.max(1, 10.8 / (14 * shrink))).toFixed(3));
+    }).observe(this.el);
   }
   /** Khung cắt: những gì đặt vào đây không tràn ra ngoài hai trục. */
   frame(...nodes: Node[]) {

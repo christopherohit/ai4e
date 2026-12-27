@@ -44,7 +44,7 @@ function geometry(f: Frame, rect: Rect, kind: 'l2' | 'l1') {
   });
   const [ox, oy] = plot.p(OLS2);
   g.circle(ox, oy, 5, null, { stroke: C.white, width: 2 });
-  g.text('OLS', ox + 8, oy - 8, { size: 11, color: C.ink });
+  g.float('OLS', [[ox + 8, oy - 8], [ox - 8, oy - 8, 'right'], [ox + 8, oy + 12], [ox - 8, oy + 12, 'right']], { size: 11, color: C.ink });
   const [bx, by] = plot.p(beta);
   g.circle(bx, by, 7, kind === 'l2' ? C.cyan : C.amber, { glow: 20 });
   g.tag(`(${vn(beta[0], 1)}; ${vn(beta[1], 1)})`, bx + 12, by - 16, kind === 'l2' ? C.cyan : C.amber, 'left');
@@ -89,9 +89,9 @@ const chapter2: Scene = {
     const { g, t } = f; currentT = t;
     const lambda = shrinkNow();
     const [left, right] = split(f.safe, [1, 1], f.narrow);
-    g.panel(left.x, left.y, left.w, left.h, 'Hệ số sau khi phạt theo β̂', C.amber);
+    g.panel(left.x, left.y, left.w, left.h, 'Hệ số sau khi phạt, theo hệ số gốc', C.amber);
     const a = new Plot(g, left, [-3, 3], [-3, 3]);
-    a.axes({ xTicks: [-3, -2, -1, 0, 1, 2, 3], yTicks: [-3, -2, -1, 0, 1, 2, 3], xLabel: 'β̂ (bình phương tối thiểu)', yLabel: 'β sau khi phạt', fx: v => vn(v, 0), fy: v => vn(v, 0) });
+    a.axes({ xTicks: [-3, -2, -1, 0, 1, 2, 3], yTicks: [-3, -2, -1, 0, 1, 2, 3], xLabel: 'β gốc (bình phương tối thiểu)', yLabel: 'β sau khi phạt', fx: v => vn(v, 0), fy: v => vn(v, 0) });
     a.clip(() => {
       if (lambda > 0) g.polygon([a.p([-lambda, -3]), a.p([lambda, -3]), a.p([lambda, 3]), a.p([-lambda, 3])], alpha(C.amber, 0.08));
       a.line([[-3, -3], [3, 3]], alpha(C.white, 0.35), { width: 1.2, dash: [5, 5] });

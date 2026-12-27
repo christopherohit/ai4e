@@ -58,17 +58,34 @@ export function rampRgb(t: number): [number, number, number, number] {
 }
 
 export interface LineStyle { width?: number; glow?: number; alpha?: number; dash?: number[]; cap?: CanvasLineCap }
-export interface TextStyle { size?: number; color?: string; align?: CanvasTextAlign; base?: CanvasTextBaseline; weight?: number; mono?: boolean; alpha?: number; shadow?: boolean }
+export interface TextStyle { size?: number; color?: string; align?: CanvasTextAlign; base?: CanvasTextBaseline; weight?: number; mono?: boolean; alpha?: number; shadow?: boolean; /** Bề ngang tối đa; bỏ trống thì lấy tới mép khung. */ max?: number }
 
 const FONT = "'Be Vietnam Pro', system-ui, -apple-system, sans-serif";
 /** Chữ trong hình không bao giờ nhỏ hơn 12,5px. */
 const px = (size: number) => Math.max(12.5, size * 1.1);
 
+/** Xếp chữ vào bề ngang cho trước: mỗi dòng dài nhất có thể, ưu tiên ngắt trước ngoặc và sau dấu chấm giữa hay hai chấm. */
+export function wrapWords(value: string, room: number, width: (text: string) => number): string[] {
+  const words = value.split(' '), lines: string[] = [];
+  while (words.length) {
+    let n = 1;
+    while (n < words.length && width(words.slice(0, n + 1).join(' ')) <= room) n += 1;
+    if (n < words.length) for (let k = n; k > n / 2; k--) if (/[·:,]$/.test(words[k - 1]) || words[k].startsWith('(')) { n = k; break; }
+    lines.push(words.splice(0, n).join(' '));
+  }
+  return lines;
+}
+
 export class Gfx {
   constructor(readonly ctx: CanvasRenderingContext2D, readonly w: number, readonly h: number) {}
 
+  /** Hộp chữ đã đặt trong khung hình này; nhãn “nổi” tránh những hộp ấy. */
+  private placed: { l: number; r: number; t: number; b: number }[] = [];
+  private later: (() => void)[] = [];
+
   background() {
     const { ctx, w, h } = this;
+    this.placed = []; this.later = [];
     ctx.fillStyle = C.bg0;
     ctx.fillRect(0, 0, w, h);
   }
@@ -128,15 +145,63 @@ export class Gfx {
     ctx.restore();
   }
 
+  /** Chữ không bao giờ bị mép khung cắt: dài quá một chút thì thu nhỏ, nhãn ngắn thì dịch vào, câu dài thì xuống dòng. */
   text(value: string, x: number, y: number, style: TextStyle = {}) {
-    const { ctx } = this;
-    ctx.save();
-    ctx.globalAlpha = style.alpha ?? 1;
-    ctx.font = `${style.weight ?? 500} ${px(style.size ?? 13)}px ${FONT}`;
-    ctx.textAlign = style.align ?? 'left'; ctx.textBaseline = style.base ?? 'middle';
+    const { ctx } = this, weight = style.weight ?? 500, align = style.align ?? 'left', base = style.base ?? 'middle';
+    let size = px(style.size ?? 13), lines = [value];
+    const font = (s: number) => { ctx.font = `${weight} ${s}px ${FONT}`; }, width = (text: string) => ctx.measureText(text).width;
+    ctx.save(); font(size);
+    const room = Math.min(style.max ?? Infinity, this.room(x, align));
+    if (value.length * size * 0.8 > room && width(value) > room) {
+      const full = width(value), k = room / full, whole = this.w - 4;
+      if (k >= 0.86 || size * k >= 12) size *= k;
+      else if (value.length <= 24 && full <= whole && !style.max) x += (align === 'right' || align === 'end' ? 1 : -1) * (full - room) / (align === 'center' ? 2 : 1) * (align === 'center' && x < this.w / 2 ? -1 : 1);
+      else {
+        for (size = Math.max(12, size * 0.86); ; size -= 0.75) { font(size); lines = wrapWords(value, room, width); if (size <= 10.5 || (lines.length <= 2 && lines.every((line) => width(line) <= room))) break; }
+        const longest = Math.max(...lines.map(width)); if (longest > room) size = Math.max(8, size * room / longest);
+      }
+      font(size);
+    }
+    ctx.globalAlpha = style.alpha ?? 1; ctx.textAlign = align; ctx.textBaseline = base;
     if (style.shadow === true) { ctx.shadowColor = C.bg0; ctx.shadowBlur = 4; }
-    ctx.fillStyle = style.color ?? C.ink; ctx.fillText(value, x, y);
+    ctx.fillStyle = style.color ?? C.ink;
+    const from = base === 'middle' ? (lines.length - 1) / 2 : base === 'top' || base === 'hanging' ? 0 : lines.length - 1;
+    lines.forEach((line, i) => ctx.fillText(line, x, y + (i - from) * size * 1.22));
+    if ((style.alpha ?? 1) > 0.25) this.note(x, y, Math.max(...lines.map(width)), size * (1 + (lines.length - 1) * 1.22), align, base);
     ctx.restore();
+  }
+
+  private note(x: number, y: number, w: number, h: number, align: CanvasTextAlign, base: CanvasTextBaseline) {
+    const T = this.ctx.getTransform(), k = this.ctx.canvas.width / this.w;
+    if (T.b || T.c) return;
+    const l = align === 'center' ? x - w / 2 : align === 'right' || align === 'end' ? x - w : x, t = base === 'middle' ? y - h / 2 : base === 'top' || base === 'hanging' ? y : y - h * 0.8;
+    this.placed.push({ l: (T.a * l + T.e) / k, r: (T.a * (l + w) + T.e) / k, t: (T.d * t + T.f) / k, b: (T.d * (t + h) + T.f) / k });
+  }
+
+  /** Nhãn vẽ sau cùng, ở chỗ trống đầu tiên trong danh sách: nhãn trục và nhãn số không đè lên chú giải hay lên nhau. */
+  float(value: string, spots: readonly (readonly [x: number, y: number, align?: CanvasTextAlign])[], style: TextStyle = {}) {
+    this.later.push(() => {
+      const w = this.measure(value, style.size ?? 13, style.weight ?? 500), h = px(style.size ?? 13);
+      let best = spots[0], least = Infinity;
+      for (const spot of spots) {
+        const align = spot[2] ?? style.align ?? 'left', l = align === 'right' ? spot[0] - w : align === 'center' ? spot[0] - w / 2 : spot[0], t = spot[1] - h / 2;
+        const over = (b: { l: number; r: number; t: number; b: number }) => Math.max(0, Math.min(b.r, l + w) - Math.max(b.l, l)) * Math.max(0, Math.min(b.b, t + h) - Math.max(b.t, t));
+        const cost = this.placed.reduce((sum, b) => sum + over(b), 0) + (Math.max(0, 2 - l) + Math.max(0, l + w + 2 - this.w)) * h;
+        if (cost < least - 1) { best = spot; least = cost; }
+        if (cost < 1) break;
+      }
+      this.text(value, best[0], best[1], { ...style, align: best[2] ?? style.align });
+    });
+  }
+
+  /** Gọi một lần khi cảnh đã vẽ xong. */
+  flush() { for (const draw of this.later.splice(0)) draw(); }
+
+  /** Chỗ trống theo chiều ngang cho một dòng chữ đặt tại x. Chữ xoay, hoặc đặt ngoài khung có chủ ý, thì không giới hạn. */
+  private room(x: number, align: CanvasTextAlign) {
+    const T = this.ctx.getTransform(), k = this.ctx.canvas.width / this.w, at = (T.a * x + T.e) / k;
+    if (T.b || T.c || at < 0 || at > this.w) return Infinity;
+    return (align === 'right' || align === 'end' ? at - 2 : align === 'center' ? 2 * Math.min(at, this.w - at) - 4 : this.w - at - 2) * k / T.a;
   }
 
   measure(value: string, size = 13, weight = 500) {
@@ -147,7 +212,8 @@ export class Gfx {
   /** Một phần của hình: tựa đề ở trên, nét kẻ mảnh phía dưới tựa đề. Không đóng hộp. */
   panel(x: number, y: number, w: number, _h: number, title?: string, accent: string = C.cyan) {
     if (!title) return;
-    this.text(title, x + 4, y + 13, { size: 13.5, weight: 700, color: C.ink });
+    const twoLines = this.measure(title, 13.5, 700) * 0.808 > w - 8; // tựa phải xuống dòng thì nhích lên cho khỏi chạm nét kẻ
+    this.text(title, x + 4, y + (twoLines ? 10 : 13), { size: 13.5, weight: 700, color: C.ink, max: w - 8 });
     this.line([[x + 4, y + 27], [x + w - 4, y + 27]], C.edge, { width: 1 });
     this.line([[x + 4, y + 27], [x + 34, y + 27]], accent, { width: 3, cap: 'butt' });
   }
@@ -155,8 +221,9 @@ export class Gfx {
   /** A crisp rectangular data annotation drawn on the canvas (for in-scene callouts). */
   tag(value: string, x: number, y: number, color: string = C.cyan, align: 'left' | 'center' | 'right' = 'center') {
     const width = this.measure(value, 11.5, 600) + 20;
-    const left = align === 'left' ? x : align === 'right' ? x - width : x - width / 2;
+    const left = clamp(align === 'left' ? x : align === 'right' ? x - width : x - width / 2, 3, Math.max(3, this.w - width - 3));
     const { ctx } = this;
+    this.note(left, y, width, 24, 'left', 'middle');
     ctx.save();
     ctx.fillStyle = C.bg0; ctx.strokeStyle = color; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.roundRect(left, y - 12, width, 24, 12); ctx.fill(); ctx.stroke();
@@ -211,7 +278,7 @@ export class Plot {
       g.text(fy(t), box.x - 7, this.py(t), { size: 10.5, color: C.muted, align: 'right', shadow: false });
     }
     if (spec.xLabel) g.text(spec.xLabel, box.x + box.w, box.y + box.h + 27, { size: 11, color: C.muted, align: 'right', shadow: false });
-    if (spec.yLabel) g.text(spec.yLabel, box.x + 6, box.y + 11, { size: 11, color: C.muted, align: 'left', shadow: false });
+    if (spec.yLabel) g.float(spec.yLabel, [[box.x + 6, box.y + 11], [box.x + box.w - 6, box.y + 11, 'right'], ...[1, 2, 3, 4, 5].map((k) => [box.x + 6, box.y + 11 + 19 * k] as const), [box.x + 6, box.y + box.h - 11]], { size: 11, color: C.muted });
   }
 
   clip(draw: () => void) { this.g.clip(this.box.x, this.box.y, this.box.w, this.box.h, draw); }
@@ -334,8 +401,8 @@ export function floor(g: Gfx, cam: Camera, labels?: [string, string]) {
   g.polygon(corners.map(c => cam.project(c).slice(0, 2) as unknown as Point), C.glass, C.edge, 1);
   if (labels) {
     const a = cam.project([0, -1.18, 0]), b = cam.project([1.18, 0, 0]);
-    g.text(labels[0], a[0], a[1], { size: 11.5, color: C.muted, align: 'center' });
-    g.text(labels[1], b[0], b[1], { size: 11.5, color: C.muted, align: 'center' });
+    g.float(labels[0], [[a[0], a[1]], [a[0], a[1] + 16]], { size: 11.5, color: C.muted, align: 'center' });
+    g.float(labels[1], [[b[0], b[1]], [b[0], b[1] + 16]], { size: 11.5, color: C.muted, align: 'center' });
   }
 }
 

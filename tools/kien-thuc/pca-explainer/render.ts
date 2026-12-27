@@ -195,7 +195,7 @@ const chapter4: Scene = {
 
 // ---------- Chapter 5: digits, 64 dimensions ----------
 const kNow = () => state.k ?? Math.max(1, Math.round(lerp(1, 40, seg(currentT, 5, 13))));
-function image(f: Frame, x: number, y: number, size: number, pixels: number[], signed = false, label?: string) {
+function image(f: Frame, x: number, y: number, size: number, pixels: number[], signed = false, label?: string, room?: number) {
   const { g } = f, c = size / 8;
   const max = signed ? Math.max(...pixels.map(Math.abs)) : 16;
   pixels.forEach((v, i) => {
@@ -205,7 +205,7 @@ function image(f: Frame, x: number, y: number, size: number, pixels: number[], s
     g.ctx.fillRect(px, py, c + 0.5, c + 0.5);
   });
   g.ctx.strokeStyle = alpha(C.ink, 0.15); g.ctx.strokeRect(x, y, size, size);
-  if (label) g.text(label, x + size / 2, y + size + 13, { size: 10.5, color: C.muted, align: 'center' });
+  if (label) g.text(label, x + size / 2, y + size + (room ? 19 : 13), { size: 10.5, color: C.muted, align: 'center', max: room });
 }
 const chapter5: Scene = {
   title: '64 chiều: ảnh chữ số viết tay',
@@ -238,10 +238,10 @@ const chapter5: Scene = {
     // Right top: mean + eigen-digits; right bottom: reconstruction.
     const [top, bottom] = split(rightAll, [1, 1.25], true, 12);
     g.panel(top.x, top.y, top.w, top.h, 'Ảnh trung bình và 7 eigen-digit đầu', C.amber);
-    const n = 8, size = Math.min((top.w - 24 - (n - 1) * 8) / n, top.h - 70);
-    const ox = top.x + (top.w - (n * size + (n - 1) * 8)) / 2, oy = top.y + 44;
-    image(f, ox, oy, size, DIGITS.mean, false, 'μ');
-    for (let j = 0; j < 7; j++) if (t > 3 + j * 0.2) image(f, ox + (j + 1) * (size + 8), oy, size, DIGITS.components[j], true, `PC${j + 1} · ${vn(DIGITS.explained[j] * 100, 1)}%`);
+    const n = 8, gap = narrow ? 5 : 8, size = Math.min((top.w - (narrow ? 4 : 24) - (n - 1) * gap) / n, top.h - 70), room = narrow ? size + gap - 2 : undefined;
+    const ox = top.x + (top.w - (n * size + (n - 1) * gap)) / 2, oy = top.y + 44;
+    image(f, ox, oy, size, DIGITS.mean, false, 'μ', room);
+    for (let j = 0; j < 7; j++) if (t > 3 + j * 0.2) image(f, ox + (j + 1) * (size + gap), oy, size, DIGITS.components[j], true, `PC${j + 1}${narrow ? '' : ' ·'} ${vn(DIGITS.explained[j] * 100, 1)}%`, room);
     g.panel(bottom.x, bottom.y, bottom.w, bottom.h, `Tái tạo chữ số ${sample.label} từ k = ${kNow()} thành phần`, C.lime);
     const k = kNow(), rec = reconstruct(sample.coef, k);
     const big = Math.min(bottom.h - 70, (bottom.w - 60) / 3.2);
@@ -254,7 +254,8 @@ const chapter5: Scene = {
     g.line([[cx0, by + ch], [cx0 + cw, by + ch]], C.faint);
     g.line(cumulative.map((v, i) => [cx0 + i / 63 * cw, by + ch - v * ch] as Point), C.lime, { width: 2, glow: 8 });
     g.circle(cx0 + (k - 1) / 63 * cw, by + ch - cumulative[k - 1] * ch, 5, C.amber, { glow: 12 });
-    g.text(`${vn(cumulative[k - 1] * 100, 1)}%`, cx0 + (k - 1) / 63 * cw + 8, by + ch - cumulative[k - 1] * ch - 10, { size: 12, color: C.amber, weight: 650 });
+    const at = [cx0 + (k - 1) / 63 * cw, by + ch - cumulative[k - 1] * ch] as const;
+    g.float(`${vn(cumulative[k - 1] * 100, 1)}%`, [[at[0] + 8, at[1] - 10], [at[0] + 8, at[1] + 16], [at[0], at[1] + 20, 'center'], [at[0] - 8, at[1] + 18, 'right']], { size: 12, color: C.amber, weight: 650 });
     g.text(`sai số MSE = ${vn(mse(rec, sample.pixels), 2)}`, cx0, by + ch + 18, { size: 11.5, color: C.ink });
   },
   metrics: () => { const k = kNow(); return [{ label: 'Số chiều gốc', value: '64', tone: 'violet' }, { label: 'Giữ k', value: String(k), tone: 'amber' }, { label: 'Phương sai giữ lại', value: `${vn(cumulative[k - 1] * 100, 1)}%`, tone: 'lime' }]; },

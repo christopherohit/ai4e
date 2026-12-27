@@ -253,10 +253,11 @@ const chapter5: Scene = {
       g.ctx.fillRect(x, y, cw, ch);
       g.ctx.strokeStyle = alpha(c.col, 0.65 * a);
       g.ctx.strokeRect(x, y, cw, ch);
-      g.text(c.title, x + 14, y + 24, { size: 13.5, color: c.col, weight: 700, alpha: a });
-      g.text(c.stat, x + cw - 14, y + 24, { size: 11, color: C.ink, align: 'right', mono: true, alpha: a });
+      g.text(c.title, x + 14, y + 24, { size: 13.5, color: c.col, weight: 700, alpha: a, max: cw - 20 });
+      if (f.narrow) g.text(c.stat, x + 14, y + 46, { size: 11, color: C.ink, weight: 650, alpha: a });
+      else g.text(c.stat, x + cw - 14, y + 24, { size: 11, color: C.ink, align: 'right', alpha: a });
       const words = c.desc.split(' ');
-      let line = '', ly = y + 52;
+      let line = '', ly = y + (f.narrow ? 74 : 52);
       for (const w of words) {
         const next = line ? `${line} ${w}` : w;
         if (g.measure(next, 11.5) > cw - 28) { g.text(line, x + 14, ly, { size: 11.5, color: C.ink, alpha: a }); line = w; ly += 18; }
