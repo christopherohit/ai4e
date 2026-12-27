@@ -107,11 +107,17 @@ Không đặt chữ nào ngoài ba thẻ.
 Số theo kiểu Việt Nam: `0,95`, `50.257`. Không dùng từ quảng cáo (“cực kỳ mạnh mẽ”, “đột phá”). Không viết hoa toàn bộ.
 Trong MDX không để `{`, `}` hay `<` trần trong câu chữ; trong công thức dùng `\lt`.
 
+Công thức: chữ Việt để trong `\text{…}`, dấu sẽ tự liền vào chữ. Công thức đặt riêng dòng tự xuống dòng trên màn hẹp, theo thứ
+tự: giữa hai vế cách nhau bằng `\quad` hay `\qquad`, rồi trước dấu bằng, rồi trước dấu cộng, không bao giờ trong ngoặc. Bảng
+`aligned` và `cases` thì không tự ngắt được, nên mỗi dòng giữ dưới chừng 40 ký hiệu. Cách làm nằm ở `blog/src/lib/rehype-formulas.mjs`.
+
 ## Kiểm tra
 
 ```sh
 cd blog
 npm test          # tests/unit/reading-modes.test.ts kiểm tra cấu trúc ba bản và mọi liên kết đọc thêm
 npm run check
+npm run build && npx astro preview --port 4322 &
+npm run check:figures -- ten-bai   # đi hết các bước của hình ở 390px và 1280px, báo chữ bị cắt, chồng nhau hay quá bé
 npm run dev       # xem cả ba bản, nền sáng, nền tối, và màn hình điện thoại
 ```

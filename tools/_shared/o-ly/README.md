@@ -46,3 +46,5 @@ explorer('ten-hinh-explainer', (ex) => {
 - `<Try step={2}>` trong bài mở đúng bước 2; `<Try cell="y,0,0">` chọn đúng một ô.
 - Tách phần tính ra `model.ts` hoặc hàm `export`, rồi viết test trong `blog/tests/unit/` cho đúng những con số bài viết nhắc tới.
 - Hình minh hoạ và số đo thật phải nói rõ là cái nào, ở `scope`.
+- Chữ trong `Plane` tự phóng lên khi hình bị thu nhỏ trên màn hẹp. Biểu đồ rộng thì đặt ở hàng riêng (`ex.stage.after(…)`), đừng
+  nhét vào cột cuối. Xong thì chạy `npm run check:figures -- ten-bai` trong `blog/`.
