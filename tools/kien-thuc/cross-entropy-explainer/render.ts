@@ -1,4 +1,4 @@
-import { explorer, num, pct, vn, type CustomBlock } from '../../_shared/o-ly/kit';
+import { explorer, h, num, pct, say, vn } from '../../_shared/o-ly/kit';
 import { Plane } from '../../_shared/o-ly/parts';
 
 const words = ['mực', 'thì', 'đen', '(hết)'];
@@ -8,19 +8,20 @@ explorer('cross-entropy-explainer', (ex) => {
   const nll = () => p.map((x) => -Math.log(x));
   const mean = () => nll().reduce((a, b) => a + b, 0) / p.length;
   const css = (name: string) => `var(--${name})`;
-  const plane = new Plane(470, 300, [0, 1], [0, 5], undefined, 'Đường cong phạt theo xác suất đặt vào đáp án đúng');
-  const chart: CustomBlock = {
-    id: 'curve', el: plane.el as unknown as HTMLElement, wide: true, title: { beginner: 'Càng ít tin vào đáp án đúng, càng bị phạt nặng', engineer: 'Đường −ln p', expert: '−ln p: không có chặn trên' },
-    render: () => {
-      plane.clear().axes([0, 0.25, 0.5, 0.75, 1], [0, 1, 2, 3, 4, 5], 'xác suất cho đáp án đúng', 'điểm phạt', (v) => pct(v));
-      plane.curve((x) => -Math.log(Math.max(x, 1e-6)), css('pen'));
-      p.forEach((x) => plane.dot(x, Math.min(5, -Math.log(x)), 7, css('k')));
-      // Những chữ cùng xác suất đứng chung một điểm, nên chung một nhãn; điểm ở sát trần thì nhãn xuống dưới tên trục.
-      [...new Set(p)].forEach((x) => {
-        const y = Math.min(5, -Math.log(x)), crowded = p.some((other) => other > x && other - x < 0.13), end = x > 0.8 || crowded; // có điểm sát bên phải thì nhãn lùi xuống bên trái
-        plane.text(words.filter((_, i) => p[i] === x).join(', '), x, y, { dx: end ? -10 : 12, dy: y > 4.2 ? 16 : crowded ? 18 : -9, class: 'strong', 'text-anchor': end ? 'end' : 'start' });
-      });
-    },
+  const thin = matchMedia('(max-width: 1000px)').matches;
+  const plane = new Plane(thin ? 470 : 820, thin ? 300 : 270, [0, 1], [0, 5], undefined, 'Đường cong phạt theo xác suất đặt vào đáp án đúng');
+  // Đường cong nằm ở hàng riêng bên dưới, đủ rộng để đọc được.
+  const title = h('figcaption'), sheet = h('figure', { class: 'ce-curve' }, title, plane.el);
+  const drawCurve = () => {
+    title.innerHTML = say({ beginner: 'Càng ít tin vào đáp án đúng, càng bị phạt nặng', engineer: 'Đường −ln p', expert: '−ln p: không có chặn trên' });
+    plane.clear().axes([0, 0.25, 0.5, 0.75, 1], [0, 1, 2, 3, 4, 5], 'xác suất cho đáp án đúng', 'điểm phạt', (v) => pct(v));
+    plane.curve((x) => -Math.log(Math.max(x, 1e-6)), css('pen'));
+    p.forEach((x) => plane.dot(x, Math.min(5, -Math.log(x)), 7, css('k')));
+    // Những chữ cùng xác suất đứng chung một điểm, nên chung một nhãn; có điểm sát bên phải thì nhãn lùi xuống bên trái.
+    [...new Set(p)].forEach((x) => {
+      const y = Math.min(5, -Math.log(x)), crowded = p.some((other) => other > x && other - x < 0.13), end = x > 0.8 || crowded;
+      plane.text(words.filter((_, i) => p[i] === x).join(', '), x, y, { dx: end ? -10 : 12, dy: y > 4.2 ? 16 : crowded ? 18 : -9, class: 'strong', 'text-anchor': end ? 'end' : 'start' });
+    });
   };
   ex.graph([
     {
@@ -43,8 +44,8 @@ explorer('cross-entropy-explainer', (ex) => {
       rows: () => 1, cols: () => 1, value: () => Math.exp(mean()), shade: () => 0.5,
       trace: () => ({ uses: [['m', [[0, 0]]]], calc: { beginner: `Kết quả <mark>${vn(Math.exp(mean()), 1)}</mark> nghĩa là: mỗi lần đoán, máy phân vân như người phải chọn mò giữa khoảng ${vn(Math.exp(mean()), 1)} chữ.`, engineer: `<span class="eq">e<sup>${vn(mean(), 3)}</sup> = <mark>${vn(Math.exp(mean()), 3)}</mark></span>, bằng nghịch đảo trung bình nhân của các xác suất.`, expert: 'Trung bình nhân nên một token xác suất gần 0 đủ kéo cả câu xuống. Muốn so hai mô hình, chúng phải dùng cùng tokenizer hoặc quy về bit trên mỗi ký tự.' } }),
     },
-    chart,
-  ], [['p'], [{ op: '−ln' }], ['l'], [{ op: 'trung bình' }], ['m'], [{ op: 'e mũ' }], ['pp'], ['curve']]);
+  ], [['p'], [{ op: '−ln' }], ['l'], [{ op: 'trung bình' }], ['m'], [{ op: 'e mũ' }], ['pp']]);
+  ex.stage.after(sheet); ex.onRefresh(drawCurve); document.addEventListener('modechange', drawCurve); drawCurve();
   const pick = ex.choice<keyof typeof PRESETS>({ beginner: 'Máy đoán', engineer: 'Kịch bản', expert: 'Kịch bản' }, [['mixed', 'lúc giỏi lúc dở'], ['good', 'giỏi'], ['dice', 'mò giữa 6 chữ'], ['wrong', 'tự tin mà sai một chữ']], 'mixed', (key) => { p = [...PRESETS[key]]; });
   const use = (key: keyof typeof PRESETS) => { p = [...PRESETS[key]]; pick.set(key); ex.refresh(); };
   ex.setSteps([
