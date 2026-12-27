@@ -146,6 +146,12 @@ const ownLabels: Record<string, Record<string, string>> = {
     'computes discriminator loss': 'Tính sai số của bộ phân biệt', 'computes discriminator gradients': 'Tính gradient của bộ phân biệt', 'updates discriminator based on gradients': 'Sửa bộ phân biệt theo gradient',
     'discriminator classifies fake samples only': 'Bộ phân biệt chỉ xem điểm giả', 'computes generator loss': 'Tính sai số của bộ sinh', 'computes generator gradients': 'Tính gradient của bộ sinh', 'updates generator based on gradients': 'Sửa bộ sinh theo gradient',
   },
+  energyvis: {
+    'how your co': 'Khí CO', 'emissions are calculated': 'được tính ra sao', emissions: 'thải ra', 'emissions (co': 'thải ra (CO', 'lbs)': 'tính bằng pound)',
+    "entering 'what-if' mode": 'Thử một phương án khác', "you're trying to explore an alternative! this will change your carbon output and your projections.": 'Đường khí thải và phần ước tính sẽ đổi theo lựa chọn mới.',
+    "no, don't do that": 'Thôi, giữ nguyên', 'yes, explore alternatives': 'Thử xem', "you're currently exploring alternatives! click reset to reset alternatives with default values.": 'Bạn đang xem một phương án khác. Bấm “Đặt lại” để về số ban đầu.',
+    settings: 'Cài đặt', 'measuring unit (y-axis)': 'Đơn vị của trục đứng', 'carbon (co': 'Khí thải (CO', 'cumulative consumption': 'Cộng dồn qua các vòng', off: 'Tắt', on: 'Bật',
+  },
   viscuit: { accuracy: 'Độ chính xác', 'activation score threshold': 'Ngưỡng kích hoạt', 'confusion matrix': 'Bảng nhầm lẫn', 'biased celeba': 'CelebA đã làm lệch' },
 };
 
@@ -153,7 +159,8 @@ export function translateToolLabel(value: string, tool = ''): string {
   const trimmed = value.trim();
   const normalized = trimmed.replace(/\s+/g, ' ').replace(/:$/, '').toLowerCase();
   const group = tool === 'viscuit' ? /^(similar )?subgroup #(\d+)$/.exec(normalized) : null;
-  const own = group ? `Nhóm ${group[1] ? 'tương tự ' : ''}#${group[2]}` : ownLabels[tool]?.[normalized];
+  const count = tool === 'energyvis' ? /^(quantity|alternative): (\d+)$/.exec(normalized) : null;
+  const own = group ? `Nhóm ${group[1] ? 'tương tự ' : ''}#${group[2]}` : count ? `${count[1] === 'quantity' ? 'Số lượng' : 'Phương án mới'}: ${count[2]}` : ownLabels[tool]?.[normalized];
   if (!own && isTechnicalTerm(value)) return value;
   const key = own ? undefined : Object.keys(labels).find(label => label.toLowerCase() === normalized);
   const text = own ?? (key && labels[key]);
@@ -186,6 +193,12 @@ export function localizeTool(root: HTMLElement) {
       else translate(record.target);
     }
   });
-  observer.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'aria-label', 'placeholder'] });
-  window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
+  const watch = (node: Node) => observer.observe(node, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'aria-label', 'placeholder'] });
+  watch(root);
+  // Hộp thoại và bảng cài đặt của công cụ được gắn thẳng vào body, nằm ngoài khung.
+  const outside = new MutationObserver(records => {
+    for (const record of records) for (const child of record.addedNodes) if (child instanceof HTMLDivElement) { translate(child); watch(child); }
+  });
+  outside.observe(document.body, { childList: true });
+  window.addEventListener('pagehide', () => { observer.disconnect(); outside.disconnect(); }, { once: true });
 }

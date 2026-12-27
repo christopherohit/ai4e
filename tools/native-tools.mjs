@@ -1,4 +1,5 @@
 export const nativeTools = {
+  'energyvis-explainer': { category: 'du-an', source: 'tools/du-an/energyvis-explainer', article: 'energyvis', companionOf: 'energyvis' },
   'tabular-struggle-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/tabular-struggle-explainer', article: 'struggletab-du-lieu-bang' },
   'noise-or-gain-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/noise-or-gain-explainer', article: 'chon-cai-tien-khong-chon-nhieu' },
   'token-merging-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/token-merging-explainer', article: 'gop-token-do-thi-tin-hieu' },
