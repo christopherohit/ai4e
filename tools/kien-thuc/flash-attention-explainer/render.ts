@@ -1,464 +1,220 @@
+// FlashAttention trong một căn bếp: kho xa bàn nhỏ, sổ nhỏ hai ô, lịch làm bếp, và trộn đều trước khi cân.
 import { glassLab, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Plot, alpha, seg, split, vn } from '../../_shared/glass-lab/gfx';
-import { barChart } from '../../_shared/glass-lab/views';
-import {
-  H100_SPECS,
-  buildPipelineSchedule,
-  hbmTraffic,
-  onlineSoftmaxTrace,
-  simulateFp8Incoherent,
-} from './model';
+import { C, Plot, alpha, seg, split, vn, type Gfx, type Rect } from '../../_shared/glass-lab/gfx';
+import { BASKETS, COOK, FETCH, KEY, LENGTHS, PAPER, QUERY, SCORES, SEASON, VALUES, dot, kitchen, mix, online, tableMB, weigh, wholeTable, type Crew } from './model';
 
 export const explainerKind = 'analytical-simulation';
-const vis = (t: number, a: number, b: number) => 0.68 + 0.32 * seg(t, a, b);
-const fast = (t: number, d = 0.8) => 0.85 + 0.15 * seg(t, 0, d);
 
-const state = {
-  seqLen: 8192,
-  blockSize: 128,
-  pipeMode: 'fa3' as 'fa2' | 'fa3',
-  stages: 3,
-  blockStep: 5,
-  peakLogit: 6.2,
-  hadamard: true,
-  blockQuant: true,
-};
+const state = { length: 4, third: 3, crew: 'pair' as Crew, mixed: true, marks: 8 };
+const short = (x: number) => vn(x, Number.isInteger(Math.round(x * 100) / 100) ? 0 : Math.abs(x) >= 100 ? 0 : 1);
+const tidy = (x: number) => vn(x, Number.isInteger(x) ? 0 : Number.isInteger(x * 10) ? 1 : 2);
 
+/** Một thanh ngang có nhãn ở trên và số ở cuối. */
+function bar(g: Gfx, box: Rect, y: number, name: string, value: number, max: number, text: string, color: string, run: number, narrow: boolean, bold = false) {
+  const h = narrow ? 11 : 22, w = Math.max(2, (box.w - 96) * value / max * run), top = y + (narrow ? 13 : 18);
+  g.text(name, box.x + 4, y + 5, { size: narrow ? 11 : 13, weight: bold ? 700 : 550 });
+  g.ctx.fillStyle = alpha(color, 0.82); g.ctx.fillRect(box.x + 4, top, w, h);
+  if (run > 0.02) g.text(text, box.x + 12 + w, top + h / 2, { size: narrow ? 12 : 14, weight: 700, color });
+}
+
+// ---------- 1. Kho xa, bàn nhỏ ----------
 const chapter1: Scene = {
-  title: 'Phân tầng SRAM vs HBM: Tránh ghi ma trận N×N ra bộ nhớ ngoài',
+  title: 'Cùng một món ăn, bớt đường ra kho',
   duration: 10,
-  idle: true,
   beats: () => {
-    const io = hbmTraffic(state.seqLen, state.blockSize);
+    const n = LENGTHS[state.length]!;
     return [
-      { at: 0, text: `Attention chuẩn phải ghi toàn bộ ma trận S = QKᵀ và P = softmax(S) kích thước ${state.seqLen}×${state.seqLen} ra HBM (3,35 TB/s), tốn ${vn(io.standardBytesMB, 0)} MB đọc/ghi mỗi lớp.` },
-      { at: 3.4, text: `FlashAttention cắt Q, K, V thành các khối nhỏ (B = ${state.blockSize}) vừa khít 228 KB SRAM trên mỗi SM của H100 (~19 TB/s): tính xong QKᵀ → softmax → PV ngay trên chip rồi mới ghi O.` },
-      { at: 6.8, text: `Lưu lượng HBM giảm từ ${vn(io.standardBytesMB, 0)} MB xuống còn ${vn(io.flashBytesMB, 0)} MB (giảm ${vn(io.reductionRatio, 1)}×), biến bài toán từ nghẽn băng thông (memory-bound) về tận dụng Tensor Core.` },
+      { at: 0, text: `Muốn chú ý, phải chấm điểm mọi cặp chữ. ${vn(n, 0)} chữ thì bảng điểm có ${vn(n * n, 0)} ô, nặng ${vn(tableMB(n), 0)} MB cho một head. Mặt bàn bếp chỉ chứa 0,2 MB. Cách cũ đành chở cả bảng ra kho rồi chở về, mấy lượt liền.` },
+      { at: 3.4, text: 'FlashAttention đi từng viên gạch vừa khít mặt bàn. Chấm điểm, chia phần, trộn lại, xong hết cho viên này rồi mới lấy viên khác. Bảng điểm dùng xong thì lau đi, không bao giờ ra tới kho.' },
+      { at: 6.8, text: 'Đo thật trên GPT-2: lượng hàng chở ra vào kho từ 40,3 GB còn 4,4 GB, thời gian từ 41,7 còn 7,3 phần nghìn giây. Số phép tính thì không giảm, còn tăng một chút.' },
     ];
   },
-  formula: () => {
-    const io = hbmTraffic(state.seqLen, state.blockSize);
-    return `IO_chuẩn = Θ(N² + Nd) = ${vn(io.standardBytesMB, 0)} MB  vs  IO_Flash = Θ(N²d² / M_SRAM) = ${vn(io.flashBytesMB, 0)} MB  (↓ ${vn(io.reductionRatio, 1)}× HBM)`;
-  },
+  formula: () => `cả bảng điểm: N² × 2 byte = ${vn(tableMB(LENGTHS[state.length]!), 0)} MB   |   số lần chở hàng: cách cũ Θ(Nd + N²), đi từng viên gạch Θ(N²d²/M), M là cỡ mặt bàn`,
   render(f) {
-    const { g, t, time, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.18, 1], narrow);
-    const rev = fast(t, 0.8);
-
-    // Left: Architectural HBM <-> SRAM Tiling diagram
-    g.panel(left.x, left.y, left.w, left.h, 'Luồng Tiling trên chip NVIDIA H100 (HBM ↔ SRAM)', C.cyan);
-    const pad = 16;
-    const hbmY = left.y + 42;
-    const hbmH = Math.max(76, (left.h - 76) * 0.36);
-    const sramY = hbmY + hbmH + 34;
-    const sramH = Math.max(94, left.y + left.h - sramY - 14);
-
-    // HBM box
-    g.ctx.fillStyle = alpha(C.magenta, 0.1 * rev);
-    g.ctx.strokeStyle = alpha(C.magenta, 0.65 * rev);
-    g.ctx.lineWidth = 1.2;
-    g.ctx.beginPath(); g.ctx.roundRect(left.x + pad, hbmY, left.w - pad * 2, hbmH, 10); g.ctx.fill(); g.ctx.stroke();
-    g.text('HBM3 (80 GB · 3,35 TB/s — chậm)', left.x + pad + 12, hbmY + 16, { size: 11, color: C.magenta, weight: 650 });
-
-    // Q, K, V, O matrix blocks in HBM
-    const mats = [
-      { name: 'Q', col: C.cyan, sub: 'N×d' },
-      { name: 'K', col: C.amber, sub: 'N×d' },
-      { name: 'V', col: C.lime, sub: 'N×d' },
-      { name: 'O', col: C.violet, sub: 'N×d' },
-    ];
-    const mw = (left.w - pad * 2 - 48) / 4;
-    const activeTile = Math.floor(time * 1.4) % 4;
-    mats.forEach((m, i) => {
-      const mx = left.x + pad + 12 + i * (mw + 8);
-      const my = hbmY + 28;
-      const mh = Math.max(30, hbmH - 38);
-      g.ctx.fillStyle = alpha(m.col, 0.16);
-      g.ctx.strokeStyle = alpha(m.col, 0.72);
-      g.ctx.beginPath(); g.ctx.roundRect(mx, my, mw, mh, 6); g.ctx.fill(); g.ctx.stroke();
-      // Highlight sliding tile band inside K and V
-      if (m.name === 'K' || m.name === 'V') {
-        const bandH = mh / 4;
-        g.ctx.fillStyle = alpha(m.col, 0.75);
-        g.ctx.fillRect(mx + 2, my + activeTile * bandH + 1, mw - 4, Math.max(4, bandH - 2));
-      }
-      g.text(`${m.name} (${m.sub})`, mx + mw / 2, my + mh / 2, { size: 11, color: C.ink, align: 'center', weight: 700, mono: true });
-    });
-
-    // Animated TMA transfer arrows HBM -> SRAM and O writeback SRAM -> HBM
-    const pulse = 0.55 + 0.45 * Math.sin(time * 4.2);
-    const ax1 = left.x + pad + 12 + mw * 1.6;
-    const ax2 = left.x + left.w - pad - 12 - mw * 0.5;
-    g.arrow(ax1, hbmY + hbmH + 2, ax1, sramY - 3, C.amber, { width: 2.2, glow: 8 * pulse });
-    g.text(`TMA nạp khối B=${state.blockSize}`, ax1 + 10, hbmY + hbmH + 16, { size: 10.5, color: C.amber, weight: 650 });
-    g.arrow(ax2, sramY - 2, ax2, hbmY + hbmH + 3, C.violet, { width: 2, dash: [4, 3] });
-    g.text('Chỉ ghi O cuối cùng', ax2 - 8, hbmY + hbmH + 16, { size: 10, color: C.violet, align: 'right' });
-
-    // SRAM On-Chip box
-    g.ctx.fillStyle = alpha(C.cyan, 0.11 * rev);
-    g.ctx.strokeStyle = alpha(C.cyan, 0.8 * rev);
-    g.ctx.lineWidth = 1.4;
-    g.ctx.beginPath(); g.ctx.roundRect(left.x + pad, sramY, left.w - pad * 2, sramH, 10); g.ctx.fill(); g.ctx.stroke();
-    g.text('On-Chip SRAM (228 KB/SM · ~19 TB/s — siêu nhanh)', left.x + pad + 12, sramY + 16, { size: 11, color: C.cyan, weight: 650 });
-
-    // 3 Fused stages inside SRAM
-    const stages = [
-      { title: '1. Qᵢ · Kⱼᵀ', desc: `Khối ${state.blockSize}×${state.blockSize}`, col: C.cyan },
-      { title: '2. Online Softmax', desc: 'Cập nhật m, ℓ tại chỗ', col: C.amber },
-      { title: '3. Oᵢ += P̃ᵢⱼ · Vⱼ', desc: 'Không ghi S, P ra HBM', col: C.lime },
-    ];
-    const sw = (left.w - pad * 2 - 44) / 3;
-    const sy = sramY + 30;
-    const sh = Math.max(44, sramH - 42);
-    stages.forEach((st, i) => {
-      const sx = left.x + pad + 10 + i * (sw + 12);
-      const a = vis(t, i * 1.1, i * 1.1 + 1.4);
-      g.ctx.fillStyle = alpha(st.col, 0.18 * a);
-      g.ctx.strokeStyle = alpha(st.col, 0.82 * a);
-      g.ctx.beginPath(); g.ctx.roundRect(sx, sy, sw, sh, 8); g.ctx.fill(); g.ctx.stroke();
-      g.text(st.title, sx + sw / 2, sy + sh * 0.36, { size: 11, color: st.col, align: 'center', weight: 700, mono: true });
-      g.text(st.desc, sx + sw / 2, sy + sh * 0.72, { size: 9.8, color: C.ink, align: 'center' });
-      if (i < 2) g.arrow(sx + sw + 2, sy + sh / 2, sx + sw + 11, sy + sh / 2, C.ink, { width: 1.4, head: 6 });
-    });
-
-    // Right: HBM traffic curve vs sequence length N
-    g.panel(right.x, right.y, right.w, right.h, 'Lưu lượng đọc/ghi HBM theo độ dài chuỗi N (MB)', C.amber);
-    const maxN = 16384;
-    const maxMB = hbmTraffic(maxN, state.blockSize).standardBytesMB * 1.06;
-    const plot = new Plot(g, right, [512, maxN], [0, maxMB], { l: 54, r: 16, t: 44, b: 36 });
-    plot.axes({
-      xTicks: [1024, 4096, 8192, 12288, 16384],
-      yTicks: [0, Math.round(maxMB * 0.33), Math.round(maxMB * 0.66), Math.round(maxMB)],
-      fx: v => `${v / 1024}K`,
-      fy: v => v >= 1000 ? `${vn(v / 1000, 1)}G` : `${vn(v, 0)}M`,
-      xLabel: 'Độ dài ngữ cảnh N (tokens)',
-    });
-    const steps = 40;
-    const stdPts = Array.from({ length: steps }, (_, i) => {
-      const n = 512 + (i / (steps - 1)) * (maxN - 512);
-      return [n, hbmTraffic(n, state.blockSize).standardBytesMB] as const;
-    });
-    const flashPts = Array.from({ length: steps }, (_, i) => {
-      const n = 512 + (i / (steps - 1)) * (maxN - 512);
-      return [n, hbmTraffic(n, state.blockSize).flashBytesMB] as const;
-    });
-    plot.line(stdPts, C.magenta, { width: 2.5, glow: 6 });
-    plot.line(flashPts, C.lime, { width: 2.8, glow: 8 });
-
-    // Current seqLen marker
-    const curN = Math.min(maxN, state.seqLen);
-    const cur = hbmTraffic(curN, state.blockSize);
-    g.line([[plot.px(curN), plot.box.y], [plot.px(curN), plot.box.y + plot.box.h]], alpha(C.white, 0.35), { width: 1.2, dash: [3, 3] });
-    g.circle(plot.px(curN), plot.py(cur.standardBytesMB), 5, C.magenta, { glow: 10 });
-    g.circle(plot.px(curN), plot.py(cur.flashBytesMB), 5, C.lime, { glow: 10 });
-    g.text('── Attention chuẩn O(N²)', plot.px(1200), plot.py(maxMB * 0.88), { size: 10.5, color: C.magenta, weight: 650 });
-    g.text(`── FlashAttention (B=${state.blockSize})`, plot.px(1200), plot.py(maxMB * 0.76), { size: 10.5, color: C.lime, weight: 650 });
-  },
-  metrics: () => {
-    const io = hbmTraffic(state.seqLen, state.blockSize);
-    return [
-      { label: 'HBM Chuẩn', value: `${vn(io.standardBytesMB, 0)} MB`, tone: 'magenta' },
-      { label: 'HBM Flash', value: `${vn(io.flashBytesMB, 0)} MB`, tone: 'lime' },
-      { label: 'Giảm I/O', value: `${vn(io.reductionRatio, 1)}×`, tone: 'cyan' },
-    ];
-  },
-  table: () => {
-    const lens = [1024, 2048, 4096, 8192, 16384];
-    return {
-      caption: `Ước lượng lưu lượng HBM (B=8, H=32, d=128, BF16) với kích thước khối B=${state.blockSize}`,
-      headers: ['Độ dài N', 'Chuẩn (MB)', 'Flash (MB)', 'Giảm I/O'],
-      rows: lens.map(n => {
-        const r = hbmTraffic(n, state.blockSize);
-        return [`${n / 1024}K`, vn(r.standardBytesMB, 1), vn(r.flashBytesMB, 1), `${vn(r.reductionRatio, 1)}×`];
-      }),
-    };
-  },
-};
-
-const chapter2: Scene = {
-  title: 'Warp-Specialization & Ping-Pong Scheduling trên Hopper (TMA + WGMMA)',
-  duration: 10,
-  idle: false,
-  beats: () => {
-    const sch = buildPipelineSchedule(state.pipeMode, state.stages);
-    return [
-      { at: 0, text: 'Trên H100, FlashAttention-2 chỉ khai thác ~35% đỉnh Tensor Core vì tất cả warp cùng nạp bộ nhớ, chờ đồng bộ rồi mới chạy lần lượt QKᵀ → Softmax → PV.' },
-      { at: 3.4, text: 'FlashAttention-3 tách hẳn 1 Producer Warpgroup chuyên gọi phần cứng TMA nạp K, V vào hàng đợi vòng (circular SMEM buffer), còn 2 Consumer Warpgroup chạy WGMMA bất đồng bộ.' },
-      { at: 6.8, text: `Chế độ đang xem (${state.pipeMode === 'fa3' ? 'FA3 Ping-Pong' : 'FA2 Đồng bộ'}): hiệu suất Tensor Core đạt ~${sch.tensorCoreUtilPct}%, rút tổng chu kỳ xử lý xuống ${vn(sch.makespan, 2)} đơn vị nhờ chồng lấp Softmax (SFU) lên GEMM!` },
-    ];
-  },
-  formula: () => state.pipeMode === 'fa3'
-    ? `Hopper FA3: Producer(TMA, ${state.stages} stages) ∥ Consumer WG1(WGMMA ↔ SFU) ∥ Consumer WG2(SFU ↔ WGMMA)  →  ~${buildPipelineSchedule('fa3', state.stages).tensorCoreUtilPct}% H100 Peak`
-    : 'FA2 Synchronous: Load(K,V) → QKᵀ → Softmax(SFU stall) → PV  →  Tensor Core chờ ~65% thời gian (~35% Peak)',
-  render(f) {
-    const { g, t } = f;
-    const sch = buildPipelineSchedule(state.pipeMode, state.stages);
-    g.panel(f.safe.x, f.safe.y, f.safe.w, f.safe.h, state.pipeMode === 'fa3' ? 'Lịch thực thi Ping-Pong Bất đồng bộ (FlashAttention-3 trên H100)' : 'Lịch thực thi Tuần tự Đồng bộ (FlashAttention-2)', state.pipeMode === 'fa3' ? C.lime : C.amber);
-
-    const padL = 134, padR = 24, padT = 56, padB = 54;
-    const area = { x: f.safe.x + padL, y: f.safe.y + padT, w: f.safe.w - padL - padR, h: f.safe.h - padT - padB };
-    const maxT = 10.6;
-    const px = (v: number) => area.x + (v / maxT) * area.w;
-    const laneNames = state.pipeMode === 'fa3'
-      ? ['Producer (TMA)', 'Consumer WG1', 'Consumer WG2']
-      : ['Memory Load', 'All Warps (Sync)', 'Idle / Unused'];
-    const laneH = area.h / 3;
-
-    // Gridlines and lane labels
-    for (let tick = 0; tick <= 10; tick += 2) {
-      g.line([[px(tick), area.y], [px(tick), area.y + area.h]], C.faint, { width: 1 });
-      g.text(`${tick}t`, px(tick), area.y + area.h + 14, { size: 10.5, color: C.muted, align: 'center', mono: true });
+    const { g, t, narrow } = f, n = LENGTHS[state.length]!, [a, b] = split(f.safe, narrow ? [1.2, 1] : [1, 1], narrow, narrow ? 10 : 40);
+    const flash = seg(t, 3.2, 3.9), k = [6, 8, 10, 12, 14][state.length]!;
+    g.panel(a!.x, a!.y, a!.w, a!.h, flash < 0.5 ? 'Cách cũ: bày cả bảng điểm ra' : 'FlashAttention: từng viên gạch một', flash < 0.5 ? C.red : C.lime);
+    const side = Math.min(a!.w - (narrow ? 130 : 200), a!.h - (narrow ? 40 : 76)), ox = a!.x + 4, oy = a!.y + (narrow ? 38 : 44), cell = side / k, total = k * k, at = Math.min(total - 1, Math.floor(total * seg(t, 3.8, 9.8)));
+    for (let i = 0; i < total; i++) {
+      const r = Math.floor(i / k), c = i % k, full = i < total * seg(t, 0.1, 2.6), x = ox + c * cell, y = oy + r * cell;
+      g.ctx.fillStyle = flash < 0.5 ? alpha(C.red, full ? 0.5 : 0.06) : i === at ? C.violet : alpha(C.lime, i < at ? 0.2 : 0.05); g.ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
     }
-    laneNames.forEach((name, idx) => {
-      const cy = area.y + idx * laneH + laneH / 2;
-      g.line([[area.x, area.y + idx * laneH], [area.x + area.w, area.y + idx * laneH]], C.faint, { width: 1 });
-      g.text(name, area.x - 10, cy, { size: 11.5, color: idx === 0 ? C.amber : idx === 1 ? C.cyan : C.lime, align: 'right', weight: 650 });
+    g.ctx.strokeStyle = C.edge; g.ctx.lineWidth = 1; g.ctx.strokeRect(ox, oy, side, side);
+    if (!narrow) g.text(`${vn(n, 0)} × ${vn(n, 0)} điểm`, ox, oy + side + 18, { size: 12.5, color: C.muted });
+    const tx = ox + side + (narrow ? 14 : 24), lines: [string, string, number, number][] = flash < 0.5
+      ? [['cả bảng', C.muted, 12, 500], [`${vn(tableMB(n), 0)} MB`, C.red, narrow ? 17 : 24, 700], ['mặt bàn', C.muted, 12, 500], ['0,2 MB', C.violet, narrow ? 17 : 24, 700]]
+      : [['trên bàn lúc nào', C.muted, 12, 500], ['cũng chỉ có', C.muted, 12, 500], ['1 viên', C.violet, narrow ? 17 : 24, 700], ['làm xong thì lau', C.muted, 12, 500]];
+    lines.forEach(([text, color, size, weight], i) => g.text(text, tx, oy + 14 + i * (narrow ? 24 : 34), { size, color, weight }));
+
+    g.ctx.save(); g.ctx.globalAlpha = 0.25 + 0.75 * seg(t, 6.6, 7.2);
+    g.panel(b!.x, b!.y, b!.w, b!.h, 'Đo trên GPT-2 cỡ vừa, card A100', C.amber);
+    const rows = [['Hàng chở ra vào kho', PAPER.first.hbm, 'GB'], ['Thời gian một lượt', PAPER.first.ms, 'ms'], ['Số phép tính', PAPER.first.flops, 'tỷ']] as const, room = (b!.h - (narrow ? 34 : 46)) / 3;
+    rows.forEach(([name, [old, now], unit], i) => {
+      const y = b!.y + (narrow ? 36 : 48) + i * room, h = narrow ? 9 : 20, max = Math.max(old, now), run = seg(t, 7 + i * 0.5, 8.4 + i * 0.5);
+      g.text(name, b!.x + 4, y + 4, { size: narrow ? 11 : 13.5, weight: 650 });
+      ([[old, C.red], [now, C.lime]] as const).forEach(([v, color], j) => {
+        const top = y + (narrow ? 12 : 20) + j * (h + (narrow ? 2 : 6)), w = (b!.w - 110) * v / max * run;
+        g.ctx.fillStyle = alpha(color, 0.82); g.ctx.fillRect(b!.x + 4, top, w, h);
+        if (run > 0.02) g.text(`${vn(v, 1)} ${unit}`, b!.x + 12 + w, top + h / 2, { size: narrow ? 11 : 13.5, weight: 700, color });
+      });
     });
-
-    const colorMap = {
-      tma: C.amber,
-      gemm0: C.cyan,
-      softmax: C.magenta,
-      gemm1: C.lime,
-      stall: C.red,
-    } as const;
-
-    const cursorT = (0.35 + 0.65 * seg(t, 0, 7.5)) * maxT;
-    sch.slots.forEach(slot => {
-      const sx = px(slot.start);
-      const ex = px(Math.min(slot.end, Math.max(slot.start + 0.05, cursorT)));
-      if (cursorT < slot.start && t > 0.2) {
-        // Draw faint preview so frame 1 is never sparse
-      }
-      const fullEx = px(slot.end);
-      const isRevealed = slot.start <= cursorT;
-      const barY = area.y + slot.lane * laneH + 12;
-      const barH = Math.max(26, laneH - 24);
-      const col = colorMap[slot.kind];
-      const drawW = Math.max(6, (isRevealed ? Math.max(ex, fullEx * 0.35 + sx * 0.65) : fullEx) - sx);
-      const a = isRevealed ? 0.9 : 0.28;
-
-      g.ctx.fillStyle = alpha(col, slot.kind === 'stall' ? 0.18 * a : 0.28 * a);
-      g.ctx.strokeStyle = alpha(col, 0.9 * a);
-      g.ctx.lineWidth = 1.4;
-      g.ctx.beginPath(); g.ctx.roundRect(sx, barY, Math.min(fullEx - sx, drawW), barH, 6); g.ctx.fill(); g.ctx.stroke();
-
-      if (fullEx - sx > 34) {
-        g.text(slot.label, sx + (fullEx - sx) / 2, barY + barH / 2, { size: 10.5, color: C.ink, align: 'center', weight: 650, mono: true, alpha: a });
-      }
-    });
-
-    // Makespan vertical marker
-    const mx = px(sch.makespan);
-    g.line([[mx, area.y - 6], [mx, area.y + area.h + 4]], C.white, { width: 1.5, dash: [4, 3] });
-    g.tag(`Hoàn tất: ${vn(sch.makespan, 2)}t`, Math.min(area.x + area.w - 60, mx), area.y - 12, state.pipeMode === 'fa3' ? C.lime : C.amber);
-
-    // Legend along bottom
-    const legend = [
-      { label: 'TMA Async Copy', col: C.amber },
-      { label: 'WGMMA QKᵀ', col: C.cyan },
-      { label: 'Softmax (SFU)', col: C.magenta },
-      { label: 'WGMMA PV', col: C.lime },
-    ];
-    let lx = area.x;
-    const ly = f.safe.y + f.safe.h - 18;
-    legend.forEach(item => {
-      g.circle(lx + 5, ly, 4.5, item.col);
-      g.text(item.label, lx + 14, ly, { size: 10.5, color: C.muted });
-      lx += g.measure(item.label, 10.5) + 34;
-    });
+    if (!narrow) { g.text('cách cũ', b!.x + b!.w - 4, b!.y + 14, { size: 12.5, weight: 700, color: C.red, align: 'right' }); g.text('FlashAttention', b!.x + b!.w - 66, b!.y + 14, { size: 12.5, weight: 700, color: C.lime, align: 'right' }); }
+    g.ctx.restore();
   },
-  metrics: () => {
-    const sch = buildPipelineSchedule(state.pipeMode, state.stages);
-    return [
-      { label: 'Chế độ', value: state.pipeMode === 'fa3' ? 'FA3 Ping-Pong' : 'FA2 Sync', tone: state.pipeMode === 'fa3' ? 'lime' : 'amber' },
-      { label: 'Tensor Core Util', value: `~${sch.tensorCoreUtilPct}%`, tone: 'cyan' },
-      { label: 'Chu kỳ 3 khối', value: `${vn(sch.makespan, 2)}t`, tone: 'violet' },
-    ];
-  },
+  metrics: () => [{ label: 'Cả bảng điểm, một head', value: `${vn(tableMB(LENGTHS[state.length]!), 0)} MB`, tone: 'red' }, { label: 'Hàng chở ra vào kho', value: '40,3 → 4,4 GB', tone: 'lime' }, { label: 'Số phép tính', value: '66,6 → 75,2 tỷ', tone: 'amber' }],
+  table: () => ({ caption: 'Bảng điểm N × N của một head, mỗi số 2 byte.', headers: ['Số chữ', 'Số ô', 'Dung lượng'], rows: LENGTHS.map(n => [vn(n, 0), vn(n * n, 0), `${vn(tableMB(n), 0)} MB`]) }),
 };
 
+// ---------- 2. Sổ nhỏ ----------
+const scores = () => [SCORES[0]!, SCORES[1]!, state.third, SCORES[3]!];
+const chapter2: Scene = {
+  title: 'Chia phần trăm khi chưa thấy hết bảng',
+  duration: 10,
+  beats: () => {
+    const [one, two] = online(scores()) as [ReturnType<typeof online>[0], ReturnType<typeof online>[0]];
+    return [
+      { at: 0, text: `Muốn chia phần phải biết tổng, mà mới thấy có rổ đầu. Không sao: ghi vào sổ hai con số, tổng phần ${tidy(one.share)} và tổng điểm ${tidy(one.total)}. Chưa chia vội.` },
+      { at: 3.4, text: `Rổ sau tới, cộng tiếp vào sổ: ${tidy(two.share)} và ${tidy(two.total)}. Hết rổ rồi mới chia đúng một lần: ${short(two.total)} : ${tidy(two.share)} = ${vn(two.guess, 1)}.` },
+      { at: 6.8, text: `Bày cả bốn chữ ra một lượt cũng được đúng ${vn(wholeTable(scores()), 1)}. Máy thật còn ghi sổ theo tỉ lệ so với số lớn nhất từng gặp, để con số không phình quá to. Kéo điểm của chữ thứ ba để thử.` },
+    ];
+  },
+  formula: () => { const two = online(scores())[1]!; return `m ← max(m, m của rổ)     sổ cũ × 2^(m cũ − m mới) = × ${tidy(two.shrink)}     kết quả = tổng điểm : tổng phần = ${vn(two.scaledTotal, 2)} : ${vn(two.scaledShare, 3)} = ${vn(two.guess, 2)}`; },
+  render(f) {
+    const { g, t, narrow } = f, books = online(scores()), boxes = split(f.safe, [1, 1, 0.9], narrow, narrow ? 8 : 30);
+    const row = (box: Rect, y: number, cells: string[], color = C.ink, weight = 550, size = 14) => cells.forEach((text, i) => g.text(text, box.x + box.w * [0.1, 0.34, 0.62, 0.9][i]!, y, { size, weight, color, align: 'center' }));
+    books.forEach((book, b) => {
+      const box = boxes[b]!, open = b ? seg(t, 3.2, 3.8) : 1; g.ctx.save(); g.ctx.globalAlpha = 0.25 + 0.75 * open;
+      g.panel(box.x, box.y, box.w, box.h, `Rổ ${b + 1}: chữ ${b * 2 + 1} và chữ ${b * 2 + 2}`, [C.cyan, C.red][b]);
+      if (narrow) {
+        g.text(book.scores.map((s, i) => `điểm ${tidy(s)}: ${tidy(book.parts[i]!)} phần × ${book.values[i]}`).join('   '), box.x + 4, box.y + 42, { size: 11.5 });
+        g.text(`Sổ: tổng phần ${tidy(book.share)}, tổng điểm ${tidy(book.total)}`, box.x + 4, box.y + 66, { size: 13, weight: 700, color: C.violet });
+        g.text(`chia thử: ${vn(book.guess, 1)}   (theo tỉ lệ: ${vn(book.scaledShare, 2)} và ${vn(book.scaledTotal, 1)})`, box.x + 4, box.y + 88, { size: 11.5, color: C.muted });
+        g.ctx.restore(); return;
+      }
+      row(box, box.y + 48, ['điểm', 'phần', 'mang theo', 'nhân lại'], C.muted, 500, 12);
+      book.scores.forEach((s, i) => { const y = box.y + 80 + i * 34; g.ctx.fillStyle = alpha([C.cyan, C.red][b]!, 0.08); g.ctx.fillRect(box.x + 4, y - 14, box.w - 8, 28); row(box, y, [tidy(s), tidy(book.parts[i]!), String(book.values[i]), tidy(book.parts[i]! * book.values[i]!)]); });
+      const y0 = box.y + 168, before = books[b - 1], add = [book.parts.reduce((x, y) => x + y, 0), book.parts.reduce((x, y, i) => x + y * book.values[i]!, 0)];
+      g.ctx.fillStyle = alpha(C.violet, 0.07); g.ctx.fillRect(box.x + 4, y0, box.w - 8, 150); g.ctx.strokeStyle = alpha(C.violet, 0.5); g.ctx.lineWidth = 1.4; g.ctx.strokeRect(box.x + 4, y0, box.w - 8, 150);
+      g.text('Sổ nhỏ', box.x + 18, y0 + 20, { size: 13.5, weight: 700, color: C.violet });
+      ([['tổng phần', before ? `${tidy(before.share)} + ${tidy(add[0]!)} = ` : '', tidy(book.share)], ['tổng điểm', before ? `${tidy(before.total)} + ${tidy(add[1]!)} = ` : '', tidy(book.total)], ['chia thử', `${tidy(book.total)} : ${tidy(book.share)} = `, vn(book.guess, 1)]] as const).forEach(([name, how, value], i) => {
+        const y = y0 + 52 + i * 34; g.text(name, box.x + 18, y, { size: 13, color: C.muted });
+        g.text(value, box.x + box.w - 18, y, { size: 17, weight: 700, align: 'right', color: i === 2 ? C.amber : C.ink });
+        g.text(how, box.x + box.w - 22 - g.measure(value, 17, 700), y, { size: 13, align: 'right', color: C.muted });
+      });
+      g.text(`Ghi theo tỉ lệ, số lớn nhất từng gặp là ${tidy(book.top)}:`, box.x + 6, y0 + 178, { size: 12.5, color: C.muted });
+      g.text(`${b ? `sổ cũ × ${tidy(book.shrink)}, rồi thành ` : ''}${tidy(book.scaledShare)} và ${tidy(book.scaledTotal)}`, box.x + 6, y0 + 202, { size: 13.5, weight: 650 });
+      g.ctx.restore();
+    });
+    const box = boxes[2]!, s = scores(), parts = s.map(x => 2 ** x), sum = parts.reduce((x, y) => x + y, 0), total = parts.reduce((x, y, i) => x + y * VALUES[i]!, 0);
+    g.ctx.save(); g.ctx.globalAlpha = 0.25 + 0.75 * seg(t, 6.6, 7.2);
+    g.panel(box.x, box.y, box.w, box.h, 'Bày cả bốn chữ ra một lượt', C.lime);
+    if (narrow) { g.text(`${tidy(total)} : ${tidy(sum)} = ${vn(total / sum, 1)}, giống hệt`, box.x + 4, box.y + 48, { size: 14, weight: 700, color: C.lime }); g.ctx.restore(); return; }
+    row(box, box.y + 48, ['điểm', 'phần', 'mang theo', 'nhân lại'], C.muted, 500, 12);
+    s.forEach((x, i) => row(box, box.y + 80 + i * 32, [tidy(x), tidy(parts[i]!), String(VALUES[i]), tidy(parts[i]! * VALUES[i]!)]));
+    g.line([[box.x + 4, box.y + 200], [box.x + box.w - 4, box.y + 200]], C.edge, { width: 1.5 });
+    row(box, box.y + 222, ['cộng', tidy(sum), '', tidy(total)], C.ink, 700);
+    g.text(`${tidy(total)} : ${tidy(sum)} = ${vn(total / sum, 1)}`, box.x + box.w / 2, box.y + 286, { size: 20, weight: 700, align: 'center', color: C.lime });
+    g.text('giống hệt cách đi từng rổ', box.x + box.w / 2, box.y + 318, { size: 13, align: 'center', color: C.muted });
+    g.ctx.restore();
+  },
+  metrics: () => { const [one, two] = online(scores()); return [{ label: 'Sau rổ 1', value: vn(one!.guess, 1), tone: 'cyan' }, { label: 'Sau rổ 2', value: vn(two!.guess, 1), tone: 'amber' }, { label: 'Cả bảng một lượt', value: vn(wholeTable(scores()), 1), tone: 'lime' }]; },
+};
+
+// ---------- 3. Lịch làm bếp ----------
+const CREW = { alone: 'một đầu bếp làm hết', runner: 'thêm người chạy kho', pair: 'chạy kho và hai đầu bếp' } as const;
+const KIND = { fetch: ['lấy đồ', () => C.amber], cook: ['xào (nhân ma trận)', () => C.cyan], season: ['nêm (softmax)', () => C.violet] } as const;
+const PLANS = { alone: kitchen('alone'), runner: kitchen('runner'), pair: kitchen('pair') } as const;
 const chapter3: Scene = {
-  title: 'Online Softmax: Cập nhật Max trượt và Hệ số hiệu chỉnh e^(m_old − m_new)',
+  title: 'Đừng để cái chảo đắt tiền nằm chơi',
   duration: 10,
-  idle: false,
   beats: () => {
-    const trace = onlineSoftmaxTrace(state.peakLogit);
-    const cur = trace[state.blockStep - 1]!;
+    const plan = PLANS[state.crew];
     return [
-      { at: 0, text: 'Thách thức của tiling: để tính softmax chính xác mà không tràn số, ta cần max toàn cục của cả hàng S — nhưng lúc xử lý khối j ta chưa hề đọc tới các khối sau!' },
-      { at: 3.4, text: `Online Softmax giải quyết bằng 2 biến chạy (m, ℓ): khi khối ${cur.block} có max cục bộ ${vn(cur.blockMax, 2)}, max trượt nhảy lên ${vn(cur.runningMax, 2)} và toàn bộ tích lũy cũ được nhân thu phóng bởi α = ${vn(cur.alphaRescale, 3)}.` },
-      { at: 6.8, text: `Kết quả sau khối ${cur.block}: O_est = ${vn(cur.outputEst, 4)} (đích chính xác toàn cục = ${vn(cur.exactOutput, 4)}). Đến khối 6, sai số bằng 0 tuyệt đối mà không cần lưu ma trận N×N!` },
+      { at: 0, text: `Mỗi rổ mất ${FETCH} phút lấy đồ, ${COOK} phút xào, ${SEASON} phút nêm. Card H100 có cái chảo nhanh gấp ba đời trước, nhưng nêm thì không nhanh theo. Một đầu bếp làm hết thì chảo nằm chơi hơn nửa buổi.` },
+      { at: 3.4, text: `Đang chọn: ${CREW[state.crew]}. Xong ${BASKETS} rổ sau ${plan.total} phút, cái chảo bận ${vn(plan.busy * 100, 0)}% thời gian.` },
+      { at: 6.8, text: 'Đo thật trên H100: FlashAttention-2 dùng được chừng 35% sức máy, FlashAttention-3 lên tới 75%. Bỏ bớt một mẹo thì tốc độ tụt từ 661 về 570 hoặc 582.' },
     ];
   },
-  formula: () => {
-    const cur = onlineSoftmaxTrace(state.peakLogit)[state.blockStep - 1]!;
-    return `m⁽ʲ⁾ = max(m⁽ʲ⁻¹⁾, m̃⁽ʲ⁾) = ${vn(cur.runningMax, 2)}  |  α = exp(m⁽ʲ⁻¹⁾−m⁽ʲ⁾) = ${vn(cur.alphaRescale, 3)}  |  ℓ⁽ʲ⁾ = α·ℓ⁽ʲ⁻¹⁾ + Σexp(s−m⁽ʲ⁾) = ${vn(cur.runningDenom, 2)}`;
-  },
+  formula: () => `${BASKETS} rổ: làm một mình ${PLANS.alone.total} phút   |   thêm người chạy kho ${PLANS.runner.total} phút   |   thêm đầu bếp thứ hai ${PLANS.pair.total} phút`,
   render(f) {
-    const { g, t, narrow } = f;
-    const trace = onlineSoftmaxTrace(state.peakLogit);
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.15, 1], narrow);
-    const curIdx = state.blockStep - 1;
-
-    // Left: Running max m^(j) and rescale factor alpha across 6 blocks
-    g.panel(left.x, left.y, left.w, left.h, 'Diễn biến Max trượt m⁽ʲ⁾ và hệ số hiệu chỉnh α qua 6 khối K,V', C.cyan);
-    const plotL = new Plot(g, left, [0.5, 6.5], [0, Math.max(7.5, state.peakLogit + 1)], { l: 46, r: 16, t: 46, b: 36 });
-    plotL.axes({
-      xTicks: [1, 2, 3, 4, 5, 6],
-      yTicks: [0, 2, 4, 6, 8],
-      fx: v => `Khối ${v}`,
-      fy: v => vn(v, 0),
-      xLabel: 'Chỉ số khối K, V nạp vào SRAM',
-    });
-
-    const rev = fast(t, 0.9);
-    const mPts = trace.map(s => [s.block, s.runningMax] as const);
-    const bPts = trace.map(s => [s.block, s.blockMax] as const);
-    plotL.line(bPts, alpha(C.amber, 0.55), { width: 1.8, dash: [4, 3] });
-    plotL.line(mPts, C.cyan, { width: 2.8, glow: 8, alpha: rev });
-
-    trace.forEach((s, i) => {
-      const isCur = i === curIdx;
-      const x = plotL.px(s.block);
-      const y = plotL.py(s.runningMax);
-      g.circle(x, plotL.py(s.blockMax), 4, C.amber);
-      g.circle(x, y, isCur ? 7 : 4.5, isCur ? C.lime : C.cyan, { glow: isCur ? 14 : 4 });
-      if (s.alphaRescale < 0.95 && i > 0) {
-        g.tag(`α=${vn(s.alphaRescale, 2)}`, x, Math.max(plotL.box.y + 18, y - 18), i === 4 ? C.magenta : C.amber);
-      }
-    });
-    g.text('── Max trượt m⁽ʲ⁾', plotL.px(0.8), plotL.py(Math.max(7.5, state.peakLogit + 1) - 0.5), { size: 10.5, color: C.cyan, weight: 650 });
-    g.text('- - Max cục bộ m̃⁽ʲ⁾', plotL.px(0.8), plotL.py(Math.max(7.5, state.peakLogit + 1) - 1.2), { size: 10.5, color: C.amber });
-
-    // Right: Output convergence O_est vs Exact global softmax output
-    g.panel(right.x, right.y, right.w, right.h, 'Hội tụ đầu ra O⁽ʲ⁾ về nghiệm Softmax toàn cục', C.lime);
-    const plotR = new Plot(g, right, [0.5, 6.5], [0.2, 1.02], { l: 48, r: 16, t: 46, b: 36 });
-    plotR.axes({
-      xTicks: [1, 2, 3, 4, 5, 6],
-      yTicks: [0.2, 0.4, 0.6, 0.8, 1.0],
-      fx: v => `K${v}`,
-      fy: v => vn(v, 2),
-      xLabel: 'Bước cộng dồn Online Softmax',
-    });
-    const exactY = trace[0]!.exactOutput;
-    plotR.line([[0.5, exactY], [6.5, exactY]], C.amber, { width: 1.8, dash: [5, 4] });
-    g.text(`Nghiệm chính xác toàn cục = ${vn(exactY, 4)}`, plotR.box.x + plotR.box.w - 6, plotR.py(exactY) - 11, { size: 10.5, color: C.amber, align: 'right', weight: 650 });
-
-    const shown = trace.slice(0, state.blockStep).map(s => [s.block, s.outputEst] as const);
-    if (shown.length >= 2) plotR.line(shown, C.lime, { width: 2.8, glow: 10 });
-    shown.forEach(([bx, oy], i) => {
-      g.circle(plotR.px(bx), plotR.py(oy), i === shown.length - 1 ? 6.5 : 4, C.lime, { glow: i === shown.length - 1 ? 14 : 4 });
-    });
-    const last = trace[curIdx]!;
-    g.tag(`O⁽${last.block}⁾ = ${vn(last.outputEst, 4)}`, plotR.px(last.block), Math.min(plotR.box.y + plotR.box.h - 16, plotR.py(last.outputEst) + 22), C.lime);
+    const { g, t, narrow } = f, plan = PLANS[state.crew], [top, bottom] = split(f.safe, narrow ? [1.15, 1] : [1.25, 1], true, narrow ? 8 : 18), now = PLANS.alone.total * seg(t, 0.2, 6.2) * plan.total / PLANS.alone.total;
+    g.panel(top!.x, top!.y, top!.w, top!.h, `Mười rổ, ${CREW[state.crew]}`, C.cyan);
+    const lanes = state.crew === 'alone' ? ['Đầu bếp'] : state.crew === 'runner' ? ['Chạy kho', 'Đầu bếp'] : ['Chạy kho', 'Đầu bếp 1', 'Đầu bếp 2'], index = (lane: number) => (state.crew === 'alone' ? 0 : lane), left = narrow ? 62 : 86, x = (m: number) => top!.x + left + (top!.w - left - 8) * m / PLANS.alone.total;
+    const laneH = Math.min(narrow ? 24 : 40, (top!.h - (narrow ? 60 : 100)) / 4), y = (i: number) => top!.y + 40 + i * (laneH + (narrow ? 4 : 8));
+    lanes.forEach((name, i) => g.text(name, top!.x + 4, y(i) + laneH / 2, { size: narrow ? 10 : 13, weight: 600 }));
+    for (const job of plan.jobs) {
+      if (job.from > now) continue;
+      const end = Math.min(job.to, now), yy = y(index(job.lane)), w = x(end) - x(job.from), color = KIND[job.kind][1]();
+      g.ctx.fillStyle = alpha(color, job.kind === 'cook' ? 0.85 : 0.42); g.ctx.fillRect(x(job.from) + 0.5, yy, Math.max(1, w - 1), laneH);
+      if (!narrow && w > 24) g.text(String(job.basket), x(job.from) + w / 2, yy + laneH / 2, { size: 11.5, weight: 700, align: 'center', color: job.kind === 'cook' ? C.bg0 : C.ink });
+    }
+    const pan = y(lanes.length) + (narrow ? 2 : 6);
+    g.text('Cái chảo', top!.x + 4, pan + laneH / 2, { size: narrow ? 10 : 13, weight: 700, color: C.cyan });
+    g.ctx.fillStyle = alpha(C.red, 0.16); g.ctx.fillRect(x(0), pan, x(Math.min(now, plan.total)) - x(0), laneH);
+    for (const job of plan.jobs) if (job.kind === 'cook' && job.from < now) { g.ctx.fillStyle = C.cyan; g.ctx.fillRect(x(job.from), pan, x(Math.min(job.to, now)) - x(job.from), laneH); }
+    if (now >= plan.total - 0.01) g.text(`${plan.total} phút`, Math.min(x(plan.total) + 8, top!.x + top!.w - 60), pan + laneH / 2, { size: narrow ? 12 : 15, weight: 700 });
+    if (!narrow) {
+      let lx = x(0); const ly = pan + laneH + 20;
+      for (const [text, color] of [...Object.values(KIND).map(([a, b]) => [a, b()] as const), ['chảo nằm chơi', alpha(C.red, 0.35)] as const]) { g.ctx.fillStyle = color; g.ctx.fillRect(lx, ly - 6, 12, 12); g.text(text, lx + 18, ly, { size: 12, color: C.muted }); lx += 34 + g.measure(text, 12); }
+    }
+    const [a, b] = split(bottom!, [1, 1], false, narrow ? 14 : 40), room = (bottom!.h - (narrow ? 32 : 42)) / 3;
+    g.panel(a!.x, a!.y, a!.w, a!.h, narrow ? 'Mười rổ (phút)' : 'Mười rổ mất mấy phút (ví dụ)', C.amber);
+    (Object.keys(PLANS) as Crew[]).forEach((c, i) => bar(g, a!, a!.y + (narrow ? 34 : 42) + i * room, narrow ? ['Một mình', 'Thêm chạy kho', 'Thêm bếp thứ hai'][i]! : `${CREW[c].charAt(0).toUpperCase()}${CREW[c].slice(1)}`, PLANS[c].total, 100, String(PLANS[c].total), c === state.crew ? C.cyan : C.muted, seg(t, 3.4, 4.6), narrow, c === state.crew));
+    g.ctx.save(); g.ctx.globalAlpha = 0.25 + 0.75 * seg(t, 6.6, 7.2);
+    g.panel(b!.x, b!.y, b!.w, b!.h, narrow ? 'Đo trên H100' : 'Đo trên H100: nghìn tỷ phép tính mỗi giây', C.lime);
+    PAPER.ablation.forEach(([name, v], i) => bar(g, b!, b!.y + (narrow ? 34 : 42) + i * room, narrow ? ['Thiếu chạy kho', 'Không gối việc', 'Đủ cả hai'][i]! : name, v, PAPER.peak, String(v), i === 2 ? C.lime : C.muted, seg(t, 6.9 + i * 0.3, 8 + i * 0.3), narrow, i === 2));
+    g.ctx.restore();
   },
-  metrics: () => {
-    const cur = onlineSoftmaxTrace(state.peakLogit)[state.blockStep - 1]!;
-    return [
-      { label: 'Max trượt m', value: vn(cur.runningMax, 2), tone: 'cyan' },
-      { label: 'Hệ số α', value: vn(cur.alphaRescale, 3), tone: 'amber' },
-      { label: 'Sai số |O−O*|', value: vn(Math.abs(cur.outputEst - cur.exactOutput), 4), tone: 'lime' },
-    ];
-  },
+  metrics: () => { const plan = PLANS[state.crew]; return [{ label: 'Xong mười rổ sau', value: `${plan.total} phút`, tone: 'amber' }, { label: 'Cái chảo bận', value: `${vn(plan.busy * 100, 0)}%`, tone: 'cyan' }, { label: 'Đo thật, bản 2 và bản 3', value: '35% → 75%', tone: 'lime' }]; },
+  table: () => ({ caption: 'Bảng 2 của bài FlashAttention-3: H100, số 16 bit, dài 8.448 token, 16 head, 128 chiều. Đỉnh lý thuyết 989.', headers: ['Cách làm', 'Nghìn tỷ phép tính mỗi giây'], rows: PAPER.ablation.map(([a, b]) => [a, b]) }),
 };
 
+// ---------- 4. Trộn rồi mới cân ----------
 const chapter4: Scene = {
-  title: 'FP8 Incoherent Processing (Hadamard) & Hiệu năng H100 (740 → 1.200 TFLOP/s)',
+  title: 'Trộn đều rồi mới đặt lên cái cân ít vạch',
   duration: 10,
-  idle: false,
   beats: () => {
-    const q = simulateFp8Incoherent(state.hadamard, state.blockQuant);
+    const q = state.mixed ? mix(QUERY) : QUERY, k = state.mixed ? mix(KEY) : KEY, { step, read } = weigh(q, state.marks), got = dot(read, k);
     return [
-      { at: 0, text: 'FP8 nhân đôi tốc độ tính toán trên H100 (~1,2 PFLOP/s), nhưng các kênh outlier lớn gấp >10× ở LLM làm dải động E4M3 bị tràn, nghiền nát các thành phần nhỏ về 0.' },
-      { at: 3.4, text: `Biến đổi trực giao Hadamard ngẫu nhiên (Q·H, K·H) dàn phẳng năng lượng outlier đồng đều trên mọi chiều mà không làm thay đổi tích vô hướng (QH)(KH)ᵀ = QKᵀ! Đỉnh cực đại hạ xuống ${vn(q.maxAbs, 2)}.` },
-      { at: 6.8, text: `Kết hợp Block Quantization + Hadamard giảm sai số lượng tử hóa FP8 ${vn(q.errorReductionX, 2)}× (bài báo ghi nhận 2,6× thấp hơn baseline FP8) trong khi giữ thông lượng ~1.200 TFLOP/s.` },
+      { at: 0, text: 'Số 8 bit cho cái chảo chạy nhanh gấp đôi, nhưng cân thì thô. Bốn số 14, 1, 1, 0 có một số rất to. Cái cân phải giãn vạch ra để vừa nó.' },
+      { at: 3.4, text: state.mixed ? `Trộn đều bốn số trước: thành ${q.map(tidy).join(', ')}. Không còn số nào quá to, mỗi vạch chỉ còn ${tidy(step)}. Trộn cả hai bên cùng một kiểu thì điểm hợp nhau không đổi: vẫn 32.` : `Cân ngay thì mỗi vạch bằng ${tidy(step)}. Số 1 bị đọc thành ${tidy(read[1]!)}.` },
+      { at: 6.8, text: `Điểm đúng là 32, cân xong được ${tidy(got)}. Bài báo thử trên số ngẫu nhiên có pha vài số rất to: sai số từ 24 phần nghìn còn 9,1. Gần như toàn bộ công là của phép trộn.` },
     ];
   },
-  formula: () => {
-    const q = simulateFp8Incoherent(state.hadamard, state.blockQuant);
-    return `(Q·D·H)(K·D·H)ᵀ = Q·Kᵀ  |  Đỉnh |x|_max = ${vn(q.maxAbs, 2)}  |  FP8 RMSE = ${vn(q.rmse, 4)} (↓ ${vn(q.errorReductionX, 2)}× so với FP8 thường)`;
-  },
+  formula: () => { const q = state.mixed ? mix(QUERY) : QUERY, k = state.mixed ? mix(KEY) : KEY, { read } = weigh(q, state.marks); return `(${read.map(tidy).join('; ')}) · (${k.map(tidy).join('; ')}) = ${tidy(dot(read, k))}   |   điểm đúng: (14; 1; 1; 0) · (2; 2; 2; 0) = 32`; },
   render(f) {
-    const { g, t, narrow } = f;
-    const q = simulateFp8Incoherent(state.hadamard, state.blockQuant);
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.18, 1], narrow);
-
-    // Left: 32-channel activation profile before/after Hadamard rotation
-    g.panel(left.x, left.y, left.w, left.h, state.hadamard ? 'Biên độ 32 kênh sau xoay Hadamard (dàn phẳng outlier)' : 'Biên độ 32 kênh thô (outlier chọc thủng dải động FP8)', state.hadamard ? C.lime : C.red);
-    const plot = new Plot(g, left, [-0.5, 31.5], [-13, 13], { l: 42, r: 14, t: 46, b: 36 });
-    plot.axes({
-      xTicks: [0, 7, 15, 23, 31],
-      yTicks: [-12, -6, 0, 6, 12],
-      fx: v => `d${v}`,
-      fy: v => vn(v, 0),
-      xLabel: 'Chiều của head (d = 32 minh họa)',
+    const { g, t, narrow } = f, [a, b] = split(f.safe, narrow ? [1.25, 1] : [1.25, 1], narrow, narrow ? 10 : 36), blend = state.mixed ? seg(t, 3.4, 5) : 0;
+    const target = state.mixed ? mix(QUERY) : [...QUERY], raw = QUERY.map((x, i) => x + (target[i]! - x) * blend), { step, read } = weigh(state.mixed && blend < 0.5 ? QUERY : target, state.marks), snap = seg(t, 6.8, 8), k = state.mixed ? mix(KEY) : KEY;
+    g.panel(a!.x, a!.y, a!.w, a!.h, state.mixed && blend >= 0.5 ? `Đã trộn: mỗi vạch bằng ${tidy(step)}` : `Chưa trộn: mỗi vạch bằng ${tidy(step)}`, C.violet);
+    const plot = new Plot(g, a!, [0, 4], [0, 15.5], { l: 40, r: 10, t: narrow ? 38 : 44, b: narrow ? 42 : 92 });
+    for (let m = 0; m <= state.marks; m++) { const v = m * step, y = plot.py(v); if (v > 15) break; g.line([[plot.box.x, y], [plot.box.x + plot.box.w, y]], alpha(C.violet, 0.36), { width: 1 }); if (step / 15.5 * plot.box.h > 13) g.text(tidy(v), plot.box.x - 7, y, { size: 11, align: 'right', color: C.violet }); }
+    raw.forEach((x, i) => {
+      const w = plot.box.w / 4 * 0.46, px = plot.px(i + 0.5) - w / 2, shown = x + (read[i]! - x) * snap, y = plot.py(shown), wrong = snap > 0.5 && Math.abs(read[i]! - target[i]!) > 0.05;
+      g.ctx.fillStyle = alpha(wrong ? C.red : C.cyan, 0.82); g.ctx.fillRect(px, y, w, Math.max(2, plot.py(0) - y));
+      g.line([[px - 5, plot.py(x)], [px + w + 5, plot.py(x)]], C.ink, { width: 2, dash: [4, 3] });
+      g.text(snap > 0.5 ? `${tidy(target[i]!)} → ${tidy(read[i]!)}` : tidy(Math.round(x * 10) / 10), px + w / 2, plot.box.y + plot.box.h + 16, { size: narrow ? 11 : 14, weight: 700, align: 'center', color: wrong ? C.red : C.ink });
     });
-    const yZero = plot.py(0);
-    g.line([[plot.box.x, yZero], [plot.box.x + plot.box.w, yZero]], alpha(C.white, 0.3), { width: 1 });
-
-    // Quantization dynamic-range envelope +/- maxAbs
-    g.line([[plot.box.x, plot.py(q.maxAbs)], [plot.box.x + plot.box.w, plot.py(q.maxAbs)]], alpha(C.amber, 0.55), { width: 1.2, dash: [4, 3] });
-    g.line([[plot.box.x, plot.py(-q.maxAbs)], [plot.box.x + plot.box.w, plot.py(-q.maxAbs)]], alpha(C.amber, 0.55), { width: 1.2, dash: [4, 3] });
-
-    const rev = fast(t, 0.85);
-    const barW = Math.max(4, (plot.box.w / 32) * 0.68);
-    q.procVec.forEach((val, i) => {
-      const cx = plot.px(i);
-      const yv = plot.py(val * rev);
-      const isOutlier = Math.abs(val) > 4.5;
-      const col = isOutlier ? C.red : state.hadamard ? C.lime : C.cyan;
-      g.ctx.fillStyle = alpha(col, isOutlier ? 0.92 : 0.72);
-      g.ctx.fillRect(cx - barW / 2, Math.min(yZero, yv), barW, Math.max(1.5, Math.abs(yv - yZero)));
-    });
-    g.text(`Ngưỡng scale FP8: ±${vn(q.maxAbs, 2)}`, plot.box.x + 8, plot.py(q.maxAbs) - 10, { size: 10.5, color: C.amber, weight: 650 });
-
-    // Right: H100 SXM5 Forward Throughput (TFLOP/s) benchmark from arXiv:2407.08608
-    barChart(
-      f,
-      right,
-      'Thông lượng Forward trên NVIDIA H100 SXM5 (TFLOP/s)',
-      ['PyTorch SDPA', 'FA-2 BF16', 'FA-3 BF16', 'FA-3 FP8'],
-      [H100_SPECS.standardAttnTflops, H100_SPECS.fa2Bf16Tflops, H100_SPECS.fa3Bf16Tflops, H100_SPECS.fa3Fp8Tflops],
-      {
-        max: 1380,
-        highlight: 3,
-        reveal: fast(t, 0.9),
-        format: v => `${vn(v, 0)} T`,
-        colors: [C.muted, C.cyan, C.amber, C.lime],
-        accent: C.amber,
-      },
-    );
+    const got = dot(read, k), y0 = plot.box.y + plot.box.h + (narrow ? 34 : 48);
+    if (narrow) g.text(`điểm đúng 32, cân được ${snap > 0.5 ? tidy(got) : '…'}`, a!.x + 4, y0, { size: 12, weight: 700, color: snap > 0.5 && Math.abs(got - 32) > 0.05 ? C.red : C.ink });
+    else {
+      g.text(`Nhân với (${k.map(tidy).join('; ')}) rồi cộng:`, a!.x + 4, y0, { size: 13, color: C.muted });
+      g.text(snap > 0.5 ? `cân được ${tidy(got)}, điểm đúng là 32` : 'điểm đúng là 32', a!.x + 4, y0 + 26, { size: 17, weight: 700, color: snap > 0.5 && Math.abs(got - 32) > 0.05 ? C.red : C.lime });
+    }
+    g.ctx.save(); g.ctx.globalAlpha = 0.25 + 0.75 * seg(t, 6.6, 7.2);
+    g.panel(b!.x, b!.y, b!.w, b!.h, narrow ? 'Sai số đo được (phần nghìn)' : 'Sai số trong bài báo (phần nghìn, thấp là tốt)', C.amber);
+    const room = (b!.h - (narrow ? 34 : 46)) / PAPER.error.length;
+    PAPER.error.forEach(([name, v], i) => bar(g, b!, b!.y + (narrow ? 34 : 46) + i * room, name, v, 24, vn(v, v < 1 ? 2 : Number.isInteger(v) ? 0 : 1), i === 0 ? C.muted : v > 20 ? C.red : C.lime, seg(t, 6.9 + i * 0.25, 8 + i * 0.25), narrow));
+    g.ctx.restore();
   },
-  metrics: () => {
-    const q = simulateFp8Incoherent(state.hadamard, state.blockQuant);
-    return [
-      { label: 'Đỉnh |x|_max', value: vn(q.maxAbs, 2), tone: state.hadamard ? 'lime' : 'red' },
-      { label: 'Giảm sai số FP8', value: `${vn(q.errorReductionX, 2)}×`, tone: 'cyan' },
-      { label: 'H100 FA-3 FP8', value: '1.200 TFLOP/s', tone: 'amber' },
-    ];
-  },
+  metrics: () => { const q = state.mixed ? mix(QUERY) : QUERY, k = state.mixed ? mix(KEY) : KEY, { step, read } = weigh(q, state.marks); return [{ label: 'Mỗi vạch bằng', value: tidy(step), tone: 'violet' }, { label: 'Cân được, điểm đúng 32', value: tidy(dot(read, k)), tone: 'cyan' }, { label: 'Tốc độ 16 bit và 8 bit', value: '740 và 1.200', tone: 'lime' }]; },
+  table: () => ({ caption: 'Bảng 3 của bài FlashAttention-3: sai số căn trung bình bình phương so với cách tính 64 bit, nhân 1.000.', headers: ['Cách làm', 'Sai số'], rows: PAPER.error.map(([a, b]) => [a, vn(b, b < 1 ? 2 : 1)]) }),
 };
 
 export const initFlashAttentionLab = () => glassLab('flash-attention', [chapter1, chapter2, chapter3, chapter4], lab => {
-  lab.range('seqlen', v => `${v / 1024}K tokens`, v => { state.seqLen = v; });
-  lab.range('bsize', v => `B = ${v}`, v => { state.blockSize = v; });
-  lab.on('[data-pipe]', 'click', el => {
-    state.pipeMode = el.dataset.pipe as 'fa2' | 'fa3';
-    lab.root.querySelectorAll<HTMLElement>('[data-pipe]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-    lab.replay();
-  });
-  lab.range('stages', v => `${v} stages`, v => { state.stages = v; });
-  lab.range('bstep', v => `Khối ${v} / 6`, v => { state.blockStep = v; });
-  lab.range('peak', v => vn(v, 1), v => { state.peakLogit = v; });
-  lab.on('[data-hadamard]', 'click', el => {
-    state.hadamard = el.dataset.hadamard === 'on';
-    lab.root.querySelectorAll<HTMLElement>('[data-hadamard]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-    lab.invalidate();
-  });
-  lab.on('[data-bquant]', 'click', el => {
-    state.blockQuant = el.dataset.bquant === 'on';
-    lab.root.querySelectorAll<HTMLElement>('[data-bquant]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-    lab.invalidate();
-  });
+  const press = (name: string, set: (value: string) => void) => lab.on(`[data-${name}]`, 'click', el => { set(el.dataset[name]!); lab.root.querySelectorAll(`[data-${name}]`).forEach(b => b.setAttribute('aria-pressed', String(b === el))); });
+  lab.range('length', v => `${vn(LENGTHS[v]!, 0)} chữ`, v => { state.length = v; });
+  lab.range('third', v => `${vn(v, 0)}, được ${2 ** v} phần`, v => { state.third = v; });
+  press('crew', v => { state.crew = v as Crew; });
+  press('mixed', v => { state.mixed = v === 'on'; });
+  lab.range('marks', v => `${v} vạch`, v => { state.marks = v; });
 });

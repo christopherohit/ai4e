@@ -1,3 +1,4 @@
+// Phần đầu tệp là bộ nhớ 4×4 mà blog/tests/unit/sequence-labs.test.ts kiểm tra; hình dùng tấm bảng giá và các thí nghiệm ở nửa sau.
 // Toy associative memory for the Gated DeltaNet lab. Keys live in 4 channels, values are one-hot over 4 answers, so
 // Sᵀk reads as "how strongly the memory answers X for this key". Everything is computed here; nothing comes from Qwen.
 import { addMatrix, l2normalize, norm, outer, readOut, scaleMatrix, subtract, zeros, type Matrix, type Vector } from '../../_shared/sequence-lab/math';
@@ -69,52 +70,73 @@ export function simulate(alpha: number, beta: number): Step[] {
 
 export const read = (state: Matrix, fact: Fact) => readOut(state, FACTS[fact].key);
 
-// ---- Capacity experiment: random unit keys/values in D dimensions, stored one after another ----
-export const D = 32;
-function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-function unit(r: () => number, d = D) { const v = Array.from({ length: d }, () => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r())); const n = Math.hypot(...v); return v.map(x => x / n); }
-export type Rule = 'linear' | 'delta' | 'gated';
-/** Stream `count` (k, v) pairs into a D×D state; return the relative read-back error of every pair at the end. */
-export function capacity(rule: Rule, count: number, alpha = 0.97, seed = 1) {
-  const r = rng(seed), keys = Array.from({ length: count }, () => unit(r)), values = Array.from({ length: count }, () => unit(r));
-  const S = Array.from({ length: D }, () => new Array(D).fill(0));
-  const readS = (k: number[]) => Array.from({ length: D }, (_, j) => k.reduce((s, ki, i) => s + ki * S[i][j], 0));
-  for (let t = 0; t < count; t++) {
-    const k = keys[t], v = values[t];
-    if (rule === 'gated') for (const row of S) for (let j = 0; j < D; j++) row[j] *= alpha;
-    const e = rule === 'linear' ? v : (p => v.map((x, j) => x - p[j]))(readS(k));
-    for (let i = 0; i < D; i++) for (let j = 0; j < D; j++) S[i][j] += k[i] * e[j];
-  }
-  const errors = keys.map((k, t) => { const p = readS(k); return Math.hypot(...p.map((x, j) => x - values[t][j])); });
-  return { errors, state: S };
+// ---- Tấm bảng giá: mỗi món một dòng, cùng quy tắc với bộ nhớ ở trên nhưng mỗi key là đúng một dòng ----
+export const DISHES = ['Phở', 'Trà', 'Bánh mì'] as const;
+/** Sáu câu báo giá nghe được lần lượt: [món, giá nghìn đồng]. */
+export const NEWS: readonly (readonly [number, number])[] = [[0, 30], [1, 5], [2, 20], [0, 35], [1, 5], [2, 15]];
+export interface BoardStep { dish: number; price: number; before: number; error: number; write: number; board: number[]; previous: number[]; sum: number[] }
+/** keep = α (giữ lại mấy phần trước mỗi câu), fix = β (sửa mấy phần chỗ lệch). `sum` là tấm bảng chỉ biết cộng. */
+export function priceBoard(keep: number, fix: number): BoardStep[] {
+  let board = DISHES.map(() => 0), sum = DISHES.map(() => 0);
+  return NEWS.map(([dish, price]) => {
+    const previous = board, faded = board.map(x => x * keep), before = faded[dish]!, error = price - before, write = fix * error;
+    board = faded.map((x, i) => (i === dish ? x + write : x));
+    sum = sum.map((x, i) => (i === dish ? x + price : x));
+    return { dish, price, before, error, write, board, previous, sum };
+  });
 }
-export const COUNTS = [4, 8, 16, 24, 32, 48, 64, 96, 128];
-const mean = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
-/** Mean read-back error over all stored pairs and over the 8 most recent ones. */
-export const CAPACITY = (['linear', 'delta', 'gated'] as Rule[]).map(rule => ({
-  rule,
-  all: COUNTS.map(n => mean(capacity(rule, n).errors)),
-  recent: COUNTS.map(n => mean(capacity(rule, n).errors.slice(-8))),
-}));
 
-// ---- Forget gate: a topic switch; how fast is the old topic overwritten and the new one learned? ----
-/** alpha: a constant decay, or 'switch' = 1 everywhere except a near-reset (0.05) at the topic change (data-dependent gate). */
-export function topicSwitch(alpha: number | 'switch', steps = 80, seed = 4) {
-  const r = rng(seed), A = Array.from({ length: 6 }, () => [unit(r), unit(r)]), B = Array.from({ length: 6 }, () => [unit(r), unit(r)]);
-  const S = Array.from({ length: D }, () => new Array(D).fill(0));
-  const readS = (k: number[]) => Array.from({ length: D }, (_, j) => k.reduce((s, ki, i) => s + ki * S[i][j], 0));
-  const err = (set: number[][][]) => mean(set.map(([k, v]) => Math.hypot(...readS(k).map((x, j) => x - v[j]))));
-  const out: { t: number; oldErr: number; newErr: number; norm: number }[] = [];
-  for (let t = 0; t < steps; t++) {
-    const set = t < steps / 2 ? A : B, [k, v] = set[t % set.length];
-    const a = alpha === 'switch' ? (t === steps / 2 ? 0.05 : 1) : alpha;
-    for (const row of S) for (let j = 0; j < D; j++) row[j] *= a;
-    const p = readS(k), beta = 0.35;
-    for (let i = 0; i < D; i++) for (let j = 0; j < D; j++) S[i][j] += beta * k[i] * (v[j] - p[j]);
-    out.push({ t, oldErr: err(A), newErr: err(B), norm: Math.sqrt(S.flat().reduce((s, x) => s + x * x, 0)) });
+// ---- Thí nghiệm sức chứa: ghi lần lượt các cặp (key, value) ngẫu nhiên độ dài 1 vào một ma trận D × D ----
+export const D = 32;
+export const RUNS = 12;
+function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function unit(r: () => number) { const v = Array.from({ length: D }, () => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r())); const n = Math.hypot(...v); return v.map(x => x / n); }
+const blank = () => Array.from({ length: D }, () => new Array<number>(D).fill(0));
+const readOff = (S: number[][], k: number[]) => { const out = new Array<number>(D).fill(0); for (let i = 0; i < D; i++) for (let j = 0; j < D; j++) out[j]! += k[i]! * S[i]![j]!; return out; };
+const add = (S: number[][], k: number[], e: number[]) => { for (let i = 0; i < D; i++) for (let j = 0; j < D; j++) S[i]![j]! += k[i]! * e[j]!; };
+const miss = (S: number[][], k: number[], v: number[]) => Math.hypot(...readOff(S, k).map((x, j) => x - v[j]!));
+export const average = (a: readonly number[]) => a.reduce((s, v) => s + v, 0) / a.length;
+
+export type Rule = 'sum' | 'delta';
+export const LOADS = [8, 16, 32, 64, 128] as const;
+/** Sai số đọc lại của từng cặp, từ cặp ghi đầu tiên tới cặp ghi sau cùng, trung bình RUNS lần. Bằng 1 là như không biết gì. */
+export function recall(rule: Rule, count: number): number[] {
+  const out = new Array<number>(count).fill(0);
+  for (let run = 1; run <= RUNS; run++) {
+    const r = rng(run), keys = Array.from({ length: count }, () => unit(r)), values = Array.from({ length: count }, () => unit(r)), S = blank();
+    keys.forEach((k, t) => add(S, k, rule === 'sum' ? values[t]! : (p => values[t]!.map((x, j) => x - p[j]!))(readOff(S, k))));
+    keys.forEach((k, t) => { out[t]! += miss(S, k, values[t]!) / RUNS; });
   }
   return out;
 }
 
+// ---- Đổi chuyện: 40 cặp của chuyện cũ, rồi 12 cặp của chuyện mới, mỗi cặp nghe đúng một lần ----
+export const OLD = 40, NEW = 12;
+/** keep: một hệ số giữ cố định, hoặc 'switch' = giữ hết, riêng lúc đổi chuyện thì xoá sạch. */
+export function changeStory(keep: number | 'switch') {
+  const oldMiss = new Array<number>(OLD + NEW).fill(0), newMiss = new Array<number>(OLD + NEW).fill(NaN);
+  for (let i = OLD; i < OLD + NEW; i++) newMiss[i] = 0;
+  for (let run = 1; run <= RUNS; run++) {
+    const r = rng(100 + run), pairs = Array.from({ length: OLD + NEW }, () => [unit(r), unit(r)] as const), S = blank();
+    pairs.forEach(([k, v], t) => {
+      const a = keep === 'switch' ? (t === OLD ? 0 : 1) : keep;
+      if (a !== 1) for (const row of S) for (let j = 0; j < D; j++) row[j]! *= a;
+      const p = readOff(S, k); add(S, k, v.map((x, j) => x - p[j]!));
+      const scoreOf = (from: number, to: number) => average(pairs.slice(from, to).map(([key, value]) => miss(S, key, value)));
+      oldMiss[t]! += scoreOf(0, Math.min(OLD, t + 1)) / RUNS;
+      if (t >= OLD) newMiss[t]! += scoreOf(OLD, t + 1) / RUNS;
+    });
+  }
+  return { oldMiss, newMiss };
+}
+
+// ---- Số đo trong bài báo ----
+export const PAPER = {
+  /** Gated Delta Networks, Bảng 4: điểm trung bình của sáu bài tìm lại chi tiết, mô hình 1,3B. */
+  recall: [['Mamba2', 29.8, 'board'], ['DeltaNet', 26.2, 'board'], ['Gated DeltaNet', 30.6, 'board'], ['Attention', 37.0, 'paper'], ['GDN + attention cửa sổ', 39.0, 'mix'], ['Mamba2 + GDN + cửa sổ', 40.1, 'mix']] as readonly (readonly [string, number, 'board' | 'paper' | 'mix'])[],
+  /** Báo cáo Qwen3.8-Flash-Next, Bảng 1: điểm trung bình chín bộ đề, cùng cỡ 25B-A3B. */
+  qwen: [['Toàn attention', 49.87, 'paper'], ['3 lớp cửa sổ + 1 attention', 51.15, 'paper'], ['3 lớp GDN + 1 attention', 53.81, 'mix']] as readonly (readonly [string, number, 'paper' | 'mix'])[],
+} as const;
+
 // ---- Memory per sequence: the Qwen3.8-Flash-Next shapes are shared with its lab ----
-export { CONFIG as QWEN, memory as qwenMemory, gdnStateBytes } from '../qwen3-8-flash-next-explainer/model';
+export { CONFIG as QWEN, memory as qwenMemory, gdnStateBytes, kvBytesPerToken } from '../qwen3-8-flash-next-explainer/model';

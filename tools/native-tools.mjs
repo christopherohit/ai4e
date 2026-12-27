@@ -1,4 +1,12 @@
 export const nativeTools = {
+  'video-retrieval-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/video-retrieval-explainer', article: 'fastlvu-truy-hoi-video-dai' },
+  'residual-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/residual-explainer', article: 'residual-va-duong-tat' },
+  'fact-position-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/fact-position-explainer', article: 'vi-tri-du-kien-trong-finetuning' },
+  'word-error-rate-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/word-error-rate-explainer', article: 'danh-gia-tieng-noi-va-phuong-ngu' },
+  'real-data-gap-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/real-data-gap-explainer', article: 'realrecon-du-lieu-that' },
+  'sequence-rule-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/sequence-rule-explainer', article: 'sol-chuoi-va-quy-luat' },
+  'sensor-shift-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/sensor-shift-explainer', article: 'cung-bao-khac-ve-tinh' },
+  'encoder-update-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/encoder-update-explainer', article: 'cap-nhat-encoder-giu-classifier' },
   'layernorm-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/layernorm-explainer', article: 'layernorm-va-rmsnorm' },
   'evidence-intervention-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/evidence-intervention-explainer', article: 'tracefaith-can-thiep-bang-chung' },
   'rapid-distillation-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/rapid-distillation-explainer', article: 'rapid-distillation-thi-giac' },

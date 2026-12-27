@@ -1,6 +1,11 @@
-# gated-delta-net-explainer
+# Gated DeltaNet: tấm bảng nhỏ biết sửa giá
 
-Glass lab (tools/_shared/glass-lab) for blog/src/content/posts/kien-thuc/xu-ly-ngon-ngu/gated-delta-net.mdx.
-model.ts: the 4×4 toy memory (eight key→value tokens), a 32×32 capacity experiment for linear attention, delta rule
-and gated delta rule, a topic-switch experiment for the forget gate, and per-sequence memory from the
-Qwen3.8-Flash-Next config (shared with qwen3-8-flash-next-explainer). Everything runs in the browser; no Qwen weights.
+Hình tương tác cho bài `gated-delta-net`.
+
+1. Giấy và bảng: bộ nhớ theo số chữ đã đọc, tính từ cấu hình Qwen3.8-Flash-Next (dùng chung `model.ts` với hình của bài ấy).
+2. Sửa giá: quy tắc “chỉ ghi phần lệch” trên bảng giá ba món, so với bảng chỉ biết cộng. Hai thanh kéo là α (giữ) và β (sửa).
+3. Bảng chật: ghi N cặp ngẫu nhiên vào ma trận 32 × 32, đọc lại từng cặp, trung bình 12 lần chạy.
+4. Lúc nào lau bảng: 40 cặp cũ rồi 12 cặp mới, so ba cách quên.
+5. Vì sao giữ giấy: số đo trong arXiv:2412.06464 (Bảng 4) và arXiv:2608.30320 (Bảng 1).
+
+Bộ nhớ 4 × 4 ở đầu `model.ts` không còn dùng trong hình, giữ lại vì `blog/tests/unit/sequence-labs.test.ts` kiểm tra nó.

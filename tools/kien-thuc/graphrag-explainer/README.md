@@ -1,7 +1,8 @@
-# GraphRAG, Leiden Communities & LazyGraphRAG Explainer
+# GraphRAG: chuyện của cả họ
 
-Interactive GlassLab visualizing the architecture and economics of Microsoft GraphRAG (Edge et al., arXiv:2404.16130) and LazyGraphRAG:
-1. Interactive Knowledge Graph with hierarchical Leiden community clustering (`C0 / C1 / C2`) showing how communities merge and split alongside modularity $Q$ and executive summaries.
-2. Side-by-side comparison of Flat Vector RAG vs GraphRAG Global Map-Reduce on corpus-wide sensemaking (QFS) vs local entity lookup.
-3. Local multi-hop entity traversal (`1..3` hops) under a configurable context token budget (`4k..16k`), illustrating evidence coverage vs hub fan-out truncation.
-4. Indexing cost vs global synthesis quality frontier across Flat Vector RAG, Hybrid BM25+Dense, LazyGraphRAG (~0.1% indexing cost), and Full GraphRAG as corpus size scales from `1M` to `50M` tokens.
+Hình tương tác cho bài `graphrag-knowledge-graph-retrieval`.
+
+1. Nối và chia nhóm: 12 người, 17 sợi (tự đặt). Điểm chia nhóm là modularity tính thật; bấm vào một người để đổi nhóm.
+2. Hỏi chuyện cả họ: lấy ba chuyện gần nhất, so với đọc bốn tờ tóm tắt rồi gộp (map-reduce). Điểm của mỗi tờ là tự đặt.
+3. Lần theo sợi chỉ: số người trong vòng 1 đến 5 bước, tính bằng tìm theo bề rộng, có hoặc không có một chấm nối với mọi người.
+4. Đọc bao nhiêu: Bảng 2 và Hình 2 của bài GraphRAG (arXiv:2404.16130); chi phí dựng kho của LazyGraphRAG theo blog Microsoft Research.

@@ -1,6 +1,7 @@
 ---
-title: 'VisCUIT: Soi điểm mù và thiên lệch của mô hình nhận diện ảnh'
-description: 'Khám phá VisCUIT để đối chiếu nhóm ảnh dự đoán kém, ma trận nhầm lẫn, Grad-CAM và nơ-ron, từ đó đặt câu hỏi đúng về thiên lệch của CNN.'
+title: "VISCUIT: khám mắt cho con robot đoán nụ cười"
+short: "VISCUIT"
+description: "Robot nhìn ảnh đoán ai đang cười, đúng 92 trên 100, mà có nhóm ảnh sai gần hết. Xếp ảnh sai ra bàn, xem robot nhìn vào đâu, rồi soi từng bóng đèn trong đầu nó."
 category: du-an
 topic: danh-gia-thien-lech
 order: 3
@@ -11,329 +12,230 @@ cover: ../../../../assets/covers/viscuit.webp
 date: 2026-10-03
 ---
 
-import Callout from '../../../../components/Callout.astro';
-import KeyTerm from '../../../../components/KeyTerm.astro';
-import StoryHook from '../../../../components/StoryHook.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
-import Figure from '../../../../components/Figure.astro';
-import ToyExample from '../../../../components/ToyExample.astro';
-import figHero from '../../../../assets/figures/editorial/viscuit-circuit-trace.svg';
+<Beginner>
 
-<StoryHook
-  level="Trung cấp"
-  question="Khi một mạng ResNet50 đạt 92,1% độ chính xác trên bài toán nhận diện nụ cười, làm sao biết nó thực sự nhìn vào khóe miệng — chứ không 'gian lận' bằng kiểu tóc hay ánh sáng nền?"
-  takeaways={[
-    '<strong>Học vẹt đường tắt (spurious correlation)</strong> là căn bệnh kinh điển của thị giác máy tính: CNN có thể đạt điểm tổng rất đẹp bằng cách bám vào dấu hiệu ăn theo rồi sụp đổ trên những nhóm ảnh thiếu dấu hiệu đó.',
-    '<strong>VisCUIT</strong> kết nối ba góc nhìn trong một màn hình điều tra duy nhất: <strong>Cặp nhóm &amp; Ma trận nhầm lẫn</strong> ↔ <strong>Bản đồ nhiệt Grad-CAM</strong> ↔ <strong>Nơ-ron lệch pha &amp; Mảnh khái niệm 30×30 px</strong>.',
-    '<strong>Bằng chứng trực quan chưa phải kết luận nhân quả:</strong> Grad-CAM và Concept Patches giúp bạn tách rõ <em>Quan sát → Giả thuyết → Phép kiểm tra độc lập</em> thay vì suy diễn quá đà.',
-  ]}
-  analogy="Hãy tưởng tượng bạn chấm thi một thí sinh đạt 9,2 điểm môn phân biệt chó sói và chó Husky, rồi soi kính lúp mới tá hỏa: thí sinh không hề nhìn mặt con chó — mà chỉ cần thấy <strong>tuyết trắng ở nền</strong> là khoanh ngay 'chó sói'!"
-/>
+## Robot học từ một cuốn album lệch
 
-## 1. Khi model Thị giác Máy tính đạt 92,1% nhưng lại "nhìn nhầm chỗ"
+Có con robot học nhìn ảnh để đoán người trong ảnh **cười** hay **không cười**. Người ta cho nó học từ một cuốn album. Cuốn này **cố ý bị làm lệch**: trong đó, người tóc đen hay đi kèm nụ cười hơn bình thường.
 
-Trước khi soi vào các lớp nơ-ron phức tạp bên trong mô hình nhận diện ảnh, hãy hình dung bài toán điều tra này bằng một câu chuyện thật giản dị.
+Thi xong, robot đúng khoảng **92 trên 100** ảnh. Giỏi quá! Nhưng nó nhìn vào đâu để đoán? Nhìn miệng, hay nhìn tóc?
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+Đoán trúng nhờ một dấu hiệu ăn theo, không phải nhờ hiểu bài, thì gọi là **học vẹt**. **VISCUIT** là phòng khám để bắt bệnh ấy. Khám có ba bước.
 
-Hãy tưởng tượng bạn dạy một bạn robot nhìn ảnh chân dung để đoán xem người trong ảnh đang **Cười** hay **Không cười**. Thi xong, robot khoe bảng điểm tổng cực oách: **92,1 điểm trên 100**!
+## Bước một: xếp ảnh sai ra bàn
 
-Thế nhưng khi kiểm tra kỹ từng nhóm ảnh, bạn bỗng phát hiện một nhóm ảnh có kiểu tóc hoặc ánh sáng hơi khác lại bị robot đoán sai liên tiếp. Hóa ra robot đã "học vẹt đường tắt" — thay vì chỉ tập trung nhìn vào khóe miệng, nó lén ghi nhớ các dấu hiệu ăn theo như mái tóc hay độ sáng phông nền!
+Danh sách bên trái là 33 nhóm ảnh robot đoán kém nhất. Nhóm kém nhất nằm trên cùng. Ảnh nào đoán sai thì có dấu chéo đỏ.
 
-**VisCUIT** giống như một **phòng khám mắt ba bước** dành cho robot:
-1. **Đặt hai nhóm ảnh cạnh nhau:** Xếp nhóm ảnh robot đoán kém ngay bên cạnh một nhóm ảnh gần giống mà robot đoán rất giỏi để soi xem lỗi rơi vào đâu.
-2. **Chụp bản đồ ánh nhìn từng tấm ảnh:** Tô màu nóng lên ảnh để xem lúc bấm nút đoán, robot đang hướng mắt vào khóe miệng hay lại nhìn lên mái tóc.
-3. **Soi từng "bóng đèn nhận diện" bên trong:** Kiểm tra xem những tế bào nào trong não robot bật sáng bất thường ở nhóm đoán kém — và chúng thường bật sáng trước những mảnh hình nhỏ `30×30` nào!
+<Try step={1}>Kéo danh sách bên trái xuống nhóm #14 rồi bấm vào nó. Xem “Bảng nhầm lẫn” hiện ra bên dưới.</Try>
 
-</Callout>
+Nhóm #14 có 44 ảnh:
 
-Trong giới Thị giác Máy tính (*Computer Vision*), có một câu chuyện kinh điển làm mọi kỹ sư phải giật mình: một mạng nơ-ron tích chập (**CNN** — kiến trúc chuyên đọc hình ảnh bằng các bộ lọc trượt trên từng vùng pixel) phân loại ảnh X-quang đạt điểm gần tuyệt đối trong phòng thí nghiệm, nhưng khi mang sang bệnh viện khác thì tụt thảm hại. Mổ xẻ ra mới thấy mô hình chưa từng học tổn thương phổi — nó chỉ nhận diện **dấu chữ kim loại ở góc tấm phim** của khoa cấp cứu!
-
-Trên tập dữ liệu **Biased CelebA** (tập ảnh khuôn mặt người nổi tiếng được cố tình tạo độ lệch để thử nghiệm phát hiện thiên lệch), mô hình **ResNet50** (một mạng CNN sâu 50 tầng rất phổ biến) phân loại chân dung **Smiling** / **Not Smiling** đạt mốc tham chiếu **Accuracy 92,1%** nhìn cực kỳ thuyết phục. Thế nhưng chỉ cần bóc tách theo từng nhóm chân dung bên trong, một số nhóm mang đặc điểm kiểu tóc hay ánh sáng nhất định lại bị đoán sai liên hoàn. Mô hình đã rơi vào bẫy **học vẹt đường tắt (spurious correlation** — tương quan giả: hai thứ hay đi cùng nhau trong dữ liệu luyện thi nên máy tưởng nhầm thứ này gây ra thứ kia).
-
-**VisCUIT** (Lee et al., CVPR 2022, Polo Club) biến màn hình điều tra của kỹ sư thành một mạch truy vết liền mạch từ trên xuống dưới: đi từ **nhóm ảnh dự đoán kém** (đặt cạnh nhóm tương tự có hiệu năng tốt), soi vào **ma trận nhầm lẫn** và **bản đồ nhiệt Grad-CAM**, rồi đào thẳng tới từng **nơ-ron kích hoạt lệch pha** giữa hai nhóm. *(Con số Accuracy 92,1% ở thanh trên cùng là mốc tham chiếu cố định của giao diện để bạn bắt đầu khoanh vùng các nhóm con bên dưới.)*
-
-<MetricStrip
-  title="Hồ sơ bài toán điều tra trong VisCUIT"
-  items={[
-    {
-      value: '92,1%',
-      label: 'Accuracy tham chiếu ResNet50',
-      detail: 'Đo trên Biased CelebA (Smiling vs Not Smiling) — dễ che lấp nhóm dự đoán kém.',
-      accent: 'primary',
-    },
-    {
-      value: '3 tầng soi',
-      label: 'Nhóm ↔ Grad-CAM ↔ Nơ-ron',
-      detail: 'Liên kết đồng bộ hiệu năng nhóm, vùng chú ý từng ảnh và nơ-ron từ Res2a đến Res5c.',
-      accent: 'slate',
-    },
-    {
-      value: '0,5 → 1,0',
-      label: 'Ngưỡng Activation Score τ',
-      detail: 'Bước nhảy 0,1 để lọc hiển thị nơ-ron giữa 3 cột Underperforming / Both / Well-performing.',
-      accent: 'sage',
-    },
-    {
-      value: '30 × 30 px',
-      label: 'Kích thước Concept Patches',
-      detail: 'Các mảnh ảnh kích hoạt mạnh nhất gắn với mỗi nơ-ron, cắt theo tọa độ tính sẵn.',
-      accent: 'slate',
-    },
-  ]}
-  source="Lee et al. (VisCUIT, CVPR 2022) & mã nguồn poloclub/VisCUIT"
-/>
-
-## 2. Giải phẫu mạch truy vết 3 tầng: từ nhóm ảnh đến nơ-ron
-
-Một <KeyTerm vi="Mạng nơ-ron tích chập" en="Convolutional Neural Network" /> (CNN) xử lý ảnh bằng cách xếp chồng các tầng trích xuất đặc trưng từ nét cạnh, màu sắc thô (tầng nông như `Res2a`) lên đến khái niệm cấp cao như mắt, miệng, kiểu tóc (tầng sâu như `Res5c`). Để tìm xem đường tắt nằm ở đâu, VisCUIT nối thẳng ba lớp bằng chứng từ vĩ mô xuống vi mô.
-
-<Figure
-  src={figHero}
-  alt="Sơ đồ mạch truy vết 3 tầng của VisCUIT: (1) So sánh Underperforming Subgroup với Well-performing Similar Subgroup qua trường closest và Ma trận nhầm lẫn (cột là Ground Truth, hàng là Prediction); (2) Đối chiếu Grad-CAM giữa nhóm nhìn đúng khóe miệng và nhóm nhìn lệch sang tóc/nền; (3) Lọc nơ-ron qua ngưỡng Activation Score s(u,G) ≥ τ ở các lớp Res5c..Res2a và mở mảnh ảnh Concept Patches 30×30 px."
-  label="HÌNH 01 · MẠCH TRUY VẾT ĐIỂM MÙ CNN TRONG VISCUIT (NHÓM ẢNH → GRAD-CAM → NƠ-RON)"
-  caption="Ba cột tương ứng đúng ba vùng điều tra trên giao diện VisCUIT. Lưu ý hai chi tiết kỹ thuật dễ nhầm: trong Ma trận nhầm lẫn, Ground Truth nằm theo cột còn Prediction nằm theo hàng; và thanh Activation Score Threshold τ chỉ lọc những nơ-ron được hiển thị chứ không hề chỉnh trọng số hay quyết định của ResNet50."
-/>
-
-<CompareGrid
-  leftBadge="Chẩn đoán mù · Chỉ nhìn điểm tổng"
-  leftTitle="Đoán mò nguyên nhân từ bảng Accuracy"
-  leftItems={[
-    'Thấy 92,1% liền yên tâm chốt mô hình, bỏ sót hoàn toàn các nhóm ảnh bị sai hệ thống.',
-    'Chỉ nhìn tỷ lệ đúng mà không xem hướng nhầm (nhầm không cười thành cười hay bỏ sót nụ cười).',
-    'Nhìn một ảnh Grad-CAM duy nhất rồi vội quy chụp cả mạng CNN bị thiên lệch theo đặc điểm đó.',
-  ]}
-  rightBadge="Điều tra có cấu trúc với VisCUIT"
-  rightTitle="Đối chiếu cặp nhóm, bản đồ nhiệt & nơ-ron"
-  rightItems={[
-    'Đặt trực diện <strong>Underperforming Subgroup</strong> cạnh <strong>Well-performing Similar Subgroup</strong> (trường <code>closest</code>).',
-    'Đọc <strong>Confusion Matrix</strong> theo số lượng ảnh thực để thấy cả cỡ mẫu lẫn chiều nhầm lẫn.',
-    'Kết hợp <strong>Grad-CAM</strong> (cấp từng ảnh) với <strong>Concept Patches 30×30</strong> (cấp tập ảnh của nơ-ron) để lập giả thuyết chặt chẽ.',
-  ]}
-  verdict="VisCUIT không tự 'chữa' mô hình hay chứng minh nhân quả — nó rút ngắn thời gian mò kim đáy bể từ nhiều ngày xuống vài phút để bạn đặt đúng câu hỏi thí nghiệm."
-/>
-
-### Hiểu đúng Ma trận nhầm lẫn, Điểm kích hoạt và Hai cấp độ quan sát
-
-- **Nhóm con & Ma trận nhầm lẫn:** Một <KeyTerm vi="Nhóm con" en="Subgroup" /> là tập ảnh được khảo sát chung để tìm mẫu lỗi lặp lại. Trong <KeyTerm vi="Ma trận nhầm lẫn" en="Confusion Matrix" /> của VisCUIT, **Ground Truth (đáp án thật) nằm theo cột**, còn **Prediction (dự đoán của AI) nằm theo hàng**. Ô trên đường chéo là dự đoán đúng; hai ô ngoài đường chéo tách rõ việc đoán nhầm **Smiling** cho ảnh **Not Smiling** với việc bỏ sót một nụ cười. Đừng đọc theo thói quen của thư viện khác vì đảo hàng và cột sẽ đảo ngược hoàn toàn bản chất lỗi.
-
-Hãy tự cầm bút kiểm đếm một bảng ma trận nhầm lẫn siêu nhỏ chỉ có **10 tấm ảnh** để khắc cốt ghi tâm cách đọc hàng–cột của VisCUIT!
-
-<ToyExample
-  title="Tính nhẩm Ma trận nhầm lẫn VisCUIT trên 10 tấm ảnh: Đọc sai hàng–cột là hiểu ngược 180°!"
-  subtitle="Kiểm chứng tổng cỡ mẫu |G|, công thức Acc(G) và hướng nhầm lẫn"
->
-
-Giả sử ta đang xem một nhóm con $G$ có đúng **10 ảnh chân dung** trong VisCUIT (nhớ quy ước: **Cột = Đáp án thật Ground Truth**, **Hàng = Dự đoán Prediction**):
-
-| Dự đoán (Hàng) \ Đáp án thật (Cột) | Thật: **Smiling** (Cột 1) | Thật: **Not Smiling** (Cột 2) |
+| | Thật ra cười | Thật ra không cười |
 | --- | --- | --- |
-| **Đoán: Smiling** (Hàng 1) | `4` *(đoán đúng cười)* | `3` *(không cười nhưng đoán nhầm cười!)* |
-| **Đoán: Not Smiling** (Hàng 2) | `1` *(cười nhưng bị bỏ sót)* | `2` *(đoán đúng không cười)* |
+| Robot bảo cười | 8 | **25** |
+| Robot bảo không cười | 3 | 8 |
 
-Tự tính nhẩm ngay 4 thông tin sống còn:
+Đoán đúng là hai ô nằm chéo: 8 + 8 = **16** ảnh. Lấy 16 chia 44, được khoảng 36 phần trăm.
 
-1. **Tổng cỡ mẫu $|G|$ (cộng cả 4 ô):** $4 + 3 + 1 + 2 = \mathbf{10\text{ ảnh}}$.
-2. **Số ảnh đoán đúng (cộng 2 ô đường chéo chính):** $4 + 2 = \mathbf{6\text{ ảnh}}$.
-3. **Độ chính xác nhóm $\operatorname{Acc}(G)$:** $\dfrac{6}{10} = 0{,}60 = \mathbf{60\%}$.
-4. **Phân tích chiều lỗi (đây là chỗ hay nhầm nhất!):**
-   - Nhìn ô `(Hàng 1, Cột 2) = 3`: có tới **3 ảnh thực sự Không cười** bị AI nhận nhầm là **Cười**.
-   - Nhìn ô `(Hàng 2, Cột 1) = 1`: chỉ có **1 ảnh Cười** bị bỏ sót.
-   - Nếu bạn nhầm Hàng thành Đáp án thật, bạn sẽ tưởng AI toàn bỏ sót nụ cười — hiểu ngược hoàn toàn! Và vì nhóm chỉ có `10` ảnh, chỉ cần thay đổi đúng **1 ảnh** là tỷ lệ đúng nhảy vọt ngay **10 điểm phần trăm** (từ `60%` lên `70%`), nên phải luôn kiểm tra cỡ mẫu $|G|$ trước khi kết luận!
+Đoán sai thì hãy hỏi *sai về phía nào*. Có 25 người không cười mà robot cứ bảo cười. Nó “thấy” nụ cười ở chỗ không có. Mở tệp dữ liệu ra, đặc điểm nổi nhất của nhóm này là… tóc đen.
 
-</ToyExample>
+Nhớ chiều đọc: **cột** là sự thật, **hàng** là lời robot. Đọc ngược là hiểu ngược.
 
-- **Điểm kích hoạt không phải độ tin cậy:** Ở bảng bên phải, <KeyTerm vi="Điểm kích hoạt" en="Activation Score" /> là số đếm chuẩn hóa từ dữ liệu tính sẵn — **không phải** cường độ kích hoạt thô trung bình hay xác suất đoán đúng. Giao diện chia nơ-ron đạt ngưỡng $\tau$ vào ba cột: **Underperforming** (đỏ: chỉ đạt ngưỡng ở nhóm kém), **Both** (xám: đạt ở cả hai), và **Well-performing** (xanh: chỉ đạt ở nhóm tốt). Ba màu chỉ mã hóa cột hiển thị, không mang ý nghĩa “nơ-ron xấu hay tốt”.
-- **Hai cấp độ quan sát khác nhau:** <KeyTerm vi="Bản đồ kích hoạt lớp dựa trên gradient" en="Gradient-weighted Class Activation Mapping" /> (**Grad-CAM** — kỹ thuật dùng độ dốc đạo hàm để tô sáng những vùng pixel ảnh hưởng mạnh đến dự đoán trên một tấm ảnh cụ thể) trả lời câu hỏi ở *cấp một ảnh cụ thể*. Trong khi đó, <KeyTerm vi="Mảnh ảnh biểu thị khái niệm" en="Concept Patches" /> cắt các ô $30\times30$ điểm ảnh (*pixel*) kích hoạt nơ-ron mạnh nhất trên cả tập — trả lời câu hỏi ở *cấp khái niệm lặp lại của nơ-ron*, không chỉ thuộc riêng bức ảnh bạn vừa nhấp.
+Phía dưới danh sách còn một nhóm *tương tự* mà robot đoán giỏi. “Tương tự” ở đây là theo *mắt robot*, không phải theo mắt ta.
 
-Trước khi kéo thanh ngưỡng lọc nơ-ron trên giao diện, hãy hiểu cơ chế "cánh cửa gác cổng" của ngưỡng $\tau$ và bẫy số `0` giữ chỗ qua lời giải thích giản dị và một phép chia siêu dễ nhẩm.
+## Bước hai: xem robot nhìn vào đâu
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Thanh trượt ngưỡng τ là cánh cửa gác cổng, không phải công tắc tắt nơ-ron!">
+<Try step={1}>Bấm vào một tấm ảnh trong nhóm. Cửa sổ mở ra có ảnh gốc và ảnh tô màu. Chỗ đỏ là chỗ robot dựa vào nhiều nhất.</Try>
 
-Hãy tưởng tượng bên trong não robot có hàng trăm **bóng đèn nhận diện** (nơ-ron): bóng đèn số 12 bật sáng khi thấy khóe miệng cong, bóng đèn số 42 bật sáng khi thấy lọn tóc xoăn.
+Vệt đỏ nằm ở miệng thì yên tâm. Nằm ở trán, ở tóc hay ở phông nền thì phải nghi. Nhóm làm ra VISCUIT kể rằng với nhóm #14, robot hay nhìn vào **trán** thay vì miệng. Kiểu ảnh tô màu này tên là **Grad-CAM**.
 
-Để biết bóng đèn nào hay bật ở nhóm đoán kém hay nhóm đoán giỏi, VisCUIT đếm xem trong 20 bức ảnh thì bóng đèn đó được chấm bật bao nhiêu lần rồi chia cho 20 để ra **Điểm kích hoạt** (nằm từ `0` đến `1`).
+## Bước ba: soi từng bóng đèn
 
-Thanh trượt **Activation Score Threshold** giống như một **cánh cửa kiểm soát chiều cao**: bạn nâng xà ngang lên `0,8`, thì chỉ những bóng đèn đạt từ `0,8` trở lên mới được mời bước lên màn hình đứng vào 3 hàng:
-- Đạt xà ở **cả hai nhóm** $\rightarrow$ đứng vào cột **Xám (Both)**.
-- Chỉ đạt xà ở **nhóm kém** $\rightarrow$ đứng vào cột **Đỏ (Underperforming)**.
-- Chỉ đạt xà ở **nhóm giỏi** $\rightarrow$ đứng vào cột **Xanh (Well-performing)**.
+Trong đầu robot có hàng nghìn **bóng đèn** nhỏ, tên thật là **nơ-ron**. Bóng thì sáng khi gặp vệt cong, bóng thì sáng khi gặp lọn tóc. Ở bên phải, mỗi chấm là một bóng đèn:
 
-**Cẩn thận cú đánh lừa của bảng điểm:** Nếu bóng đèn số 42 đạt `0,85` ở nhóm kém và `0,75` ở nhóm giỏi, khi bạn nâng xà ngang lên `0,8`, bên nhóm giỏi không qua được xà nên cửa sổ thông tin có thể ghi tạm số **`0`**. Đừng tưởng bóng đèn đó tắt ngúm ở nhóm giỏi — điểm thật của nó vẫn là `0,75`, chỉ là nó chưa đủ cao để qua xà `0,8` thôi!
+- **đỏ:** hay sáng ở nhóm đoán kém;
+- **xanh:** hay sáng ở nhóm đoán giỏi;
+- **xám:** sáng ở cả hai.
 
-</Callout>
+“Hay sáng” là bao nhiêu? Nhóm #1 có 8 ảnh. Bóng số 478 ở hàng trên cùng sáng mạnh ở 5 ảnh, vậy điểm của nó là 5 ÷ 8 = **0,625**.
 
-<ToyExample
-  title="Tính nhẩm Activation Score s(u, G): Vì sao nơ-ron #42 nhảy cột và hiện số '0' giả?"
-  subtitle="Bấm tay công thức s(u, G) = c(u, G) / |G| khi kéo ngưỡng τ từ 0,5 lên 0,8 và 0,9"
->
+“Ngưỡng kích hoạt” giống cái xà ngang. Để xà ở 0,5 thì bóng 478 được lên màn hình. Nâng xà lên 0,7 thì nó bị ẩn. Chỉ ẩn khỏi màn hình thôi, trong đầu robot nó vẫn thế.
 
-Xét nơ-ron `u = #42` ở tầng sâu `Res5c` trên cặp nhóm đang đối chiếu:
+Ở nhóm đoán giỏi, bóng ấy sáng 2 trong 5 ảnh, tức 0,4. Chưa qua xà nên cửa sổ ghi luôn là **0**. Thấy số 0 đừng vội tin là tắt hẳn.
 
-- **Nhóm đoán kém $G_{\text{kém}}$:** có $|G_{\text{kém}}| = 20$ ảnh, số đếm `importance` là $c_{42, \text{kém}} = 17$:
+<Try step={1}>Kéo “Ngưỡng kích hoạt” sang phải cho bớt chấm, rồi bấm vào một chấm đỏ. Mười mảnh ảnh nhỏ hiện ra là những thứ làm bóng ấy sáng nhất.</Try>
 
-$$
-s_{42, \text{kém}} = \frac{17}{20} = \mathbf{0{,}85}
-$$
+Các hàng là các tầng. Hàng dưới cùng ở gần ảnh, chỉ thấy nét và màu. Hàng trên cùng ở sâu, thấy cả mắt, miệng, mái tóc.
 
-- **Nhóm tương tự đoán giỏi $G_{\text{tốt}}$:** có $|G_{\text{tốt}}| = 40$ ảnh, số đếm `importance` là $c_{42, \text{tốt}} = 30$:
+## Nghi thì phải thử
 
-$$
-s_{42, \text{tốt}} = \frac{30}{40} = \mathbf{0{,}75}
-$$
+Ảnh sai có nhiều tóc đen. Vệt đỏ rơi vào trán. Thế đã đủ kết tội chưa? **Chưa.** Đó mới là dấu vết.
 
-Bây giờ, giữ nguyên mô hình (trọng số ResNet50 **không hề thay đổi một bit nào!**) và kéo thanh ngưỡng hiển thị $\tau$:
+Muốn chắc, phải làm thí nghiệm. Lấy đúng bức ảnh ấy, chỉ đổi màu tóc, giữ nguyên khuôn mặt, rồi hỏi robot lần nữa. Nó đổi ý thì mới kết luận được.
 
-| Mốc ngưỡng $\tau$ | Phía nhóm kém (`0,85`) | Phía nhóm giỏi (`0,75`) | Vị trí nơ-ron `#42` trên màn hình |
-| --- | --- | --- | --- |
-| **$\tau = 0{,}5$** | $0{,}85 \ge 0{,}5$ (Đạt) | $0{,}75 \ge 0{,}5$ (Đạt) | Cột **Both** (xám) |
-| **$\tau = 0{,}8$** | $0{,}85 \ge 0{,}8$ (Đạt) | $0{,}75 < 0{,}8$ (Chưa đạt) | Nhảy sang cột **Underperforming** (đỏ) *(phía nhóm giỏi có thể hiện giữ chỗ `0` dù điểm thật là `0,75`!)* |
-| **$\tau = 0{,}9$** | $0{,}85 < 0{,}9$ (Chưa đạt) | $0{,}75 < 0{,}9$ (Chưa đạt) | **Ẩn khỏi màn hình** (chỉ ẩn hiển thị, không tắt nơ-ron!) |
+Cũng nên nhìn xem nhóm có bao nhiêu ảnh. Nhóm #1 sai hết cả, nghe rất ghê. Nhưng nó chỉ có 8 tấm.
 
-**Kết luận "à há!":** Chỉ một động tác kéo thanh $\tau$ từ `0,5` lên `0,8` làm nơ-ron `#42` nhảy từ xám sang đỏ và biến điểm `0,75` thành số giữ chỗ `0` trong cửa sổ bật lên — hiểu con số phía sau giúp bạn miễn nhiễm hoàn toàn với ảo giác giao diện!
+VISCUIT không làm thí nghiệm hộ, cũng không chữa robot. Nó giúp ta biết nên thử điều gì.
 
-</ToyExample>
+<mark>Máy đúng nhiều chưa chắc đã hiểu bài. Hãy xem nó sai ở đâu, và lúc ấy nó đang nhìn gì.</mark>
 
-Giờ hãy mở hai công thức toán học chuẩn xác trong VisCUIT và dịch từng ký hiệu ra tiếng người — bạn sẽ thấy mọi con số vừa bấm tay khớp khít tuyệt đối.
-
-<MathFold
-  open
-  title="Công thức Accuracy theo nhóm và Activation Score s(u,G)"
-  hint="Đọc từng ký hiệu ra tiếng người và đối chiếu ngay với hai ví dụ số tí hon ở trên"
->
-
-**1. Độ chính xác của một nhóm con ảnh $G$:** Với tập chỉ số ảnh không rỗng $G$, nhãn tham chiếu (đáp án thật) $y_i$ và dự đoán $\hat{y}_i$:
-
-$$
-\operatorname{Acc}(G)=\frac{1}{|G|}\sum_{i\in G}\mathbf{1}(\hat{y}_i=y_i)
-$$
-
-*Đọc từng ký hiệu ra tiếng người:*
-
-- $G$: tập hợp tất cả các bức ảnh thuộc nhóm con đang xét; $|G|$ là tổng số lượng ảnh trong nhóm (trong ví dụ Ma trận nhầm lẫn: $|G| = 10$).
-- $\mathbf{1}(\hat{y}_i = y_i)$ (hàm chỉ báo): chấm đúng `1` điểm nếu dự đoán $\hat{y}_i$ trùng khớp đáp án thật $y_i$, và chấm `0` điểm nếu đoán sai.
-- $\sum_{i \in G}$: cộng điểm của từng tấm ảnh trong nhóm (ví dụ trên có $4 + 2 = 6$ ảnh đúng).
-- $\frac{1}{|G|}$: chia cho tổng số ảnh để ra tỷ lệ phần trăm ($6 \div 10 = 0{,}60 = 60\%$). Hãy luôn kiểm tra mẫu số $|G|$: một nhóm rất ít ảnh có thể nhảy vọt phần trăm chỉ vì một tấm ảnh đơn lẻ.
-
-**2. Điểm kích hoạt (Activation Score) của nơ-ron $u$ trên nhóm $G$:** Gọi $c_{u,G}$ là giá trị đếm của nơ-ron trong trường `importance` của nhóm $G$ (theo dữ liệu tính sẵn trong demo), **Activation Score** là phép chuẩn hóa theo số ảnh của nhóm:
-
-$$
-s_{u,G}=\frac{c_{u,G}}{|G|}
-$$
-
-*Đọc từng ký hiệu ra tiếng người:*
-
-- $u$: một nơ-ron cụ thể tại một tầng nhất định (ví dụ nơ-ron `#42` ở lớp `Res5c`).
-- $c_{u,G}$: số đếm tầm quan trọng tích lũy của nơ-ron $u$ trong nhóm $G$ (ví dụ `17` ở nhóm kém và `30` ở nhóm tốt).
-- $|G|$: tổng số ảnh trong nhóm $G$ (`20` và `40`) — chia cho $|G|$ giúp so sánh công bằng hai nhóm có số ảnh khác nhau (`17/20 = 0,85` so với `30/40 = 0,75`).
-
-Một nơ-ron chỉ xuất hiện trên màn hình nếu $s_{u,G} \ge \tau$ ở ít nhất một trong hai nhóm đang so sánh. Thanh **Activation Score Threshold** thay đổi $\tau \in [0{,}5,\;1{,}0]$ (bước $0{,}1$) để lọc hiển thị — tuyệt đối không thay đổi trọng số mô hình hay ngưỡng phân loại nụ cười. Lưu ý thêm: kho mã giao diện không kèm quy trình sinh số đếm `importance`, nên không thể mặc nhiên suy ra mọi đáp ứng khác không đều được đếm là một lần kích hoạt.
-
-</MathFold>
-
-<Callout type="note" title="Lưu ý quan trọng khi đọc số 0 trong cửa sổ nơ-ron">
-
-Cửa sổ nơ-ron làm tròn điểm đến hai chữ số thập phân. Đặc biệt, mã hiển thị có thể truyền **giá trị giữ chỗ bằng `0`** cho phía không đạt ngưỡng $\tau$ (nhất là ở cột **Underperforming**). Vì vậy, thấy con số **0** không tự chứng minh nơ-ron hoàn toàn tắt ngúm ở nhóm đối chiếu — muốn so sánh chính xác, phải kiểm tra lại số đếm gốc $c_{u,G}$ và số lượng ảnh $|G|$.
-
-</Callout>
-
-## 3. Hướng dẫn khám phá VisCUIT từng bước (4 chặng thực hành)
-
-### Chặng 1: Chọn một nhóm dự đoán kém và đọc cặp đối chiếu
-
-Danh sách bên trái xếp các nhóm theo độ chính xác tăng dần (nhóm yếu nhất nằm trên cùng). Nhóm xuất hiện ở **Well-performing Similar Subgroup** được gắn sẵn qua trường `closest` trong dữ liệu tính trước (trình duyệt không tìm lại mỗi khi bạn nhấp), nên “tương tự” chỉ là cách ghép cặp tham khảo của ví dụ chứ không bảo đảm mọi thuộc tính đều giống hệt nhau.
-
-<Callout type="try">
-
-Nhấp phần mã hoặc tỷ lệ phần trăm của một hàng chưa chọn trong **Underperforming Subgroups**, dưới nhãn **by accuracy**. Quan sát nhóm ảnh ở **Well-performing Similar Subgroup**, hai bảng trong **Confusion Matrix** và các nơ-ron bên phải cập nhật theo lựa chọn.
-
-</Callout>
-
-### Chặng 2: Kiểm đếm ma trận và mở bản đồ nhiệt Grad-CAM
-
-Ma trận nhầm lẫn hiển thị **số lượng ảnh** (không phải phần trăm): cộng bốn ô để biết cỡ mẫu $|G|$, cộng hai ô đường chéo rồi chia tổng để tự kiểm chứng tỷ lệ đúng. Trong dải ảnh, các tấm bị đoán sai có **dấu chéo đỏ ở góc** (đừng nhầm ký hiệu này với nút đóng hộp thoại).
-
-<Callout type="try">
-
-Nhấp một ảnh trong hàng đang chọn của **Underperforming Subgroups** để mở cửa sổ Grad-CAM. Đọc **Ground Truth:** và **Prediction:**, rồi so sánh ảnh gốc với bản đồ nhiệt bên cạnh. Đóng bằng dấu **X** trong cửa sổ hoặc phím **Esc**. Làm tương tự với một ảnh trong **Well-performing Similar Subgroup**.
-
-</Callout>
-
-### Chặng 3: Kéo ngưỡng Activation Score để lọc nơ-ron nổi bật
-
-Giữ cố định cặp nhóm khi kéo thanh trượt (từ **0.5** đến **1.0**, bước **0.1**) để không trộn lẫn hai thao tác. Khi tăng $\tau$, một nơ-ron đang ở cột **Both** có thể dịch sang một cột riêng nếu chỉ còn một phía đạt ngưỡng, hoặc biến mất hoàn toàn nếu cả hai phía đều tụt dưới $\tau$ — đó chỉ là bộ lọc hiển thị, không phải mô hình vừa thay đổi.
-
-<Callout type="try">
-
-Kéo **Activation Score Threshold** từ phía **0.5** về phía **1.0**. Quan sát các cột **Underperforming**, **Both**, **Well-performing** thay đổi; nhấp một nơ-ron còn hiện để đọc **Activation Score** và **Concept Patches**.
-
-</Callout>
-
-### Chặng 4: Lần theo cụm nơ-ron và đối chiếu nhiều mảnh `30×30`
-
-Các hàng bên phải mang tên từng lớp của ResNet50 như **Res5c** (tầng sâu, khái niệm cao) và **Res2a** (tầng nông, biên cạnh/màu sắc). Khi ghi chép, luôn ghi cả **tên lớp lẫn mã nơ-ron**, vì cùng một số thứ tự ở hai lớp khác nhau là hai nơ-ron hoàn toàn khác biệt. Rê chuột lên một vòng tròn sẽ làm nổi bật các nơ-ron thuộc cùng cụm khái niệm đã lưu sẵn.
-
-<Callout type="try">
-
-Ở hàng **Res5c**, di chuột lên một vòng tròn trong **Underperforming**, **Both** hoặc **Well-performing**. Quan sát các vòng tròn thuộc cùng cụm được giữ nổi bật, còn các vòng tròn khác mờ đi. Nhấp vòng tròn đó để mở cửa sổ, đọc **Activation Score** rồi so sánh nhiều ảnh ở **Concept Patches**. Đưa chuột ra ngoài để bỏ trạng thái làm nổi bật.
-
-</Callout>
-
-## 4. Góc nhìn sâu hơn: Đừng biến bằng chứng khám phá thành bản án nhân quả
-
-<Callout type="analogy" title="Hình dung đời thường: Bản đồ nhiệt giống dấu vết ánh đèn pin tại hiện trường">
-
-Nhìn thấy dấu vết ánh đèn pin chiếu vào vùng tóc trên Grad-CAM và thấy nhiều mảnh `30×30` chứa tóc giống như thám tử tìm thấy dấu giày gần cửa sổ. Nhận xét khoa học chuẩn mực là: *“Các mẫu vùng tóc xuất hiện dày đặc trong mảnh kích hoạt của nơ-ron này”*. Điều đó **khác hẳn** khẳng định: *“Mô hình phân loại nụ cười bằng tóc”* — muốn chứng minh câu thứ hai, bạn phải chạy thí nghiệm can thiệp (ví dụ che hoặc đổi tóc trong khi giữ nguyên khuôn mặt) rồi đo xem dự đoán có thực sự đổi hay không!
-
-</Callout>
-
-Cặp nhóm tương tự (`closest`) cũng không phải thí nghiệm đối chứng nhân quả hoàn hảo: hai nhóm vẫn có thể khác nhau đồng thời về cỡ mẫu, phân bố nhãn, góc chụp hay ánh sáng. Một nhóm có ít ảnh với tỷ lệ sai cao chưa đủ cơ sở để kết luận một cộng đồng đang chịu bất công có hệ thống.
-
-Về kiến trúc, bản demo trong trình duyệt được dựng bằng **HTML, CSS, JavaScript và D3.js**, tải các tệp JSON, ảnh gốc và ảnh Grad-CAM đã được huấn luyện và suy luận trước bằng **PyTorch**. Vì vậy, đổi nhóm hay kéo ngưỡng chỉ thay đổi cách trình bày dữ liệu tính sẵn, không phải môi trường huấn luyện hay vá trực tiếp trọng số CNN.
-
-<Callout type="warstory" title="Chuyện thực chiến: Mẫu sổ tay 3 cột giúp team CV không sa vào bẫy xác nhận">
-
-Khi kiểm toán mô hình hình ảnh trong dự án thật, thói quen kỷ luật nhất là chia ghi chép thành đúng 3 cột tách bạch: **(1) Quan sát** (mã nhóm, cỡ mẫu, hướng lỗi trong ma trận nhầm lẫn, mảnh `30×30` lặp lại ở lớp `Res5c`); **(2) Giả thuyết** (dấu hiệu đường tắt nghi ngờ như kiểu tóc, ánh sáng gắt); và **(3) Phép kiểm tra tiếp theo** (tập ảnh kiểm chứng độc lập hoặc thí nghiệm can thiệp che/hoán đổi thuộc tính ngoài demo). Tách ba cột này giữ trọn sức mạnh khám phá của VisCUIT mà không gán cho công cụ quyền tự tuyên án.
-
-</Callout>
+<Vocab words={[
+  ['Học vẹt', 'Bám vào một dấu hiệu ăn theo, như màu tóc, thay vì điều cần nhìn. Tiếng Anh là spurious correlation.'],
+  ['Bảng nhầm lẫn', 'Bảng đếm bốn trường hợp: robot nói gì và sự thật là gì.'],
+  ['Grad-CAM', 'Ảnh tô màu cho biết lời đoán dựa nhiều vào vùng nào.'],
+  ['Nơ-ron', 'Một bóng đèn nhỏ trong mạng, sáng khi gặp một loại nét hay hình nào đó.'],
+  ['Điểm kích hoạt', 'Trong nhóm, bao nhiêu phần ảnh làm bóng đèn ấy sáng mạnh.'],
+]} />
 
 <QuizCheck
-  question="Khi điều tra một nhóm dự đoán kém trong VisCUIT, bạn tăng thanh Activation Score Threshold từ 0,5 lên 0,8 và thấy nơ-ron #42 ở lớp Res5c nhảy từ cột Both sang cột Underperforming; nhấp vào nó thấy cửa sổ báo điểm phía nhóm tốt là 0 và nhiều mảnh 30×30 có vùng tóc. Kết luận nào sau đây là chuẩn kỹ sư nhất?"
+  question="Ở nhóm #14, số 25 nằm ở hàng “Dự đoán: Cười”, cột “Nhãn thật: Không cười”. Nghĩa là gì?"
   options={[
-    {
-      label: 'Nơ-ron #42 hoàn toàn không kích hoạt trên nhóm tốt (điểm thật = 0) và đã chứng minh ResNet50 phân loại nụ cười dựa vào tóc.',
-      feedback: 'Vướng liền hai cái bẫy! Thứ nhất, số 0 trên cửa sổ ở cột Underperforming có thể chỉ là giá trị giữ chỗ cho phía dưới ngưỡng 0,8; thứ hai, mẫu tóc lặp lại chỉ là quan sát tương quan chứ chưa phải bằng chứng nhân quả.',
-    },
-    {
-      label: 'Điểm của nơ-ron #42 ở nhóm tốt đã rơi xuống dưới ngưỡng hiển thị 0,8; ta cần ghi nhận mẫu tóc lặp lại làm giả thuyết và kiểm chứng bằng số đếm gốc cùng thí nghiệm kiểm soát ngoài demo.',
-      correct: true,
-      feedback: 'Chuẩn mực tuyệt đối! Bạn hiểu rõ cả cơ chế lọc hiển thị (kèm bẫy giá trị giữ chỗ 0) lẫn ranh giới giữa tương quan trực quan và kiểm chứng nhân quả.',
-    },
-    {
-      label: 'Kéo thanh trượt lên 0,8 đã tắt bớt các nơ-ron thiên lệch nên độ chính xác của ResNet50 trên nhóm kém sẽ tự tăng lên.',
-      feedback: 'Không đúng: thanh Activation Score Threshold chỉ lọc những nơ-ron được vẽ trên màn hình D3.js từ JSON tính sẵn, không hề chỉnh sửa trọng số hay chạy lại mô hình PyTorch.',
-    },
+    { label: '25 người đang cười mà robot không nhận ra.', feedback: 'Bạn đọc ngược rồi. Cột mới là sự thật, và cột này ghi “Không cười”.' },
+    { label: '25 người không cười mà robot bảo là cười.', correct: true, feedback: 'Đúng. Robot thấy nụ cười ở chỗ không có, hợp với nghi ngờ rằng nó nhìn tóc chứ không nhìn miệng.' },
+    { label: 'Robot đoán đúng 25 ảnh.', feedback: 'Ô đoán đúng nằm trên đường chéo: cười và cười, không cười và không cười. Mỗi ô chỉ có 8 ảnh.' },
   ]}
 />
 
-## Tóm tắt: Một quy trình điều tra có thể lặp lại
+</Beginner>
 
-<Callout type="key">
+<Engineer>
 
-- Đối chiếu hiệu năng theo từng nhóm con thay vì chỉ tin vào con số tổng thể `92,1%`.
-- Dùng nhóm tương tự (`closest`) để đặt câu hỏi sắc nét về khác biệt, không coi đó là đối chứng nhân quả.
-- Luôn kiểm tra hướng hàng/cột của **Confusion Matrix** (`Ground Truth` theo cột, `Prediction` theo hàng) và tổng số ảnh trước khi diễn giải lỗi.
-- Kết hợp **Grad-CAM** (cấp ảnh), **Activation Score** và **Concept Patches 30×30** (cấp nơ-ron) để hình thành giả thuyết có căn cứ.
-- Kiểm nghiệm giả thuyết bằng dữ liệu độc lập và thí nghiệm can thiệp ngoài bản demo.
+## Đường ống phía sau
 
-</Callout>
+1. **Mô hình.** ResNet50 đoán *Smiling* trên CelebA đã làm lệch: tăng tần suất tóc đen đi cùng nụ cười. Accuracy chung 92,1%.
+2. **Tìm nhóm.** Phương pháp UDIS gom ảnh theo vector đặc trưng ở lớp cuối, giữ cụm có accuracy dưới một nửa mức chung. Dữ liệu đi kèm có 33 cụm kém và 328 cụm tốt.
+3. **Ghép cặp.** Lấy trung bình vector của mỗi cụm, chọn cụm tốt có khoảng cách Euclid nhỏ nhất.
+4. **Chấm nơ-ron.** Với mỗi ảnh và mỗi tầng, lấy các nơ-ron mạnh nhất cho tới khi tổng của chúng vượt 3% tổng kích hoạt của tầng. Gọi tập ấy là $\text{Top}(x)$:
 
-## Nguồn tham khảo
+$$
+s_{u,G} = \frac{1}{|G|}\sum_{x \in G} \mathbf{1}\big[u \in \text{Top}(x)\big]
+$$
 
-- [Bài báo VisCUIT, CVPR 2022](https://openaccess.thecvf.com/content/CVPR2022/html/Lee_VisCUIT_Visual_Auditor_for_Bias_in_CNN_Image_Classifier_CVPR_2022_paper.html).
-- [Mã nguồn VisCUIT — giấy phép MIT](https://github.com/poloclub/VisCUIT).
-- [Demo chính thức của Polo Club](https://poloclub.github.io/VisCUIT/).
-- [Grad-CAM: Visual Explanations from Deep Networks via Gradient-based Localization](https://arxiv.org/abs/1610.02391).
+5. **Mảnh khái niệm.** Mười ảnh mạnh nhất, mỗi ảnh thử 32 mảnh 30 × 30, giữ mười mảnh cao nhất cho mỗi nơ-ron.
+
+Mọi thứ được tính trước. Trang web chỉ đọc JSON và ảnh, nên kéo ngưỡng không đụng tới mô hình.
+
+## Số thật trong vài nhóm
+
+| Nhóm | Ảnh | Acc. | Cười bị đoán là không | Không cười bị đoán là cười |
+| --- | --- | --- | --- | --- |
+| #1 | 8 | 0% | 8 | 0 |
+| #5 | 24 | 25% | 18 | 0 |
+| #14, tóc đen | 44 | 36,4% | 3 | 25 |
+| #21, tóc đen | 28 | 39,3% | 0 | 17 |
+| #29, tóc đen | 47 | 42,6% | 0 | 27 |
+
+Đếm trên cả 33 nhóm: có 109 lần nhầm *không cười* thành *cười*, và 82 lần rơi vào bốn nhóm đông nhất có tóc đen là đặc điểm hàng đầu (#13, #14, #21, #29). Khớp với kiểu lệch đã cài vào dữ liệu.
+
+## Code: dựng lại bệnh học vẹt
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+
+def photos(n, black_and_smile):
+    """Miệng nói thật nhưng mờ. Tóc rất rõ, và trong album lệch thì đi kèm nụ cười."""
+    smile = rng.integers(0, 2, n)
+    black = np.where(rng.random(n) < black_and_smile, smile, 1 - smile)
+    mouth = smile * 2 - 1 + rng.normal(0, 1.2, n)
+    return np.c_[mouth, black * 2 - 1, np.ones(n)], smile
+
+x, y = photos(4000, .9)                              # album lệch: tóc đen đi với cười 90%
+w = np.zeros(3)
+for _ in range(2000): w -= .5 * x.T @ (1 / (1 + np.exp(-x @ w)) - y) / len(y)
+
+guess = lambda x: (x @ w > 0).astype(int)
+print('album lệch', round((guess(x) == y).mean(), 2))
+x, y = photos(4000, .5)                              # ngoài đời: tóc không liên quan
+print('ngoài đời', round((guess(x) == y).mean(), 2))
+for hair, name in ((1, 'tóc đen, không cười'), (-1, 'tóc khác, không cười')):
+    group = (x[:, 1] == hair) & (y == 0)
+    print(name, round((guess(x[group]) == 0).mean(), 2))
+swap = x.copy(); swap[:, 1] *= -1                    # thí nghiệm: chỉ đổi màu tóc
+print('đổi lời đoán khi đổi tóc', round((guess(swap) != guess(x)).mean(), 2))
+# album lệch 0.92
+# ngoài đời 0.65
+# tóc đen, không cười 0.31
+# tóc khác, không cười 0.98
+# đổi lời đoán khi đổi tóc 0.66
+```
+
+Đây là mô hình hai đặc trưng tự đặt, không phải ResNet50. Dòng cuối là phép thử VISCUIT không làm hộ: can thiệp vào một thuộc tính rồi đo.
+
+## Nhìn từ nhiều phía
+
+- **Tối ưu:** học vẹt không phải lỗi của gradient descent. Tóc là lời giải rẻ nhất trong album ấy.
+- **Biểu diễn:** Grad-CAM nói về *một ảnh*, mảnh khái niệm nói về *một nơ-ron trên cả tập*. Đừng lấy cái này chứng minh cho cái kia.
+
+## Lỗi hay gặp
+
+- **Đọc ngược bảng.** Ở đây cột là nhãn thật. `confusion_matrix` của scikit-learn thì đặt nhãn thật ở hàng.
+- **Tin số 0 của chấm đỏ.** Mã nguồn điền 0 cho nhóm kia khi nó chưa qua ngưỡng. Nơ-ron 478 ở Res5c hiện 0, điểm thật là 0,4.
+- **Coi nhóm “tương tự” là đối chứng.** Cặp mở đầu #1 và #424 gồm 13 ảnh, đều bị đoán “không cười”. Khác nhau duy nhất là sự thật.
+- **Quên cỡ nhóm.** 15 trong 33 nhóm có dưới 10 ảnh.
+
+<SeeAlso items={[
+  { id: 'cnn-explainer', why: 'Các tầng Res2 tới Res5 đang làm phép tính gì.' },
+  { id: 'fairvis', why: 'Cùng câu hỏi trên bảng số, nơi có sẵn cột để chia nhóm.' },
+  { id: 'danh-gia-bo-phan-loai', why: 'Từ bảng nhầm lẫn tới precision và recall.' },
+  { id: 'chia-tap-theo-nhom', why: 'Chia tập sao cho dấu hiệu ăn theo không lọt vào bài thi.' },
+]} />
+
+**Nguồn gốc:** [VisCUIT, Lee và cộng sự](https://arxiv.org/abs/2204.05899) · [Mã nguồn và dữ liệu](https://github.com/poloclub/VisCUIT) · [UDIS](https://arxiv.org/abs/2110.15499) · [Grad-CAM](https://arxiv.org/abs/1610.02391)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+“Nhóm” mà VISCUIT tìm ra là một *vùng trong không gian đặc trưng của chính mô hình đang bị nghi*. Cách gom ấy giỏi tìm **lỗi lặp lại**, nhưng chưa tìm ra **người bị thiệt**. Muốn gọi là kiểm toán thiên lệch thì còn thiếu một bước: chứng minh vùng ấy tương ứng với một nhóm người, hoặc một dấu hiệu, có thật ở ngoài đời.
+
+<Verdict
+  good={[
+    'Không cần nhãn thuộc tính nhạy cảm, thứ hầu như chẳng bao giờ có sẵn với ảnh.',
+    'Đi từ con số tới tấm ảnh tới nơ-ron trong một màn hình.',
+    'Luôn đặt nhóm kém cạnh một nhóm tốt để so.',
+  ]}
+  bad={[
+    'Cụm bám theo lời đoán của mô hình.',
+    'Nhiều nhóm quá nhỏ, không ghi cỡ mẫu cạnh phần trăm.',
+    'Dừng ở quan sát, không có phép can thiệp.',
+  ]}
+  use="gỡ lỗi một bộ phân loại ảnh, tìm dấu hiệu học vẹt để viết thí nghiệm."
+  avoid="kết luận một cộng đồng đang bị đối xử bất công, hoặc làm bằng chứng tuân thủ."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Cụm đi theo lời đoán.** Tôi đếm lại trong dữ liệu đi kèm: 326 trong 328 nhóm tốt, và 15 trong 33 nhóm kém, có *mọi* ảnh nhận cùng một lời đoán. Đặc trưng lớp cuối gần như đã là câu trả lời, nên gom theo nó là gom theo câu trả lời. Hai nhóm “tương tự” thường chỉ khác nhau ở chỗ nhãn đúng nằm bên nào.
+
+**2. Chưa biết công cụ bắt được bao nhiêu thiên lệch thật.** Lệch ở đây do tác giả tự cài, và bài báo minh hoạ bằng hai kịch bản giả định. [Domino](https://arxiv.org/abs/2203.14960) thử bài bản hơn: trên 1.235 tình huống biết trước đáp án, phương pháp họ đề xuất tìm đúng 36%, và thế đã là hơn các cách trước 12 điểm phần trăm.
+
+**3. Bản đồ nhiệt thuyết phục hơn mức nó đáng được tin.** [Adebayo và cộng sự](https://arxiv.org/abs/1810.03292) cho thấy vài phương pháp tô màu cho ra hình gần như cũ dù mô hình đã bị xáo trộn, và chỉ nhìn bằng mắt thì dễ lầm. Grad-CAM qua được phép thử của họ, nhưng điều đó chưa bảo đảm ta đọc nó đúng. Người đã nghi mái tóc sẽ luôn tìm được một tấm có vệt đỏ gần tóc.
+
+**4. Phần trăm trên vài tấm ảnh.** Gần nửa số nhóm kém có dưới 10 ảnh. Nhóm đứng đầu là 0% của 8 ảnh. Danh sách cho con số ấy vị trí nổi bật nhất mà không ghi mẫu số, phải tự cộng bảng nhầm lẫn mới biết.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Cho sửa ảnh tại chỗ (đổi màu tóc, che miệng) rồi đoán lại | Biến nghi ngờ thành bằng chứng | Tỉ lệ ảnh đổi lời đoán |
+| Gom cụm bằng đặc trưng của một mô hình khác | Cụm thôi bám theo câu trả lời | Tỉ lệ cụm có cả hai lời đoán |
+| Ghi cỡ nhóm và khoảng tin cậy cạnh phần trăm | 0% của 8 ảnh khác 0% của 800 ảnh | Số nhóm vẫn kém trên ảnh mới |
+| Chấm công cụ bằng nhiều kiểu lệch cài sẵn | Biết nó mù chỗ nào | Tỉ lệ tìm lại đúng dấu hiệu đã cài |
+
+## Góc nhìn dài hạn
+
+Học vẹt không phải tai nạn hiếm. Mạng đọc X-quang viêm phổi từng [nhận ra ảnh chụp ở bệnh viện nào](https://arxiv.org/abs/1807.00431), rồi dựa vào đó để đoán bệnh. Điểm trong nhà đẹp, ra viện khác thì thường tụt. Dấu hiệu ăn theo lúc nào cũng có, câu hỏi chỉ là ta gặp nó trước hay sau khi triển khai.
+
+Theo tôi, việc đáng làm là đưa bước khám này vào quy trình như một bài kiểm thử tự động: mỗi dấu hiệu nghi ngờ trở thành một cặp ảnh chỉ khác một chỗ, chạy lại sau mỗi lần huấn luyện. Giao diện đẹp giúp tìm ra bài kiểm thử. Nó không thay được bài kiểm thử.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'realrecon-du-lieu-that', why: 'Khi ảnh ngoài đời khác ảnh trong phòng thí nghiệm.' },
+  { id: 'cap-nhat-encoder-giu-classifier', why: 'Thay phần đặc trưng mà không học lại phần phân loại.' },
+  { id: 'tracefaith-can-thiep-bang-chung', why: 'Cùng tinh thần can thiệp, áp dụng cho câu trả lời có dẫn nguồn.' },
+]} />
+
+</Expert>
