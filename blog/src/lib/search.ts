@@ -12,6 +12,8 @@ export interface SearchDoc {
   category: CategorySlug;
   tags: string[];
   headings: string[];
+  /** Names defined in the article (first column of <Terms> and <Vocab>), e.g. "copy-on-write". */
+  glossary?: string[];
   body: string;
 }
 
@@ -27,8 +29,8 @@ export interface SearchEngine {
   docs: Map<string, SearchDoc>;
 }
 
-const FIELDS = ['title', 'tags', 'headings', 'description', 'body'] as const;
-export const SEARCH_BOOST = { title: 4, tags: 3, headings: 2, description: 2, body: 1 };
+const FIELDS = ['title', 'tags', 'headings', 'glossary', 'description', 'body'] as const;
+export const SEARCH_BOOST = { title: 4, tags: 3, headings: 2, glossary: 2.5, description: 2, body: 1 };
 
 /** Word tokenizer shared by indexing and querying (letters/digits, Unicode aware). */
 export function tokenize(text: string): string[] {
@@ -69,7 +71,7 @@ function buildQuery(phrases: string[], combineWith: 'AND' | 'OR'): Query {
     queries: phrases.map((phrase, index) => ({
       queries: [phrase],
       combineWith,
-      boost: index === 0 ? SEARCH_BOOST : { title: 3, tags: 2, headings: 1.5, description: 1.5, body: 0.75 },
+      boost: index === 0 ? SEARCH_BOOST : { title: 3, tags: 2, headings: 1.5, glossary: 1.5, description: 1.5, body: 0.75 },
     })),
   };
 }
@@ -125,6 +127,16 @@ function matchRanges(text: string, terms: readonly string[]): Array<[number, num
     if (term) ranges.push([match.index!, match.index! + term.length]);
   }
   return ranges;
+}
+
+/** Glossary names of an article that contain every word of the query, so a result can say why it was found. */
+export function matchedNames(doc: SearchDoc, query: string, limit = 2): string[] {
+  const typed = tokenize(normalizeVi(query));
+  if (typed.length === 0) return [];
+  return (doc.glossary ?? []).filter((name) => {
+    const words = tokenize(normalizeVi(name));
+    return typed.every((term) => words.some((word) => word === term || (term.length > 3 && word.startsWith(term))));
+  }).slice(0, limit);
 }
 
 /** HTML-escaped text with matched terms wrapped in <mark>. */

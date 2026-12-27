@@ -12,6 +12,12 @@ const ids = new Set(posts.map((post) => post.id));
 const modern = posts.filter((post) => /^<Beginner>$/m.test(post.body));
 const lessons = [...readFileSync(resolve(import.meta.dirname, '../../src/lib/path.ts'), 'utf8').matchAll(/'([a-z0-9-]+)'/g)].map((match) => match[1]!).filter((id) => ids.has(id));
 
+/** Pairs written in <Tag items={[['a', 'b'], …]} />. */
+const pairs = (source: string, tag: string) => {
+  const list = source.match(new RegExp(`<${tag}\\s[\\s\\S]*?\\]\\}\\s*/>`))?.[0] ?? '';
+  return [...list.matchAll(/\['([^']*)', '([^']*)'\]/g)].map((match) => [match[1]!, match[2]!] as const);
+};
+
 describe('ba cách đọc', () => {
   it('đọc đúng từng phần trong một tệp và tính riêng thời gian', () => {
     const body = '<Beginner>\n\nMột hai ba.\n\n</Beginner>\n\n<Engineer>\n\n```python\nprint(1)\n```\n\n</Engineer>\n\n<Expert>\n\nÝ kiến.\n\n</Expert>\n';
@@ -33,8 +39,14 @@ describe('ba cách đọc', () => {
 
     const beginner = modeSource(post.body, 'Beginner'), engineer = modeSource(post.body, 'Engineer'), expert = modeSource(post.body, 'Expert');
     expect(beginner).toContain('<Vocab');
+    expect(pairs(beginner, 'AskMore').length, 'bản dễ hiểu phải kể nốt những điều câu chuyện chưa kịp kể').toBeGreaterThanOrEqual(4);
+    for (const [question, answer] of pairs(beginner, 'AskMore')) {
+      expect(question, 'phải là một câu hỏi').toMatch(/[?？]$/);
+      expect(answer.split(/\s+/).length, `câu trả lời dài quá cho người mới: ${question}`).toBeLessThanOrEqual(60);
+    }
     expect(beginner).toContain('<QuizCheck');
     expect(beginner.match(/\$\$/g)?.length ?? 0, 'bản dễ hiểu có nhiều nhất một công thức, đặt ở cuối').toBeLessThanOrEqual(2);
+    expect(pairs(engineer, 'Terms').length, 'bản kỹ thuật phải có tên gọi chuẩn để tra tiếp').toBeGreaterThanOrEqual(6);
     expect(engineer).toContain('<SeeAlso');
     expect(engineer).toContain('**Nguồn');
     expect(engineer).toMatch(/https:\/\//);

@@ -72,6 +72,16 @@ Muốn biết mọi người có hài lòng không thì phải hỏi. Việc l�
 
 <mark>Cho AI quyền đề nghị. Giữ quyền ghi cho thứ luôn làm đúng luật.</mark>
 
+## Hỏi thêm một chút
+
+<AskMore items={[
+  ['Làm thử có lỡ ghi thật không?', 'Không. Bản thử chỉ nằm trong đầu máy và ghi rõ “chỉ đọc”. Muốn ghi thật phải gửi một đơn khác.'],
+  ['Một lần thêm mã thì động vào bao nhiêu chỗ?', 'Trong một lượt thật trên tủ sổ mẫu, trợ lý đi 26 bước, sửa 3 cuốn, tạo 9 thứ mới, và chỉ ghi <em>một lần</em>.'],
+  ['Lỡ bấm gửi hai lần thì có bị ghi hai lần không?', 'Không. Mỗi đơn có một số riêng. Đơn đã làm rồi thì bác bảo vệ trả lời “xong rồi”.'],
+  ['Ghi xong mà muốn quay lại thì sao?', 'Được, quay lại từng đoạn. Nhưng nếu ai đó vừa sửa trang ấy thì bác từ chối, để khỏi xoá nhầm việc của người khác.'],
+  ['Làm sao biết trợ lý ghi thật chứ không chỉ nói?', 'Có biên lai. Rồi nó còn phải mở tủ đọc lại để đối chiếu.'],
+]} />
+
 <Vocab words={[
   ['ARXML', 'Kiểu tệp dùng để chép tủ sổ cấu hình của ô tô.'],
   ['DID', 'Một mã số để máy ở tiệm sửa xe hỏi chiếc xe, ví dụ hỏi ngày sửa gần nhất.'],
@@ -101,10 +111,73 @@ Muốn biết mọi người có hài lòng không thì phải hỏi. Việc l�
 | Agent (LLM) | đọc qua công cụ có kiểu, lập kế hoạch | chạm đĩa, đọc ARXML thô |
 | Codeguard | kiểm tra, ghi, trả biên lai | đoán |
 
-Một lượt đi qua bảy bước: khoanh vùng, đọc có cấu trúc, hỏi chỗ thiếu, chạy thử trên bản nháp trong bộ nhớ (preflight), 13 tầng kiểm tra, ghi một lần, trả biên lai rồi tự đọc lại. Ba trạng thái độc lập: `COMMITTED` là đã ghi, `VERIFIED` là mã băm khớp, `CLEAN` là nhật ký đã đóng.
+Mỗi yêu cầu đi qua bảy bước, bước nào cũng mang theo bằng chứng của bước trước:
+
+1. **Khoanh vùng.** Gắn tài khoản, không gian làm việc, dự án và mã băm phiên bản.
+2. **Đọc có cấu trúc** qua lớp AAL. `grep` thẳng lên ARXML bị chặn.
+3. **Hỏi chỗ thiếu.** “Làm giống mẫu” mà mẫu không khớp thì dừng lại hỏi.
+4. **Chạy thử** (*preflight*) trên bản nháp trong bộ nhớ: tệp nào sẽ đổi, bộ đối tượng nào bắt buộc, phạm vi tới đâu.
+5. **13 tầng kiểm tra.** Hỏng ở đâu dừng ở đó, chưa chạm đĩa.
+6. **Ghi một lần.** Giữ khoá phiên bản, ghi nhật ký, rồi thay tệp bằng `rename`.
+7. **Trả biên lai**, rồi tự đọc lại để đối chiếu.
+
+Ba trạng thái độc lập, không suy ra nhau: `COMMITTED` là đã ghi, `VERIFIED` là mã băm khớp, `CLEAN` là nhật ký đã đóng.
+
+## Một lượt thật: 26 bước
+
+Kỹ sư gõ: “Thêm DID `0xF1A0` tên `DID_REPAIR_DATE`, lưu bằng NvM, cấu hình giống `DID_VEHICLE_ID`. Cho xem trước rồi hãy ghi.” Dự án là bản tổng hợp năm tệp dùng để kiểm thử, dữ liệu giả.
+
+- **Thử đường tắt.** Agent `grep` lên ARXML và bị trả về ngay, kèm tên công cụ nên dùng.
+- **Câu lệnh tự mâu thuẫn.** DID mẫu *không* lưu bằng NvM, dự án cũng chưa có khối NvM nào. Agent dừng lại, đưa ra hai lựa chọn. Kỹ sư chọn giữ y như mẫu.
+- **Ghi đúng một lần.** Ba tệp `App`, `Dcm`, `Rte` đổi. Chín đối tượng được tạo: DID, dữ liệu, DidInfo, DataInfo, signal, ánh xạ Rte, runnable, provided port và event.
+- **Tự kiểm.** Biên lai trả `VERIFIED`, giao dịch trả `CLEAN`, cấu trúc đọc lại qua AAL vẫn khớp.
+
+Cả lượt mất 26 bước, khoảng hai phút chờ mô hình, 719 nghìn token đầu vào, 90% lấy từ bộ nhớ đệm.
 
 <Figure src="sdvx/preflight-tool-call.webp" alt="Màn hình SDVX Modeler: lời gọi preflight_diag_change trả về status READY, read_only true, mutation_authorized false"
-  caption="Một lượt thật trên dự án tổng hợp năm tệp. Bản chạy thử nói rõ nó chỉ đọc và chưa được phép ghi. Cả lượt mất 26 bước, 719 nghìn token đầu vào, 90% lấy từ bộ nhớ đệm." />
+  caption="Bản chạy thử nói rõ nó chỉ đọc và chưa được phép ghi. Mọi câu trả lời đều gắn với mã phiên bản của dự án." />
+
+<Figure src="sdvx/trajectory-commit.webp" alt="Tab Trajectory: dải thời gian của các lời gọi mô hình và công cụ, từ preflight, câu hỏi cho người dùng, commit trả COMMITTED, kiểm biên lai trả VERIFIED, tới kiểm giao dịch trả CLEAN"
+  caption="Từ câu trả lời của kỹ sư tới lúc tự kiểm xong. Ghi xong chưa phải là hết việc." />
+
+<MathFold title="Cả giao thức trên một trang, và vì sao gửi lại không ghi hai lần">
+
+```text
+yêu cầu
+  │
+khoanh vùng {tài khoản, không gian, dự án, phiên bản}
+  │
+đọc AAL: project_facts, read_container, query_workspace
+  │
+phân tích yêu cầu, tìm mẫu và bộ đối tượng bắt buộc
+  ├── thiếu dữ kiện: ask_user_question, rồi sửa bản khai
+  │
+preflight_diag_change   (bản nháp, read_only = true)
+  │
+đồ thị thao tác, so ngữ nghĩa, 13 tầng
+  ├── FAIL: lời từ chối có kiểu, kèm cách sửa
+  │
+nhật ký + rename, biên lai, tự đọc lại, tóm tắt
+```
+
+- **Biên lai** ghi mã giao dịch, phiên bản trước và sau, mã băm của gói thay đổi, từng tệp kèm mã băm trước và sau, các nút đã tạo, kết quả từng tầng và trạng thái công cụ ngoài.
+- **Gửi lại vì mạng chập chờn.** Cặp `(transaction_id, changeset_hash)` là khoá. Cùng gói trên cùng phiên bản thì trả `NO_OP`. Khác phiên bản thì báo xung đột, buộc đọc lại.
+- **Hoàn tác** từng tệp hoặc từng đoạn, kèm `expected_file_hash`. Ai đó vừa sửa tệp thì máy chủ trả `409` thay vì ghi đè.
+
+</MathFold>
+
+<Figure src="sdvx/diff-baseline-revert.webp" alt="Hộp thoại so sánh Dcm.arxml với bản gốc: chỉ có một khối DID_REPAIR_DATE được chèn thêm, có nút hoàn tác từng đoạn"
+  caption="Kết quả ghi trên Dcm.arxml: đúng một khối được chèn, các dòng lân cận không đổi một byte." />
+
+<MathFold title="Hai màn hình nữa: tóm tắt cuối lượt và bảng quản lý dự án">
+
+<Figure src="sdvx/commit-summary.webp" alt="Câu trả lời cuối của agent liệt kê các đối tượng ARXML đã tạo và các tệp đã sửa; khung bên phải hiện App.arxml, Dcm.arxml, Rte.arxml"
+  caption="Agent liệt kê chín đối tượng, rồi nhắc kỹ sư chạy DaVinci sinh lại phần SWC. Nó không bao giờ chạm vào tệp do công cụ sinh ra." />
+
+<Figure src="sdvx/project-manage.webp" alt="Bảng Project Manage: một dự án năm tệp, ba tệp đổi so với bản gốc, 723,6 nghìn token, 25 lời gọi công cụ, biểu đồ token 14 ngày"
+  caption="Theo dõi khác biệt so với bản gốc, token (tách riêng phần lấy từ bộ nhớ đệm), số lời gọi công cụ và lịch sử từng lượt." />
+
+</MathFold>
 
 ## Đo trước, thiết kế sau
 
@@ -113,11 +186,23 @@ Một lượt đi qua bảy bước: khoanh vùng, đọc có cấu trúc, hỏi
 | 107 tệp, 14 MB, 37.622 tham chiếu | có lớp chỉ mục ngữ nghĩa, không đọc tệp thô |
 | 788 đường dẫn định nghĩa hai lần | trả `AMBIGUOUS_MULTIPLE_TARGETS`, không chọn bừa |
 | 10 trên 21 tên tệp trong wiki cũ không tồn tại | nhận vai trò tệp theo nội dung |
+| 3 gốc định nghĩa, không gốc nào đi kèm dự án | nói rõ đang kiểm bằng định nghĩa thật hay chỉ bằng quan sát |
 | 6 kiểu trình bày XML khác nhau | sửa theo vị trí byte, cấm ghi lại cả tệp |
 | 253 tham chiếu treo, 294 UUID trùng từ trước | kiểm tra vi sai |
 | một DID chạm 7 tệp, theo `REF` chỉ thấy 1 | mã hoá quy ước nhà cung cấp thành danh sách vai trò bắt buộc |
 
-**Đọc có ngân sách.** Lớp đọc gắn mọi câu trả lời với mã băm phiên bản và đóng trần độ dài: tóm tắt dự án tối đa 3.000 ký tự, một container tối đa 8.000. **Luật lấy từ hai nguồn.** Một là [BSWMD](/du-an/bswmd/) của nhà cung cấp. Hai là tám họ quy luật khai thác từ bản gốc, chỉ được chặn khi có ít nhất ba mẫu ủng hộ và không có phản ví dụ. Không bao giờ học từ trạng thái sau khi sửa, nên một thay đổi không thể tự hợp thức hoá lỗi của nó.
+**Đọc có ngân sách.** Lớp AAL gắn mọi câu trả lời với mã băm phiên bản và đóng trần độ dài: tóm tắt dự án tối đa 3.000 ký tự, một container tối đa 8.000. Kết quả dài hơn được cất lại để đọc từng phần.
+
+**Luật lấy từ ba nguồn.** Một là [BSWMD](/du-an/bswmd/) của nhà cung cấp. Hai là tám họ quy luật khai thác từ bản gốc (không trùng, tăng đều, phủ đủ tham chiếu, giống anh em cùng loại…), chỉ được chặn khi có ít nhất ba mẫu ủng hộ và không có phản ví dụ. Ba là 91 luật DCM và DEM viết tay, lọc theo phiên bản AUTOSAR của dự án, vì có luật nói về tham số mà phiên bản ấy chưa có. Không bao giờ học từ trạng thái sau khi sửa, nên một thay đổi không thể tự hợp thức hoá lỗi của nó.
+
+<MathFold title="Bên trong lớp đọc AAL">
+
+- **14 vai trò tệp**, nhận theo nội dung: bản sao lưu, tệp do công cụ sinh ra, cấu hình ECUC đang dùng, định nghĩa ECUC… Mỗi kết luận kèm lý do, độ tin cậy và quyền ghi: `WRITABLE`, `POLICY_GATED` hoặc `READ_ONLY`.
+- **Bản sao lồng trong dự án.** Trùng từ 80% đường dẫn trở lên thì từ chối ghi, mã `MIRRORED_WORKSPACE_AMBIGUOUS`.
+- **Độ phủ do mã tính.** Danh sách DID, DTC, service, routine được xếp vào `COVERED`, `DEVIATION`, `MISSING` hay `AMBIGUOUS`. Không để mô hình ngôn ngữ ước lượng phần trăm.
+- **Tìm theo mẫu** trả về bảng tần suất, mỗi giá trị kèm nhiều nhất ba ví dụ `tệp:dòng`, và không chạy trên `.arxml` thô.
+
+</MathFold>
 
 ## 13 tầng, một phép trừ tập hợp
 
@@ -180,12 +265,29 @@ for k in (25, 32):
 # 32/40: 65% tới 90%
 ```
 
-<Figure src="sdvx/diff-baseline-revert.webp" alt="Hộp thoại so sánh Dcm.arxml với bản gốc: chỉ có một khối DID_REPAIR_DATE được chèn thêm, có nút hoàn tác từng đoạn"
-  caption="Kết quả ghi: đúng một khối được chèn, các dòng lân cận không đổi một byte. Hoàn tác phải gửi kèm mã băm hiện tại; lệch thì máy chủ trả 409 thay vì ghi đè." />
+<MathFold title="Trước tầng một: bản mẫu, bản khai và đồ thị thao tác">
+
+- **Khoảng 34 loại yêu cầu có kiểu** thay cho công cụ sửa chuỗi: thêm, xoá, đổi tên DID; thêm DTC; service, routine; mức session và security; cặp lưu trữ NvM, Fee; ánh xạ Rte…
+- **Nhân bản từ một anh em đã xác nhận.** Chỉ thay phần tên chức năng, và nối tiếp số định danh khi dãy đang đều. Không đều thì trả “không biết”.
+- **Bản khai hiệu ứng** (*effect contract*): cái gì phải đổi, cái gì được đổi, cái gì cấm đổi. Tầng 10 so kết quả với bản khai này.
+- **Nhiều thao tác thành một đồ thị**, sắp bằng thuật toán Kahn, kiểm sau từng nút, ghi một lần ở cuối. Có vòng thì chặn từ cửa.
+- **Khi xoá**, phần tử chỉ dính nhau bằng nếp đặt tên được tách riêng (`weak_candidates`) để người quyết từng mục.
+- **Kiểu trình bày** gồm BOM, dòng khai báo, chú thích đầu tệp, kiểu xuống dòng, thụt lề, thứ tự thuộc tính, chữ hoa chữ thường của UUID. Lệch một thứ là tầng 12 chặn.
+
+</MathFold>
 
 ## Nhốt bằng nhân hệ điều hành
 
-Mỗi tài khoản có UID riêng, [Landlock](https://docs.kernel.org/userspace-api/landlock.html) từ ABI 4 (bản đầu tiên chặn được TCP) và seccomp chặn socket Unix. Quyền dùng công cụ được tính lại ở *từng* lời gọi. Thiếu thông tin dự án thì từ chối, không cho qua.
+Mỗi tài khoản là một tiến trình riêng với UID riêng. Trình bọc dài 117 dòng C đòi [Landlock](https://docs.kernel.org/userspace-api/landlock.html) từ ABI 4 (bản đầu tiên chặn được TCP), hạ quyền, đóng mọi tệp đang mở, cài seccomp chặn socket Unix, rồi mới chạy agent.
+
+| | Cho phép |
+| --- | --- |
+| Đọc | môi trường chạy, tài liệu riêng, không gian làm việc của mình |
+| Ghi | thư mục nhà và thư mục tạm của mình |
+| Mạng | cổng của mình và cổng của mô hình |
+| Còn lại | nhân trả `EACCES` |
+
+Quyền dùng công cụ được tính lại ở *từng* lời gọi. Thiếu thông tin dự án thì từ chối, không cho qua. Khi thu hồi quyền, tiến trình phải dừng hẳn và được xác nhận rồi mới ghi vào cơ sở dữ liệu; không xác nhận được thì huỷ.
 
 ## Số đo
 
@@ -194,15 +296,55 @@ Mỗi tài khoản có UID riêng, [Landlock](https://docs.kernel.org/userspace-
 | Đạt trên 40 yêu cầu DID | 25 | **32** |
 | Thời gian trung vị | 162 giây | **67,5 giây** |
 
-Ghi 1 DID mất 0,09 giây, 52 DID mất 16,5 giây. Ở engine cũ, 94,6% token là phần đọc vào, và số token tương quan 0,96 với số lời gọi: chi phí nằm ở độ dài vòng lặp.
+Ghi 1 DID mất 0,09 giây, 10 DID mất 0,81 giây, 52 DID mất 16,5 giây với bộ nhớ đỉnh 5,9 MiB. Chạy lại gói 52 DID thì trả `NO_OP`. Cố ý làm hỏng ở bước 51 thì không tệp nào bị ghi. Phần tất định có gần 3.000 bài kiểm thử, chạy mà không cần gọi mô hình.
 
-## Lỗi hay gặp, đều đã xảy ra thật
+Vì sao phải đo từng token? Đây là 237 lượt của engine cũ, từ 22/6 tới 16/7/2026:
 
-- **Sao lưu bằng liên kết cứng.** `cp -al` rồi ghi đè làm bản gốc 292.561 byte còn 6 byte. Phải ghi tệp tạm rồi `rename`.
-- **Đổi `CRLF` thành `LF`.** Sửa 6 dòng thành khác biệt 3.642 dòng.
-- **Giấu công cụ thay vì từ chối.** Ẩn khỏi danh sách nhưng gọi theo tên vẫn chạy.
-- **Không ngắt vòng lặp.** Một lượt đốt 329.022 token trong 15 bước vì lặp một lời gọi cụt đường.
-- **Đếm bộ nhớ đệm hai lần.** Với 90% đệm và giá đệm bằng một phần mười, hoá đơn đội lên 5,7 lần.
+| Chỉ số | Giá trị |
+| --- | --- |
+| Thời gian một lượt | trung vị 55 giây, phân vị 95 là 1.582 giây |
+| Token một lượt | trung vị 35.368, phân vị 95 là 1,64 triệu |
+| Token là gì | 94,6% là phần đọc vào |
+| Thời gian đi đâu | 87,5% chờ mô hình, 0,53% chạy công cụ |
+| Tương quan giữa token và số lời gọi | 0,96 |
+
+Chi phí tăng theo *độ dài vòng lặp*, không theo độ khó của yêu cầu. Lượt thành công tìm kiếm 3 tới 4 lần, lượt cháy ngân sách tìm 53 tới 63 lần.
+
+## Lỗi hay gặp: tám sự cố thật
+
+| Chuyện đã xảy ra | Thứ sinh ra từ nó |
+| --- | --- |
+| 329.022 token trong 15 bước, vì lặp một lời gọi cụt đường | bộ ngắt vòng lặp, đặt ở ba điểm |
+| Báo “không có tệp nào” với dự án 212 tệp ARXML | đăng ký không gian làm việc tường minh |
+| Bản gốc 292.561 byte còn 6 byte, vì sao lưu bằng liên kết cứng `cp -al` rồi ghi đè | ghi tệp tạm rồi `rename` |
+| Sửa 6 dòng thành khác biệt 3.642 dòng, vì `CRLF` đổi thành `LF` | giữ kiểu xuống dòng gốc, tầng 12 chặn |
+| Phiên ở không gian A nhận tệp của không gian B | gắn danh tính vào từng lời gọi, thiếu là từ chối |
+| Tài khoản C++ đọc được tài liệu của dự án khác, dù lời dặn đã cấm | Landlock, seccomp và UID riêng |
+| Công cụ chỉ bị giấu khỏi danh sách, gọi theo tên vẫn chạy | từ chối theo tên ở máy chủ |
+| Một tệp có 232 kết quả nuốt hết ngân sách tìm kiếm | hiện tới hết ngân sách, báo rõ phần bị cắt |
+
+Thêm một lỗi lúc đọc hoá đơn: **đếm bộ nhớ đệm hai lần**. Với 90% đệm và giá đệm bằng một phần mười, hoá đơn đội lên 5,7 lần.
+
+## Giới hạn hiện tại
+
+- Thiếu BSWMD thì chỉ còn mức quan sát, và kết quả là `DEGRADED`.
+- Chưa có DaVinci chạy không giao diện, nên tầng 13 thường là `SKIPPED`.
+- Chưa đủ công cụ xoá cho mọi loại phần tử. Gặp loại chưa có, agent phải dừng và báo kỹ sư.
+- Mỗi tài khoản một tiến trình, nên bộ nhớ tăng theo số người dùng cùng lúc.
+- Phần chạy agent là bản xem trước có vá riêng, mỗi lần nâng cấp phải gộp cẩn thận.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['DID, UDS', 'Mã số của một dữ liệu chẩn đoán trong xe, và giao thức đọc ghi nó.'],
+  ['AAL', 'ARXML Abstraction Layer: lớp đọc có cấu trúc, thay cho việc đưa tệp thô cho mô hình.'],
+  ['reality binding', 'Đo dự án thật trước, rồi mới thiết kế.'],
+  ['closure', 'Trọn bộ đối tượng phải đổi cùng nhau khi thêm một DID.'],
+  ['effect contract', 'Bản khai trước sẽ đụng tệp nào, tạo những gì. Làm khác bản khai là bị chặn.'],
+  ['dialect', 'Kiểu trình bày riêng của từng công cụ sinh XML, phải giữ nguyên từng byte.'],
+  ['differential validation', 'Chỉ chặn lỗi mới phát sinh so với bản gốc.'],
+  ['idempotency key', 'Khoá để gọi lại một lệnh mà không làm hai lần.'],
+]} />
 
 <SeeAlso items={[
   { id: 'bswmd', why: 'Sổ luật của nhà cung cấp, và khi nào được nói “đạt”.' },

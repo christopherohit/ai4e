@@ -37,6 +37,12 @@ date: 2026-10-20
 
 <mark>Một câu mang về nhà.</mark>
 
+## Hỏi thêm một chút
+
+<AskMore items={[
+  ['Câu hỏi mà một bạn nhỏ sẽ hỏi?', 'Lời đáp hai, ba câu. Kể nốt điều câu chuyện chưa kịp kể.'],
+]} />
+
 <Vocab words={[
   ['Từ mới', 'Giải nghĩa bằng lời thường.'],
 ]} />
@@ -53,6 +59,12 @@ date: 2026-10-20
 ## Công thức
 
 …
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['copy-on-write', 'Khối dùng chung chỉ được sao ra khi có người sắp ghi vào.'],
+]} />
 
 <SeeAlso items={[{ id: 'slug-bai-khac', why: 'Vì sao nên đọc tiếp bài đó.' }]} />
 
@@ -87,12 +99,16 @@ Không đặt chữ nào ngoài ba thẻ.
 - Câu ngắn, mỗi câu một ý. Số nhỏ, tính được bằng tay, và phải khớp với số trong hình.
 - Từ chuyên môn xuất hiện *sau* khi người đọc đã hiểu ý, in đậm một lần, rồi nhắc lại trong `<Vocab>`.
 - Nhiều nhất một công thức, đặt ở cuối, khi người đọc vừa tự tay làm xong nó.
+- `<AskMore>` chứa ít nhất bốn cặp hỏi đáp, cho những ý của bản kỹ thuật và bản chuyên gia mà câu chuyện chính chưa kể tới.
+  Đây là chỗ giữ lời hứa “không bớt kiến thức”: đọc lại hai bản kia, ý nào chưa có thì viết thành một câu hỏi.
 
 ## Bản kỹ thuật
 
 - Công thức kèm kích thước tensor, rồi code chạy được. Dòng ghi chú kết quả trong code phải là kết quả đã chạy thật.
 - Nhìn cùng một thứ từ vài phía: xác suất, hình học, phần cứng, lịch sử…
 - “Lỗi hay gặp” là lỗi có thật, kèm cách nhận ra.
+- `<Terms>` ghi ít nhất sáu tên gọi chuẩn (thường là tiếng Anh) kèm một dòng nghĩa. Trong lời văn ta nói tiếng Việt, nên đây là chỗ
+  người làm nghề lấy đúng từ để tra tiếp. Cột tên của `<Terms>` và `<Vocab>` được đưa vào ô tìm kiếm của trang.
 - `<SeeAlso>` nối sang kiến thức liên quan, mỗi dòng nói rõ vì sao nên đọc.
 
 ## Bản chuyên gia

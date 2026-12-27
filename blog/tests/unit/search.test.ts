@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createSearchEngine, highlight, searchDocs, snippet, stripMdx, type SearchDoc } from '../../src/lib/search';
+import { glossaryNames } from '../../src/lib/glossary';
+import { createSearchEngine, highlight, matchedNames, searchDocs, snippet, stripMdx, type SearchDoc } from '../../src/lib/search';
 
 const doc = (partial: Partial<SearchDoc> & Pick<SearchDoc, 'id' | 'title'>): SearchDoc => ({
   url: `/kien-thuc/${partial.id}/`,
@@ -125,6 +126,24 @@ describe('snippet', () => {
     expect(result.startsWith('…')).toBe(true);
     expect(result).toContain('tích chập');
     expect(result.length).toBeLessThanOrEqual(102);
+  });
+});
+
+describe('tên gọi chuẩn trong bài', () => {
+  const body = `<Vocab words={[\n  ['Sao chép khi ghi', 'Dùng chung tới khi có người muốn sửa.'],\n]} />\n\n<Terms items={[\n  ['copy-on-write', 'Chỉ sao ra khi sắp ghi.'],\n  ['latent d<sub>c</sub>', 'Số chiều, xem <em>rank</em>.'],\n]} />`;
+
+  it('lấy cột đầu của <Terms> và <Vocab>, bỏ thẻ', () => {
+    expect(glossaryNames(body)).toEqual(['Sao chép khi ghi', 'copy-on-write', 'latent dc']);
+    expect(glossaryNames('Bài chưa có danh sách nào.')).toEqual([]);
+  });
+
+  it('gõ tên tiếng Anh là ra bài, kèm lý do', () => {
+    const paged = doc({ id: 'paged-attention', title: 'Cắt trí nhớ thành trang', glossary: glossaryNames(body) });
+    const [hit] = searchDocs(createSearchEngine([...FIXTURE, paged]), 'copy on write');
+    expect(hit?.doc.id).toBe('paged-attention');
+    expect(matchedNames(paged, 'Copy on write')).toEqual(['copy-on-write']);
+    expect(matchedNames(paged, 'sao chep')).toEqual(['Sao chép khi ghi']);
+    expect(matchedNames(paged, 'transformer')).toEqual([]);
   });
 });
 
