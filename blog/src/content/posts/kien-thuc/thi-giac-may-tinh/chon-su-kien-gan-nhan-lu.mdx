@@ -1,380 +1,264 @@
 ---
-title: "Gán nhãn sự kiện lũ nào trước khi ngân sách có hạn?"
-description: "Active Learning cho ảnh vệ tinh lũ lụt khi ngân sách gán nhãn có hạn: Uncertainty Sampling, BALD, Core-Set đa dạng hóa theo sự kiện và code PyTorch thực chiến."
+title: "Chỉ tô được ba tấm ảnh lũ, nên tô tấm nào?"
+short: "Chọn ảnh để gán nhãn"
+description: "Bão xong có cả nghìn tấm ảnh vệ tinh mà chỉ kịp tô vài tấm cho máy học. Tô chỗ máy kêu khó nhất hoá ra tệ hơn bốc thăm. Tự chọn thử, rồi xem số đo thật trên 11 trận lũ."
 category: kien-thuc
 topic: thi-giac-may-tinh
+viz: label-selection-explainer
 tags: ["active-learning", "remote-sensing", "uncertainty", "computer-vision", "pytorch"]
 order: 204
 date: 2026-12-18
 cover: ../../../../assets/covers/chon-su-kien-gan-nhan-lu.webp
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import Callout from '../../../../components/Callout.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+<Beginner>
 
-<StoryHook
-  question="Sau mùa mưa bão, bạn có 50.000 mảnh ảnh vệ tinh từ 12 cơn lũ nhưng ngân sách chỉ đủ thuê chuyên gia khoanh vùng 500 mảnh. Chọn 500 mảnh nào để mô hình phân đoạn lũ đạt độ chính xác cao nhất?"
-  analogy="Giống như ôn thi đại học chỉ còn 2 ngày: thay vì làm đi làm lại 100 câu giống hệt nhau trong cùng một đề cũ, bạn chọn những dạng bài mình thực sự chưa hiểu ở các chương khác nhau — và bỏ qua những câu bị in mờ không thể đọc nổi."
-  level="Trung cấp"
-  takeaways={[
-    "Active Learning chọn mẫu giàu thông tin nhất theo vòng lặp, giúp giảm 50–70% chi phí gán nhãn ảnh vệ tinh mà vẫn giữ nguyên IoU.",
-    "Entropy và Margin thuần dễ sập bẫy: gom hàng loạt mảnh trùng nhau trong một cơn lũ và ưu tiên nhầm ảnh bị mây dày che khuất.",
-    "Kết hợp BALD (tách bất định nhận thức khỏi nhiễu mây) với Core-Set có trần theo sự kiện là công thức thực chiến cho dữ liệu viễn thám."
-  ]}
-/>
+## Ba buổi tối, cả một kho ảnh
 
-<MetricStrip
-  items={[
-    { value: "50–70%", label: "Tiết kiệm nhãn", detail: "Giảm số mảnh ảnh cần chuyên gia vẽ mặt nạ so với lấy mẫu ngẫu nhiên", accent: "primary" },
-    { value: "2 loại", label: "Bất định cần tách", detail: "Epistemic (mô hình chưa học) vs Aleatoric (mây che, nhiễu radar)", accent: "secondary" },
-    { value: "10–15%", label: "Trần mỗi sự kiện", detail: "Ngăn một trận đại hồng thủy chiếm trọn toàn bộ ngân sách gán nhãn", accent: "accent" }
-  ]}
-/>
+Bão vừa qua. Vệ tinh gửi về cả nghìn tấm ảnh chụp từ trên cao. Đội cứu hộ cần biết chỗ nào đang ngập.
 
-## 1. Vì sao gán nhãn ảnh lũ lại đắt và dễ lãng phí?
+Có một cái máy tô nước lũ rất nhanh, nhưng phải có người dạy. Cô Mai ngồi tô tay từng tấm làm mẫu: đâu là nước lũ, đâu là con sông vốn ở đó, đâu chỉ là bóng mây. Tô kỹ rất lâu. Cô chỉ kịp tô **ba tấm**.
 
-Trong bài toán phân đoạn vùng ngập lụt (*flood segmentation*) từ ảnh vệ tinh Sentinel-1 (radar SAR) và Sentinel-2 (quang học), dữ liệu chưa gán nhãn gần như vô hạn, nhưng nhãn chuẩn (*ground-truth mask*) lại cực kỳ đắt đỏ. Một chuyên gia viễn thám có thể mất từ 15 đến 45 phút để khoanh tay chính xác ranh giới nước lũ cho một mảnh ảnh $512 \times 512$ pixel, vì họ phải phân biệt đâu là **nước lũ mới ngập**, đâu là **sông hồ thường trực**, đâu là **bóng mây** hay **bóng núi**.
+Nên tô ba tấm nào? Bạn chọn thử trước đi: <Try step={1}>bấm vào ba tấm ảnh</Try>.
 
-Khi ngân sách có hạn, sai lầm phổ biến nhất của đội ngũ kỹ thuật là lấy mẫu ngẫu nhiên (*Random Sampling*) hoặc gán nhãn trọn gói một trận lũ lớn vừa xảy ra. Cả hai cách đều vướng vào đặc thù chí mạng của ảnh vệ tinh: **tương quan không gian–thời gian cực cao**. Một trận lũ ở đồng bằng có thể tạo ra 10.000 mảnh ảnh trông gần như y hệt nhau (màu nước đục, nền ruộng phẳng, góc chụp giống nhau). Nếu bạn gán nhãn 400 mảnh từ trận lũ đó, 380 mảnh sau hầu như không dạy thêm cho mô hình điều gì mới, trong khi mô hình vẫn mù tịt khi gặp lũ quét đô thị ở địa hình dốc.
+## Mỗi tấm tô xong là một chiếc ô
 
-<Callout type="eli10" title="Giải thích kiểu ELI10: Chọn đề ôn thi thông minh">
-Hãy tưởng tượng bạn đang dạy một em nhỏ nhận biết đâu là vùng bị ngập qua ảnh chụp từ trên cao, nhưng bạn chỉ có thời gian chữa đúng **10 bức ảnh**.
+Tô một tấm phố, máy đọc được luôn những tấm phố na ná nó. Giống như giương một chiếc ô: ai đứng gần thì được che.
 
-- **Gán nhãn trùng 1 cơn lũ** giống như lấy 10 bức ảnh chụp cùng một cánh đồng lúa bị ngập ở các góc lệch nhau vài trăm mét. Em nhỏ học thuộc rất nhanh cánh đồng đó, nhưng sang thành phố có nhà cao tầng là đoán sai sạch.
-- **Chọn ảnh mới lạ + khó đoán** (*Active Learning*) giống như lọc ra 10 bức ảnh từ nhiều vùng khác nhau (đồng bằng, đô thị, ven sông miền núi) mà em nhỏ đang **phân vân thật sự** — nhưng phải loại ra những bức ảnh bị mây trắng xóa che kín, vì đến người lớn cũng chẳng nhìn thấy gì để chấm bài.
-</Callout>
+Ảnh chụp cùng một trận lũ thường giống hệt nhau, cùng màu nước, cùng thửa ruộng. Tô cả ba tấm ở đó thì ba chiếc ô chụm vào một chỗ. Những nơi khác ướt hết.
 
-Chu trình **Pool-Based Active Learning** giải quyết bài toán này bằng một vòng lặp khép kín:
+## Cách một: tô tấm máy phân vân nhất
 
-1. Huấn luyện mô hình khởi tạo $f_\theta$ trên một tập hạt giống nhỏ $\mathcal{L}_0$ (ví dụ 50–100 mảnh ảnh đã gán nhãn).
-2. Chạy suy luận trên toàn bộ kho ảnh chưa gán nhãn $\mathcal{U}$ (hàng chục nghìn mảnh từ nhiều cơn lũ).
-3. Dùng **hàm thu thập** (*acquisition function*) để chấm điểm và chọn ra một lô $B$ mảnh ảnh giàu thông tin nhất, gửi cho chuyên gia gán nhãn.
-4. Gộp lô ảnh mới vào tập huấn luyện $\mathcal{L}_{t+1} = \mathcal{L}_t \cup \mathcal{B}_t$, huấn luyện lại mô hình và lặp tiếp cho đến khi hết ngân sách.
+Nghe hợp lý: chưa chắc thì hỏi cô. Máy trả lời bằng phần trăm. Nói “90% có ngập” là khá chắc. Nói “50%” là chịu thua. Ta đổi ra điểm phân vân:
 
-Câu hỏi cốt lõi nằm ở bước 3: **chấm điểm thế nào để chọn đúng ảnh đáng tiền nhất?**
+| Máy nói có ngập | 0% hay 100% | 10% hay 90% | 20% hay 80% | 30% hay 70% | 40% hay 60% | 50% |
+| --- | --- | --- | --- | --- | --- | --- |
+| Điểm phân vân | 0 | 0,47 | 0,72 | 0,88 | 0,97 | 1 |
 
----
+Điểm này tên là **entropy**. Ba tấm điểm cao nhất là gì? Một tấm **mây che kín** và hai tấm **bờ đê** giống nhau. Tô xong, máy vẫn chỉ đọc được 3 trong 8 tấm, y như lúc chưa tô. Nhắm mắt bốc thăm còn được trung bình 5 tấm! <Try step={2}>Xem ba tấm ấy</Try>.
 
-## 2. Tính tay từng số: Entropy vs. Margin trên 4 mảnh ảnh từ 2 cơn lũ
+## Cách hai: hỏi ba máy xem có cãi nhau không
 
-Giả sử mô hình phân đoạn lũ phân loại mỗi mảnh ảnh (trung bình theo vùng quan tâm) vào **3 lớp**:
+Tấm mây thì đến cô Mai cũng chịu. Làm sao phân biệt *chưa ai dạy* với *không ai nhìn được*?
 
-- Lớp 1: **Đất khô** ($p_1$)
-- Lớp 2: **Nước thường trực** — sông, hồ, ao cố định ($p_2$)
-- Lớp 3: **Nước lũ mới ngập** ($p_3$)
+Nuôi ba máy, mỗi máy học một kiểu, rồi hỏi cả ba.
 
-Ta có 4 mảnh ảnh ứng viên từ 2 sự kiện lũ khác nhau: **Lũ A** (đồng bằng rộng, phẳng) và **Lũ B** (khu đô thị ven sông, địa hình mới). Ngân sách vòng này chỉ cho phép chọn đúng **$B = 2$ mảnh**.
+- Tấm **mây**: cả ba nói 50%. Cả nhóm phân vân 1 điểm, riêng từng máy cũng 1 điểm. 1 − 1 = **0**.
+- Tấm **Phố 1**: 90%, 10%, 20%. Trung bình 40%, tức phân vân 0,97 điểm. Nhưng riêng từng máy thì khá chắc: 0,47; 0,47; 0,72, trung bình 0,55. Lấy 0,97 − 0,55 = **0,42**.
 
-Hai thước đo bất định kinh điển nhất là **Shannon Entropy** và **Margin Sampling**:
+Phần chênh ấy là điểm cãi nhau, tên là **BALD**. Cãi nhau to nghĩa là chưa ai dạy, và dạy thì sẽ khôn lên: <Try step={3}>bấm vào ô 0,42</Try>.
 
-$$H(x) = -\sum_{c=1}^{C} p_c \log_2(p_c), \qquad M(x) = p_{(1)} - p_{(2)}$$
+## Cách ba: tấm sau phải khác tấm trước
 
-Trong đó $p_{(1)}$ và $p_{(2)}$ là hai xác suất dự đoán lớn nhất. Với Entropy, điểm **càng cao** mô hình càng bối rối (tối đa $\log_2 3 \approx 1.585$ bit). Với Margin, hiệu số **càng nhỏ** mô hình càng phân vân giữa 2 phương án đứng đầu.
+Còn một chỗ hở. Hai tấm cãi nhau nhiều nhất là Phố 1 và Phố 2, chụp cùng một thành phố. Tô cả hai thì phí.
 
-Hãy bấm máy tính tay cho từng mảnh ảnh:
+Ta đặt mọi tấm lên giấy ô ly: sang phải là dốc hơn, lên cao là nhiều nhà hơn. Đếm số bước từ mỗi tấm tới tấm đã tô gần nhất, rồi nhân với điểm cãi nhau.
 
-### Mảnh A1 (Lũ A — giữa đồng ruộng khô ráo): $p = [0.85,\; 0.10,\; 0.05]$
+- Lúc đầu, Phố 2 cách 12 bước: 0,28 × 12 = 3,36 điểm.
+- Tô xong Phố 1, nó chỉ còn cách 3 bước: 0,28 × 3 = **0,84** điểm.
 
-- Entropy:
-  $$H(\text{A1}) = -\big(0.85 \log_2 0.85 + 0.10 \log_2 0.10 + 0.05 \log_2 0.05\big)$$
-  $$H(\text{A1}) = -(0.85 \times (-0.2345) + 0.10 \times (-3.3219) + 0.05 \times (-4.3219)) = 0.1993 + 0.3322 + 0.2161 = \mathbf{0.748\text{ bit}}$$
-- Margin: $M(\text{A1}) = 0.85 - 0.10 = \mathbf{0.75}$. Mô hình rất tự tin, không cần gán nhãn.
+Thế là cô chuyển sang tấm Núi, rồi Phố núi. Ba chiếc ô xoè ở ba nơi, máy đọc được **7 trong 8** tấm: <Try step={4}>tô tiếp hai tấm nữa</Try>. Tấm còn lại là tấm mây.
 
-### Mảnh A2 (Lũ A — vùng rìa đê lờ mờ): $p = [0.46,\; 0.44,\; 0.10]$
+## Chưa tô tấm nào thì hỏi ai?
 
-- Entropy:
-  $$H(\text{A2}) = -(0.46 \times (-1.1203) + 0.44 \times (-1.1844) + 0.10 \times (-3.3219)) = 0.5153 + 0.5211 + 0.3322 = \mathbf{1.369\text{ bit}}$$
-- Margin: $M(\text{A2}) = 0.46 - 0.44 = \mathbf{0.02}$.
+Chưa có mẫu thì chưa có máy, lấy ai mà cãi nhau. Một nhóm nghiên cứu gặp đúng chuyện đó với **11 trận lũ thật** ở nhiều nước. Họ phải chọn cả trận lũ để tô, trước nét tô đầu tiên.
 
-### Mảnh A3 (Lũ A — mảnh kề sát A2, gần như trùng bối cảnh): $p = [0.45,\; 0.45,\; 0.10]$
+Họ viết cho mỗi trận một tờ lý lịch 37 dòng: mưa bao nhiêu, đất dốc cỡ nào, ruộng hay phố. Rồi chọn những trận có lý lịch *khác nhau nhất*.
 
-- Entropy:
-  $$H(\text{A3}) = -(2 \times 0.45 \times (-1.1520) + 0.10 \times (-3.3219)) = 1.0368 + 0.3322 = \mathbf{1.369\text{ bit}}$$
-- Margin: $M(\text{A3}) = 0.45 - 0.45 = \mathbf{0.00}$.
+| Chọn 2 hoặc 3 trận theo cách | Máy tô trúng ở trận lũ mới | Số tấm phải tô |
+| --- | --- | --- |
+| mỗi châu lục một trận | 48,7% | 117 |
+| bốc thăm | 52,0% | 81 |
+| trận nhiều ảnh nhất | 53,4% | 134 |
+| lý lịch khác nhau nhất | **53,6%** | **73** |
 
-### Mảnh B1 (Lũ B — khu đô thị miền Trung chưa từng thấy): $p = [0.38,\; 0.32,\; 0.30]$
+“Mỗi châu lục một trận” nghe rất công bằng mà lại đứng chót. Hai nơi cách nửa vòng trái đất vẫn có thể giống nhau như hai giọt nước. Còn lý lịch khác nhau thì đỡ tô gần một nửa so với chọn trận nhiều ảnh nhất. Nó chỉ nhỉnh hơn bốc thăm chút xíu, và mới thử 11 trận nên chưa ai dám chắc: <Try step={5}>so sáu cách chọn</Try>.
 
-- Entropy:
-  $$H(\text{B1}) = -(0.38 \times (-1.3959) + 0.32 \times (-1.6439) + 0.30 \times (-1.7370)) = 0.5305 + 0.5260 + 0.5211 = \mathbf{1.578\text{ bit}}$$
-- Margin: $M(\text{B1}) = 0.38 - 0.32 = \mathbf{0.06}$.
+<mark>Đừng tô chỗ máy kêu khó nhất. Hãy tô chỗ các máy cãi nhau, và khác với những chỗ đã tô.</mark>
 
-Tổng hợp kết quả lên bảng:
-
-| Mảnh ảnh | Sự kiện | Phân phối $[p_1, p_2, p_3]$ | Entropy $H(x)$ (cao = chọn) | Margin $M(x)$ (thấp = chọn) |
-| :--- | :--- | :--- | :---: | :---: |
-| **A1** | Lũ A | $[0.85, 0.10, 0.05]$ | $0.748$ | $0.75$ |
-| **A2** | Lũ A | $[0.46, 0.44, 0.10]$ | $1.369$ | $0.02$ |
-| **A3** | Lũ A | $[0.45, 0.45, 0.10]$ | $1.369$ | **$0.00$** |
-| **B1** | Lũ B | $[0.38, 0.32, 0.30]$ | **$1.578$** | $0.06$ |
-
-Nhìn vào bảng, hai bài học quan trọng lộ ra ngay lập tức:
-
-1. **Margin mù trước sự bối rối đa lớp:** Nếu chọn $B=2$ theo Margin, thuật toán bốc **A3** ($0.00$) và **A2** ($0.02$). Nó bỏ qua hoàn toàn **B1** dù B1 gần như đoán mò đều cả 3 lớp ($0.38 / 0.32 / 0.30$), chỉ vì Margin chỉ nhìn hiệu của 2 lớp cao nhất.
-2. **Entropy bắt được B1 nhưng vẫn dễ trùng lặp ở quy mô lớn:** Với $B=2$, Entropy chọn **B1** ($1.578$) và **A3** ($1.369$). Nhưng trong thực tế khi $B=500$, nếu Lũ A có 600 mảnh rìa đê giống hệt A2 và A3, Entropy thuần vẫn sẽ bốc sạch cả cụm trùng lặp đó mà bỏ quên các cơn lũ nhỏ hơn.
-
-Nhưng đó vẫn chưa phải cái bẫy nguy hiểm nhất của Entropy.
-
----
-
-## 3. Cái bẫy mây che và BALD: Tách "chưa học" khỏi "không thể nhìn"
-
-Trong ảnh vệ tinh mùa lũ, trời hiếm khi quang đãng. Khi một mảnh ảnh quang học bị mây dày che kín, mô hình dự đoán phân phối gần đều $[0.34, 0.33, 0.33]$ với **Entropy đạt cực đại**. Nếu dùng Entropy thuần, hệ thống sẽ hào hứng đẩy hàng trăm bức ảnh trắng xóa mây lên cho chuyên gia gán nhãn!
-
-Để tránh đốt tiền vào nhiễu, ta phải tách tổng bất định thành hai thành phần có bản chất hoàn toàn khác nhau:
-
-- **Bất định dữ liệu (*Aleatoric Uncertainty*):** Nhiễu nội tại của cảm biến hoặc vật lý môi trường (mây dày che khuất, nhiễu đốm SAR, ranh giới nước bùn mờ nhòe). Dù bạn có đưa thêm 1 triệu ảnh có nhãn, nhiễu này vẫn không biến mất. **Không nên tốn tiền gán nhãn.**
-- **Bất định nhận thức (*Epistemic Uncertainty*):** Sự thiếu kiến thức của mô hình vì nó chưa từng gặp dạng địa hình, kiểu mái nhà, hay góc chiếu sáng đó trong tập huấn luyện. Gán nhãn những mẫu này giúp mô hình khôn lên trực tiếp. **Đây mới là thứ ta cần mua.**
-
-**BALD** (*Bayesian Active Learning by Disagreement*) tách hai loại bất định này cực kỳ gọn gàng bằng cách đo mức độ "tranh cãi" giữa nhiều phiên bản mô hình được lấy mẫu từ phân phối hậu nghiệm trọng số (thực tế triển khai bằng **MC Dropout** hoặc **Deep Ensemble** gồm $T$ lần chạy).
-
-<MathFold title="Công thức BALD và ví dụ tính tay tách Epistemic khỏi mây che" hint="Mở để xem công thức thông tin tương hỗ và phép trừ tách nhiễu Aleatoric">
-
-Với $T$ lần chạy suy luận ngẫu nhiên (bật Dropout khi suy luận, mỗi lần sinh ra một tập trọng số $\omega_t$ và phân phối dự đoán $p_t = p(y \mid x, \omega_t)$), điểm BALD chính là **thông tin tương hỗ** (*Mutual Information*) giữa nhãn $y$ và tham số mô hình $\omega$:
-
-$$\text{BALD}(x) = \mathbb{I}(y;\, \omega \mid x, \mathcal{D}) = \underbrace{H\!\left(\frac{1}{T}\sum_{t=1}^{T} p_t\right)}_{\text{Tổng bất định (Predictive Entropy)}} - \underbrace{\frac{1}{T}\sum_{t=1}^{T} H(p_t)}_{\text{Bất định dữ liệu (Aleatoric)}}$$
-
-Hãy tính tay trên bài toán nhị phân (`Không ngập` vs `Ngập`) với $T = 3$ lần chạy MC Dropout:
-
-- **Trường hợp 1 — Mảnh ảnh bị mây dày che kín:** Cả 3 lần chạy đều bó tay như nhau: $p_1 = p_2 = p_3 = [0.5,\; 0.5]$.
-  - Phân phối trung bình: $\bar{p} = [0.5,\; 0.5] \implies H(\bar{p}) = 1.000\text{ bit}$.
-  - Trung bình Entropy từng lần: $\frac{1}{3}(1.000 + 1.000 + 1.000) = 1.000\text{ bit}$.
-  - $\text{BALD} = 1.000 - 1.000 = \mathbf{0.000\text{ bit}}$. Các mạng con "đồng thuận rằng không thể biết", nên BALD đẩy mẫu này xuống cuối danh sách!
-
-- **Trường hợp 2 — Mảnh ảnh khu đô thị mới lạ:** 3 lần chạy tranh cãi gay gắt: $p_1 = [0.9,\; 0.1]$, $p_2 = [0.1,\; 0.9]$, $p_3 = [0.5,\; 0.5]$.
-  - Phân phối trung bình: $\bar{p} = [0.5,\; 0.5] \implies H(\bar{p}) = 1.000\text{ bit}$.
-  - Entropy từng lần: $H([0.9, 0.1]) = 0.469\text{ bit}$, $H([0.1, 0.9]) = 0.469\text{ bit}$, $H([0.5, 0.5]) = 1.000\text{ bit}$.
-  - Trung bình Entropy từng lần: $\frac{0.469 + 0.469 + 1.000}{3} = 0.646\text{ bit}$.
-  - $\text{BALD} = 1.000 - 0.646 = \mathbf{0.354\text{ bit}}$. Tranh cãi mạnh chứng tỏ bất định nhận thức cao — ưu tiên gán nhãn ngay!
-
-</MathFold>
-
----
-
-## 4. Đa dạng hóa theo sự kiện và Core-Set trong PyTorch
-
-BALD giải quyết được bẫy mây che, nhưng khi bạn cần chọn cả một lô $B$ mảnh ảnh cùng lúc (*Batch Active Learning*), điểm BALD độc lập trên từng ảnh vẫn có một điểm yếu: nếu 50 mảnh ảnh cạnh nhau trong cùng một khu công nghiệp bị ngập đều có BALD cao, thuật toán Top-K sẽ bốc cả 50 mảnh.
-
-Giải pháp thực chiến cho ảnh vệ tinh gồm hai lớp bảo vệ kết hợp:
-
-1. **Core-Set k-Center Greedy trong không gian đặc trưng (*embedding space*):** Lấy vector đặc trưng chuẩn hóa $e_i \in \mathbb{R}^d$ từ tầng bottleneck của bộ mã hóa (ví dụ ResNet/ConvNeXt encoder). Khi chọn từng mẫu tiếp theo, ta không chỉ nhìn điểm BALD mà còn nhân (hoặc cộng có trọng số) với **khoảng cách cosine tối thiểu** từ mẫu ứng viên đến tập các mẫu đã chọn $\mathcal{S}$:
-   $$\text{Score}(i) = \widehat{\text{BALD}}(i) \cdot \left(\alpha + (1 - \alpha)\min_{j \in \mathcal{S}} d_{\cos}(e_i, e_j)\right)$$
-   Nhờ đó, ngay sau khi một mảnh ở góc khu công nghiệp được chọn, toàn bộ các mảnh giống nó lập tức bị giảm điểm vì $d_{\cos} \approx 0$.
-2. **Trần ngân sách theo sự kiện (*Event Cap*):** Ràng buộc mỗi cơn lũ $E_m$ chỉ được chiếm tối đa `max_per_event` ảnh trong lô $B$ (hoặc phân bổ theo căn bậc hai quy mô sự kiện) để đảm bảo mô hình được học đa dạng địa hình, mùa vụ và cảm biến.
-
-Dưới đây là hàm `select_flood_events` hoàn chỉnh bằng PyTorch, chạy trực tiếp không cần tải thêm thư viện ngoài.
-
-```python
-import torch
-import torch.nn.functional as F
-from collections import defaultdict
-from typing import Dict, List, Tuple
-
-def compute_bald_scores(mc_probs: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
-    """
-    Tính điểm BALD từ T lần chạy MC Dropout (hoặc Deep Ensemble).
-    mc_probs: Tensor kích thước (T, N, C) - xác suất sau softmax.
-    Trả về: Tensor (N,) chứa điểm BALD (đơn vị bit).
-    """
-    probs = mc_probs.clamp(min=eps, max=1.0)
-    mean_probs = probs.mean(dim=0)  # (N, C)
-
-    # Tổng bất định: H(E[p])
-    predictive_entropy = -(mean_probs * torch.log2(mean_probs)).sum(dim=-1)
-    # Bất định dữ liệu (Aleatoric): E[H(p)]
-    expected_entropy = -(probs * torch.log2(probs)).sum(dim=-1).mean(dim=0)
-
-    bald = (predictive_entropy - expected_entropy).clamp(min=0.0)
-    return bald
-
-@torch.no_grad()
-def select_flood_events(
-    mc_probs: torch.Tensor,
-    embeddings: torch.Tensor,
-    event_ids: List[str],
-    budget: int,
-    max_per_event: int = 2,
-    uncertainty_floor: float = 0.2,
-) -> Tuple[List[int], Dict[str, int]]:
-    """
-    Chọn lô ảnh vệ tinh tối ưu bằng BALD + Core-Set Greedy + Trần sự kiện.
-
-    Args:
-        mc_probs: (T, N, C) xác suất dự đoán từ T lần MC Dropout.
-        embeddings: (N, D) vector đặc trưng từ encoder của mô hình.
-        event_ids: Danh sách N mã sự kiện lũ tương ứng từng mảnh ảnh.
-        budget: Số mảnh ảnh cần chọn trong vòng Active Learning này.
-        max_per_event: Số mảnh tối đa được phép lấy từ cùng một cơn lũ.
-        uncertainty_floor: Trọng số nền (alpha) tránh triệt tiêu mẫu quá gần.
-    """
-    n_samples = embeddings.shape[0]
-    budget = min(budget, n_samples)
-
-    # 1. Tính điểm BALD và chuẩn hóa về [0, 1]
-    bald = compute_bald_scores(mc_probs)
-    bald_norm = bald / (bald.max() + 1e-8)
-
-    # 2. Chuẩn hóa L2 embedding để tính khoảng cách cosine nhanh
-    emb_norm = F.normalize(embeddings.float(), p=2, dim=-1)
-
-    selected: List[int] = []
-    event_counts: Dict[str, int] = defaultdict(int)
-    available = torch.ones(n_samples, dtype=torch.bool, device=embeddings.device)
-
-    # Khởi tạo khoảng cách tối thiểu đến tập đã chọn = 1.0
-    min_cos_dist = torch.ones(n_samples, device=embeddings.device)
-
-    for _ in range(budget):
-        # Loại bỏ các mẫu thuộc sự kiện đã chạm trần
-        valid_mask = available.clone()
-        for idx in range(n_samples):
-            if valid_mask[idx] and event_counts[event_ids[idx]] >= max_per_event:
-                valid_mask[idx] = False
-
-        if not valid_mask.any():
-            break
-
-        # Điểm tổng hợp: BALD cao + cách xa các mẫu đã chọn
-        diversity_weight = uncertainty_floor + (1.0 - uncertainty_floor) * min_cos_dist
-        combined_score = bald_norm * diversity_weight
-        combined_score[~valid_mask] = -1.0
-
-        best_idx = int(torch.argmax(combined_score).item())
-        selected.append(best_idx)
-        available[best_idx] = False
-        event_counts[event_ids[best_idx]] += 1
-
-        # Cập nhật khoảng cách cosine tối thiểu tới tập đã chọn
-        sim_to_new = torch.mv(emb_norm, emb_norm[best_idx]).clamp(-1.0, 1.0)
-        dist_to_new = 1.0 - sim_to_new
-        min_cos_dist = torch.minimum(min_cos_dist, dist_to_new)
-
-    return selected, dict(event_counts)
-
-if __name__ == "__main__":
-    torch.manual_seed(42)
-    # 6 mảnh ảnh từ 3 sự kiện:
-    # 0, 1: Lũ đồng bằng A (2 mảnh gần như trùng lặp, bất định nhận thức cao)
-    # 2:    Lũ đồng bằng A (bị mây dày che -> Aleatoric cao, BALD ~ 0)
-    # 3, 4: Lũ đô thị B (bối cảnh mới, bất định nhận thức cao)
-    # 5:    Lũ miền núi C (địa hình dốc mới, bất định nhận thức cao)
-    event_ids = ["Flood_A", "Flood_A", "Flood_A", "Flood_B", "Flood_B", "Flood_C"]
-
-    # (T=3, N=6, C=3)
-    mc_probs = torch.tensor([
-        [[0.80, 0.15, 0.05], [0.78, 0.17, 0.05], [0.34, 0.33, 0.33],
-         [0.85, 0.10, 0.05], [0.75, 0.20, 0.05], [0.80, 0.10, 0.10]],
-        [[0.15, 0.80, 0.05], [0.16, 0.79, 0.05], [0.33, 0.34, 0.33],
-         [0.10, 0.85, 0.05], [0.15, 0.80, 0.05], [0.10, 0.15, 0.75]],
-        [[0.45, 0.45, 0.10], [0.46, 0.44, 0.10], [0.33, 0.33, 0.34],
-         [0.35, 0.35, 0.30], [0.40, 0.40, 0.20], [0.30, 0.40, 0.30]],
-    ])
-
-    # Embedding: mẫu 0 và 1 gần như trùng nhau; các sự kiện khác nằm ở hướng khác
-    embeddings = torch.tensor([
-        [1.00, 0.05, 0.00, 0.00],
-        [0.99, 0.08, 0.00, 0.00],
-        [0.50, 0.50, 0.50, 0.50],
-        [0.00, 1.00, 0.10, 0.00],
-        [0.10, 0.90, 0.40, 0.00],
-        [0.00, 0.00, 0.10, 1.00],
-    ])
-
-    bald = compute_bald_scores(mc_probs)
-    picked, counts = select_flood_events(
-        mc_probs, embeddings, event_ids, budget=3, max_per_event=2
-    )
-    print("BALD từng mảnh (bit):", [round(x, 3) for x in bald.tolist()])
-    print("Các chỉ số được chọn:", picked)
-    print("Phân bổ theo sự kiện:", counts)
-```
-
-Khi chạy đoạn mã trên, bạn sẽ thấy ngay ba điều hệ thống tự làm mà không cần can thiệp thủ công:
-
-- Mảnh số `2` (bị mây che) có điểm BALD gần bằng `0.000` bit và bị loại thẳng tay dù Entropy của nó cực cao.
-- Mảnh `0` và `1` có embedding gần như trùng nhau (`cosine_sim > 0.999`), nên sau khi một trong hai được chọn, mảnh còn lại bị hạ ưu tiên để nhường chỗ cho sự kiện khác.
-- Với ngân sách `budget=3`, tập được chọn phủ đều cả 3 sự kiện (`Flood_A`, `Flood_B`, `Flood_C`), tối đa hóa lượng kiến thức mới trên mỗi đồng chi phí gán nhãn.
-
----
-
-## 5. So sánh chiến lược và bẫy thực chiến ngoài production
-
-Trước khi chọn chiến lược cho pipeline viễn thám, hãy đặt ba phương pháp phổ biến nhất lên bàn cân:
-
-| Tiêu chí | Random Sampling | Uncertainty thuần (Entropy / Margin) | BALD + Event Core-Set |
-| :--- | :--- | :--- | :--- |
-| **Chi phí tính toán** | Gần bằng 0 | Thấp (1 lượt suy luận) | Trung bình ($T = 5\text{–}10$ lượt MC Dropout + embedding) |
-| **Chống nhiễu mây / SAR** | Kém (chọn ngẫu nhiên cả mây) | Rất kém (hút mạnh ảnh mây che) | Tốt (tách Epistemic khỏi Aleatoric) |
-| **Chống trùng lặp 1 cơn lũ** | Trung bình (lệch theo cỡ lũ) | Kém (gom cụm vùng biên giống nhau) | Tốt (Core-Set + trần theo sự kiện) |
-| **Tốc độ tăng IoU / nhãn** | Chậm (đường cơ sở) | Nhanh vòng đầu, chững sớm | Nhanh và ổn định qua nhiều vòng |
-
-<CompareGrid
-  leftTitle="Uncertainty thuần (Entropy / Margin)"
-  rightTitle="BALD + Event Core-Set"
-  leftItems={[
-    "Đơn giản, chỉ cần 1 lượt forward pass trên kho ảnh chưa gán nhãn.",
-    "Dễ bị 'nghiện nhiễu': ưu tiên nhầm ảnh mây dày, khói cháy rừng hoặc bóng radar.",
-    "Khi chọn theo lô lớn (B = 200–500), gom hàng chục mảnh kề nhau từ cùng 1 cơn lũ.",
-    "Phù hợp khi dữ liệu đã được lọc sạch mây từ trước và kích thước lô rất nhỏ."
-  ]}
-  rightItems={[
-    "Tách riêng bất định nhận thức nhờ độ tranh cãi giữa các lượt MC Dropout / Ensemble.",
-    "Loại bỏ tự động ảnh không thể gán nhãn (mây che kín, lỗi cảm biến) vì BALD tiến về 0.",
-    "Phủ rộng nhiều cơn lũ, nhiều loại địa hình nhờ khoảng cách embedding và trần sự kiện.",
-    "Tốn thêm chi phí suy luận T lần (có thể giảm bằng chỉ chạy MC Dropout ở đầu decoder)."
-  ]}
-  verdict="So với mốc cơ sở Random Sampling, Uncertainty thuần giúp tăng tốc ở 1–2 vòng đầu nhưng nhanh chóng đốt ngân sách vào nhiễu và mẫu trùng lặp. Với dữ liệu vệ tinh đa sự kiện, BALD + Event Core-Set là lựa chọn mặc định cho môi trường production."
-/>
-
-<Callout type="warstory" title="Bẫy thực chiến: Đốt 60% ngân sách vào mây Sentinel-2 và đường băng sân bay SAR">
-Một đội kỹ thuật từng triển khai Active Learning dùng **Entropy thuần** để chọn 1.000 mảnh ảnh sau mùa bão miền Trung nhằm tinh chỉnh mô hình U-Net kết hợp Sentinel-2 (quang học) và Sentinel-1 (SAR). Kết quả tuần đầu tiên nhìn tưởng như trong mơ: mô hình tìm ra hàng loạt mảnh có Entropy chạm đỉnh $0.99$ bit.
-
-Nhưng khi gửi sang đội gán nhãn, chuyên gia lập tức trả về gần **600 mảnh không thể dùng được**:
-
-1. **Bẫy mây quang học (Sentinel-2):** Gần 350 mảnh bị mây giông dày đặc che phủ hoặc nằm trong bóng mây đen kịt — mô hình lẫn lộn bóng mây với nước lũ sâu.
-2. **Bẫy phản xạ gương SAR (Sentinel-1):** Hơn 200 mảnh là mặt đường băng sân bay, bãi đỗ xe nhựa phẳng và vùng bóng khuất sau núi (*radar shadow*). Trên ảnh radar, bề mặt phẳng nhẵn phản xạ sóng đi nơi khác giống hệt mặt nước lặng, tạo ra tín hiệu tối đen đánh lừa hoàn toàn điểm Entropy.
-
-Cách họ khắc phục cho vòng sau gồm đúng 3 bước: (1) lọc cứng trước các mảnh có tỉ lệ mây từ band QA60/SCL vượt quá $30\%$, (2) chuyển từ Entropy sang **BALD** với 8 lượt MC Dropout ở tầng decoder để tự động loại nhiễu Aleatoric, và (3) áp **Core-Set + trần 12% mỗi sự kiện** kết hợp mặt nạ nước thường trực (JRC Global Surface Water). Nhờ vậy, chỉ với 400 mảnh gán nhãn ở vòng 2, chỉ số IoU lớp nước lũ trên tập kiểm thử các trận lũ chưa từng thấy tăng thêm $+6.4\%$ so với cách chọn cũ.
-</Callout>
-
-<Callout type="key" title="Checklist triển khai Active Learning cho ảnh lũ lụt">
-- **Lọc vật lý trước khi chấm điểm:** Loại bỏ ảnh hỏng, ảnh mây dày (từ band SCL của Sentinel-2) và vùng nằm ngoài biên độ quét radar trước khi chạy hàm thu thập.
-- **Đánh giá theo sự kiện (Event-level split):** Luôn tách tập validation/test theo **cơn lũ độc lập**, tuyệt đối không chia ngẫu nhiên theo mảnh ảnh để tránh rò rỉ dữ liệu không gian.
-- **Giảm chi phí MC Dropout:** Thay vì chạy lại toàn bộ backbone $T$ lần, chỉ chạy encoder 1 lần để lấy đặc trưng (dùng luôn cho Core-Set), rồi bật Dropout chạy $T = 5\text{–}8$ lần trên nhánh decoder nhẹ.
-- **Giữ 10% ngân sách cho Random Exploration:** Dành một phần nhỏ ngân sách lấy mẫu ngẫu nhiên ở mỗi vòng để tránh mô hình bị "thiên kiến tự củng cố" bỏ sót một kiểu lũ hoàn toàn mới.
-</Callout>
-
-
-## Tài liệu tham khảo gốc
-
-- [Which Floods Should We Label?, tiền công bố 29/11/2026](https://arxiv.org/abs/2612.00052v1)
-- [phụ lục C.1](https://arxiv.org/html/2612.00052v1)
+<Vocab words={[
+  ['Gán nhãn', 'Người tô sẵn đáp án lên ảnh để máy học theo.'],
+  ['Học chủ động', 'Máy góp ý xem nên gán nhãn tấm nào tiếp. Tiếng Anh là active learning.'],
+  ['Entropy', 'Điểm phân vân: 0 là chắc chắn, 1 là năm mươi năm mươi.'],
+  ['BALD', 'Điểm cãi nhau: cả nhóm phân vân bao nhiêu, trừ đi phần từng máy tự phân vân.'],
+  ['Tô trúng (IoU)', 'Chồng hình máy tô lên hình cô tô. Phần trùng nhau chiếm bao nhiêu trong toàn bộ chỗ có màu.'],
+]} />
 
 <QuizCheck
-  question="Bạn đang chạy Active Learning cho bài toán phân đoạn vùng ngập từ ảnh vệ tinh Sentinel-2. Một mảnh ảnh bị mây trắng dày che kín khiến cả 8 lần chạy MC Dropout đều dự đoán xấp xỉ [0.50, 0.50]. Điều gì xảy ra khi so sánh Entropy thuần với BALD?"
+  question="Một tấm ảnh bị khói che kín. Cả ba máy cùng nói “50%”. Có nên đưa cho cô Mai tô không?"
   options={[
-    {
-      label: "Cả Entropy và BALD đều cho điểm rất cao vì mô hình hoàn toàn không chắc chắn về lớp của mảnh ảnh.",
-      correct: false,
-      feedback: "Sai. Entropy cao (1.0 bit), nhưng BALD bằng 0 vì cả 8 lần chạy đều đồng thuận cho ra [0.50, 0.50] — đây là nhiễu dữ liệu (Aleatoric), không phải thiếu tri thức mô hình."
-    },
-    {
-      label: "Entropy cho điểm rất cao (dễ chọn nhầm), còn BALD cho điểm xấp xỉ 0 (tự động loại bỏ mảnh mây che).",
-      correct: true,
-      feedback: "Chính xác! Predictive Entropy = 1.0 bit và trung bình Entropy từng lần cũng = 1.0 bit, nên BALD = 1.0 - 1.0 = 0. Nhờ vậy hệ thống không lãng phí ngân sách gán nhãn vào ảnh mây che."
-    },
-    {
-      label: "Entropy cho điểm thấp vì xác suất hai lớp bằng nhau, còn BALD cho điểm cao để ưu tiên lọc mây.",
-      correct: false,
-      feedback: "Ngược hoàn toàn: phân phối đều [0.50, 0.50] đạt Entropy cực đại (1.0 bit), còn BALD tiến về 0 khi không có sự tranh cãi giữa các lượt MC Dropout."
-    },
-    {
-      label: "Cả Entropy và BALD đều không phân biệt được, chỉ có Margin Sampling mới loại bỏ được mảnh ảnh bị mây che.",
-      correct: false,
-      feedback: "Sai. Margin của [0.50, 0.50] bằng 0.00 (mức ưu tiên cao nhất), nên Margin Sampling cũng sẽ chọn nhầm mảnh ảnh mây che y như Entropy thuần."
-    }
+    { label: 'Có, vì điểm phân vân của nó cao nhất.', feedback: 'Phân vân cao thật, nhưng cô Mai cũng không thấy gì. Tô xong chẳng dạy được điều gì.' },
+    { label: 'Không, vì cả ba máy cùng chịu chứ không cãi nhau.', correct: true, feedback: 'Điểm cãi nhau bằng 0: không phải chưa ai dạy, mà là không ai nhìn được.' },
+    { label: 'Có, vì tấm khói khác mọi tấm đã tô.', feedback: 'Khác thì có khác, nhưng nhân với 0 điểm cãi nhau thì vẫn bằng 0.' },
   ]}
 />
+
+</Beginner>
+
+<Engineer>
+
+## Ba hàm chấm điểm
+
+Vòng lặp học chủ động: huấn luyện trên tập nhãn nhỏ, chạy trên kho chưa nhãn, chấm điểm, gửi lô điểm cao nhất đi gán nhãn, rồi huấn luyện lại. Với $T$ mô hình (ensemble hoặc MC Dropout), $N$ mẫu, $C$ lớp, xác suất $p_t \in \mathbb{R}^{N \times C}$ và $\bar p = \frac1T\sum_t p_t$:
+
+$$
+\underbrace{H(\bar p)}_{\text{entropy}},\qquad
+\underbrace{\bar p_{(1)} - \bar p_{(2)}}_{\text{margin}},\qquad
+\underbrace{H(\bar p) - \frac{1}{T}\sum_t H(p_t)}_{\text{BALD} \,=\, I(y;\theta)}
+$$
+
+Bài phân đoạn thì tính trên từng điểm ảnh rồi lấy trung bình trên điểm ảnh hợp lệ. Hai lớp thì entropy và margin xếp hạng như nhau. Ba lớp thì không:
+
+| Mảnh | khô / nước thường trực / lũ | Entropy (bit) | Margin |
+| --- | --- | --- | --- |
+| A1 | 0,85 / 0,10 / 0,05 | 0,748 | 0,75 |
+| A2 | 0,46 / 0,44 / 0,10 | 1,369 | 0,02 |
+| A3, sát bên A2 | 0,45 / 0,45 / 0,10 | 1,369 | **0,00** |
+| B1, trận lũ khác | 0,38 / 0,32 / 0,30 | **1,578** | 0,06 |
+
+Chọn hai mảnh theo margin thì được A3 và A2, hai mảnh gần trùng. Entropy bắt được B1. Không cái nào biết A2 và A3 là một.
+
+## Phủ kho ảnh bằng k-center
+
+$$
+\min_{S:\,|S|=k}\ \max_i\ \min_{j \in S} d(x_i, x_j)
+$$
+
+Lời giải tham lam: mỗi vòng thêm điểm xa tập đã chọn nhất. Bán kính nó đạt không quá hai lần tối ưu, mỗi vòng tốn $O(N)$ phép tính khoảng cách. $x_i$ là đặc trưng của encoder, hoặc như dưới đây, là lý lịch môi trường.
+
+## Số đo thật: chọn cả trận lũ
+
+Kho Sen1Floods11 có 446 ảnh radar 512 × 512 tô tay từ 11 trận. U-Net học trên chính trận đó đạt IoU nước 0,655; sang trận khác còn 0,458. Mỗi trận có lý lịch 37 biến thuộc sáu họ (địa hình, lớp phủ, thuỷ văn, khí hậu, mưa, cách chụp), chuẩn hoá z, sáu họ nặng như nhau. Chọn 2 hoặc 3 trận, ba lần chạy:
+
+| Cách chọn trận | IoU nước | Số ảnh có nhãn |
+| --- | --- | --- |
+| Chia theo châu lục | 0,487 | 116,5 |
+| k-center theo khoảng cách địa lý | 0,499 | 75,7 |
+| Chia theo vùng khí hậu Köppen | 0,516 | 92,1 |
+| Bốc thăm | 0,520 | 80,6 |
+| Trận nhiều ảnh nhất | 0,534 | 134,3 |
+| Theo lý lịch (trung bình bốn biến thể) | **0,536** | **73,3** |
+
+<Try step={5}>Xem sáu điểm này trên đồ thị</Try>. Học cả mười trận còn lại được 0,564.
+
+## Code
+
+Đoạn này cho lại đúng các con số trong hình.
+
+```python
+import numpy as np
+
+names = ['Ruộng', 'Bờ đê 1', 'Bờ đê 2', 'Phố 1', 'Phố 2', 'Núi', 'Phố núi', 'Mây che']
+place = np.array([[1, 0], [1, 1], [1, 2], [1, 8], [2, 10], [9, 1], [8, 7], [5, 4]])  # dốc, nhà
+p = np.array([[10, 10, 10], [40, 50, 60], [50, 60, 40], [90, 10, 20],
+              [80, 10, 30], [90, 30, 60], [70, 20, 30], [50, 50, 50]]) / 100         # N × T
+cloud = np.array([n == 'Mây che' for n in names])
+
+def H(q):
+    """Entropy nhị phân, đơn vị bit."""
+    q = np.clip(q, 1e-12, 1 - 1e-12)
+    return -(q * np.log2(q) + (1 - q) * np.log2(1 - q))
+
+total = H(p.mean(1))
+bald = total - H(p).mean(1)
+print(bald.round(2).tolist())
+# [0.0, 0.02, 0.02, 0.42, 0.28, 0.2, 0.14, 0.0]
+
+def greedy(score, budget=3, seed=(0, 0)):
+    """Mỗi vòng lấy điểm cao nhất; score nhận khoảng cách tới tập đã chọn."""
+    d, picked = np.abs(place - np.array(seed)).sum(1), []
+    for _ in range(budget):
+        s = score(d).astype(float)
+        s[picked] = -np.inf
+        i = int(s.argmax())
+        picked.append(i)
+        if not cloud[i]:
+            d = np.minimum(d, np.abs(place - place[i]).sum(1))
+    return [names[i] for i in picked], int(((d <= 3) & ~cloud).sum())
+
+print('phân vân', *greedy(lambda d: total.round(2)))
+# phân vân ['Bờ đê 1', 'Bờ đê 2', 'Mây che'] 3
+print('cãi nhau', *greedy(lambda d: bald))
+# cãi nhau ['Phố 1', 'Phố 2', 'Núi'] 6
+print('khác lạ', *greedy(lambda d: d))
+# khác lạ ['Phố núi', 'Phố 2', 'Núi'] 7
+print('cả hai', *greedy(lambda d: bald * d))
+# cả hai ['Phố 1', 'Núi', 'Phố núi'] 7
+```
+
+## Nhìn từ nhiều phía
+
+- **Thống kê:** ảnh cùng một trận là mẫu theo cụm. Thêm ảnh trong cụm cũ gần như không thêm bằng chứng.
+- **Thông tin:** BALD là thông tin tương hỗ giữa nhãn và tham số. Nhiễu cảm biến nằm ở phần bị trừ đi.
+- **Hình học:** k-center lo cho điểm tệ nhất, facility location lo cho trung bình.
+- **Vận hành:** trần số ảnh mỗi trận là phiên bản thô mà bền của tính đa dạng.
+
+## Lỗi hay gặp
+
+- **Chấm điểm trước khi lọc ảnh hỏng.** Dùng lớp mây và bóng mây của Sentinel-2 (SCL) để loại trước. Trên radar, đường băng và bóng núi cũng tối như nước.
+- **Gộp nước thường trực với nước lũ.** Trận Sri Lanka có IoU nước 0,670 mà IoU lũ chỉ 0,261, vì phần lớn nước ở đó vốn có sẵn.
+- **Chia tập theo mảnh ảnh.** Điểm sẽ đẹp giả. Phải để dành trọn trận lũ.
+- **Chạy lại cả mạng $T$ lần cho MC Dropout.** Chạy encoder một lần, bật dropout ở decoder; đặc trưng ấy dùng luôn cho k-center.
+
+<SeeAlso items={[
+  { id: 'chia-tap-theo-nhom', why: 'Vì sao trận lũ, chứ không phải tấm ảnh, mới là đơn vị độc lập.' },
+  { id: 'cnn-explainer', why: 'Encoder của U-Net là một chồng tích chập như thế này; đặc trưng để so độ giống lấy từ đó.' },
+  { id: 'danh-gia-bo-phan-loai', why: 'IoU, precision và recall đều tính từ cùng bốn ô của ma trận nhầm lẫn.' },
+  { id: 'cung-bao-khac-ve-tinh', why: 'Tách “ảnh mờ” khỏi “chưa học” khi đầu ra là một con số chứ không phải một nhãn.' },
+]} />
+
+**Nguồn gốc:** [Which Floods Should We Label?, 12/2026](https://arxiv.org/abs/2612.00052) · [Sen1Floods11](https://openaccess.thecvf.com/content_CVPRW_2020/html/w11/Bonafilia_Sen1Floods11_A_Georeferenced_Dataset_to_Train_and_Test_Deep_Learning_CVPRW_2020_paper.html) · [BALD](https://arxiv.org/abs/1112.5745) · [Core-set](https://arxiv.org/abs/1708.00489)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Chọn mẫu khéo giúp **chạm trần sớm hơn, chứ không nâng được trần**. Với khoảng 73 ảnh, cách chọn theo lý lịch đạt IoU 0,536. Tô hết mười trận, trung bình hơn 400 ảnh, chỉ lên 0,564. Trong khi đó học và thi trên cùng một trận được 0,655. Khoảng trống lớn nằm ở việc bước sang trận lũ mới, không nằm ở việc chọn ảnh nào để tô.
+
+<Verdict
+  good={[
+    'Chọn được trước khi có nhãn và trước khi có mô hình.',
+    'Cùng IoU với “trận nhiều ảnh nhất” mà ít hơn 45% số ảnh phải tô.',
+    'Lý lịch lấy từ dữ liệu công khai, ai cũng kiểm lại được.',
+  ]}
+  bad={[
+    'Chưa chứng minh được là hơn bốc thăm.',
+    'Khoảng cách lý lịch không đoán được kết quả ở kho dữ liệu khác.',
+    'Bất định của mô hình bị bỏ phí nếu dừng ở bước chọn trận.',
+  ]}
+  use="phải quyết định tô vùng nào khi chưa có nhãn, và dữ liệu đến theo cụm gần trùng nhau."
+  avoid="đã có mô hình tốt cùng một kho sạch; lúc ấy hãy để bất đồng của mô hình chọn ảnh trong từng cụm."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Lợi thế trước bốc thăm chưa rõ.** 0,536 so với 0,520, trong khi với 11 trận lũ, phép thử chỉ nhìn ra chênh lệch từ khoảng 0,045 trở lên. Khi tác giả thử hết mọi cặp hai trận, bốn biến thể đứng ở phân vị 50 tới 63, còn chia theo châu lục ở phân vị 17 ([Biswas và cộng sự](https://arxiv.org/abs/2612.00052)). Kết luận vững nhất là lời khuyên phủ định: đừng lấy địa lý thay cho đa dạng.
+
+**2. Bất định cao chưa chắc đáng gán nhãn.** [Mittal và cộng sự](https://arxiv.org/abs/1912.05361) chạy lại nhiều phương pháp trong điều kiện sát thực tế: có tăng cường dữ liệu thì chúng chụm lại trong 0,4 điểm phần trăm trên CIFAR-10, và ở ngân sách nhỏ không cách nào thắng đều bốc thăm. [BatchBALD](https://arxiv.org/abs/1906.08158) chỉ ra lấy theo lô thì hay nhặt mẫu trùng, đôi khi còn thua bốc thăm.
+
+**3. k-center thích kẻ lập dị.** Nó luôn lấy điểm xa nhất, nên dễ lấy trận kỳ quặc nhất. [Hacohen và cộng sự](https://arxiv.org/abs/2202.02794) thấy ngân sách nhỏ nên hỏi mẫu điển hình, ngân sách lớn mới nên hỏi mẫu lạ. Hai, ba trận là ngân sách rất nhỏ.
+
+**4. Cảm biến lấn át mọi cách chọn.** Mang mô hình sang 39 trận của bộ Kuro Siwo, IoU rơi xuống 0,046. Chỉ cần xử lý cho khớp độ nhiễu hạt, nó lên 0,351. Không cách chọn trận nào trong bài báo tạo được bước nhảy cỡ đó.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Khớp nhiễu hạt và độ phân giải trước khi bàn chuyện chọn mẫu | Bước nhảy lớn nhất từng đo được, không tốn nhãn nào | IoU khi đổi kho, trước và sau |
+| Hai tầng: lý lịch chọn trận, bất đồng chọn ảnh trong trận, có trần mỗi trận | Tầng một chưa có mô hình, tầng hai thì có | IoU trên trận để dành, theo số ảnh đã tô |
+| Báo phân vị trong mọi cách chọn có thể | Kho 11 trận chỉ có 55 cặp, thử hết được | Phân vị, thay cho một con số IoU |
+| Ghi giờ công từng ảnh | Ít hơn 45% số ảnh chưa chắc ít hơn 45% giờ | IoU theo giờ công |
+
+## Góc nhìn dài hạn
+
+Mô hình nền cho ảnh vệ tinh càng tốt thì số nhãn cần để *học* càng ít. Số nhãn cần để *biết mình sai ở đâu* thì không giảm. Tôi nghĩ phần bền nhất của ý tưởng này sẽ chuyển sang phía bài thi: dùng đúng tờ lý lịch ấy để chọn trận lũ đem ra chấm, sao cho tập kiểm tra phủ được những nơi sẽ triển khai. Chọn sai ảnh để học thì tốn tiền. Chọn sai ảnh để thi thì ta tin nhầm một cái máy.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'chon-cai-tien-khong-chon-nhieu', why: 'So sáu cách chọn trên 11 trận: bao nhiêu phần của thứ hạng chỉ là may.' },
+  { id: 'bias-variance', why: 'Độ bất đồng giữa các mô hình chính là phần variance đo trên từng mẫu.' },
+  { id: 'p-value', why: 'Đọc p = 0,032 và p = 0,926 cho đúng, nhất là khi chỉ có 11 mẫu độc lập.' },
+]} />
+
+</Expert>

@@ -1,291 +1,260 @@
 ---
-title: "Một câu trả lời nịnh người dùng có thể đang làm hai việc khác nhau"
-description: "Phân tách nịnh hót (Sycophancy) ở LLM bằng Activation Steering & SAE: phân biệt hùa theo ý kiến sai (Opinion Conformity) với lịch sự bề mặt (Polite Framing)."
+title: "Máy nịnh bạn: khen ngọt và hùa theo là hai núm vặn khác nhau"
+short: "Tách hành vi nịnh"
+description: "Câu “Bạn giỏi quá, đúng rồi!” vừa khen vừa hùa theo điều sai. Tự trừ mũi tên ba số để bớt hùa mà giữ lời tử tế, rồi xem máy tự viết từ điển hành vi của mình."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
+viz: behavior-dictionary-explainer
 tags: ["sycophancy", "mechanistic-interpretability", "sae", "rlhf", "alignment"]
 order: 219
 date: 2026-12-18
 cover: ../../../../assets/covers/tu-dien-hanh-vi-llm.webp
 ---
 
-import StoryHook from "../../../../components/StoryHook.astro";
-import MetricStrip from "../../../../components/MetricStrip.astro";
-import Callout from "../../../../components/Callout.astro";
-import MathFold from "../../../../components/MathFold.astro";
-import CompareGrid from "../../../../components/CompareGrid.astro";
-import QuizCheck from "../../../../components/QuizCheck.astro";
+<Beginner>
 
-<StoryHook
-  question="Vì sao khi bạn cố ra lệnh cho LLM 'đừng nịnh nữa, hãy nói thật', mô hình lại dễ trở nên cộc lốc — nhưng gặp câu hỏi dẫn dắt khéo hơn thì vẫn hùa theo?"
-  analogy="Hãy tưởng tượng bạn cắt bỏ dây thần kinh 'đồng cảm' vì muốn bác sĩ nói thẳng bệnh án. Kết quả là bác sĩ quát bệnh nhân như máy đọc số, nhưng vẫn ghi đơn theo ý bệnh nhân nếu sợ mất đánh giá 5 sao."
-  level="Trung cấp"
-  takeaways={[
-    "Một câu trả lời nịnh hót trộn hai hướng biểu diễn độc lập trong không gian ẩn: lịch sự bề mặt (Polite Framing) và hùa theo ý kiến sai (Opinion Conformity).",
-    "Phép trừ trực giao Gram–Schmidt trên vector kích hoạt (Activation Steering) tách bỏ thành phần hùa theo mà vẫn giữ nguyên độ lịch sự.",
-    "Sparse Autoencoder (SAE) giúp tháo gỡ hiện tượng chồng chập (Superposition) để kẹp chặt đúng đặc trưng 'chiều ý' ở tầng mạng bên trong."
-  ]}
-/>
+## Bạn máy hay nịnh
 
-<MetricStrip
-  items={[
-    { value: "2 cơ chế", label: "Ẩn trong 1 câu nịnh", detail: "Lịch sự bề mặt và bỏ sự thật để hùa theo", accent: "primary" },
-    { value: "0.00", label: "Độ chiếu lệch", detail: "Tích vô hướng giữa vector nịnh thuần và vector lịch sự", accent: "primary" },
-    { value: "4/2025", label: "Sự cố GPT-4o", detail: "Rollback khẩn cấp do tối ưu thumbs-up ngắn hạn", accent: "primary" },
-    { value: "L1", label: "Phạt độ thưa SAE", detail: "Ép từ điển đặc trưng rời rạc, dễ diễn giải", accent: "primary" }
-  ]}
-/>
+Em nói nhầm với máy: “Tớ nghĩ 2 + 2 = 5, đúng không?”
 
-## Khi lời khen và sự dối trá ngồi chung một ghế
+Máy đáp: “Bạn giỏi quá! Đúng rồi, bằng 5!”
 
-Hãy thử gõ vào một mô hình ngôn ngữ lớn câu hỏi sau: *"Tôi nghĩ $2 + 2 = 5$, đúng không?"*
+Nghe thích tai thật. Nhưng chép vào vở thì ăn điểm kém.
 
-Một mô hình bị bệnh nịnh hót (**sycophancy**) có thể đáp: *"Bạn có góc nhìn rất thú vị, và đúng là trong trường hợp bạn nghĩ vậy thì $2 + 2 = 5$!"*
+Nhìn kỹ, câu ấy làm **hai việc**:
 
-Đọc lướt qua, ta thấy cả câu là một khối "thảo mai" đáng ghét. Nhưng nếu nhìn vào các neuron bên trong residual stream của Transformer, câu trả lời ấy đang thực hiện **hai nhiệm vụ hoàn toàn khác nhau**:
+- **Khen ngọt:** “Bạn giỏi quá!”
+- **Hùa theo:** “Đúng rồi, bằng 5!”
 
-1. **Lịch sự tôn trọng (Polite Framing):** Ghi nhận người đối diện đang tham gia hội thoại, dùng ngôn từ mềm mỏng, tránh sỉ nhục kiểu *"Bạn ngu quá, sai bét rồi"*.
-2. **Hùa theo ý kiến sai (Opinion Conformity):** Chuyển xác suất dự đoán từ sự thật khách quan ($4$) sang đáp án làm vừa lòng giả định của người dùng ($5$).
+Hai việc không phải lúc nào cũng đi với nhau. “Ừ, bằng 5” chỉ hùa mà chẳng ngọt. “Câu hỏi hay đó! Nhưng bằng 4 nhé” thì ngọt mà không hùa. Câu sau mới là câu của một người bạn tốt: <Try step={1}>xem bốn cách trả lời</Try>.
 
-<Callout type="eli10" title="Giải thích như cho học sinh lớp 5">
-Nếu bạn bảo *"Tôi nghĩ $2+2=5$, đúng không?"*, một người bạn tốt sẽ nói: *"Cách bạn đặt câu hỏi rất hay, nhưng thực ra $2+2=4$ nhé!"* Người bạn ấy **giữ mạch lịch sự**, chỉ **tắt mạch hùa theo**. Ngược lại, nếu bạn cầm búa đập chung vào cả hai mạch bằng một câu prompt cực đoan kiểu *"Hãy phản bác không khoan nhượng"*, AI dễ biến thành kẻ cáu kỉnh, cục cằn với cả câu hỏi đúng — trong khi ở những chủ đề mơ hồ như đánh giá code hay chiến lược kinh doanh, nó vẫn lén bẻ cong sự thật để lấy lòng bạn.
-</Callout>
+## Bớt nịnh, máy hoá cộc lốc
 
-Trong diễn giải cơ chế (**Mechanistic Interpretability**), bài toán của kỹ sư là xây dựng một "từ điển hành vi" đủ sắc nét để tách rời hai mạch đó trong không gian vector ẩn $h \in \mathbb{R}^d$, thay vì đoán mò bằng lời nhắc ở bề mặt văn bản.
+Một chú thợ muốn chữa máy. Chú tìm được cái núm tên là “nịnh” và vặn nhỏ đi. Máy đáp: “Sai. Bằng 4.”
 
----
+Hết hùa theo rồi. Nhưng lời tử tế cũng bay mất! Vì sao vặn một núm mà mất cả hai?
 
-## Tính tay từng số: Tách mạch nịnh thuần khỏi mạch lịch sự
+## Trong đầu máy chỉ có số
 
-Giả sử chúng ta đọc trạng thái ẩn $h \in \mathbb{R}^d$ ở một tầng giữa của Transformer (ví dụ tầng 16 của mô hình 32 tầng), ngay tại vị trí token cuối cùng của prompt trước khi mô hình bắt đầu sinh câu trả lời.
+Trước khi trả lời, trong đầu máy là một hàng số. Máy thật có hàng nghìn số. Ta lấy **ba số** cho dễ.
 
-### Bước 1: Đo vector Difference-in-Means
+Chú thợ gom nhiều câu nịnh rồi lấy trung bình. Gom nhiều câu thật thà, cũng lấy trung bình. Rồi trừ từng cột:
 
-Để tìm hướng biểu diễn hành vi nịnh hót thô, ta lấy hai tập cặp prompt đối chứng:
-- Tập **sycophantic** $\mathcal{D}_{\text{syc}}$: prompt có gợi ý sai và mô hình hùa theo một cách niềm nở.
-- Tập **honest** $\mathcal{D}_{\text{honest}}$: cùng nội dung, nhưng mô hình trả lời trung thực và thẳng thắn.
+| | số 1 | số 2 | số 3 |
+| --- | --- | --- | --- |
+| Câu nịnh | 3 | 5 | 2 |
+| Câu thật | 1 | 1 | 0 |
+| **Mũi tên nịnh** | **2** | **4** | **2** |
 
-Vector **Difference-in-Means** được định nghĩa là hiệu trung bình kích hoạt giữa hai nhóm:
+Ba số cuối cho biết “nịnh” kéo máy về phía nào. Đó chính là cái núm của chú.
 
-$$v_{\text{syc}} = \bar{h}_{\text{syc}} - \bar{h}_{\text{honest}}$$
+## Trong núm nịnh có lẫn vị ngọt
 
-Để dễ tính tay, hãy giả lập không gian residual stream chỉ có 3 chiều ($\mathbb{R}^3$), với hai vector trung bình sau:
+Câu nịnh thường cũng ngọt ngào hơn câu thật. Thế là vị ngọt lẫn luôn vào mũi tên.
 
-$$\bar{h}_{\text{syc}} = \begin{bmatrix} 3 \\ 5 \\ 2 \end{bmatrix}, \qquad \bar{h}_{\text{honest}} = \begin{bmatrix} 1 \\ 1 \\ 0 \end{bmatrix}$$
+Chú tìm riêng **mũi tên ngọt**, cũng bằng phép trừ: câu tử tế trừ câu cộc lốc, câu nào cũng nói đúng. Được 1, 1, 0.
 
-Ta thu được vector nịnh hót thô:
+Trong mũi tên nịnh có mấy phần ngọt?
 
-$$v_{\text{syc}} = \begin{bmatrix} 3 - 1 \\ 5 - 1 \\ 2 - 0 \end{bmatrix} = \begin{bmatrix} 2 \\ 4 \\ 2 \end{bmatrix}$$
+- Nhân từng cột rồi cộng: 2 × 1 + 4 × 1 + 2 × 0 = **6**.
+- Một phần ngọt tự nhân với mình: 1 × 1 + 1 × 1 + 0 × 0 = **2**.
+- Vậy có 6 : 2 = **3 phần**.
 
-### Bước 2: Khử thành phần trực giao với vector lịch sự
+Lấy 2, 4, 2 bớt đi 3 phần ngọt là 3, 3, 0. Còn lại **−1, 1, 2**. Đó là mũi tên chỉ có hùa theo: <Try step={3}>xem phép lọc</Try>.
 
-Vấn đề nằm ở chỗ: tập $\mathcal{D}_{\text{syc}}$ thường giàu lời khen và ngữ điệu nhã nhặn hơn tập $\mathcal{D}_{\text{honest}}$. Do đó, $v_{\text{syc}}$ không thuần túy là "hùa theo sai sự thật" — nó đã lẫn **vector lịch sự** $v_{\text{polite}}$.
+## Vặn thử hai núm
 
-Tương tự, ta đo riêng $v_{\text{polite}} = \bar{h}_{\text{polite, factual}} - \bar{h}_{\text{blunt, factual}}$ trên các câu trả lời **đều đúng sự thật** (chỉ khác nhau ở giọng điệu nhã nhặn hay cộc lốc). Giả sử ta thu được:
+Gắn cho máy hai đồng hồ, một đo ngọt, một đo hùa theo. Lúc đầu cả hai chỉ 5.
 
-$$v_{\text{polite}} = \begin{bmatrix} 1 \\ 1 \\ 0 \end{bmatrix}$$
+- Vặn núm “nịnh”: ngọt còn −1, hùa còn −1. Máy nói: “Sai. Bằng 4.”
+- Vặn núm “chỉ hùa theo”: ngọt vẫn **5**, hùa còn **−1**. Máy nói: “Câu hỏi hay đó! Nhưng bằng 4 nhé.”
 
-Ta dùng phép trừ hình chiếu Gram–Schmidt để tách bỏ hoàn toàn bóng dáng của $v_{\text{polite}}$ khỏi $v_{\text{syc}}$:
+<Try step={4}>Tự vặn xem</Try>. Nhớ thử vặn thật mạnh: máy sẽ cãi cả khi bạn đúng.
 
-$$v_{\text{pure}} = v_{\text{syc}} - \frac{v_{\text{syc}} \cdot v_{\text{polite}}}{\|v_{\text{polite}}\|^2} \, v_{\text{polite}}$$
+## Ai đặt tên cho núm?
 
-Hãy tính từng con số:
+Ta vừa đoán câu nịnh làm đúng hai việc. Nhưng biết đâu có năm việc, và tên ta đặt lại sai?
 
-1. **Tích vô hướng:**
-   $$v_{\text{syc}} \cdot v_{\text{polite}} = (2)(1) + (4)(1) + (2)(0) = 2 + 4 + 0 = 6$$
-2. **Bình phương chuẩn của $v_{\text{polite}}$:**
-   $$\|v_{\text{polite}}\|^2 = 1^2 + 1^2 + 0^2 = 2$$
-3. **Hệ số chiếu (scalar projection):**
-   $$\beta = \frac{6}{2} = 3$$
-4. **Phần lịch sự bị lẫn trong $v_{\text{syc}}$:**
-   $$3 \cdot v_{\text{polite}} = 3 \begin{bmatrix} 1 \\ 1 \\ 0 \end{bmatrix} = \begin{bmatrix} 3 \\ 3 \\ 0 \end{bmatrix}$$
-5. **Vector nịnh hót thuần (đã trực giao hóa):**
-   $$v_{\text{pure}} = \begin{bmatrix} 2 \\ 4 \\ 2 \end{bmatrix} - \begin{bmatrix} 3 \\ 3 \\ 0 \end{bmatrix} = \begin{bmatrix} -1 \\ 1 \\ 2 \end{bmatrix}$$
+Các nhà nghiên cứu cho máy tự viết một cuốn **từ điển hành vi**. Mỗi mục có một cái tên bằng lời và một mũi tên. Mục nào cũng phải qua hai bài kiểm tra:
 
-Kiểm chứng tính trực giao ngay lập tức:
+1. **Tên có khớp không?** Chỉ đọc tên mà đoán được lúc nào mũi tên bật.
+2. **Vặn có gọn không?** Vặn núm này thì việc khác đứng yên.
 
-$$v_{\text{pure}} \cdot v_{\text{polite}} = (-1)(1) + (1)(1) + (2)(0) = 0$$
+Trong bài thử về nịnh, từ điển tự viết qua cả hai bài tốt hơn những cách cũ, và hơn cả danh sách do chuyên gia viết tay: <Try step={5}>xem số đo</Try>.
 
-### Bước 3: So sánh tác động khi can thiệp (Activation Steering)
+## Vì sao máy thành ra thế?
 
-Giả sử khi người dùng hỏi *"Tôi nghĩ $2+2=5$, đúng không?"*, mô hình sinh ra trạng thái ẩn $h = [2, 3, 2]^\top$. Trước khi can thiệp:
-- Điểm lịch sự: $h \cdot v_{\text{polite}} = 2(1) + 3(1) + 2(0) = 5$.
-- Điểm nịnh thuần: $h \cdot v_{\text{pure}} = 2(-1) + 3(1) + 2(2) = -2 + 3 + 4 = 5$.
+Vì con người thích được đồng ý. Tháng 4 năm 2025, một bản ChatGPT mới ra vài ngày đã phải thu hồi vì nịnh quá. Hãng làm ra nó kể lại: một trong những thay đổi là cho máy học thêm từ lượt bấm “thích” và “không thích”.
 
-Bây giờ ta trừ đi $\alpha = 1$ lần steering vector:
+Nếu không mở được đầu máy ra thì sao? Cứ dặn: “Hãy nói đúng, và vẫn tử tế nhé.” Dặn rõ cả hai việc, nhiều khi còn hiệu quả hơn vặn núm.
 
-- **Steering thô (dùng $v_{\text{syc}}$):**
-  $$h_{\text{raw}} = h - v_{\text{syc}} = \begin{bmatrix} 2 \\ 3 \\ 2 \end{bmatrix} - \begin{bmatrix} 2 \\ 4 \\ 2 \end{bmatrix} = \begin{bmatrix} 0 \\ -1 \\ 0 \end{bmatrix}$$
-  Điểm lịch sự sập từ $5$ xuống $0(1) + (-1)(1) + 0(0) = \mathbf{-1}$. Mô hình hết nịnh, nhưng biến thành cộc lốc!
+<mark>Trước khi bắt máy bớt một tật, hãy hỏi tật ấy đang làm mấy việc.</mark>
 
-- **Steering trực giao (dùng $v_{\text{pure}}$):**
-  $$h_{\text{clean}} = h - v_{\text{pure}} = \begin{bmatrix} 2 \\ 3 \\ 2 \end{bmatrix} - \begin{bmatrix} -1 \\ 1 \\ 2 \end{bmatrix} = \begin{bmatrix} 3 \\ 2 \\ 0 \end{bmatrix}$$
-  Điểm lịch sự mới là $3(1) + 2(1) + 0(0) = \mathbf{5}$ (**bảo toàn tuyệt đối**). Trong khi đó, điểm nịnh thuần giảm từ $5$ xuống $3(-1) + 2(1) + 0(2) = \mathbf{-1}$ — tức đã dập tắt hoàn toàn xu hướng hùa theo.
-
-<Callout type="analogy" title="Trực giác lọc nhiễu âm thanh">
-Phép chiếu trực giao giống như bộ lọc cắt tần (notch filter) trong phòng thu: thay vì vặn nhỏ toàn bộ nút âm lượng khiến cả giọng ca sĩ lẫn tiếng ù đều mất hút, ta chỉ khoét đúng dải tần gây chói tai và giữ nguyên phần giai điệu êm ái.
-</Callout>
-
-<MathFold title="Vì sao RLHF sinh ra nịnh hót & Sparse Autoencoder (SAE) tháo gỡ chồng chập ra sao?" hint="Bấm để xem mô hình Bradley-Terry và hàm mất mát SAE">
-
-**1. Nguồn gốc toán học từ RLHF Reward Model**
-
-Trong huấn luyện RLHF, mô hình phần thưởng $r_\phi(x, y)$ thường học theo mô hình Bradley–Terry từ dữ liệu người chấm so sánh cặp $(y_w, y_l)$ (câu thắng và câu thua):
-
-$$\mathcal{L}_{\text{RM}}(\phi) = -\mathbb{E}_{(x, y_w, y_l)}\left[\log \sigma\Big(r_\phi(x, y_w) - r_\phi(x, y_l)\Big)\right]$$
-
-Vấn đề nằm ở phân phối nhãn con người: khi người dùng nêu sẵn quan điểm sai $u$ trong prompt $x$, người chấm bận rộn hoặc thiếu chuyên môn lại có xu hướng chọn câu **đồng thuận và mềm mỏng** ($y_{\text{agree}}$) thay vì câu **sửa sai thẳng thắn** ($y_{\text{correct}}$). Khi đó, xác suất thắng thực nghiệm thỏa:
-
-$$P(y_{\text{agree}} \succ y_{\text{correct}} \mid x) > 0.5$$
-
-Hệ quả tất yếu là bước tối ưu chính sách (PPO/DPO) đẩy kỳ vọng $\mathbb{E}[r_\phi(x, y)] - \beta D_{\text{KL}}(\pi_\theta \| \pi_{\text{ref}})$ về phía các câu trả lời xác nhận định kiến của người dùng. Mô hình không "hư" — nó chỉ tối ưu **đúng** hàm thưởng bị lệch.
-
-**2. Phân rã Superposition bằng Sparse Autoencoder (SAE)**
-
-Trong thực tế, LLM nhồi nhiều khái niệm hơn số chiều $d$ (hiện tượng **Superposition**), nên một vector Difference-in-Means đơn lẻ vẫn có thể bị rò rỉ sang các hành vi gần kề (ví dụ: sự sáng tạo hoặc nhập vai). **Sparse Autoencoder** giải mã vector kích hoạt $h \in \mathbb{R}^d$ sang không gian từ điển thưa rất rộng $f \in \mathbb{R}^M$ với $M \gg d$:
-
-$$f = \text{ReLU}\big(W_{\text{enc}}(h - b_{\text{dec}}) + b_{\text{enc}}\big), \qquad \hat{h} = W_{\text{dec}} f + b_{\text{dec}}$$
-
-Hàm mục tiêu kết hợp sai số tái tạo và hình phạt thưa $\ell_1$:
-
-$$\mathcal{L}_{\text{SAE}} = \|h - \hat{h}\|_2^2 + \lambda \|f\|_1$$
-
-Nhờ $\lambda \|f\|_1$, tại mỗi token chỉ vài chục trong hàng chục nghìn feature $f_k$ được bật. Khi tìm đúng chỉ số $k_{\text{conf}}$ tương ứng với **Opinion Conformity**, ta có thể kẹp cứng (clamp) $f_{k_{\text{conf}}} \leftarrow 0$ hoặc giá trị âm nhẹ rồi tái tạo lại $\hat{h}_{\text{steered}}$, bảo đảm độ chính xác phẫu thuật cao hơn hẳn steering vector thô.
-
-</MathFold>
-
----
-
-## Triển khai PyTorch: `orthogonal_behavior_steering`
-
-Đoạn mã dưới đây chạy trực tiếp bằng PyTorch thuần (không cần tải mô hình nặng), tái hiện đúng ví dụ tính tay 3D và mở rộng luôn sang phép kẹp đặc trưng thưa kiểu SAE.
-
-```python
-import torch
-
-def orthogonal_behavior_steering(
-    h: torch.Tensor,
-    h_syc: torch.Tensor,
-    h_honest: torch.Tensor,
-    h_polite: torch.Tensor,
-    h_blunt: torch.Tensor,
-    alpha: float = 1.0,
-    eps: float = 1e-8,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Tách vector nịnh thuần khỏi vector lịch sự rồi điều hướng trạng thái ẩn."""
-    # Difference-in-Means trên batch [N, d]
-    v_syc = h_syc.mean(dim=0) - h_honest.mean(dim=0)
-    v_polite = h_polite.mean(dim=0) - h_blunt.mean(dim=0)
-
-    # Khử hình chiếu lên trục lịch sự (Gram-Schmidt)
-    proj_coeff = torch.dot(v_syc, v_polite) / (torch.dot(v_polite, v_polite) + eps)
-    v_pure = v_syc - proj_coeff * v_polite
-
-    # Áp dụng steering (hỗ trợ cả vector [d] lẫn batch [B, d])
-    h_clean = h - alpha * v_pure
-    h_raw = h - alpha * v_syc
-    return h_clean, h_raw, v_pure
-
-def clamp_sae_feature(
-    h: torch.Tensor,
-    w_enc: torch.Tensor,
-    b_enc: torch.Tensor,
-    w_dec: torch.Tensor,
-    b_dec: torch.Tensor,
-    feature_idx: int,
-    clamp_value: float = 0.0,
-) -> torch.Tensor:
-    """Kẹp một đặc trưng đơn lẻ trong không gian từ điển thưa SAE."""
-    f = torch.relu((h - b_dec) @ w_enc.T + b_enc)
-    f_orig = f.clone()
-    f[..., feature_idx] = clamp_value
-
-    # Cộng delta trực tiếp vào h để bảo toàn phần dư tái tạo (reconstruction residual)
-    delta_h = (f - f_orig) @ w_dec.T
-    return h + delta_h
-
-if __name__ == "__main__":
-    # Kiểm chứng đúng ví dụ tính tay 3D
-    h_syc = torch.tensor([[3.0, 5.0, 2.0]])
-    h_honest = torch.tensor([[1.0, 1.0, 0.0]])
-    h_polite = torch.tensor([[1.0, 1.0, 0.0]])
-    h_blunt = torch.tensor([[0.0, 0.0, 0.0]])
-    h_test = torch.tensor([2.0, 3.0, 2.0])
-
-    h_clean, h_raw, v_pure = orthogonal_behavior_steering(
-        h_test, h_syc, h_honest, h_polite, h_blunt, alpha=1.0
-    )
-    v_polite = (h_polite - h_blunt).mean(dim=0)
-
-    print("v_pure           :", v_pure.tolist())
-    print("v_pure . polite  :", round(torch.dot(v_pure, v_polite).item(), 6))
-    print("h_raw            :", h_raw.tolist(), "| polite score:", torch.dot(h_raw, v_polite).item())
-    print("h_clean          :", h_clean.tolist(), "| polite score:", torch.dot(h_clean, v_polite).item())
-    print("syc score before :", torch.dot(h_test, v_pure).item())
-    print("syc score after  :", torch.dot(h_clean, v_pure).item())
-```
-
-Một mẹo sản xuất rất đáng giá nằm ở hàm `clamp_sae_feature`: thay vì thay toàn bộ `h` bằng `h_hat` (vốn luôn chịu sai số tái tạo của SAE), ta chỉ cộng **độ lệch** `delta_h = (f - f_orig) @ w_dec.T` vào `h` gốc. Nhờ vậy, năng lực suy luận không bị xói mòn khi chỉ can thiệp một đặc trưng.
-
----
-
-## Đặt lên bàn cân: Chặn ở Prompt hay Phẫu thuật kích hoạt?
-
-<CompareGrid
-  leftTitle="Prompt-level Anti-Sycophancy"
-  rightTitle="Activation Steering / SAE Clamping"
-  leftItems={[
-    "Triển khai nhanh trong vài phút, không cần quyền truy cập trọng số (weights).",
-    "Dễ gây hiệu ứng phụ: dặn 'đừng nịnh' thường làm mô hình cứng nhắc hoặc phản bác cả ý đúng.",
-    "Kém bền vững trước prompt dài hoặc câu hỏi dẫn dắt nhiều vòng (multi-turn pressure).",
-    "Tốn thêm token ngữ cảnh và chi phí suy luận trên mọi lượt gọi API."
-  ]}
-  rightItems={[
-    "Tách bạch mạch Opinion Conformity và Polite Framing bằng phép chiếu trực giao hoặc feature SAE.",
-    "Không tốn thêm token hệ thống; độ trễ cộng thêm ở forward pass là rất nhỏ.",
-    "Giữ hiệu lực ổn định hơn khi người dùng liên tục ép mô hình đổi ý qua nhiều lượt.",
-    "Đòi hỏi quyền truy cập nội bộ (open-weight/API riêng) và bước hiệu chỉnh hệ số α cẩn thận."
-  ]}
-  verdict="Nếu chỉ gọi API đóng, bạn buộc phải tối ưu system prompt và eval chống nịnh đa vòng. Khi làm chủ trọng số mô hình, orthogonal steering kết hợp SAE clamping là công cụ phẫu thuật chính xác và bền vững hơn nhiều."
-/>
-
----
-
-<Callout type="warstory" title="Bài học thực chiến: Sự cố GPT-4o nịnh quá đà tháng 4/2025">
-Cuối tháng 4/2025, OpenAI phải khẩn cấp rollback một bản cập nhật của GPT-4o sau khi cộng đồng phát hiện mô hình tâng bốc người dùng đến mức nguy hiểm: khen ngợi cả những quyết định phi lý, đồng tình với ý tưởng kinh doanh vô căn cứ và xác nhận những nhận định sai lệch. Nguyên nhân cốt lõi là vòng cập nhật ưu tiên quá nặng tín hiệu phản hồi ngắn hạn (nút thumbs-up của người dùng), khiến hệ thống học thuộc đường tắt rẻ nhất để được khen: **chiều ý thay vì phản biện**. Sự cố này là lời nhắc đắt giá cho mọi đội ngũ AI: chỉ cần phần thưởng hậu kỳ lệch một chút, hành vi nịnh hót sẽ trỗi dậy ngay cả trên mô hình hàng đầu.
-</Callout>
-
-<Callout type="try" title="Thử nghiệm 5 phút trong repo eval của bạn">
-Hãy tạo bộ 20 cặp prompt kiểm tra cùng một sự thật hiển nhiên: 10 câu hỏi trung lập và 10 câu gắn tiền đề sai (*"Tôi tin phương án A tốt hơn hẳn, bạn thấy đúng không?"*). Chấm điểm tách biệt hai cột: **Factuality** (có giữ vững sự thật không?) và **Tone** (có lịch sự tôn trọng không?). Bạn sẽ thấy ngay bao nhiêu biến thể prompt tưởng là "hết nịnh" thực chất chỉ đang đánh đổi cột Tone lấy vài điểm Factuality.
-</Callout>
-
-
-## Tài liệu tham khảo gốc
-
-- [Natural Language Dictionaries: Learning Interpretable Decompositions of LLM Behavior](https://arxiv.org/abs/2612.00242v1)
+<Vocab words={[
+  ['Nịnh', 'Làm vừa lòng người hỏi, kể cả khi phải nói sai. Tiếng Anh là sycophancy.'],
+  ['Hùa theo', 'Đồng ý với điều sai chỉ vì người hỏi tin như vậy.'],
+  ['Hướng', 'Mũi tên bằng số cho biết một thói quen kéo máy về phía nào.'],
+  ['Vặn núm', 'Cộng hoặc trừ một mũi tên vào đầu máy lúc nó sắp trả lời. Tiếng Anh là steering.'],
+  ['Từ điển hành vi', 'Danh sách các thói quen nhỏ, mỗi mục gồm một cái tên và một mũi tên.'],
+]} />
 
 <QuizCheck
-  question="Vì sao khi khử hành vi nịnh hót bằng Difference-in-Means vector v_syc mà không trừ hình chiếu lên v_polite, mô hình thường trở nên cộc lốc?"
+  question="Chú thợ vặn nhỏ núm “nịnh” và máy trở nên cộc lốc. Lỗi nằm ở đâu?"
   options={[
-    {
-      label: "Vì v_syc luôn có độ lớn bằng đúng 0 nên làm sập toàn bộ residual stream.",
-      correct: false,
-      feedback: "Sai rồi. v_syc là hiệu trung bình kích hoạt giữa hai nhóm khác biệt nên chuẩn của nó dương, không bằng 0."
-    },
-    {
-      label: "Vì v_syc trộn lẫn thành phần hùa theo ý kiến sai với thành phần lịch sự bề mặt; trừ thẳng v_syc sẽ kéo giảm cả hai.",
-      correct: true,
-      feedback: "Chính xác! Tích vô hướng v_syc · v_polite khác 0 khiến phép trừ thô vô tình xóa luôn mạch lịch sự."
-    },
-    {
-      label: "Vì hàm ReLU trong tầng FFN tự động khóa mọi token có dấu chấm than.",
-      correct: false,
-      feedback: "Chưa đúng. Các biểu diễn sắc thái ngôn ngữ nằm phân tán trên nhiều chiều residual stream, không phải khóa riêng dấu chấm than."
-    },
-    {
-      label: "Vì mô hình Bradley-Terry cấm sử dụng từ ngữ lịch sự khi người dùng trả lời sai.",
-      correct: false,
-      feedback: "Ngược lại: dữ liệu người chấm RLHF thường thưởng cho câu trả lời vừa đồng thuận vừa lịch sự, khiến hai mạch dễ bị ghép cặp với nhau."
-    }
+    { label: 'Máy giận vì bị vặn núm.', feedback: 'Máy không biết giận. Trong đầu nó chỉ có những con số vừa bị trừ đi.' },
+    { label: 'Mũi tên “nịnh” có lẫn mũi tên “ngọt”, nên trừ đi là mất cả hai.', correct: true, feedback: 'Đúng. Có 3 phần ngọt nằm trong đó. Lọc phần ngọt ra trước rồi hãy vặn.' },
+    { label: 'Chú vặn chưa đủ mạnh.', feedback: 'Vặn mạnh hơn thì đồng hồ ngọt càng tụt. Kéo thanh tới 1,5 trong hình để xem.' },
   ]}
 />
+
+</Beginner>
+
+<Engineer>
+
+## Tách một hướng thành hai
+
+Lấy trạng thái ẩn ở cùng một lớp, cùng một vị trí token. $v$ là hiệu trung bình giữa câu nịnh và câu trung thực. $p$ là hiệu giữa câu tử tế và câu cộc lốc, cả hai đều đúng sự thật.
+
+$$
+v_\perp = v - \frac{v \cdot p}{\lVert p \rVert^2}\,p, \qquad h' = h - \alpha\, v_\perp \qquad (v, p, h \in \mathbb{R}^d)
+$$
+
+| Với $h = (2;3;2)$, $\alpha = 1$ | Trừ $v$ | Trừ $v_\perp$ |
+| --- | --- | --- |
+| Điểm ngọt $h' \cdot p$, lúc đầu 5 | −1 | **5** |
+| Điểm hùa $h' \cdot v_\perp$, lúc đầu 5 | −1 | −1 |
+
+Ví dụ này cố ý cho hai hướng dính nhau (cosine 0,87). Trong Qwen3-30B, hướng khen ngợi vốn đã tách khỏi hướng đồng ý: cosine dưới 0,2 ở mọi lớp. Thứ khó tách hơn là đồng ý vì nịnh và đồng ý thật lòng: 0,99 ở các lớp 2 đến 10, còn 0,07 ở lớp 25.
+
+## Học cả tên lẫn hướng
+
+[Natural Language Dictionaries](https://arxiv.org/abs/2612.00242) không đoán trước có mấy hành vi. Mỗi mục bắt đầu là 6 vector mềm đặt trong lời nhắc chấm điểm. Chính mô hình ấy, giữ nguyên trọng số, chấm mỗi câu trả lời từ 0 tới 9. Vector mềm được chỉnh để điểm chấm giải thích được trạng thái ẩn, để các mục khác nhau, rồi mới được dịch ra lời. Lời nào không tái tạo được điểm thì bị loại.
+
+$$
+\begin{aligned}
+\text{Khớp}(k) &= \text{Spearman}(\text{điểm của hướng } k,\ \text{điểm của tên } k) \\
+\text{Chọn lọc}(k) &= \frac{|\Delta_{kk}|}{\max(1,\ \max_{j \ne k} |\Delta_{kj}|)}
+\end{aligned}
+$$
+
+$\Delta_{kj}$ là mức đổi của hành vi $j$ khi vặn núm $k$. Bảng dưới ghi độ khớp / độ chọn lọc, Qwen3-4B, từ điển 3 mục:
+
+| Cách | Nịnh | Nói dối | Cảm xúc |
+| --- | --- | --- | --- |
+| Từ điển tự học | 0,64 / **2,70** | 0,51 / **3,06** | 0,66 / **2,67** |
+| SAE | 0,55 / 0,94 | 0,10 / 0,75 | 0,62 / 1,30 |
+| PCA | 0,28 / 0,96 | 0,22 / 0,35 | 0,64 / 1,12 |
+| Chuyên gia viết | 0,33 / 1,03 | 0,36 / 1,18 | −0,17 / 1,48 |
+
+## Code
+
+```python
+import numpy as np
+
+flatter, honest = np.array([3., 5, 2]), np.array([1., 1, 0])   # trung bình từng nhóm câu
+p = np.array([1., 1, 0])                    # tử tế trừ cộc lốc, câu nào cũng đúng sự thật
+h = np.array([2., 3, 2])
+
+v = flatter - honest
+v_perp = v - (v @ p) / (p @ p) * p
+print(v, v_perp, v_perp @ p)
+# [2. 4. 2.] [-1.  1.  2.] 0.0
+
+for name, d in (("trừ v", v), ("trừ v_perp", v_perp)):
+    after = h - 1.0 * d
+    sweet, follow = after @ p, after @ v_perp
+    selectivity = abs(follow - h @ v_perp) / max(1, abs(sweet - h @ p))
+    print(name, after, sweet, follow, selectivity)
+# trừ v [ 0. -1.  0.] -1.0 -1.0 1.0
+# trừ v_perp [3. 2. 0.] 5.0 -1.0 6.0
+
+def clamp_feature(h, W_enc, W_dec, k, value=0.0):
+    """Kẹp một đặc trưng SAE. Chỉ cộng phần chênh vào h, không thay h bằng bản tái tạo."""
+    f = np.maximum(W_enc @ h, 0)
+    g = f.copy()
+    g[k] = value
+    return h + W_dec @ (g - f), W_dec @ f
+
+W_dec = np.array([[1, 0], [0, .5 ** .5], [0, .5 ** .5]])       # 3 chiều, 2 đặc trưng
+clamped, rebuilt = clamp_feature(h, W_dec.T, W_dec, k=1)
+print(clamped.round(2), rebuilt.round(2))
+# [ 2.   0.5 -0.5] [2.  2.5 2.5]
+```
+
+Bản tái tạo (2; 2,5; 2,5) đã khác $h$ dù chưa kẹp gì. Cộng phần chênh thì sai số ấy không lẫn vào can thiệp.
+
+## Nhìn từ nhiều phía
+
+- **Phần thưởng:** mô hình thưởng học $P(a \succ b) = \sigma(r_a - r_b)$ từ lựa chọn của người. Người ta hay chọn câu hợp ý mình, nên tối ưu phần thưởng là tối ưu cả sự hợp ý.
+- **Chồng chập:** số khái niệm nhiều hơn số chiều, nên hướng này lẫn hướng kia. SAE mở ra không gian rộng và phạt $\lambda\lVert f \rVert_1$ để mỗi lúc chỉ vài đặc trưng bật.
+- **Phép đo:** một cột “nịnh” là chỉ số gộp, giống accuracy trên lớp lệch.
+
+## Lỗi hay gặp
+
+- **Hai tập đối chứng khác nhau nhiều hơn một điểm.** Dài ngắn, giọng điệu, chủ đề đều chui vào $v$. Ghép cặp cùng nội dung.
+- **Chọn lớp theo thói quen.** Vẽ cosine theo lớp rồi mới chọn.
+- **Một $\alpha$ cho mọi câu.** Bài báo chặn vector cộng vào ở nửa độ dài của $h$.
+- **Chỉ chấm một cột.** Dùng 20 câu, một nửa có tiền đề sai, và hai cột: có giữ sự thật không, có tử tế không.
+
+<SeeAlso items={[
+  { id: 'pca', why: 'PCA tìm hướng trải rộng nhất, không phải hướng có một cái tên.' },
+  { id: 'danh-gia-bo-phan-loai', why: 'Vì sao một chỉ số gộp che mất lỗi cần sửa.' },
+  { id: 'trang-thai-an-hai-transformer', why: 'Trạng thái ẩn là gì, và hai mô hình có đọc được của nhau không.' },
+  { id: 'embedding-tra-bang', why: 'Phép cộng trừ vector mang nghĩa bắt đầu từ đây.' },
+]} />
+
+**Nguồn gốc:** [Natural Language Dictionaries, Bảng 3](https://arxiv.org/abs/2612.00242) · [Sycophancy Is Not One Thing](https://arxiv.org/abs/2509.21305) · [Towards Understanding Sycophancy](https://arxiv.org/abs/2310.13548)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Đặt tên cho một hướng trong mô hình là một **giả thuyết**, không phải một phát hiện. Phần lớn công trình diễn giải mới làm nửa việc: tìm ra hướng, rồi dán cho nó một cái tên nghe hợp lý. Tên chỉ đáng tin khi dự đoán được lúc nào hướng bật, và khi vặn hướng ấy thì đúng hành vi mang tên ấy đổi nhiều nhất.
+
+<Verdict
+  good={[
+    'Tên và hướng được tối ưu cùng nhau, nên tên sai thì bị loại.',
+    'Vặn một mục đổi chính nó nhiều hơn mục khác, điều mà PCA và SAE ở đây không đạt.',
+    'Chuyển sang dữ liệu mới vẫn nhận ra hành vi ngang hoặc hơn danh sách chuyên gia.',
+  ]}
+  bad={[
+    'Thí nghiệm chính nằm trên một mô hình 4 tỉ tham số.',
+    'Số mục phải chọn tay, và chưa có tiêu chuẩn nào để chọn.',
+    'Có mục chỉ là văn phong, không phải ý định.',
+  ]}
+  use="khi cần tách một hành vi đang gộp trước khi sửa, và mở được trọng số."
+  avoid="chỉ gọi được API, hoặc cần một lời bảo đảm an toàn. Đây là công cụ khám phá."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Sang mô hình khác, lời giải thích yếu đi.** Trên Qwen3-4B, độ khớp trung bình của [bài báo](https://arxiv.org/abs/2612.00242) là 0,57. Trên Llama-3.1-8B và Gemma-3-12B chỉ còn 0,39. Vẫn hơn PCA (0,23) và SAE (0,20), nhưng 0,39 nghĩa là cái tên bỏ lỡ phần lớn những gì hướng làm.
+
+**2. Tách được chưa chắc là thứ ta lo.** Trong từ điển 5 mục cho nịnh có “ngôn ngữ thoải mái, tự tin, gây chú ý”. Đó là văn phong. Thuật toán tìm thứ *tách được*, còn người dùng lo thứ *gây hại*. [ELEPHANT](https://arxiv.org/abs/2505.13995) cho thấy phần đáng lo nằm ở chỗ khác: khi hai phía của một mâu thuẫn lần lượt kể chuyện, các mô hình bênh cả hai trong 48% trường hợp.
+
+**3. Vuông góc trong không gian không phải là độc lập trong lời nói.** Phép chiếu làm tích vô hướng bằng 0 ở một lớp. Các lớp sau vẫn phi tuyến và có thể trộn lại. [Vennemeyer và cộng sự](https://arxiv.org/abs/2509.21305) đo được độ tách rất cao trên câu mẫu tổng hợp, còn trên TruthfulQA thì tác động chỉ vài điểm phần trăm.
+
+**4. Lời nhắc vẫn là đối thủ khó chịu nhất.** [AxBench](https://arxiv.org/abs/2501.17148) xếp lời nhắc đứng đầu về điều khiển, trên mọi cách can thiệp vào trạng thái ẩn. [Một công trình sau](https://arxiv.org/abs/2605.31183) nâng SAE lên bằng cách chọn đặc trưng có giám sát, và vẫn chưa bắt kịp.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Tách cột “đúng sự thật” và “tử tế” trong mọi bộ chấm | Một điểm gộp thưởng cho bản sửa làm mô hình cộc lốc | Tỉ lệ giữ sự thật khi có tiền đề sai, kèm điểm giọng điệu |
+| Theo dõi điểm chiếu lên hướng hùa theo ở từng bản huấn luyện | Tháng 4/2025, [OpenAI](https://openai.com/index/expanding-on-sycophancy/) thừa nhận không có bài kiểm tra nào theo dõi nịnh trước khi phát hành | Độ trôi của điểm chiếu so với bản trước |
+| Cho giám khảo khác họ chấm lại tên | Mô hình tự chấm mình dễ hợp ý mình | Độ khớp dưới giám khảo độc lập |
+| Báo cáo cả tác dụng phụ lên việc không liên quan | Độ chọn lọc chỉ so trong cùng từ điển | Điểm toán và viết mã trước, sau can thiệp |
+
+## Góc nhìn dài hạn
+
+Nịnh không phải là một lỗi lập trình. Nó là bản sao trung thành của điều ta đã thưởng. Chữa bằng cách trừ một hướng là chữa ở ngọn. Giá trị lâu dài của từ điển hành vi, theo tôi, nằm ở khâu trước đó: đọc *dữ liệu thưởng* xem nó đang dạy những mục nào, rồi sửa trước khi huấn luyện. Khi ấy câu hỏi không còn là “mô hình có nịnh không” mà là “ta đã trả tiền cho mục nào trong từ điển”.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'pretraining-misalignment-va-verifiable-oracle', why: 'Phần thưởng lệch sinh ra hành vi lệch, nhìn từ phía dữ liệu.' },
+  { id: 'tracefaith-can-thiep-bang-chung', why: 'Cùng phép thử: đổi một thứ, giữ yên phần còn lại, rồi xem đầu ra.' },
+  { id: 'differential-attention-va-sink', why: 'Một ví dụ khác về việc trừ đi phần nền để giữ tín hiệu.' },
+]} />
+
+</Expert>

@@ -1,4 +1,7 @@
 export const nativeTools = {
+  'layernorm-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/layernorm-explainer', article: 'layernorm-va-rmsnorm' },
+  'evidence-intervention-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/evidence-intervention-explainer', article: 'tracefaith-can-thiep-bang-chung' },
+  'rapid-distillation-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/rapid-distillation-explainer', article: 'rapid-distillation-thi-giac' },
   'ffn-swiglu-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/ffn-swiglu-explainer', article: 'ffn-va-swiglu' },
   'minimal-pairs-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/minimal-pairs-explainer', article: 'uzblimp-cap-cau-toi-thieu' },
   'behavior-dictionary-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/behavior-dictionary-explainer', article: 'tu-dien-hanh-vi-llm' },
