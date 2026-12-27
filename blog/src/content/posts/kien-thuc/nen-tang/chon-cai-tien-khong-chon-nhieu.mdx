@@ -1,377 +1,245 @@
 ---
-title: "Khi thử nghiệm AI chạy tự động, cải tiến nào chỉ là nhiễu?"
-description: "Bẫy Multiple Testing và Winner's Curse trong vòng lặp tối ưu hóa AI tự động: tính tay xác suất dương tính giả, hiệu chỉnh Bonferroni/BH và Paired Bootstrap test bằng Python."
+title: "Hơn thật, hay chỉ gặp may?"
+short: "Cải tiến hay nhiễu"
+description: "Máy tự thử ba mươi bản nháp rồi khoe bản hay nhất hơn 6 điểm. Rất có thể nó chỉ gặp may. Cách phân biệt quán quân thật với quán quân nhờ tung xu, và vì sao phải thi lại bằng đề mới."
 category: kien-thuc
 topic: nen-tang
+viz: noise-or-gain-explainer
 tags: ["evaluation", "statistics", "bootstrap", "multiple-testing", "experimentation"]
 order: 202
 date: 2026-12-18
 cover: ../../../../assets/covers/chon-cai-tien-khong-chon-nhieu.webp
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import Callout from '../../../../components/Callout.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+<Beginner>
 
-<StoryHook
-  question="Agent tối ưu prompt vừa chạy xuyên đêm qua 30 phiên bản và báo tin mừng: điểm benchmark tăng từ 75.0% lên 79.5%. Bạn nên deploy ngay hay nghi ngờ đó chỉ là trò đùa của xác suất?"
-  analogy="Giống như cho 50 người tung đồng xu 20 lần rồi tôn vinh người tung được 16 mặt ngửa là bậc thầy tiên tri — bạn không tìm thấy thiên tài, bạn chỉ đang chọn kẻ may mắn nhất trong đám đông."
-  level="Trung cấp"
-  takeaways={[
-    "Trên tập eval 200 câu hỏi, khoảng tin cậy 95% của điểm số rộng tới ±6.0%, khiến mọi mức tăng 2–4% rất dễ là nhiễu ngẫu nhiên.",
-    "Chạy 20 thử nghiệm vô nghĩa với ngưỡng p < 0.05 tạo ra 64.2% xác suất xuất hiện ít nhất một cải tiến ảo (Multiple Testing).",
-    "Kết hợp Paired Bootstrap Test trên từng câu hỏi, hiệu chỉnh Bonferroni/Benjamini-Hochberg và tập Lockbox Hold-out khóa chặt giúp loại bỏ gần như toàn bộ ảo giác cải tiến."
-  ]}
-/>
+## Ai có bàn tay vàng?
 
-Hai giờ sáng, vòng lặp tối ưu hóa tự động (Auto-Prompting, DSPy hay AutoML) của bạn hoàn tất 30 lượt chạy. Biểu đồ trên dashboard dựng ngược: prompt gốc đạt **75.0%**, còn phiên bản #24 đạt **79.5%** — tăng liền **+4.5 điểm phần trăm**. Sáng hôm sau, bạn háo hức đẩy phiên bản #24 lên production, và một tuần sau số liệu thực tế quay về đúng... **74.8%**.
+Cô giáo mời 50 bạn lên tung xu, mỗi bạn 20 lần. Đồng xu nào cũng bình thường, một nửa ngửa, một nửa sấp.
 
-Chuyện gì vừa xảy ra? Mô hình không hề "hỏng" trên production, và code đánh giá của bạn cũng không bị bug. Bạn vừa rơi vào cái bẫy cổ điển nhất của thống kê thực nghiệm, nay được khuếch đại gấp trăm lần nhờ các AI agent biết tự viết prompt và tự chạy eval không biết mệt: **bẫy đa kiểm định (Multiple Testing)** và **Lời nguyền kẻ thắng cuộc (Winner's Curse)**.
+Vậy mà có bạn tung được **16 lần ngửa**! Cả lớp vỗ tay: “Bàn tay vàng!” Cô bảo bạn ấy tung lại. Lần này được 10. Bình thường như mọi người.
 
-<MetricStrip
-  items={[
-    { value: "3.06%", label: "Sai số chuẩn (SE)", detail: "Với benchmark N = 200 câu, baseline 75.0%", accent: "primary" },
-    { value: "±6.0%", label: "Khoảng tin cậy 95%", detail: "Vùng dao động tự nhiên 69.0% – 81.0%", accent: "amber" },
-    { value: "64.2%", label: "Xác suất dương tính giả", detail: "Khi chạy 20 biến thể vô nghĩa ở p < 0.05", accent: "rose" },
-    { value: "0.0025", label: "Ngưỡng Bonferroni", detail: "Mức p hiệu chỉnh khi thử 20 ứng viên", accent: "emerald" }
-  ]}
-/>
+<Try step={1}>Bấm “Thử lại” vài lần. Lần nào cũng có quán quân, và quán quân nào tung lại cũng xẹp.</Try>
 
-## 1. Trực giác ELI10: Siêu năng lực tung đồng xu và Lời nguyền kẻ thắng cuộc
+Bạn ấy chẳng có tài gì. Bạn ấy đứng đầu vì *có tới 50 người cùng tung*, thế nào chẳng có người gặp may.
 
-Trước khi đụng tới công thức, hãy tưởng tượng một trò chơi rất đơn giản để bộ não cảm nhận trực tiếp sự nguy hiểm của việc "chạy thật nhiều rồi lấy kết quả cao nhất".
+## Máy cũng tung xu
 
-<Callout type="eli10" title="50 người tung đồng xu và ảo giác về bậc thầy xác suất">
-Giả sử bạn mời **50 người** vào phòng, phát cho mỗi người một đồng xu hoàn toàn công bằng (50% ngửa, 50% sấp) và yêu cầu mỗi người tung **20 lần**.
+Bây giờ người ta cho máy tự cải tiến suốt đêm. Nó viết ra 30 **bản nháp**, cho cả 30 bản làm một đề 200 câu, rồi giữ lại bản điểm cao nhất.
 
-Với một người duy nhất, xác suất tung được từ **16 mặt ngửa trở lên** ($\ge 80\%$) chỉ là **0.59%** — nghe có vẻ cực kỳ hiếm. Nhưng khi bạn có tới 50 người cùng tung độc lập, xác suất để *ít nhất một người* chạm mốc $\ge 15$ mặt ngửa lên tới **64.9%**, và xác suất có người đạt $\ge 16$ mặt ngửa nhảy vọt lên **25.6%**.
+Bản cũ được 75 điểm trên 100. Quán quân được 83,5! Sáng ra cả nhóm mừng rỡ. Cho làm đề mới thì chỉ còn 72,5.
 
-Nếu sau đó bạn chỉ tay vào người tung được 16 mặt ngửa, đuổi 49 người kia về, và tuyên bố: *"Tôi đã tìm ra người có siêu năng lực điều khiển trọng lực!"* — bạn đang mắc lỗi **Thiên lệch chọn lọc (Selection Bias)**. Khi bạn yêu cầu người đó tung thêm 20 lần nữa vào ngày hôm sau, kết quả của họ sẽ rơi thẳng về quanh mức 10 mặt ngửa (hiện tượng **hồi quy về trung bình — Regression to the Mean**).
-</Callout>
+Có gì lạ đâu. Thử tưởng tượng cả 30 bản đều giỏi *y như bản cũ*. Đề có 200 câu thì điểm vẫn nhảy lên nhảy xuống chừng **6 điểm** chỉ vì may rủi. Chọn bản cao nhất tức là chọn bản *may nhất*.
 
-Trong kỹ thuật AI hiện đại, mỗi ứng viên prompt, mỗi tổ hợp hyperparameter hay mỗi chiến lược RAG mà agent tự động sinh ra chính là **một người tung đồng xu**. Tập benchmark đánh giá (eval set) của bạn chính là **20 lần tung**.
+<Try step={2}>Kéo đề dài tới 2.000 câu. Các chấm co lại gần nhau thế nào?</Try>
 
-Ngay cả khi toàn bộ 50 biến thể prompt mà agent đề xuất đều có chất lượng thực y hệt baseline (tức hiệu ứng thực $\Delta_{\text{true}} = 0$), sai số lấy mẫu hữu hạn của tập eval vẫn khiến điểm số của chúng phân tán quanh mức baseline. Khi vòng lặp tự động chạy câu lệnh `best_prompt = max(candidates, key=eval_score)`, nó không chọn prompt *thông minh nhất* — nó chọn prompt **ăn khớp ngẫu nhiên tốt nhất với các câu hỏi cụ thể trong tập eval**.
+## Thử càng nhiều, càng dễ bị lừa
 
-Đó chính là **Winner's Curse (Lời nguyền kẻ thắng cuộc)**: điểm số của ứng viên đứng đầu bảng xếp hạng gần như *luôn luôn* bị thổi phồng so với năng lực thực của nó trên dữ liệu mới.
+Cứ cho mỗi lần thử, khả năng bị lừa chỉ là 5 trên 100. Nghe ít nhỉ? Thử 20 lần thì khả năng bị lừa *ít nhất một lần* là **64 trên 100**. Thử 100 lần thì gần như chắc chắn.
 
-## 2. Tính tay từng con số: Vì sao +3.5% trên 200 câu hỏi thường chỉ là nhiễu?
+Muốn an toàn thì thử càng nhiều phải càng *khó tính*. Thử 20 bản thì mỗi bản phải hay hơn hẳn, tới mức khả năng ăn may chỉ còn 5 chia cho 20, tức một phần tư trên 100.
 
-Đừng tin vào cảm giác — hãy cầm bút tính tay trên một kịch bản cực kỳ phổ biến trong thực tế: bộ eval nội bộ gồm **$N = 200$ câu hỏi** chấm đúng/sai (nhị phân $0$ hoặc $1$), và hệ thống baseline hiện tại trả lời đúng $150/200$ câu, tức độ chính xác $\hat{p} = 0.75$ (**75.0%**).
+<Try step={3}>Kéo số bản nháp. Đường đỏ cam leo lên, đường xanh thì nằm yên.</Try>
 
-### Bước 1: Độ phân giải thực sự của tập eval $N = 200$
+## So từng câu một
 
-Mỗi câu hỏi đúng/sai có thể mô hình hóa như một phép thử Bernoulli với phương sai $p(1 - p)$. Sai số chuẩn (Standard Error — $\text{SE}$) của tỷ lệ trung bình $\hat{p}$ là:
+Có một mẹo hay. Đừng chỉ so hai con số điểm. Hãy đặt hai bài làm cạnh nhau, *so từng câu*.
 
-$$\text{SE} = \sqrt{\frac{\hat{p}(1 - \hat{p})}{N}} = \sqrt{\frac{0.75 \times 0.25}{200}} = \sqrt{\frac{0.1875}{200}} = \sqrt{0.0009375} \approx 0.03062 \approx 3.06\%$$
+Trong 200 câu, hai bản làm giống nhau tới 187 câu. Bỏ hết đi, chẳng nói lên điều gì. Còn 13 câu khác nhau: bản mới cứu được 10 câu, làm hỏng 3 câu.
 
-Với phân phối xấp xỉ chuẩn, khoảng tin cậy 95% (95% Confidence Interval) của điểm số baseline là:
+10 thắng 3 thua. Đủ tin chưa? Nếu hai bản ngang tài thì 13 câu ấy giống như 13 lần tung xu. Lệch cỡ này hoặc hơn vẫn xảy ra **9 lần trong 100**. Chưa đủ hiếm. Cứ khoan mừng.
 
-$$\text{CI}_{95\%} = \hat{p} \pm 1.96 \times \text{SE} = 75.0\% \pm 1.96 \times 3.06\% = 75.0\% \pm 6.00\%$$
+<Try step={4}>Kéo cho bản mới cứu được 15 câu. Lúc này thì sao?</Try>
 
-Hãy dừng lại 3 giây và nhìn vào dải số này: **$[69.0\%,\; 81.0\%]$**.
+<mark>Người thắng giữa đám đông có thể chỉ là người may nhất. Hãy bắt quán quân thi lại bằng một đề chưa ai từng thấy.</mark>
 
-Một chiếc thước đo có vạch chia sai số tới **$\pm 6.0\%$** không thể nào phân biệt chắc chắn hai mô hình chỉ hơn kém nhau 2% hay 3% nếu bạn chỉ nhìn vào hai con số trung bình rời rạc. Thực tế, nếu so sánh hai tập mẫu độc lập cùng cỡ $N = 200$, sai số chuẩn của hiệu số còn phình to thêm $\sqrt{2}$ lần thành $\sqrt{2} \times 3.06\% \approx 4.33\%$, đẩy ngưỡng chênh lệch có ý nghĩa thống kê lên tới **$\pm 8.5\%$**!
+## Chạy lại y nguyên cũng khác
 
-### Bước 2: Hiệu ứng quả cầu tuyết của Multiple Testing
+Các nhà nghiên cứu làm một việc kỳ công: chạy đi chạy lại *cùng một chương trình* 480 lần. Không đổi gì hết. Điểm vẫn lên xuống.
 
-Giả sử bạn biết thống kê cơ bản và cẩn thận đặt ngưỡng kiểm định chuẩn $p < 0.05$ cho mỗi lần thử nghiệm. Điều này nghĩa là với **một** biến thể prompt hoàn toàn vô nghĩa (hiệu ứng thực bằng 0), xác suất bạn bị lừa (dương tính giả — False Positive) là $\alpha = 5\%$, hay xác suất an toàn không bị lừa là $1 - 0.05 = 0.95$.
+Nếu cứ “chạy một lần, thấy hơn là nhận” thì sẽ nhận nhầm **46 lần trong 100**. Chẳng khác tung xu là mấy.
 
-Bây giờ, bạn bật chế độ tự động cho agent thử **$m = 20$ biến thể vô nghĩa** liên tiếp (giả sử độc lập). Xác suất để *cả 20 lần* đều không có lần nào vô tình vượt ngưỡng $p < 0.05$ là:
+<Try step={5}>Luật nào ít nhận nhầm nhất?</Try>
 
-$$P(\text{không có dương tính giả nào}) = 0.95^{20} \approx 0.3585$$
+Vậy nên làm ba việc. Để riêng một **đề khoá trong tủ**, tới cuối mới mở và chỉ mở một lần. So từng câu một. Và thử nhiều thì phải khó tính nhiều.
 
-Suy ra xác suất xuất hiện **ít nhất một cải tiến ảo** (Family-Wise Error Rate — FWER) là:
-
-$$P(\text{ít nhất 1 dương tính giả}) = 1 - 0.95^{20} \approx 1 - 0.3585 = 0.6415 \approx 64.2\%$$
-
-Bạn đã thấy sự phi lý chưa? Dù cả 20 ý tưởng đều rác rưởi như nhau, vẫn có tới **gần 2/3 khả năng** hệ thống tự động sẽ reo lên "Tìm thấy cải tiến có ý nghĩa thống kê $p < 0.05$!". Nếu vòng lặp chạy qua đêm $m = 50$ lượt, con số này chạm **$1 - 0.95^{50} = 92.3\%$**; còn ở $m = 100$ lượt, nó đạt **$99.4\%$** — tức gần như *chắc chắn 100%* bạn sẽ ship nhiễu lên production nếu không có cơ chế phòng vệ.
-
-<Callout type="key" title="Quy tắc ngón cái cho kỹ sư AI">
-Khi số lượng biến thể thử nghiệm $m$ tăng lên, kỳ vọng của điểm số cao nhất dưới giả thuyết không ($H_0$) tăng xấp xỉ theo $\sqrt{2 \ln m} \cdot \text{SE}_{\text{diff}}$. Với $m = 20$ biến thể, ngay cả khi mọi ứng viên đều vô nghĩa, ứng viên "đứng nhất" vẫn thường cao hơn baseline gần **$1.9 \times \text{SE}_{\text{diff}}$** một cách hoàn toàn tự nhiên.
-</Callout>
-
-## 3. Toán học chặt chẽ: FWER, FDR và sức mạnh của kiểm định ghép cặp
-
-Để trị dứt điểm căn bệnh này mà không làm tê liệt tốc độ thử nghiệm, chúng ta cần hai vũ khí toán học bổ trợ nhau:
-
-1. **Giảm nhiễu của thước đo (Tăng Statistical Power):** Thay vì so sánh hai điểm trung bình rời rạc, hãy dùng **kiểm định ghép cặp (Paired Test)** trên *cùng một tập 200 câu hỏi*. Vì mô hình A và mô hình B cùng làm chung một đề thi, phần lớn câu dễ cả hai đều đúng và câu khó cả hai đều sai. Khi trừ điểm từng câu $d_i = s_{B,i} - s_{A,i}$, phương sai chung của độ khó câu hỏi bị triệt tiêu gần hết, làm sai số chuẩn thu nhỏ đáng kể.
-2. **Kiểm soát sai lầm khi thử nhiều biến thể:** Dùng **Bonferroni** khi bạn cực kỳ bảo thủ (không muốn lọt dù chỉ 1 dương tính giả), hoặc **Benjamini-Hochberg (FDR)** khi bạn đang sàng lọc hàng chục ý tưởng và chấp nhận một tỷ lệ nhỏ nhiễu trong nhóm được chọn để kiểm chứng tiếp.
-
-<MathFold title="Công thức chuẩn: Bonferroni (FWER), Benjamini-Hochberg (FDR), Paired Bootstrap & McNemar" hint="Mở để xem đầy đủ ký hiệu toán học và chứng minh giảm phương sai ghép cặp">
-
-### 1. Kiểm soát xác suất sai lầm toàn cục — FWER & Hiệu chỉnh Bonferroni
-
-Giả sử ta kiểm định đồng thời $m$ giả thuyết không $H_{0,1}, H_{0,2}, \dots, H_{0,m}$ với các $p$-value tương ứng $p_1, \dots, p_m$. Gọi $V$ là số lượng dương tính giả (số giả thuyết $H_{0,j}$ đúng nhưng bị bác bỏ nhầm). **Family-Wise Error Rate** được định nghĩa là:
-
-$$\text{FWER} = P(V \ge 1)$$
-
-Theo bất đẳng thức Boole (Union Bound), không cần giả thiết các thử nghiệm độc lập với nhau:
-
-$$\text{FWER} = P\left(\bigcup_{j \in \mathcal{H}_0} \{p_j \le \alpha_{\text{adj}}\}\right) \le \sum_{j \in \mathcal{H}_0} P(p_j \le \alpha_{\text{adj}}) \le m \cdot \alpha_{\text{adj}}$$
-
-Để đảm bảo $\text{FWER} \le \alpha$, **hiệu chỉnh Bonferroni** đơn giản đặt ngưỡng mới cho từng thử nghiệm là:
-
-$$\alpha_{\text{adj}} = \frac{\alpha}{m}$$
-
-Ví dụ với $\alpha = 0.05$ và $m = 20$, một biến thể prompt chỉ được công nhận khi $p_j \le \frac{0.05}{20} = 0.0025$.
-
-### 2. Kiểm soát tỷ lệ phát hiện sai — FDR & Thủ tục Benjamini-Hochberg (BH)
-
-Bonferroni rất an toàn nhưng quá khắt khe khi $m$ lớn (dễ bỏ sót cải tiến thật — tăng False Negative). Thay vào đó, **False Discovery Rate (FDR)** kiểm soát tỷ lệ kỳ vọng của dương tính giả trong tổng số $R$ cải tiến được công bố:
-
-$$\text{FDR} = \mathbb{E}\left[\frac{V}{\max(R, 1)}\right] \le q$$
-
-**Thủ tục Benjamini-Hochberg** ở mức $q$ (thường $q = 0.05$ hoặc $0.10$):
-1. Sắp xếp $m$ giá trị $p$-value theo thứ tự tăng dần: $p_{(1)} \le p_{(2)} \le \dots \le p_{(m)}$.
-2. Tìm chỉ số $k$ lớn nhất sao cho:
-$$p_{(k)} \le \frac{k}{m} q$$
-3. Bác bỏ toàn bộ các giả thuyết ứng với $p_{(1)}, \dots, p_{(k)}$. Nếu không tồn tại $k$ nào thỏa mãn, không công nhận cải tiến nào.
-
-### 3. Tại sao kiểm định ghép cặp (Paired) sắc bén hơn?
-
-Gọi điểm của hệ thống A và B trên câu hỏi thứ $i \in \{1, \dots, N\}$ là $A_i, B_i$, với hiệu số ghép cặp $d_i = B_i - A_i$ và hiệu trung bình $\bar{d} = \bar{B} - \bar{A}$. Phương sai của $\bar{d}$ là:
-
-$$\text{Var}(\bar{d}) = \frac{1}{N}\left(\sigma_A^2 + \sigma_B^2 - 2\rho\,\sigma_A\sigma_B\right)$$
-
-Trong bài toán đánh giá AI trên cùng một benchmark, hệ số tương quan $\rho$ giữa hai phiên bản prompt thường rất cao ($\rho \in [0.6, 0.9]$). Số hạng $-2\rho\sigma_A\sigma_B$ triệt tiêu phần lớn phương sai. Chẳng hạn khi $\sigma_A = \sigma_B$ và $\rho = 0.8$, sai số chuẩn ghép cặp chỉ còn $\sqrt{1 - 0.8} \approx 0.447$ lần so với so sánh độc lập — tương đương việc bạn tăng cỡ mẫu benchmark lên **gấp 5 lần** mà không tốn thêm một đồng API nào!
-
-### 4. Paired Bootstrap & McNemar Test
-
-- **Paired Bootstrap:** Với $b = 1, \dots, B$ (ví dụ $B = 5000$), bốc có hoàn lại $N$ chỉ số câu hỏi $\{i_1, \dots, i_N\}$ từ $\{1, \dots, N\}$ và tính $\bar{d}^{*(b)} = \frac{1}{N}\sum_{r=1}^N d_{i_r}$. Dưới $H_0$ ($\mu_d = 0$), ta dịch tâm phân phối bootstrap về 0: $\tilde{d}^{*(b)} = \bar{d}^{*(b)} - \bar{d}$, và tính $p$-value hai phía:
-
-$$p_{\text{boot}} = \frac{1 + \sum_{b=1}^{B} \mathbb{I}\!\left(|\tilde{d}^{*(b)}| \ge |\bar{d}|\right)}{B + 1}$$
-
-- **McNemar Test (cho điểm nhị phân 0/1):** Lập bảng $2 \times 2$ chỉ giữ lại hai ô bất đồng — $n_{01}$ là số câu A sai nhưng B đúng, và $n_{10}$ là số câu A đúng nhưng B sai. Thống kê McNemar có hiệu chỉnh liên tục (Yates) tuân theo phân phối $\chi^2_1$ dưới $H_0$:
-
-$$\chi^2_{\text{McNemar}} = \frac{\left(|n_{01} - n_{10}| - 1\right)^2}{n_{01} + n_{10}}$$
-
-Nếu $n_{01} + n_{10} < 25$, dùng trực tiếp kiểm định nhị thức chính xác với $n_{01} \sim \text{Binomial}(n_{01} + n_{10}, 0.5)$.
-
-</MathFold>
-
-## 4. Code Python chạy được: Paired Bootstrap & Mô phỏng Winner's Curse
-
-Đoạn code NumPy dưới đây không dùng bất kỳ thư viện ngoài nào, chạy trực tiếp trong chưa đầy 1 giây để thực hiện hai việc:
-1. Cài đặt hàm `paired_bootstrap_pvalue(scores_a, scores_b, n_boot=5000)` dùng được cho cả điểm nhị phân (0/1) lẫn điểm liên tục (BLEU, ROUGE, LLM-as-a-Judge 1–5).
-2. Mô phỏng Monte Carlo vòng lặp **30 lần thử nghiệm tự động** mà mọi ứng viên đều vô nghĩa (hiệu ứng thực bằng 0) để tận mắt đo lường độ lớn của **Winner's Curse** giữa Dev set và Lockbox Hold-out set.
-
-```python
-import numpy as np
-
-def paired_bootstrap_pvalue(
-    scores_a: np.ndarray,
-    scores_b: np.ndarray,
-    n_boot: int = 5000,
-    seed: int = 42,
-) -> dict:
-    """Kiểm định Paired Bootstrap hai phía cho hiệu số (B - A) trên cùng N câu hỏi."""
-    a = np.asarray(scores_a, dtype=np.float64)
-    b = np.asarray(scores_b, dtype=np.float64)
-    if a.shape != b.shape or a.ndim != 1:
-        raise ValueError("scores_a và scores_b phải là mảng 1D cùng độ dài N.")
-
-    diffs = b - a
-    n = diffs.size
-    obs_diff = float(np.mean(diffs))
-
-    rng = np.random.default_rng(seed)
-    idx = rng.integers(0, n, size=(n_boot, n))
-    boot_means = diffs[idx].mean(axis=1)
-
-    # Khoảng tin cậy 95% (percentile) cho hiệu số thực
-    ci_low, ci_high = np.percentile(boot_means, [2.5, 97.5])
-
-    # Dịch tâm phân phối bootstrap về 0 để mô phỏng phân phối dưới H0
-    centered = boot_means - obs_diff
-    p_value = float((1 + np.sum(np.abs(centered) >= abs(obs_diff))) / (n_boot + 1))
-
-    return {
-        "mean_a": float(np.mean(a)),
-        "mean_b": float(np.mean(b)),
-        "diff": obs_diff,
-        "ci_95": (float(ci_low), float(ci_high)),
-        "p_value": p_value,
-    }
-
-def benjamini_hochberg(p_values: np.ndarray, q: float = 0.05) -> np.ndarray:
-    """Trả về mảng boolean các thử nghiệm được công nhận sau hiệu chỉnh FDR (BH)."""
-    p = np.asarray(p_values, dtype=np.float64)
-    m = p.size
-    order = np.argsort(p)
-    ranked_p = p[order]
-    thresholds = (np.arange(1, m + 1) / m) * q
-    passed = np.where(ranked_p <= thresholds)[0]
-    rejected = np.zeros(m, dtype=bool)
-    if passed.size > 0:
-        max_k = passed[-1]
-        rejected[order[: max_k + 1]] = True
-    return rejected
-
-def simulate_winners_curse(
-    n_questions: int = 200,
-    n_trials: int = 30,
-    base_acc: float = 0.75,
-    flip_rate: float = 0.08,
-    n_sims: int = 200,
-    seed: int = 2026,
-) -> None:
-    """
-    Mô phỏng vòng lặp tối ưu hóa tự động chạy 30 biến thể vô nghĩa (null effect).
-    Mỗi biến thể chỉ đảo ngẫu nhiên đúng/sai của baseline nhưng giữ nguyên kỳ vọng 75%.
-    """
-    rng = np.random.default_rng(seed)
-    naive_fp_runs = 0
-    bonf_fp_runs = 0
-    bh_fp_runs = 0
-    dev_gains = []
-    lockbox_gains = []
-
-    for sim in range(n_sims):
-        # Tập Dev (N=200) và tập Lockbox Hold-out (N=1000) cùng phân phối
-        base_dev = (rng.random(n_questions) < base_acc).astype(np.float64)
-        base_lock = (rng.random(1000) < base_acc).astype(np.float64)
-
-        p_vals = np.empty(n_trials)
-        diffs_dev = np.empty(n_trials)
-        diffs_lock = np.empty(n_trials)
-
-        # Tạo biến thể có tương quan cao với baseline nhưng kỳ vọng đúng vẫn = base_acc
-        p_stay_1 = 1.0 - flip_rate * (1.0 - base_acc)
-        p_flip_0 = flip_rate * base_acc
-
-        for t in range(n_trials):
-            cand_dev = np.where(
-                base_dev == 1.0,
-                rng.random(n_questions) < p_stay_1,
-                rng.random(n_questions) < p_flip_0,
-            ).astype(np.float64)
-
-            cand_lock = np.where(
-                base_lock == 1.0,
-                rng.random(1000) < p_stay_1,
-                rng.random(1000) < p_flip_0,
-            ).astype(np.float64)
-
-            res = paired_bootstrap_pvalue(base_dev, cand_dev, n_boot=1000, seed=sim * 100 + t)
-            p_vals[t] = res["p_value"]
-            diffs_dev[t] = res["diff"]
-            diffs_lock[t] = float(cand_lock.mean() - base_lock.mean())
-
-        best_idx = int(np.argmax(diffs_dev))
-        dev_gains.append(diffs_dev[best_idx])
-        lockbox_gains.append(diffs_lock[best_idx])
-
-        # Kiểm tra dương tính giả (chỉ xét chiều tăng điểm diffs_dev > 0)
-        if np.any((diffs_dev > 0) & (p_vals < 0.05)):
-            naive_fp_runs += 1
-        if np.any((diffs_dev > 0) & (p_vals < 0.05 / n_trials)):
-            bonf_fp_runs += 1
-        bh_mask = benjamini_hochberg(p_vals, q=0.05)
-        if np.any((diffs_dev > 0) & bh_mask):
-            bh_fp_runs += 1
-
-    print(f"Mô phỏng {n_sims} chiến dịch × {n_trials} biến thể vô nghĩa (N={n_questions}):")
-    print(f"  Điểm tăng ảo trung bình của 'quán quân' trên Dev   : +{100*np.mean(dev_gains):.2f}%")
-    print(f"  Điểm tăng thực tế của quán quân đó trên Lockbox    : {100*np.mean(lockbox_gains):+.2f}%")
-    print(f"  Tỷ lệ chiến dịch bị lừa (p < 0.05 không hiệu chỉnh): {100*naive_fp_runs/n_sims:.1f}%")
-    print(f"  Tỷ lệ chiến dịch bị lừa (sau hiệu chỉnh BH FDR 5%) : {100*bh_fp_runs/n_sims:.1f}%")
-    print(f"  Tỷ lệ chiến dịch bị lừa (sau hiệu chỉnh Bonferroni): {100*bonf_fp_runs/n_sims:.1f}%")
-
-if __name__ == "__main__":
-    # 1. Ví dụ kiểm định ghép cặp trên 1 cặp hệ thống (N = 200)
-    rng = np.random.default_rng(7)
-    base = np.array([1] * 150 + [0] * 50, dtype=np.float64)
-    # Prompt mới sửa đúng thêm 10 câu sai, nhưng làm sai lại 3 câu cũ (+3.5%)
-    cand = base.copy()
-    cand[:3] = 0.0
-    cand[150:160] = 1.0
-    report = paired_bootstrap_pvalue(base, cand, n_boot=5000, seed=42)
-    print(
-        f"Demo Paired Bootstrap: A={report['mean_a']:.1%}, B={report['mean_b']:.1%}, "
-        f"diff={report['diff']:+.2%}, CI95=({report['ci_95'][0]:+.2%}, {report['ci_95'][1]:+.2%}), "
-        f"p={report['p_value']:.4f}\n"
-    )
-
-    # 2. Chạy mô phỏng Winner's Curse
-    simulate_winners_curse()
-```
-
-Khi chạy đoạn script trên, bạn sẽ thấy hai con số biết nói:
-- Ở ví dụ đầu tiên (`diff = +3.5%`, thắng 10 câu và thua 3 câu trên 200 câu hỏi), nhờ ghép cặp trực tiếp từng câu, khoảng tin cậy 95% thu hẹp chỉ còn khoảng `(+0.0%, +7.0%)` thay vì `±8.5%` của kiểm định độc lập — tuy vậy `p ≈ 0.09` vẫn chưa đủ thuyết phục ở ngưỡng 5%, huống chi nếu đây là kết quả lọc ra từ 20 lần thử!
-- Ở phần mô phỏng Monte Carlo 30 biến thể vô nghĩa: ứng viên "quán quân" trên Dev set trung bình trông như tăng khoảng **+3.5% đến +4.5%**, nhưng khi đem sang tập Lockbox, hiệu ứng thực tế rơi thẳng về **~0.00%**. Tỷ lệ chiến dịch bị lừa khi dùng `p < 0.05` thô lên tới hơn **50%–65%**, trong khi sau hiệu chỉnh **Bonferroni** hoặc **Benjamini-Hochberg**, tỷ lệ dương tính giả bị kéo sập về đúng mức mục tiêu **$\le 5\%$**.
-
-<Callout type="try" title="Thử ngay với log eval của chính bạn">
-Lấy file CSV chấm điểm của 2 phiên bản prompt gần nhất trong dự án của bạn (mỗi dòng là 1 `question_id` với cột `score_a` và `score_b`). Truyền thẳng hai cột đó vào `paired_bootstrap_pvalue`. Nếu khoảng tin cậy 95% chứa số `0.0`, hãy coi mức chênh lệch hiện tại là **chưa đủ bằng chứng** và tăng cỡ mẫu eval trước khi ra quyết định.
-</Callout>
-
-## 5. Kiến trúc đánh giá cho Production: Ba tầng phòng thủ
-
-Trong một hệ thống tối ưu hóa AI chạy tự động (dù là tự sửa system prompt, tinh chỉnh trọng số retriever, hay tìm kiến trúc agent), không bao giờ chỉ dùng một tập điểm số duy nhất để vừa *chọn* ứng viên vừa *báo cáo* hiệu quả. Hãy so sánh hai cách vận hành:
-
-<CompareGrid
-  leftTitle="Naive Hill-Climbing (Chạy theo điểm trung bình)"
-  rightTitle="Paired Bootstrap + Lockbox Test (Kỷ luật thống kê)"
-  leftItems={[
-    "So sánh điểm trung bình thô trên cùng một tập Dev lặp đi lặp lại hàng chục vòng.",
-    "Chấp nhận ngay bất kỳ phiên bản nào cao hơn baseline +1% đến +3% mà không tính sai số.",
-    "Càng chạy nhiều vòng tự động, xác suất overfit lên tập Dev càng tiệm cận 100%.",
-    "Dễ tạo ảo giác tiến bộ liên tục trong sprint, nhưng KPI production đi ngang hoặc giảm."
-  ]}
-  rightItems={[
-    "Tách cứng 3 tập dữ liệu: Train/Search (tạo ý tưởng), Dev (sàng lọc), Lockbox Hold-out (chốt release).",
-    "Dùng Paired Bootstrap hoặc McNemar Test trên từng question_id để triệt tiêu phương sai độ khó.",
-    "Áp dụng hiệu chỉnh Bonferroni hoặc Benjamini-Hochberg theo đúng tổng số biến thể m đã thử.",
-    "Chỉ mở khóa tập Lockbox một lần duy nhất cho ứng viên thắng cuộc để đo năng lực thực không thiên lệch."
-  ]}
-  verdict="Một vòng lặp tối ưu hóa tự động không có kiểm định ghép cặp và tập Lockbox giống như một chiếc xe đua không có phanh: tốc độ thử nghiệm càng nhanh, bạn càng lao nhanh hơn vào bức tường overfitting."
-/>
-
-Để triển khai gọn gàng trong CI/CD hoặc pipeline đánh giá agent, hãy áp dụng quy trình **3 tầng phòng thủ**:
-
-1. **Tầng 1 — Vòng khám phá (Search / Dev set):** Agent thoải mái sinh $m$ biến thể prompt hoặc cấu hình trên tập Dev. Mọi biến thể phải vượt qua **Paired Bootstrap** với hiệu chỉnh **BH (FDR $q = 0.05$)** hoặc **Bonferroni ($\alpha / m$)** so với baseline mới được lọt vào vòng chung kết. Nếu $N$ nhỏ mà bạn muốn phát hiện cải tiến nhỏ (ví dụ $+2\%$), hãy tính cỡ mẫu tối thiểu trước khi chạy thay vì cố ép ý nghĩa thống kê từ 100–200 câu hỏi.
-2. **Tầng 2 — Phân tích lỗi định tính (Disagreement Audit):** Đừng chỉ nhìn $p$-value. In ra đúng những câu nằm trong hai ô bất đồng $n_{01}$ (B thắng A) và $n_{10}$ (B thua A). Nếu 8/10 câu thắng đều đến từ việc prompt mới vô tình khớp một format đặc thù của tập Dev (ví dụ thêm câu *"Hãy trả lời ngắn gọn bằng 1 từ"*), đó là dấu hiệu kinh điển của *reward hacking*.
-3. **Tầng 3 — Tủ khóa sắt (Lockbox Hold-out):** Duy trì một tập Hold-out đủ lớn (ví dụ $N \ge 500\text{–}1000$ câu hỏi đại diện cho phân phối traffic thật) mà agent tối ưu hóa **tuyệt đối không bao giờ được nhìn thấy hay nhận tín hiệu phản hồi** trong quá trình tìm kiếm. Chỉ chạy đúng **một lần** trên ứng viên đã thắng ở Tầng 1 và 2 để xác nhận mức tăng thực tế trước khi rollout A/B test ngoài production. Khi Lockbox đã bị mở và dùng để ra quyết định nhiều lần, nó lập tức biến thành tập Dev — bạn cần xoay vòng dữ liệu mới vào Lockbox theo chu kỳ (ví dụ mỗi tháng lấy mẫu mới từ traffic thực).
-
-<Callout type="warstory" title="Bài học thực chiến: Cú 'Shake-up' Kaggle và cái bẫy Auto-Prompt 500 vòng">
-Bất kỳ ai từng thi Kaggle đều nhớ nỗi ám ảnh mang tên **Public Leaderboard Shake-up**: hàng trăm đội nộp bài liên tục trong 2 tháng, tối ưu từng dấu phẩy để leo lên Top 10 trên Public Leaderboard (thường chỉ chiếm 20–30% tập test). Đến ngày đóng giải, khi Private Leaderboard (Lockbox 70–80% còn lại) được mở ra, những đội nộp 200 lần thường rơi tự do hàng trăm bậc — nhường chỗ cho các đội ít nộp bài hơn nhưng kỷ luật tuyệt đối với Cross-Validation cục bộ.
-
-Điều y hệt đang tái diễn trong các hệ thống **Auto-Prompting và Agentic Optimization** ngày nay. Khi một nhóm kỹ sư thả cho LLM optimizer chạy 300–500 vòng chỉnh prompt trên một tập eval cố định 250 câu hỏi, điểm số trên dashboard có thể leo đều từ 72% lên 86%. Nhưng khi kiểm tra lại prompt thắng cuộc, nó chứa đầy những chỉ dẫn kỳ quặc ám chỉ trực tiếp các edge-case trong 250 câu đó — và điểm trên tập Lockbox mới toanh tụt ngay về 74%. Tốc độ của AI không xóa bỏ luật xác suất; nó chỉ giúp bạn overfit nhanh hơn con người gấp 100 lần.
-</Callout>
-
-## 6. Kiểm tra nhanh trực giác
-
-
-## Tài liệu tham khảo gốc
-
-- [Your Research Loop Is Measuring Noise, tiền công bố 10/12/2026](https://arxiv.org/abs/2612.15967v1)
-- [Bảng 2](https://arxiv.org/html/2612.15967v1#S5)
+<Vocab words={[
+  ['Nhiễu', 'Phần lên xuống do may rủi, không phải do giỏi hơn.'],
+  ['Bản cũ', 'Cái đang dùng, đem ra làm mốc để so.'],
+  ['Khen nhầm', 'Tưởng là cải tiến, thật ra chẳng hơn gì.'],
+  ['So ghép cặp', 'Đặt hai bài cạnh nhau, so từng câu một.'],
+  ['Đề khoá tủ', 'Đề để dành, chỉ dùng một lần cuối cùng.'],
+]} />
 
 <QuizCheck
-  question="Bạn chạy một vòng lặp tối ưu hóa tự động thử m = 20 biến thể prompt khác nhau trên cùng tập eval N = 200 câu hỏi (baseline 75.0%). Biến thể tốt nhất đạt 78.5% với p-value ghép cặp chưa hiệu chỉnh là p = 0.032. Kết luận nào sau đây là chặt chẽ nhất về mặt thống kê?"
+  question="Máy thử 30 bản nháp, bản cao nhất hơn bản cũ 5 điểm trên đề 200 câu. Nên làm gì?"
   options={[
-    {
-      label: "Deploy ngay lên production vì p = 0.032 < 0.05 đã chứng minh cải tiến +3.5% có ý nghĩa thống kê.",
-      correct: false,
-      feedback: "Chưa đủ cơ sở. Khi thử 20 biến thể, ngưỡng p < 0.05 không hiệu chỉnh tạo ra tới 64.2% xác suất xuất hiện ít nhất một dương tính giả dưới H0; p = 0.032 rất dễ chỉ là Winner's Curse."
-    },
-    {
-      label: "Chưa đủ bằng chứng để kết luận cải tiến thực: ngưỡng Bonferroni cho 20 lần thử là p ≤ 0.0025, nên cần kiểm chứng thêm trên tập Lockbox Hold-out hoặc tăng cỡ mẫu eval.",
-      correct: true,
-      feedback: "Chính xác! Sau khi tính đến đa kiểm định (Bonferroni 0.05 / 20 = 0.0025, và ngay cả BH với p nhỏ nhất cũng yêu cầu p_(1) ≤ 0.0025), p = 0.032 không đủ để bác bỏ nhiễu ngẫu nhiên. Cần xác minh độc lập trên Lockbox Hold-out."
-    },
-    {
-      label: "Đổi sang dùng kiểm định hai mẫu độc lập (unpaired t-test) thay vì paired test để có p-value nhỏ hơn và dễ vượt ngưỡng hơn.",
-      correct: false,
-      feedback: "Ngược lại hoàn toàn! Kiểm định độc lập bỏ qua tương quan dương giữa hai mô hình trên cùng một câu hỏi, khiến sai số chuẩn phình to và làm giảm sức mạnh thống kê (p-value sẽ lớn hơn nữa)."
-    },
-    {
-      label: "Cho agent chạy tiếp thêm 80 biến thể nữa trên chính tập 200 câu này cho đến khi tìm được biến thể có p < 0.001 rồi deploy thẳng.",
-      correct: false,
-      feedback: "Chạy thêm trên cùng tập Dev làm tăng m lên 100, càng khuếch đại Selection Bias và overfitting lên tập 200 câu. Cách đúng là khóa chặt một tập Lockbox Hold-out hoàn toàn tách biệt để kiểm chứng."
-    }
+    { label: 'Cho bản ấy làm một đề mới chưa ai dùng.', correct: true, feedback: 'Đúng. Hơn thật thì đề mới vẫn hơn, ăn may thì sẽ xẹp.' },
+    { label: 'Dùng luôn, vì 5 điểm là nhiều.', feedback: 'Với 30 bản và 200 câu, ăn may cũng dễ hơn 5, 6 điểm.' },
+    { label: 'Thử thêm 30 bản nữa cho chắc.', feedback: 'Thử thêm chỉ làm quán quân trông oai hơn vì may mắn.' },
   ]}
 />
+
+</Beginner>
+
+<Engineer>
+
+## Thước đo rung bao nhiêu?
+
+Đề $N$ câu chấm đúng sai, độ đúng thật $p$, thì sai số chuẩn là $\sqrt{p(1-p)/N}$. Với $p=0{,}75$ và $N=200$: 3,06 điểm, khoảng 95% là **±6,0 điểm**. So hai đề độc lập thì còn rộng hơn: ±8,5 điểm.
+
+Chọn cao nhất trong $m$ ứng viên giống nhau thì mức hơn ảo vào khoảng $\sqrt{2\ln m}$ lần sai số chuẩn, hơi thấp hơn một chút. Với $m=30$, $N=200$ là khoảng 6 điểm.
+
+| Thử mấy bản | Bị lừa ít nhất một lần, ngưỡng 0,05 | Ngưỡng Bonferroni |
+| --- | --- | --- |
+| 1 | 5% | 0,05 |
+| 20 | 64% | 0,0025 |
+| 50 | 92% | 0,001 |
+| 100 | 99,4% | 0,0005 |
+
+## Ba công cụ
+
+1. **Ghép cặp.** Lấy hiệu từng câu, $d_i=B_i-A_i$. Phần khó dễ chung của câu hỏi triệt tiêu, nên khoảng tin cậy hẹp lại.
+2. **McNemar, hay kiểm định dấu.** Chỉ nhìn hai ô bất đồng $n_{01}$ và $n_{10}$. Khi tổng dưới 25 thì tính nhị thức chính xác.
+3. **Sửa cho nhiều lần thử.** Bonferroni giữ khả năng có *bất kỳ* nhầm lẫn nào. Benjamini-Hochberg giữ *tỉ lệ* nhầm trong số được nhận: xếp p tăng dần, lấy $k$ lớn nhất có $p_{(k)}\le qk/m$.
+
+```python
+from math import comb
+import numpy as np
+
+rng = np.random.default_rng(0)
+
+def dau(thang, thua):
+    """Kiểm định dấu hai phía trên những câu hai bản trả lời khác nhau."""
+    n, k = thang + thua, max(thang, thua)
+    return min(1.0, 2 * sum(comb(n, i) for i in range(k, n + 1)) / 2 ** n)
+
+def bootstrap(a, b, lan=5000):
+    """Khoảng tin cậy 95% của mức hơn, bốc lại từng câu."""
+    d = np.asarray(b, float) - np.asarray(a, float)
+    tb = d[rng.integers(0, len(d), (lan, len(d)))].mean(1)
+    return float(d.mean()), np.quantile(tb, [.025, .975]).round(3).tolist()
+
+# 1. 200 câu: bản mới cứu 10 câu, làm hỏng 3 câu
+cu = np.r_[np.ones(150), np.zeros(50)]
+moi = cu.copy()
+moi[:3], moi[150:160] = 0, 1
+print(bootstrap(cu, moi), "p =", round(dau(10, 3), 3))
+# (0.035, [0.0, 0.07]) p = 0.092
+
+def bh(p, q=.05):
+    """Benjamini-Hochberg: trả về những giả thuyết được nhận."""
+    thu_tu = np.argsort(p)
+    dat = np.flatnonzero(np.sort(p) <= q * np.arange(1, len(p) + 1) / len(p))
+    return sorted(thu_tu[:dat[-1] + 1].tolist()) if len(dat) else []
+
+print(bh(np.array([.001, .009, .02, .04, .3, .6])), "Bonferroni:", round(.05 / 6, 4))
+# [0, 1, 2] Bonferroni: 0.0083, tức chỉ nhận mỗi cái đầu
+
+# 2. 2000 mùa, mỗi mùa 30 bản nháp, tất cả giỏi đúng bằng bản cũ (75%), đề 200 câu
+hon, moi_de, lua, lua_bonf = [], [], 0, 0
+for _ in range(2000):
+    goc = rng.random(200) < .75
+    nhap = rng.random((30, 200)) < .75
+    k = nhap.mean(1).argmax()
+    thang, thua = int((nhap[k] & ~goc).sum()), int((~nhap[k] & goc).sum())
+    hon.append(nhap[k].mean() - goc.mean())
+    moi_de.append((rng.random(200) < .75).mean() - (rng.random(200) < .75).mean())
+    p = dau(thang, thua) if thang > thua else 1.0
+    lua += p < .05
+    lua_bonf += p < .05 / 30
+print(f"đề cũ {np.mean(hon):+.1%}, đề mới {np.mean(moi_de):+.1%}, "
+      f"bị lừa {lua / 2000:.0%}, sau Bonferroni {lua_bonf / 2000:.1%}")
+# đề cũ +6.1%, đề mới +0.1%, bị lừa 23%, sau Bonferroni 1.1%
+```
+
+Mức 23% thấp hơn con số 79% của công thức $1-0{,}95^{30}$ vì ba mươi phép thử ở đây dùng chung một bản cũ, nên không độc lập, và kiểm định nhị thức vốn chặt hơn 5%.
+
+## Đo thật trên một vòng nghiên cứu tự động
+
+Bài báo chạy lại cùng một dây chuyền chưng cất rồi lượng tử hoá Llama 3.2-3B: 16 cấu hình, mỗi cấu hình 30 lần.
+
+| Đo được | Giá trị |
+| --- | --- |
+| Độ lệch chuẩn trước lượng tử hoá (trung vị) | 0,12 điểm |
+| Độ lệch chuẩn sau lượng tử hoá (trung vị) | 0,55 điểm |
+| Nhận nhầm khi chạy một lần | 45,8% |
+| Nhận nhầm khi nhìn sau mỗi lần chạy | 11,4% |
+| Tương quan giữa loss kiểm định và độ đúng | +0,08 |
+
+Dòng cuối đáng để ý: loss kiểm định gần như không báo trước được độ đúng. Đừng dùng nó làm cửa lọc nếu chưa đo.
+
+## Ba lớp phòng thủ
+
+- **Lớp dò:** cho tác tử thử thoải mái trên tập phát triển; chỉ giữ ứng viên qua được kiểm định ghép cặp đã hiệu chỉnh.
+- **Lớp đọc:** in ra đúng những câu bất đồng. Nếu cả 10 câu thắng đều nhờ một kiểu định dạng thì đó không phải cải tiến.
+- **Lớp khoá:** một tập để riêng, tác tử không được nhận tín hiệu nào từ nó, chỉ chạy một lần.
+
+## Lỗi hay gặp
+
+- **Dừng khi vừa thấy đẹp.** Nhìn sau mỗi lần chạy rồi dừng lúc p dưới 0,05 làm tỉ lệ nhầm gấp hơn đôi.
+- **So trung bình với cao nhất.** Bản cũ chạy một lần, bản mới lấy tốt nhất trong năm lần: cách so ấy luôn có người thắng.
+- **Coi 5 hạt giống là 1.000 mẫu.** Số câu hỏi nhiều không bù được số lần huấn luyện ít.
+
+<SeeAlso items={[
+  { id: 'p-value', why: 'Con số p nói gì, và không nói gì.' },
+  { id: 'chia-tap-theo-nhom', why: 'Để đề khoá tủ không bị lộ.' },
+  { id: 'danh-gia-bo-phan-loai', why: 'Chọn thước đo trước khi đo.' },
+  { id: 'bias-variance', why: 'Phần dao động tới từ đâu.' },
+]} />
+
+**Nguồn gốc:** [Your Research Loop Is Measuring Noise](https://arxiv.org/abs/2612.15967)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Khi con người làm thí nghiệm, sự mệt mỏi là bộ lọc: không ai thử 500 ý vô nghĩa trong một đêm. Tác tử thì có. Tự động hoá làm rẻ việc *đề xuất*, mà không làm rẻ việc *biết điều gì đúng*. Vì vậy nút thắt của nghiên cứu tự động nằm ở luật nhận kết quả, không nằm ở mô hình đề xuất.
+
+<Verdict
+  good={[
+    'So ghép cặp và đề khoá tủ: rẻ, dễ cài, tác dụng ngay.',
+    'Đo nhiễu bằng cách chạy lại y nguyên mã: ai cũng làm được.',
+    'Luật dừng tuần tự cho phép nhìn giữa chừng mà không gian lận.',
+  ]}
+  bad={[
+    'Bonferroni quá khắt khe khi các ứng viên gần giống nhau.',
+    'Luật an toàn nhất lại hầu như không phát hiện được cải tiến nhỏ.',
+    'p nhỏ không nói mức hơn có đáng tiền hay không.',
+  ]}
+  use="vòng tối ưu tự động, chọn prompt, dò siêu tham số, so hai phiên bản mô hình."
+  avoid="dùng p làm phần thưởng cho tác tử: nó sẽ học cách làm đẹp p."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Chặt thì mù.** Trong [bài báo](https://arxiv.org/abs/2612.15967), luật e-process theo lượng thông tin chỉ nhận nhầm 0,2%, nhưng với cải tiến cỡ nửa độ lệch chuẩn thì chỉ phát hiện được 1,9%. Kiểm định Welch với đúng năm lần chạy phát hiện 18%. Cả hai đều thấp. Phần lớn cải tiến thật cỡ nhỏ sẽ bị vứt đi.
+
+**2. Nỗi sợ học tủ bảng xếp hạng có phần quá lời.** Phân tích [hơn một trăm cuộc thi Kaggle](https://papers.nips.cc/paper/9117-a-meta-analysis-of-overfitting-in-machine-learning) thấy rất ít dấu hiệu khớp quá mức với tập công khai, trừ các cuộc thi có tập kiểm tra nhỏ hoặc chia không ngẫu nhiên. Dựng lại [tập kiểm tra ImageNet mới](https://arxiv.org/abs/1902.10811), độ đúng giảm 11 tới 14%, nhưng tác giả cho rằng không phải vì dùng lại đề. Vậy điều đáng lo trước hết là *đề nhỏ* và *phân phối lệch*.
+
+**3. Tác tử không độc lập với chính nó.** Đề xuất sau dựa trên kết quả trước. Mọi công thức hiệu chỉnh ở trên giả định danh sách giả thuyết có sẵn từ đầu.
+
+**4. Một dây chuyền, một cỡ mô hình.** Nhiễu sau lượng tử hoá lớn gấp 3,8 lần là của GPTQ với bộ hiệu chỉnh xáo ngẫu nhiên. Đổi bộ nén thì phải đo lại.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Đo tỉ số “mức hơn thường gặp trên độ nhiễu” trước khi bật vòng lặp | Dưới 1 thì một lần chạy không quyết định được gì | Chạy lại bản cũ 9 lần |
+| Khử nhiễu ở nguồn | Cố định thứ tự hiệu chỉnh là rẻ nhất | Độ lệch chuẩn khi chạy lại |
+| Dồn ngân sách cho ít ứng viên, nhiều lần lặp | 30 bản mỗi bản một lần thì chỉ đo được may rủi | Tỉ lệ cải tiến sống sót ở đề khoá tủ |
+| Giới hạn số lần được mở tủ | Mỗi lần mở là một lần lộ đề | Nhật ký truy cập tập khoá |
+
+## Góc nhìn dài hạn
+
+Khoa học chưa bao giờ chỉ là tìm ra con số cao hơn. Đó là việc xây một mô hình giải thích *vì sao* nó cao hơn, để đoán trúng ở chỗ chưa thử. Một vòng lặp chỉ biết giữ điểm cao thì đang leo đồi trong sương. Muốn máy làm nghiên cứu, hãy bắt nó đoán trước kết quả rồi mới được chạy, và chấm nó theo độ trúng của lời đoán, chứ đừng theo điểm số nó khoe.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'agentic-kernel-generation-auto-kforge', why: 'Tác tử tối ưu, và những cách nó lách luật.' },
+  { id: 'quantization', why: 'Bước nén gây ra phần nhiễu lớn nhất.' },
+  { id: 'chon-su-kien-gan-nhan-lu', why: 'So các chiến lược khi số lần chạy rất ít.' },
+]} />
+
+</Expert>
