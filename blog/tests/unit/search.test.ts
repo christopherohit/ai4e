@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { glossaryNames } from '../../src/lib/glossary';
+import { foldTone } from '../../src/lib/normalize';
 import { createSearchEngine, highlight, matchedNames, searchDocs, snippet, stripMdx, type SearchDoc } from '../../src/lib/search';
 
 const doc = (partial: Partial<SearchDoc> & Pick<SearchDoc, 'id' | 'title'>): SearchDoc => ({
@@ -126,6 +127,31 @@ describe('snippet', () => {
     expect(result.startsWith('…')).toBe(true);
     expect(result).toContain('tích chập');
     expect(result.length).toBeLessThanOrEqual(102);
+  });
+});
+
+describe('cụm từ gõ nguyên vẹn', () => {
+  const docs = [
+    doc({ id: 'hoi-duong', title: 'Hỏi đường: quy tắc đi tiếp', description: 'Hỏi ai, quy tắc nào, hỏi mấy lần, quy về đâu.', body: 'Hỏi rồi quy ra điểm. Hỏi nữa, quy nữa.' }),
+    doc({ id: 'hoi-quy', title: 'Kẻ một đường thẳng qua đám điểm', description: 'Bài toán hồi quy đầu tiên.', body: 'Hồi quy tuyến tính.' }),
+    doc({ id: 'cross', title: 'Cross-attention: hỏi sang câu khác', tags: ['attention'], headings: ['Attention giữa hai câu'] }),
+    doc({ id: 'self', title: 'Attention tính bằng tay', tags: ['attention'] }),
+  ];
+  const engine = createSearchEngine(docs);
+
+  it('có dấu thì đúng dấu mới được lên trước', () => {
+    expect(searchDocs(engine, 'hồi quy')[0]?.doc.id).toBe('hoi-quy');
+    expect(searchDocs(engine, 'hoi quy').map((hit) => hit.doc.id)).toContain('hoi-quy');
+  });
+
+  it('“hóa” và “hoá” là một', () => {
+    expect(foldTone('Chuẩn hóa, chuẩn hoá, thủy, thuỷ, hoàn toàn')).toBe('chuẩn hoá, chuẩn hoá, thuỷ, thuỷ, hoàn toàn');
+    const near = doc({ id: 'xa', title: 'Hoa chuẩn bị nở', description: 'Chuẩn bị rồi hoá ra lại chuẩn.' }), right = doc({ id: 'dung', title: 'Chỉnh tiếng cho vừa', description: 'Phép chuẩn hoá trong mạng.' });
+    expect(searchDocs(createSearchEngine([near, right]), 'chuẩn hóa')[0]?.doc.id).toBe('dung');
+  });
+
+  it('tựa đề mở đầu bằng đúng từ ấy thì đứng đầu', () => {
+    expect(searchDocs(engine, 'attention')[0]?.doc.id).toBe('self');
   });
 });
 

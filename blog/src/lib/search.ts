@@ -1,5 +1,5 @@
 import MiniSearch, { type Query, type SearchResult } from 'minisearch';
-import { normalizeVi } from './normalize';
+import { foldTone, normalizeVi } from './normalize';
 import { expandQuery } from './synonyms';
 import type { CategorySlug } from './site';
 
@@ -76,6 +76,37 @@ function buildQuery(phrases: string[], combineWith: 'AND' | 'OR'): Query {
   };
 }
 
+type Folded = Record<'title' | 'tags' | 'glossary' | 'headings' | 'description' | 'body', string>;
+const FIELD_BONUS: Record<keyof Folded, number> = { title: 0.8, tags: 0.6, glossary: 0.6, headings: 0.4, description: 0.3, body: 0.2 };
+const foldedCache = new WeakMap<SearchDoc, { plain?: Folded; accented?: Folded }>();
+const fold = (text: string, accented: boolean) => ` ${tokenize(accented ? foldTone(text) : normalizeVi(text)).join(' ')} `;
+
+/** Whole text of each field as " từ từ từ ", kept per article so typing stays instant. */
+function foldedFields(doc: SearchDoc, accented: boolean): Folded {
+  const cache = foldedCache.get(doc) ?? {};
+  const key = accented ? 'accented' : 'plain';
+  cache[key] ??= Object.fromEntries((Object.keys(FIELD_BONUS) as (keyof Folded)[]).map((field) => {
+    const value = doc[field] ?? '';
+    return [field, fold(Array.isArray(value) ? value.join(' · ') : value, accented)];
+  })) as Folded;
+  foldedCache.set(doc, cache);
+  return cache[key];
+}
+
+/**
+ * The index matches words one by one and ignores accents, so “hồi quy” also finds “hỏi … quy tắc”.
+ * Returns 0 when the article never uses the typed phrase as it is (accents included when typed); otherwise a factor that
+ * grows with the fields using it, doubled when the title opens with it.
+ */
+function phraseFactor(doc: SearchDoc, query: string): number {
+  const accented = normalizeVi(query) !== foldTone(query);
+  const phrase = fold(query, accented);
+  if (!phrase.trim()) return 0;
+  const fields = foldedFields(doc, accented);
+  const found = (Object.keys(FIELD_BONUS) as (keyof Folded)[]).reduce((sum, field) => sum + (fields[field].includes(phrase) ? FIELD_BONUS[field] : 0), 0);
+  return found === 0 ? 0 : (1 + found) * (fields.title.startsWith(phrase) ? 2 : 1);
+}
+
 /**
  * Search with Vietnamese normalization + EN↔VI synonym expansion.
  * Every phrase (original query + synonyms) must match all of its words; if that finds
@@ -91,13 +122,19 @@ export function searchDocs(engine: SearchEngine, query: string, options: SearchO
   if (results.length === 0) results = engine.index.search(buildQuery(phrases, 'OR'), { filter });
   const unique = (terms: string[]) => [...new Set(terms.map(normalizeVi))];
   const own = unique(tokenize(query)), related = unique(phrases.flatMap((phrase) => tokenize(phrase)));
-  return results.slice(0, options.limit ?? results.length).map((result) => {
-    const doc = engine.docs.get(String(result.id))!;
+  const ranked = results
+    .map((result) => ({ result, doc: engine.docs.get(String(result.id))! }))
+    .map(({ result, doc }) => {
+      const factor = phraseFactor(doc, query);
+      return { result, doc, exact: factor > 0, score: result.score * (factor || 1) };
+    })
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score);
+  return ranked.slice(0, options.limit ?? ranked.length).map(({ result, doc, score }) => {
     // Tô đúng chữ người đọc gõ. Chỉ khi bài không có chữ nào trong số đó mới tô từ đồng nghĩa đã giúp tìm ra bài.
     const near = unique(result.terms).filter((term) => own.some((typed) => typed.length > 3 && (term.startsWith(typed) || Math.abs(term.length - typed.length) < 2)));
     const mine = [...new Set([...own, ...near])];
     const seen = matchRanges([doc.title, doc.description, ...doc.tags].join(' '), mine).length > 0;
-    return { doc, score: result.score, terms: seen ? mine : [...new Set([...mine, ...related])] };
+    return { doc, score, terms: seen ? mine : [...new Set([...mine, ...related])] };
   });
 }
 

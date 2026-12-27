@@ -104,6 +104,15 @@ for (const shortcut of ['Meta+k', 'Control+k', '/']) {
   });
 }
 
+test('gõ tên gọi tiếng Anh thì ô tìm kiếm đưa tới bài giải thích nó', async ({ page }) => {
+  await page.goto('/');
+  await page.keyboard.press('Control+k');
+  await page.locator('#search-palette-input').fill('copy on write');
+  const first = page.locator('.search-palette__item').first();
+  await expect(first).toHaveAttribute('href', /paged-attention/);
+  await expect(first.locator('.search-palette__desc')).toContainText('Có giải thích: copy-on-write');
+});
+
 test('search page shows results for ?q=', async ({ page }) => {
   await page.goto('/tim-kiem/?q=mang%20no%20ron');
   await expect(page.locator('[data-search-page-results] a[href="/kien-thuc/cnn-explainer/"]')).toBeVisible();
