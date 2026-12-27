@@ -1,12 +1,13 @@
-# sdvx-modeler
+# SDVX Modeler: bút chì và bút mực
 
-Native educational simulation of SDVX Modeler: one scripted agent turn on a five-file toy ARXML project —
-request, MCP tool chain, transaction checks, diff against baseline and undo — plus a loop-guard chart.
-Article content stays in blog/src/content/posts/du-an/agent-ky-thuat/sdvx-modeler.mdx.
+Hình ô ly cho bài `blog/src/content/posts/du-an/agent-ky-thuat/sdvx-modeler.mdx`, sáu bước:
 
-- Tool.astro: entry imported by the blog adapter (lab chrome from tools/_shared/sequence-lab/).
-- model.ts: toy project, scenarios, line diff and dangling-reference check; covered by blog/tests/unit/sequence-labs.test.ts.
-- render.ts / sdvx.css: this tool's view.
+1. Tám đề nghị đi qua 13 tầng kiểm tra, dừng ở tầng đầu tiên thất bại.
+2. Áp lệnh sửa theo vị trí: từ đầu tới cuối thì hỏng, từ cuối lên đầu thì đúng.
+3. Bốn cách ra luật trên một dự án đã có sẵn 253 lỗi.
+4. Closure của một DID: 1 tệp nếu chỉ theo tham chiếu, 7 tệp nếu biết quy ước đặt tên.
+5. Kết quả 40 yêu cầu, thời gian, và tỉ trọng token đọc vào.
+6. Khử thiên lệch phiếu đánh giá bằng nghịch xác suất.
 
-Scenarios mirror the real system's shape (tool names, transaction status, baseline diff) on invented file contents.
-No model, project or customer data is used. Incident figures come from the SDVX Modeler docs and source.
+`model.ts` giữ tên tầng, mã từ chối, số đo và mọi phép tính; test ở `blog/tests/unit/sequence-labs.test.ts`.
+Không dùng dữ liệu khách hàng, không chạy mô hình.

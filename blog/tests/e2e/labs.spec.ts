@@ -3,7 +3,7 @@ import { posts } from './lessons';
 
 /** Hình ô ly và hình canvas: mở được, đi hết các bước, không lỗi. Công cụ gốc của Polo Club có test riêng. */
 const external = ['cnn-explainer', 'transformer-explainer', 'ganlab', 'dodrio', 'fairvis', 'viscuit'];
-const special = ['sdvx-modeler', 'medlab-body-atlas', 'nerf-explainer', 'gaussian-splatting-explainer', 'synctalk', 'instag', 'bswmd'];
+const special = ['medlab-body-atlas', 'nerf-explainer', 'gaussian-splatting-explainer', 'synctalk', 'instag', 'bswmd'];
 
 for (const { id, url, viz } of posts.filter((post) => post.viz && !external.includes(post.viz) && !special.includes(post.viz))) {
   test(`${id}: hình đi hết các bước`, async ({ page }) => {

@@ -1,6 +1,5 @@
-// SDVX Modeler lab data. Stage names, refusal codes and every measured figure come from the SDVX Modeler source and
-// design docs (paths in the article). The proposed changes are illustrative: each is a typical agent proposal that the
-// real pipeline is built to stop, replayed here against the documented stage order. No model or project is run.
+// Số liệu và phép tính của hình "Bút chì và bút mực". Tên tầng, mã từ chối và số đo lấy từ mã nguồn và tài liệu thiết kế
+// của SDVX Modeler. Các đề nghị ở bước 1 là ví dụ minh hoạ, phát lại theo đúng thứ tự tầng; không chạy mô hình hay dự án nào.
 
 /** The validation stages a candidate transaction passes before one journalled commit (workspace/validation.py). */
 export const STAGES = [
@@ -122,3 +121,41 @@ export const DATA = {
   tokens: { prompt: 67_069_570, completion: 3_841_022 },
   time: { llm: 87.5, tools: 0.53 },
 };
+
+/** Câu hỏi của mỗi trạm, nói bằng lời thường, cùng thứ tự với STAGES. */
+export const QUESTIONS = ['Có được mở cuốn này không?', 'Chép lại có y nguyên không?', 'Đúng mẫu giấy chưa?', 'Mũi tên chỉ đúng chỗ chưa?', 'Con số có vượt mức không?', 'Ngăn nào vào ngăn nấy chưa?', 'Có phá nếp cũ của sổ không?', 'Có gây ra lỗi mới không?', 'Có trùng số với ai không?', 'Có sửa ngoài phần đã hứa không?', 'Có bỏ sót cuốn nào không?', 'Có làm xáo trộn chỗ khác không?', 'Hỏi thêm thợ ngoài, nếu có'] as const;
+/** Tám đề nghị kể bằng lời thường: [đề nghị, vì sao bị chặn hay được qua]. */
+export const PLAIN: Record<string, readonly [title: string, why: string]> = {
+  ok: ['Thêm một mã, chép theo mẫu đã đúng', 'Qua cả mười ba trạm. Bác bảo vệ chép vào sổ đúng một lần, rồi đưa biên lai. Trạm cuối ghi rõ “không có thợ ngoài để hỏi”, chứ không giả vờ là đã hỏi.'],
+  raw: ['Cầm bút mực viết thẳng vào sổ', 'Dừng ngay ở trạm đầu. Trợ lý chỉ có bút chì. Bác chỉ luôn cách làm đúng, để trợ lý khỏi thử lại y như cũ.'],
+  generated: ['Sửa cuốn do máy in ra', 'Dừng ở trạm đầu. Cuốn này do máy khác in, có sửa thì lần in sau cũng mất.'],
+  max: ['Viết số 65 vào ô chỉ nhận tới 63', 'Dừng ở trạm 5. Sổ luật của hãng ghi ô này từ 1 tới 63. Bác tra sổ luật, không tin trí nhớ của trợ lý.'],
+  dest: ['Vẽ mũi tên sang nhầm loại sổ', 'Dừng ở trạm 4. Chữ viết đúng chính tả, giấy đúng mẫu, nhưng mũi tên trỏ vào sổ báo lỗi thay vì sổ bộ nhớ.'],
+  unique: ['Dùng lại số 7 đã có người dùng', 'Dừng ở trạm 7. Trong sổ cũ, 18 ngăn đều có số riêng, chưa lần nào trùng. Bác học nếp ấy từ sổ cũ, không học từ tờ nháp.'],
+  closure: ['Thêm mã mà quên một cuốn', 'Dừng ở trạm 11. Thứ bị quên thì không để lại dấu vết gì. Bác phải đếm đủ các cuốn cần có mới biết là thiếu.'],
+  churn: ['Chép lại cả cuốn bằng kiểu chữ khác', 'Dừng ở trạm 12. Chỉ cần sửa 6 dòng mà 3.642 dòng bị đổi kiểu xuống dòng. Chuyện này từng xảy ra thật.'],
+};
+
+export interface Edit { from: number; to: number; text: string }
+export const LINE = 'A=1; B=2', EDITS: readonly [Edit, Edit] = [{ from: 2, to: 3, text: '100' }, { from: 7, to: 8, text: '9' }], WANT = 'A=100; B=9';
+/** Áp lần lượt các chỗ sửa, vị trí tính trên dòng gốc. Trả về dòng chữ sau mỗi lần. */
+export const patch = (line: string, edits: readonly Edit[]) => { const out = [line]; for (const e of edits) out.push(out.at(-1)!.slice(0, e.from) + e.text + out.at(-1)!.slice(e.to)); return out; };
+
+/** Tủ sổ có sẵn 253 mũi tên gãy. Mỗi đề nghị chữa được bao nhiêu chỗ cũ và làm gãy thêm bao nhiêu chỗ mới. */
+export const OLD_FAULTS = 253;
+export const CHANGES = [{ id: 'sach', fixed: 0, broke: 0 }, { id: 'gay', fixed: 0, broke: 1 }, { id: 'lon', fixed: 3, broke: 1 }] as const;
+export type Rule = 'het' | 'ke' | 'dem' | 'so';
+export const RULES: readonly Rule[] = ['het', 'ke', 'dem', 'so'];
+/** true là cho qua. Chỉ luật cuối so từng lỗi trước với sau: E mới = E sau trừ E trước. */
+export const allows = (rule: Rule, c: (typeof CHANGES)[number]) => ({ het: OLD_FAULTS - c.fixed + c.broke === 0, ke: true, dem: OLD_FAULTS - c.fixed + c.broke <= OLD_FAULTS, so: c.broke === 0 })[rule];
+export const rightAnswer = (c: (typeof CHANGES)[number]) => c.broke === 0;
+
+/** Hỏi ý kiến: việc nhỏ hỏi với xác suất p, việc lớn hỏi hết. Tính theo giá trị kỳ vọng. */
+export const JOBS = [{ n: 80, good: 0.75 }, { n: 20, good: 0.5 }] as const;
+export function poll(p: number) {
+  const ask = [p, 1], votes = JOBS.map((j, i) => j.n * ask[i]), good = JOBS.map((j, i) => j.n * j.good * ask[i]), weight = ask.map((x) => 1 / x);
+  const sum = (a: readonly number[]) => a.reduce((x, y) => x + y, 0);
+  return { ask, votes, good, weight, naive: sum(good) / sum(votes), fair: sum(good.map((g, i) => g * weight[i])) / sum(votes.map((v, i) => v * weight[i])), truth: sum(JOBS.map((j) => j.n * j.good)) / sum(JOBS.map((j) => j.n)) };
+}
+/** Tiền chữ của một lượt: chữ đã nhớ sẵn rẻ hơn chữ mới. */
+export const bill = (prompt: number, cached: number, fresh = 10, cheap = 1) => ({ right: (prompt - cached) * fresh + cached * cheap, twice: prompt * fresh + cached * cheap });
