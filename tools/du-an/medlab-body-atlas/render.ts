@@ -279,14 +279,14 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     const toScreen = (v: Vec3) => ({ x: v[0] * cy - v[2] * sy, y: -(-v[0] * sy * sp + v[1] * cp - v[2] * cy * sp), z: v[0] * sy * cp + v[1] * sp + v[2] * cy * cp });
     const axes: [string, Vec3, string][] = [['S', [0, 1, 0], '#7af0a0'], ['I', [0, -1, 0], '#4f8a64'], ['L', [1, 0, 0], '#ff7a8a'], ['R', [-1, 0, 0], '#8a4752'], ['A', [0, 0, 1], '#6cc8ff'], ['P', [0, 0, -1], '#3d6b8c']];
     const c = size / 2, r = 27;
-    g.beginPath(); g.arc(c, c, 38, 0, Math.PI * 2); g.fillStyle = 'rgba(10,16,34,0.55)'; g.fill(); g.strokeStyle = 'rgba(255,255,255,0.1)'; g.stroke();
+    g.beginPath(); g.arc(c, c, 38, 0, Math.PI * 2); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fill(); g.strokeStyle = 'rgba(255,255,255,0.1)'; g.stroke();
     const list = axes.map(([t, v, col]) => ({ t, col, ...toScreen(v) })).sort((a, b) => a.z - b.z);
     for (const a of list) {
       const x = c + a.x * r, y = c + a.y * r, front = a.z >= -0.01;
       g.strokeStyle = a.col; g.globalAlpha = front ? 0.9 : 0.35; g.lineWidth = 1.5;
       g.beginPath(); g.moveTo(c, c); g.lineTo(x, y); g.stroke();
-      g.beginPath(); g.arc(x, y, 8, 0, Math.PI * 2); g.fillStyle = front ? a.col : 'rgba(20,28,50,0.9)'; g.fill();
-      g.fillStyle = front ? '#081022' : a.col; g.font = '700 9px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(a.t, x, y + 0.5);
+      g.beginPath(); g.arc(x, y, 8, 0, Math.PI * 2); g.fillStyle = front ? a.col : 'rgba(24,20,50,0.95)'; g.fill();
+      g.fillStyle = front ? '#081022' : a.col; g.font = '700 10px "Be Vietnam Pro", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(a.t, x, y + 0.5);
     }
     g.globalAlpha = 1;
   }
@@ -404,21 +404,21 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     home.hidden = Boolean(s);
     detail.hidden = !s;
     if (!s) return;
-    let html = '<button type="button" class="ml-back" data-back>← Quay lại toàn thân</button>';
+    let html = '<button type="button" class="ml-back" data-back>Về toàn thân</button>';
     if (s.kind === 'organ') {
       const o = ORGANS[s.key], list = organParts(s.key), concepts = organs[s.key].concepts;
       html += `<p class="ml-eyebrow" style="--tone:${SYSTEM_INFO[o.system].color}">${esc(SYSTEM_INFO[o.system].label)}</p>
         <h3>${esc(o.name)}</h3>
         <p class="ml-latin"><i>${esc(o.latin)}</i>${concepts.length ? ` · <span title="Foundational Model of Anatomy">${concepts.map(esc).join(', ')}</span>` : ' · <span>Human Reference Atlas</span>'}</p>
         <div class="ml-actions">
-          <button type="button" class="ml-primary" data-d-focus>Khám phá ở dạng 3D</button>
-          <button type="button" data-d-isolate aria-pressed="${state.isolate}">Chỉ hiện cấu trúc này</button>
-          <button type="button" class="ml-icon" data-d-pin aria-pressed="${state.pinned.has(`o:${s.key}`)}" aria-label="Ghim nhãn" title="Ghim nhãn">⌖</button>
+          <button type="button" class="ml-primary" data-d-focus>Nhìn gần</button>
+          <button type="button" data-d-isolate aria-pressed="${state.isolate}">Chỉ hiện chỗ này</button>
+          <button type="button" data-d-pin aria-pressed="${state.pinned.has(`o:${s.key}`)}">Ghim tên</button>
         </div>
         <p class="ml-desc">${esc(o.description)}</p>
         <dl class="ml-facts"><div><dt>Chức năng</dt><dd>${esc(o.function)}</dd></div><div><dt>Vị trí</dt><dd>${esc(o.location)}</dd></div></dl>
         <aside class="ml-callout"><b>Bạn có biết?</b><p>${esc(o.fact)}</p></aside>
-        <section class="ml-included"><h4>Các cấu trúc được bao gồm · <span>${list.length}</span></h4>
+        <section class="ml-included"><h4>Gồm những mảnh nào <span>(${list.length})</span></h4>
           <input type="search" data-d-filter placeholder="Lọc cấu trúc…" aria-label="Lọc cấu trúc của ${esc(o.name)}" />
           <ul data-d-list>${structureList(list)}</ul></section>`;
     } else {
@@ -427,12 +427,12 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
         <h3 class="ml-part-name">${esc(p.name)}</h3>
         <p class="ml-latin">${p.fma ? `<span title="Foundational Model of Anatomy">${esc(p.fma)}</span> · ` : ''}${p.source === 'HRA' ? 'Human Reference Atlas' : 'BodyParts3D'}${side ? ` · ${side === 'L' ? 'L – bên trái' : 'R – bên phải'}` : ''}</p>
         <div class="ml-actions">
-          <button type="button" class="ml-primary" data-d-focus>Khám phá ở dạng 3D</button>
-          <button type="button" data-d-isolate aria-pressed="${state.isolate}">Chỉ hiện cấu trúc này</button>
-          <button type="button" class="ml-icon" data-d-pin aria-pressed="${state.pinned.has(`p:${s.index}`)}" aria-label="Ghim nhãn" title="Ghim nhãn">⌖</button>
+          <button type="button" class="ml-primary" data-d-focus>Nhìn gần</button>
+          <button type="button" data-d-isolate aria-pressed="${state.isolate}">Chỉ hiện chỗ này</button>
+          <button type="button" data-d-pin aria-pressed="${state.pinned.has(`p:${s.index}`)}">Ghim tên</button>
         </div>
         <p class="ml-desc">${esc(SYSTEM_INFO[p.system].note)}</p>
-        <dl class="ml-facts"><div><dt>Vùng</dt><dd>${esc(REGION_INFO[p.region].label)}</dd></div>${organ && ORGANS[organ] ? `<div><dt>Thuộc cơ quan</dt><dd><button type="button" class="ml-link" data-organ="${organ}">${esc(ORGANS[organ].name)} →</button></dd></div>` : ''}</dl>
+        <dl class="ml-facts"><div><dt>Vùng</dt><dd>${esc(REGION_INFO[p.region].label)}</dd></div>${organ && ORGANS[organ] ? `<div><dt>Thuộc cơ quan</dt><dd><button type="button" class="ml-link" data-organ="${organ}">${esc(ORGANS[organ].name)}</button></dd></div>` : ''}</dl>
         <p class="ml-note">Tên cấu trúc giữ nguyên tiếng Anh theo dữ liệu gốc; L/R là bên trái/bên phải của chính cơ thể.</p>`;
     }
     detail.innerHTML = html;
@@ -651,7 +651,7 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     tourPanel.querySelector('[data-tour-step]')!.textContent = `Bước ${i + 1}/${TOUR.length} · ${ORGANS[key].name}`;
     tourPanel.querySelector('[data-tour-text]')!.textContent = text;
     tourPanel.querySelector<HTMLButtonElement>('[data-tour-prev]')!.disabled = i === 0;
-    tourPanel.querySelector('[data-tour-next]')!.textContent = i === TOUR.length - 1 ? 'Kết thúc' : 'Tiếp →';
+    tourPanel.querySelector('[data-tour-next]')!.textContent = i === TOUR.length - 1 ? 'Kết thúc' : 'Tiếp';
     select({ kind: 'organ', key }, true);
   }
   function stopTour() { if (state.tour >= 0) { state.tour = -1; tourPanel.hidden = true; } }
@@ -720,7 +720,7 @@ async function start(root: HTMLElement, $: <T extends Element = HTMLElement>(s: 
     invalidate();
     const next = quizPanel.querySelector<HTMLButtonElement>('[data-quiz-next]')!;
     next.hidden = false;
-    next.textContent = q.i === QUIZ.length - 1 ? 'Xem kết quả' : 'Câu tiếp →';
+    next.textContent = q.i === QUIZ.length - 1 ? 'Xem kết quả' : 'Câu tiếp';
   }
   function stopQuiz() { if (state.quiz) { state.quiz = null; quizPanel.hidden = true; } }
   $('[data-quiz]').addEventListener('click', () => (state.quiz ? (stopQuiz(), back()) : startQuiz()));

@@ -89,7 +89,7 @@ export const ORGANS: Record<string, OrganText> = {
     description: 'Gồm tá tràng, hỗng tràng và hồi tràng. Trong mô hình, hỗng tràng và hồi tràng được chia thành nhiều đoạn có thể chọn riêng.',
     function: 'Nơi tiêu hóa hóa học hoàn tất và hấp thu phần lớn chất dinh dưỡng qua nhung mao.',
     location: 'Chiếm phần giữa và dưới ổ bụng, được khung đại tràng bao quanh.',
-    fact: 'Ruột non dài khoảng 6–7 m ở người sống, là đoạn dài nhất của ống tiêu hóa.',
+    fact: 'Ở người sống, ruột non dài chừng 3–5 m. Sách cũ hay ghi 6–7 m vì đo khi cơ ruột đã giãn hết.',
   },
   'large-intestine': {
     name: 'Ruột già', latin: 'intestinum crassum', system: 'digestive', card: true,
