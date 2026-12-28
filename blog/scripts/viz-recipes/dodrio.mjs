@@ -23,6 +23,9 @@ export default {
     { file: "public/index.html", from: "src='/build/", to: "src='./build/" },
     { file: "public/index.html", from: "https://cdnjs.cloudflare.com/ajax/libs/bulma/0.9.1/css/bulma.min.css", to: "./vendor/bulma.min.css" },
     { file: "public/index.html", from: "https://use.fontawesome.com/releases/v5.3.1/js/all.js", to: "/vendor/cnn/fontawesome.js" },
+    // Bảng chi tiết được đo ngay lúc mở trang. Dữ liệu về trong nửa giây đầu (đã có trong bộ nhớ đệm) thì cỡ hình bị ghi đè thành rỗng
+    // và bảng 144 vòng co lại còn một góc: chỉ ghi lại cỡ cũ khi đã đo được.
+    { file: "src/Main.svelte", from: "        .attr('width', atlasSVGWidth)\n        .attr('height', atlasSVGHeight);", to: "        .attr('width', atlasSVGWidth || svg.attr('width'))\n        .attr('height', atlasSVGHeight || svg.attr('height'));" },
     { file: "src/App.svelte", from: '  <script\n    type="module"\n    src="https://unpkg.com/recommender-overlay/dist/recommender-overlay.es.js"\n  ></script>', to: "" },
     { file: "src/article/Youtube.svelte", from: "<script context='module'>", to: "<script context='module'>\n  const embedded = window.parent !== window;" },
     { file: "src/article/Youtube.svelte", from: "var tag = document.createElement('script');", to: "if (!embedded) {\n  var tag = document.createElement('script');" },

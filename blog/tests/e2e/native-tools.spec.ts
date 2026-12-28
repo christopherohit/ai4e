@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { DODRIO_WORDS, serveDodrioData } from './fixtures/dodrio';
 
 /** Công cụ gốc của Polo Club, mount thẳng vào bài. Ba tệp lớn lấy từ trang của nhóm tác giả khi không có bản trên máy:
- *  trọng số GPT-2, ảnh của Diffusion Explainer, dữ liệu của Dodrio. */
+ *  trọng số GPT-2, ảnh của Diffusion Explainer, dữ liệu của Dodrio (ở đây thay bằng một câu mẫu nhỏ). */
 const tools = [
   ['du-an', 'dodrio', '.graph-container'],
   ['du-an', 'fairvis', '#root button'],
@@ -19,12 +20,32 @@ for (const [category, slug, selector] of tools) {
     page.on('response', response => {
       if (response.url().startsWith('http://127.0.0.1:') && response.status() >= 400) failed.push(`${response.status()} ${response.url()}`);
     });
+    if (slug === 'dodrio') await serveDodrioData(page);
     await page.goto(`/${category}/${slug}/`, { waitUntil: 'domcontentloaded' });
     if (await page.locator('#cong-cu-goc').count()) await page.locator('#cong-cu-goc').click();
     await expect(page.locator('iframe')).toHaveCount(0);
     await expect(page.locator(`#native-tool-root ${selector}`).first()).toBeVisible({ timeout: 20000 });
     await expect(page.locator('#native-tool-root')).toHaveAttribute('aria-busy', 'false');
     await expect.poll(() => page.locator('#native-tool-root').evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(2);
+    if (slug === 'dodrio') {
+      const root = page.locator('#native-tool-root');
+      // Chữ trong câu là dữ liệu: “out”, “not”, “real” không được dịch như tên nút.
+      await expect(root.locator('.graph-container .node-text')).toHaveText(['[CLS]', ...DODRIO_WORDS, '[SEP]']);
+      await expect(root.locator('.token-group .text-token-arc')).toHaveText(DODRIO_WORDS);
+      // Đủ 12 cột đầu trong khung, tiêu đề không đè lên hàng số, và dưới hình không có khoảng trống.
+      const layout = await root.evaluate(element => {
+        const box = (target: Element) => target.getBoundingClientRect();
+        const names = [...element.querySelectorAll('.lower-atlas-container .head-name-group text')].map(box);
+        return { columns: names.length, over: Math.max(...names.map(name => name.right)) - box(element).right, gap: Math.min(...names.map(name => name.top)) - box(element.querySelector('.lower-atlas-label')!).bottom, blank: box(element).bottom - box(element.querySelector('.main-content')!).bottom };
+      });
+      expect(layout.columns).toBe(12);
+      expect(layout.over).toBeLessThanOrEqual(0);
+      expect(layout.gap).toBeGreaterThanOrEqual(0);
+      expect(layout.blank).toBeLessThan(24);
+      // Dữ liệu về rất nhanh thì bảng chi tiết từng co lại còn một góc.
+      await root.locator('.lower-atlas-container .expand-button').click();
+      await expect.poll(async () => (await root.locator('.atlas-svg-full').boundingBox())!.width).toBeGreaterThan(600);
+    }
     if (slug === 'energyvis') {
       await page.locator('#native-tool-root').getByRole('button', { name: 'BERT', exact: true }).click();
       await expect(page.locator('#native-tool-root #energymap svg').first()).toBeVisible();
@@ -85,7 +106,41 @@ for (const [category, slug, selector] of tools) {
     await page.setViewportSize({ width: 375, height: 812 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     expect(failed).toEqual([]);
-    // Dodrio tải dữ liệu từ poloclub.github.io; máy không ra được mạng thì chỉ có lỗi này.
-    expect(errors.filter(error => !(slug === 'dodrio' && error === 'Failed to fetch'))).toEqual([]);
+    expect(errors).toEqual([]);
   });
 }
+
+test.describe('nút tải GPT-2', () => {
+  const PIECES = 'https://poloclub.github.io/transformer-explainer/model-v2/**';
+  const press = async (page: import('@playwright/test').Page) => {
+    await page.goto('/kien-thuc/transformer-explainer/', { waitUntil: 'domcontentloaded' });
+    // Bấm ngay khi nút vừa hiện: lệnh từng bị mất vì bộ tách token chưa tải xong.
+    await page.locator('#native-tool-root').getByRole('button', { name: /Tải GPT-2/ }).click({ timeout: 20000 });
+    return page.locator('#native-tool-root .helper-text');
+  };
+
+  test('bộ nhớ đệm đầy thì vẫn tải đủ 63 mảnh, và nói rõ khi không mở được mô hình', async ({ page }) => {
+    await page.addInitScript(() => { Cache.prototype.put = () => Promise.reject(new DOMException('Quota exceeded.', 'QuotaExceededError')); });
+    const asked = new Set<string>();
+    let stumbled = false;
+    await page.route(PIECES, route => {
+      asked.add(route.request().url());
+      // Mạng chập chờn một nhịp ở mảnh 7: trang phải tự thử lại.
+      if (!stumbled && route.request().url().endsWith('part7')) { stumbled = true; return route.abort(); }
+      return route.fulfill({ body: 'không phải mô hình thật', headers: { 'access-control-allow-origin': '*' } });
+    });
+    const line = await press(page);
+    await expect(line).toContainText('Không mở được GPT-2', { timeout: 20000 });
+    await expect(line.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+    expect(asked.size).toBe(63);
+  });
+
+  test('mạng đứt giữa chừng thì báo bị ngắt', async ({ page }) => {
+    await page.route(PIECES, route => route.request().url().endsWith('part20') ? route.abort() : route.fulfill({ body: 'x', headers: { 'access-control-allow-origin': '*' } }));
+    const line = await press(page);
+    await expect(line).toContainText('Tải mô hình bị ngắt', { timeout: 20000 });
+    // Các mảnh còn dở không được ghi đè lời báo.
+    await page.waitForTimeout(1500);
+    await expect(line).toContainText('Tải mô hình bị ngắt');
+  });
+});
