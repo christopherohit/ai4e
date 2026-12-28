@@ -153,6 +153,7 @@ const ownLabels: Record<string, Record<string, string>> = {
     "no, don't do that": 'Thôi, giữ nguyên', 'yes, explore alternatives': 'Thử xem', "you're currently exploring alternatives! click reset to reset alternatives with default values.": 'Bạn đang xem một phương án khác. Bấm “Đặt lại” để về số ban đầu.',
     settings: 'Cài đặt', 'measuring unit (y-axis)': 'Đơn vị của trục đứng', 'carbon (co': 'Khí thải (CO', 'cumulative consumption': 'Cộng dồn qua các vòng', off: 'Tắt', on: 'Bật',
   },
+  dodrio: { 'dependencies predicted by attention heads with top': 'Các đầu đứng đầu về', 'instance embedding': 'Bản đồ các câu' },
   viscuit: { accuracy: 'Độ chính xác', 'activation score threshold': 'Ngưỡng kích hoạt', 'confusion matrix': 'Bảng nhầm lẫn', 'biased celeba': 'CelebA đã làm lệch' },
 };
 
@@ -168,10 +169,22 @@ export function translateToolLabel(value: string, tool = ''): string {
   return text ? value.replace(trimmed, () => text + (trimmed.endsWith(':') ? ':' : '')) : value;
 }
 
+/** Chỗ không phải chữ của giao diện: mã, ô nhập, biểu tượng. */
+const UNTOUCHED = 'script, style, textarea, [contenteditable], .material-icons';
+/**
+ * Chỗ hiện chữ lấy từ dữ liệu: token và câu mẫu. Dịch vào đây là sai, vì một từ trong câu có thể trùng với tên nút
+ * (“figure it out” từng thành “figure it Ra” trong Dodrio).
+ * Dòng đầu là Transformer Explainer, dòng sau là Dodrio.
+ */
+const DATA_TEXT = [
+  '.cell .label', '.token-id', '.editable', '.token-string', '.softmax .text-box',
+  '.token-group', '.token-group-saliency', '.token-text-group', '.node-group', '.text-token', '.tree-group', '.text-row',
+].join(', ');
+
 export function localizeTool(root: HTMLElement) {
   const tool = root.dataset.nativeSlug ?? '';
   const translate = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE && !node.parentElement?.closest('script, style, textarea, [contenteditable], .material-icons, .cell .label, .token-id, .editable, .token-string, .softmax .text-box')) {
+    if (node.nodeType === Node.TEXT_NODE && !node.parentElement?.closest(`${UNTOUCHED}, ${DATA_TEXT}`)) {
       const before = node.textContent ?? '';
       const after = translateToolLabel(before, tool);
       if (before !== after) node.textContent = after;

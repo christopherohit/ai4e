@@ -24,3 +24,9 @@ it('gives EnergyVis its own wording, including split CO₂ labels and quantities
   expect(say('Yes, explore alternatives')).toBe('Thử xem');
   expect(translateToolLabel('Quantity: 4')).toBe('Quantity: 4');
 });
+
+it('chỉ dịch nhãn của Dodrio, giữ tên thuật ngữ', () => {
+  expect(translateToolLabel('Dependencies predicted by attention heads with top', 'dodrio')).toBe('Các đầu đứng đầu về');
+  expect(translateToolLabel('Show Comparison', 'dodrio')).toBe('Hiện so sánh');
+  expect(translateToolLabel('syntactic correlations', 'dodrio')).toBe('syntactic correlations');
+});
