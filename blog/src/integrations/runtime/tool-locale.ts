@@ -175,7 +175,7 @@ const ownLabels: Record<string, Record<string, string>> = {
   dodrio: { 'dependencies predicted by attention heads with top': 'Các đầu đứng đầu về', 'instance embedding': 'Bản đồ các câu' },
   viscuit: {
     accuracy: 'Độ chính xác', 'activation score threshold': 'Ngưỡng kích hoạt', 'confusion matrix': 'Bảng nhầm lẫn', 'biased celeba': 'CelebA đã làm lệch',
-    'activation score': 'Điểm kích hoạt', 'for subgroups': 'của từng nhóm', 'concept patches': 'Ảnh làm nó sáng nhất', 'ground truth': 'Nhãn thật', prediction: 'Máy đoán', smiling: 'Cười', 'not smiling': 'Không cười',
+    'activation score': 'Điểm kích hoạt', 'for subgroups': 'của từng nhóm', 'concept patches': 'Ảnh làm nó sáng nhất', 'ground truth': 'Nhãn thật', prediction: 'Dự đoán', smiling: 'Cười', 'not smiling': 'Không cười',
   },
 };
 

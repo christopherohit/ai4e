@@ -43,7 +43,8 @@ export async function mountNativeTool(root: HTMLElement, slug: string, status: H
         const width = `${Math.max(available, minimum)}px`;
         if (content.style.width !== width) content.style.width = width;
         const contentHeight = slug === 'transformer-explainer' ? content.offsetHeight : content.scrollHeight;
-        const height = `${Math.ceil(contentHeight) + 8}px`;
+        // Cộng thêm bề dày thanh cuộn ngang (Windows, Linux), nếu không khung lại mọc thêm một thanh cuộn dọc.
+        const height = `${Math.ceil(contentHeight) + 8 + root.offsetHeight - root.clientHeight}px`;
         if (root.style.height !== height) root.style.setProperty('height', height, 'important');
       });
     };

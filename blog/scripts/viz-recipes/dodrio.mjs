@@ -23,6 +23,9 @@ export default {
     { file: "public/index.html", from: "src='/build/", to: "src='./build/" },
     { file: "public/index.html", from: "https://cdnjs.cloudflare.com/ajax/libs/bulma/0.9.1/css/bulma.min.css", to: "./vendor/bulma.min.css" },
     { file: "public/index.html", from: "https://use.fontawesome.com/releases/v5.3.1/js/all.js", to: "/vendor/cnn/fontawesome.js" },
+    // Bản gốc luôn chừa chỗ cho thanh cuộn: trên Windows thành những vệt xám không cuộn được gì.
+    { file: "src/Main.svelte", from: "overflow: scroll;", to: "overflow: auto;" },
+    { file: "src/dependency-view/Dependency.svelte", from: "overflow-x: scroll;", to: "overflow-x: auto;" },
     // Bảng chi tiết được đo ngay lúc mở trang. Dữ liệu về trong nửa giây đầu (đã có trong bộ nhớ đệm) thì cỡ hình bị ghi đè thành rỗng
     // và bảng 144 vòng co lại còn một góc: chỉ ghi lại cỡ cũ khi đã đo được.
     { file: "src/Main.svelte", from: "        .attr('width', atlasSVGWidth)\n        .attr('height', atlasSVGHeight);", to: "        .attr('width', atlasSVGWidth || svg.attr('width'))\n        .attr('height', atlasSVGHeight || svg.attr('height'));" },
