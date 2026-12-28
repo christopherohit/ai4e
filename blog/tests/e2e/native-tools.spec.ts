@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { DODRIO_WORDS, serveDodrioData } from './fixtures/dodrio';
 
@@ -110,6 +111,105 @@ for (const [category, slug, selector] of tools) {
   });
 }
 
+test('VisCUIT: cửa sổ mở ra ngay cạnh chỗ bấm và nằm trọn trong khung', async ({ page }) => {
+  await page.goto('/du-an/viscuit/', { waitUntil: 'domcontentloaded' });
+  if (await page.locator('#cong-cu-goc').count()) await page.locator('#cong-cu-goc').click();
+  const root = page.locator('#native-tool-root');
+  const inside = async (selector: string, x: number, y: number) => {
+    const popup = page.locator(selector).first();
+    await expect(popup).toBeVisible();
+    const box = (await popup.boundingBox())!;
+    const frame = (await root.boundingBox())!;
+    expect(Math.hypot(Math.max(box.x - x, 0, x - box.x - box.width), Math.max(box.y - y, 0, y - box.y - box.height)), selector).toBeLessThan(40);
+    expect(box.y + box.height, selector).toBeLessThanOrEqual(frame.y + frame.height + 1);
+    // Ảnh nằm trong cửa sổ, không phình ra ngoài.
+    await expect.poll(() => popup.evaluate((element) => [...element.querySelectorAll('img')].every((image) => image.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom && image.getBoundingClientRect().right <= element.getBoundingClientRect().right))).toBe(true);
+  };
+  const photos = root.locator('.subgroup-entry').nth(1);
+  await photos.scrollIntoViewIfNeeded();
+  // Lần đầu bấm là chọn nhóm, lần sau mới mở ảnh.
+  await photos.click({ position: { x: 90, y: 30 } });
+  await photos.click({ position: { x: 225, y: 30 } });
+  const row = (await photos.boundingBox())!;
+  await inside('.gradcam-window', row.x + 225, row.y + 30);
+  // Một nơ-ron ở hàng đầu, một ở hàng cuối sát đáy khung.
+  for (const neuron of [root.locator('.neuron-circle').nth(3), root.locator('.neuron-circle').last()]) {
+    await neuron.click();
+    const dot = (await neuron.boundingBox())!;
+    await inside('.neuron-concept-window', dot.x + dot.width / 2, dot.y + dot.height / 2);
+    await root.locator('.neuron-concept-window-x').first().click();
+    await expect(root.locator('.neuron-concept-window')).toHaveCount(0);
+  }
+});
+
+test('GAN Lab: tự vẽ được hình mẫu, danh sách thông số mở ra gọn gàng', async ({ page }) => {
+  await page.goto('/kien-thuc/ganlab/', { waitUntil: 'domcontentloaded' });
+  if (await page.locator('#cong-cu-goc').count()) await page.locator('#cong-cu-goc').click();
+  const root = page.locator('#native-tool-root');
+  await root.locator('#edit-model-button').click({ timeout: 30000 });
+  const menu = root.locator('#component-options-loss');
+  await menu.locator('paper-dropdown-menu').click();
+  await expect(menu.locator('paper-item').nth(1)).toBeVisible();
+  const [first, second] = await Promise.all([0, 1].map(async (i) => (await menu.locator('paper-item').nth(i).boundingBox())!));
+  expect(second.y, 'mỗi lựa chọn một dòng').toBeGreaterThanOrEqual(first.y + first.height - 1);
+  await menu.locator('paper-item').nth(0).click();
+
+  await root.locator('#distribution-item-drawing').click();
+  const pad = root.locator('#input-drawing-canvas');
+  await pad.scrollIntoViewIfNeeded();
+  const box = (await pad.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.5, { steps: 20 });
+  await page.mouse.up();
+  const ink = await pad.evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    const xs: number[] = [], ys: number[] = [];
+    for (let i = 3; i < data.length; i += 4) if (data[i]) { xs.push(((i - 3) / 4 % canvas.width) / canvas.width); ys.push(Math.floor((i - 3) / 4 / canvas.width) / canvas.height); }
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  });
+  // Nét vẽ nằm đúng dưới con trỏ, tính theo tỉ lệ của khung.
+  expect(ink.left).toBeCloseTo(0.25, 1);
+  expect(ink.right).toBeCloseTo(0.75, 1);
+  expect((ink.top + ink.bottom) / 2).toBeCloseTo(0.5, 1);
+  await root.locator('#finish-drawing').click();
+  await expect(root.locator('#drawing-container')).toBeHidden();
+  await expect(root.locator('#iteration-count')).toHaveText('000,000');
+});
+
+test('chọn câu ở nút “Ví dụ”: danh sách nằm trên hình và câu mới chạy qua các cột', async ({ page }) => {
+  await page.goto('/kien-thuc/transformer-explainer/', { waitUntil: 'domcontentloaded' });
+  const root = page.locator('#native-tool-root');
+  // Bỏ khoảng trắng khi so: GPT-2 cắt “Artificial” thành “Art” và “ificial”.
+  const words = async () => (await root.locator('.token-string').first().innerText()).replace(/\s+/g, '');
+  await expect(root.locator('.predicted')).toHaveText(/\S/, { timeout: 30000 });
+  // Rê dọc các dải nối từ Embedding sang Q, K, V: lời nhắc “Nhấn để xem…” phải hiện ngay cạnh con trỏ.
+  const canvas = root.locator('.transformer-canvas').first();
+  await canvas.scrollIntoViewIfNeeded();
+  const frame = (await canvas.boundingBox())!;
+  const hint = root.locator('.tooltip-box');
+  const mouse = { x: 0, y: 0 };
+  await expect(async () => {
+    for (let y = 80; y < 420; y += 15) {
+      Object.assign(mouse, { x: frame.x + 220, y: frame.y + y });
+      await page.mouse.move(mouse.x, mouse.y);
+      await page.waitForTimeout(60);
+      if (await hint.count()) return;
+    }
+    throw new Error('chưa thấy lời nhắc');
+  }).toPass({ timeout: 20000 });
+  await expect(hint).toContainText('Nhấn để xem cách tính Q, K, V');
+  const place = (await hint.boundingBox())!;
+  expect(Math.hypot(place.x - mouse.x, place.y - mouse.y)).toBeLessThan(40);
+  // Playwright chỉ bấm được khi không có gì đè lên giữa dòng chữ.
+  for (const [line, first] of [[2, 'Asthespaceship'], [1, 'ArtificialIntelligence'], [0, 'Datavisualization']] as const) {
+    await root.getByRole('button', { name: 'Ví dụ' }).click();
+    await root.locator('.example-dropdown button').nth(line).click({ timeout: 5000 });
+    await expect.poll(words, { timeout: 15000 }).toMatch(new RegExp(`^${first}`));
+    await expect(root.locator('.predicted')).toHaveText(/\S/, { timeout: 15000 });
+  }
+});
+
 test.describe('nút tải GPT-2', () => {
   const PIECES = 'https://poloclub.github.io/transformer-explainer/model-v2/**';
   const press = async (page: import('@playwright/test').Page) => {
@@ -142,5 +242,35 @@ test.describe('nút tải GPT-2', () => {
     // Các mảnh còn dở không được ghi đè lời báo.
     await page.waitForTimeout(1500);
     await expect(line).toContainText('Tải mô hình bị ngắt');
+  });
+
+  test('gõ một câu rồi sinh từng token: trang không tải lại, hình đi cùng câu trong ô', async ({ page }) => {
+    // Mô hình giả đúng khuôn GPT-2 (xem fixtures/gpt2-gia.py): câu dưới đây luôn cho ra “ Paris”, rồi “.”.
+    const model = readFileSync('tests/e2e/fixtures/gpt2-gia.onnx');
+    const size = Math.ceil(model.length / 63);
+    await page.route(PIECES, route => {
+      const piece = Number(/part(\d+)$/.exec(route.request().url())![1]);
+      return route.fulfill({ body: model.subarray(piece * size, (piece + 1) * size), headers: { 'access-control-allow-origin': '*' } });
+    });
+    await press(page);
+    const root = page.locator('#native-tool-root');
+    const generate = root.locator('.generate-button');
+    await expect(generate).toBeEnabled({ timeout: 30000 });
+    let reloads = 0;
+    page.on('framenavigated', () => { reloads++; });
+
+    await root.locator('.text-box').first().click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('The capital of France is');
+    // Cột chữ bên trái phải theo kịp ô nhập ở mọi lần bấm, không chậm một nhịp.
+    const words = root.locator('.token-string').first();
+    const guess = root.locator('.predicted');
+    for (const [sentence, next] of [['The capital of France is', 'Paris'], ['The capital of France is Paris', '.']]) {
+      await generate.click();
+      await expect(guess).toHaveText(next, { timeout: 20000 });
+      await expect.poll(async () => (await words.innerText()).replace(/\s+/g, ' ').trim()).toBe(sentence);
+    }
+    expect(reloads, 'nút “Sinh token” không được gửi biểu mẫu và tải lại trang').toBe(0);
+    expect(page.url()).not.toContain('?');
   });
 });

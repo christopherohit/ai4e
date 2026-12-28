@@ -113,6 +113,18 @@ test('gõ tên gọi tiếng Anh thì ô tìm kiếm đưa tới bài giải th�
   await expect(first.locator('.search-palette__desc')).toContainText('Có giải thích: copy-on-write');
 });
 
+test('thẻ bài nào cũng có ảnh bìa hiện được, trong khung 16:9', async ({ page }) => {
+  for (const route of ['/kien-thuc/', '/du-an/', '/ai-news/']) {
+    await page.goto(route);
+    await page.evaluate(() => { for (const image of document.images) image.loading = 'eager'; });
+    const cards = await page.locator('.post-card').count();
+    expect(cards).toBeGreaterThan(5);
+    await expect.poll(() => page.locator('.post-card img').evaluateAll((images) => (images as HTMLImageElement[]).filter((image) => image.naturalWidth > 0).length), { timeout: 20000 }).toBe(cards);
+    const ratios = await page.locator('.post-card img').evaluateAll((images) => images.map((image) => image.clientWidth / image.clientHeight));
+    expect(ratios.filter((ratio) => Math.abs(ratio - 16 / 9) > 0.02), route).toEqual([]);
+  }
+});
+
 test('search page shows results for ?q=', async ({ page }) => {
   await page.goto('/tim-kiem/?q=mang%20no%20ron');
   await expect(page.locator('[data-search-page-results] a[href="/kien-thuc/cnn-explainer/"]')).toBeVisible();

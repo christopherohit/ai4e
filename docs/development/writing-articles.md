@@ -89,6 +89,8 @@ date: 2026-10-20
 </Expert>
 ```
 
+Ảnh bìa hiện trên thẻ bài trong khung 16:9, rộng tối đa 1600 px, định dạng WebP. Ảnh lệch khuôn bị xén hai bên: khai báo cách đặt ở `blog/src/lib/covers.ts` để không mất chữ.
+
 Các thẻ trên có sẵn trong mọi bài, không cần `import`. Thẻ `<Beginner>`, `</Beginner>`… phải đứng một mình ở đầu dòng.
 Không đặt chữ nào ngoài ba thẻ.
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { articleModes, modeSource, MODES } from '../../src/lib/modes';
+import { COVER_STYLES } from '../../src/lib/covers';
 
 const POSTS_ROOT = resolve(import.meta.dirname, '../../src/content/posts');
 const posts = readdirSync(POSTS_ROOT, { recursive: true }).map(String).filter((file) => file.endsWith('.mdx')).map((file) => {
@@ -60,6 +61,14 @@ describe('ba cách đọc', () => {
       expect(ids.has(match[1]!), `${post.id} → ${match[1]}`).toBe(true);
       expect(match[1], post.id).not.toBe(post.id);
     }
+  });
+
+  it('bài nào cũng có ảnh bìa thật, và cách đặt ảnh chỉ khai báo cho bài có thật', () => {
+    for (const post of posts) {
+      const cover = post.source.match(/^cover:\s*(.+)$/m)?.[1]?.trim();
+      expect(cover && existsSync(resolve(POSTS_ROOT, post.file, '..', cover)), post.file).toBe(true);
+    }
+    expect(Object.keys(COVER_STYLES).filter((id) => !posts.some((post) => post.id === id))).toEqual([]);
   });
 
   it('bài chưa chia ba cách đọc vẫn giữ ảnh bìa, đề mục và nguồn', () => {

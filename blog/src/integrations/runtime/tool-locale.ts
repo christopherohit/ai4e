@@ -128,13 +128,16 @@ const labels: Record<string, string> = {
   'Dropout': 'Loại bỏ ngẫu nhiên', 'Layer Normalization': 'Chuẩn hoá lớp',
   'Dot product': 'Tích vô hướng', 'Scaling · Mask': 'Điều chỉnh · Mặt nạ',
   'Out': 'Ra', 'more identical': 'khối giống hệt',
+  'click to see QKV calculation': 'Nhấn để xem cách tính Q, K, V', 'click to see Attention Out calculation': 'Nhấn để xem cách tính đầu ra của attention',
+  'click to see MLP process': 'Nhấn để xem MLP làm gì', 'click to see Logits calculation': 'Nhấn để xem cách tính logits',
 };
 
 /** Chữ riêng của từng công cụ, xét trước bảng chung. Khoá viết thường, bỏ dấu hai chấm cuối. */
 const ownLabels: Record<string, Record<string, string>> = {
   ganlab: {
     'data distribution': 'Hình mẫu', epoch: 'Vòng học', noise: 'Nhiễu', generator: 'Bộ sinh', discriminator: 'Bộ phân biệt', gradients: 'Gradient',
-    'model overview graph': 'Hai bộ máy thi với nhau', 'layered distributions': 'Nhìn gần hai đám điểm', samples: 'Các điểm', 'prediction of': 'Chấm thật giả',
+    'model overview graph': 'Hai bộ máy thi với nhau', 'layered distributions': 'Nhìn gần hai đám điểm', samples: 'Các điểm',
+    'hidden layer(s)': 'lớp ẩn', 'neuron(s)': 'nơ-ron',
     'each dot is a 2d data sample': 'Mỗi chấm là một điểm dữ liệu', 'real samples': 'điểm thật', 'fake samples': 'điểm giả',
     'background colors of grid cells represent': 'Màu nền là phán đoán của', "'s classifications.": '.',
     'samples in': 'Điểm nằm trong', 'green regions': 'vùng xanh', 'are likely to be real; those in': 'thì giống thật, trong', 'purple regions': 'vùng tím', 'likely fake.': 'thì giống giả.',
@@ -146,6 +149,22 @@ const ownLabels: Record<string, Record<string, string>> = {
     'computes discriminator loss': 'Tính sai số của bộ phân biệt', 'computes discriminator gradients': 'Tính gradient của bộ phân biệt', 'updates discriminator based on gradients': 'Sửa bộ phân biệt theo gradient',
     'discriminator classifies fake samples only': 'Bộ phân biệt chỉ xem điểm giả', 'computes generator loss': 'Tính sai số của bộ sinh', 'computes generator gradients': 'Tính gradient của bộ sinh', 'updates generator based on gradients': 'Sửa bộ sinh theo gradient',
     'it may take a few tens of seconds.': 'Có thể mất vài chục giây.',
+    'draw a distribution above, then click the apply button.': 'Vẽ một đám điểm ở khung trên, rồi bấm “Dùng hình này”.', apply: 'Dùng hình này',
+  },
+  'diffusion-explainer': {
+    'a higher value strengthens': 'Số càng lớn thì', "image's": 'ảnh', 'adherence to': 'càng bám sát', 'text prompt': 'câu mô tả', 'but may cause exaggeration': 'nhưng dễ bị làm quá',
+    'truncate if prompt consists of more than 77 tokens (words) pad with <end> if less than 77 tokens': 'Dài quá 77 token thì cắt, ngắn hơn thì thêm <end>.', 'vector for each token': 'mỗi token một vector',
+    'stable diffusion uses a special': 'Stable Diffusion dùng một', 'that connects text with image.': 'loại đặc biệt, nối được chữ với ảnh.',
+    "for an image-caption pair, the text encoder converts the caption's tokens": 'Với một cặp ảnh và chú thích, Text Encoder đổi các token của chú thích',
+    "into a vector that is close to the image's vector, produced by a paired": 'thành một vector nằm gần vector của ảnh. Vector của ảnh do một bộ mã hoá ảnh',
+    'image encoder (not used in stable diffusion), in hybrid text-image space.': 'đi kèm tạo ra (Stable Diffusion không dùng bộ này), trong cùng một không gian.',
+    'predicts noise to remove': 'đoán phần nhiễu cần bỏ', controls: 'quyết định', 'how well the image representation adheres to text prompt.': 'ảnh bám sát câu mô tả tới đâu.',
+    'higher gives stronger adherence but can exaggerate.': 'Càng lớn càng bám sát, nhưng dễ bị làm quá.', 'how?': 'Vì sao?', weaken: 'làm yếu',
+    'multiply by a small number to gradually denoise over multiple timesteps': 'Nhân với một số nhỏ để khử nhiễu dần qua nhiều bước',
+    'timestep is also input to unet.': 'UNet cũng được báo đang ở bước mấy.', 'a lower timestep value informs unet': 'Số bước càng nhỏ, UNet càng biết', 'that the latent has more noise.': 'là ảnh còn nhiều nhiễu.',
+    'unet predicts two noises': 'UNet đoán hai phần nhiễu', '(1) generic noise conditioned on an empty prompt': '(1) nhiễu chung, khi câu mô tả để trống', '(2) noise conditioned on your text prompt.': '(2) nhiễu theo câu mô tả của bạn.',
+    'to generate images strongly adhering to your text prompt, stable diffusion computes the weighted sum of the two noises with the weights controlled by the': 'Để ảnh bám sát câu mô tả, Stable Diffusion cộng hai phần nhiễu ấy theo một tỉ lệ, do',
+    '. the larger the guidance scale, the stronger adherence to the text prompt.': ' quyết định. Số này càng lớn thì ảnh càng bám sát câu mô tả.',
   },
   energyvis: {
     'how your co': 'Khí CO', 'emissions are calculated': 'được tính ra sao', emissions: 'thải ra', 'emissions (co': 'thải ra (CO', 'lbs)': 'tính bằng pound)',
@@ -154,15 +173,43 @@ const ownLabels: Record<string, Record<string, string>> = {
     settings: 'Cài đặt', 'measuring unit (y-axis)': 'Đơn vị của trục đứng', 'carbon (co': 'Khí thải (CO', 'cumulative consumption': 'Cộng dồn qua các vòng', off: 'Tắt', on: 'Bật',
   },
   dodrio: { 'dependencies predicted by attention heads with top': 'Các đầu đứng đầu về', 'instance embedding': 'Bản đồ các câu' },
-  viscuit: { accuracy: 'Độ chính xác', 'activation score threshold': 'Ngưỡng kích hoạt', 'confusion matrix': 'Bảng nhầm lẫn', 'biased celeba': 'CelebA đã làm lệch' },
+  viscuit: {
+    accuracy: 'Độ chính xác', 'activation score threshold': 'Ngưỡng kích hoạt', 'confusion matrix': 'Bảng nhầm lẫn', 'biased celeba': 'CelebA đã làm lệch',
+    'activation score': 'Điểm kích hoạt', 'for subgroups': 'của từng nhóm', 'concept patches': 'Ảnh làm nó sáng nhất', 'ground truth': 'Nhãn thật', prediction: 'Máy đoán', smiling: 'Cười', 'not smiling': 'Không cười',
+  },
 };
+
+/** Nhãn có số thay đổi, xét trước cả hai bảng trên. */
+const ownPatterns: Record<string, [RegExp, string][]> = {
+  viscuit: [
+    [/^subgroup #(\d+)$/, 'Nhóm #$1'], [/^similar subgroup #(\d+)$/, 'Nhóm tương tự #$1'],
+    [/^underperforming subgroup #(\d+)$/, 'Nhóm hiệu suất thấp #$1'], [/^well-performing similar subgroup #(\d+)$/, 'Nhóm tương tự, làm tốt #$1'],
+    [/^- underperforming \(#(\d+)\)$/, '- Hiệu suất thấp (#$1)'], [/^- well-performing \(#(\d+)\)$/, '- Hiệu suất tốt (#$1)'],
+  ],
+  energyvis: [[/^quantity: (\d+)$/, 'Số lượng: $1'], [/^alternative: (\d+)$/, 'Phương án mới: $1']],
+  'diffusion-explainer': [[/^representation of timestep (\d+)$/, 'Representation ở bước $1']],
+};
+
+/** Cụm chữ bị ngắt làm hai dòng. Dịch riêng từng dòng thì sai trật tự từ (“Bộ phân biệt / loss”), nên thay cả cụm. Khoá là bộ chọn CSS, mỗi phần tử của mảng là một dòng. */
+const ownPhrases: Record<string, Record<string, string[]>> = {
+  ganlab: {
+    '#component-d-loss .component-loss-label': ['Loss bộ', 'phân biệt'],
+    '#component-g-loss .component-loss-label': ['Loss', 'bộ sinh'],
+    '#component-generated-prediction .component-label': ['Chấm xem', 'thật hay giả'],
+  },
+  'diffusion-explainer': { '#denoise-latent-out-noise-expl-text-1': ['Representation'], '#denoise-latent-out-noise-expl-text-2': ['đã tinh chỉnh'] },
+};
+function phraseLine(node: Node, tool: string): string | undefined {
+  const parent = node.parentElement;
+  const lines = parent && Object.entries(ownPhrases[tool] ?? {}).find(([selector]) => parent.matches(selector))?.[1];
+  return lines?.[[...parent!.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE && child.textContent!.trim()).indexOf(node as ChildNode)];
+}
 
 export function translateToolLabel(value: string, tool = ''): string {
   const trimmed = value.trim();
   const normalized = trimmed.replace(/\s+/g, ' ').replace(/:$/, '').toLowerCase();
-  const group = tool === 'viscuit' ? /^(similar )?subgroup #(\d+)$/.exec(normalized) : null;
-  const count = tool === 'energyvis' ? /^(quantity|alternative): (\d+)$/.exec(normalized) : null;
-  const own = group ? `Nhóm ${group[1] ? 'tương tự ' : ''}#${group[2]}` : count ? `${count[1] === 'quantity' ? 'Số lượng' : 'Phương án mới'}: ${count[2]}` : ownLabels[tool]?.[normalized];
+  const pattern = ownPatterns[tool]?.find(([shape]) => shape.test(normalized));
+  const own = pattern ? normalized.replace(pattern[0], pattern[1]) : ownLabels[tool]?.[normalized];
   if (!own && isTechnicalTerm(value)) return value;
   const key = own ? undefined : Object.keys(labels).find(label => label.toLowerCase() === normalized);
   const text = own ?? (key && labels[key]);
@@ -186,7 +233,7 @@ export function localizeTool(root: HTMLElement) {
   const translate = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE && !node.parentElement?.closest(`${UNTOUCHED}, ${DATA_TEXT}`)) {
       const before = node.textContent ?? '';
-      const after = translateToolLabel(before, tool);
+      const after = phraseLine(node, tool) ?? translateToolLabel(before, tool);
       if (before !== after) node.textContent = after;
     }
     if (node instanceof Element) {

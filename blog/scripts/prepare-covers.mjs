@@ -15,7 +15,19 @@ const sources = {
   // The repository README references this teaser; it has no local raster preview.
   energyvis: 'https://i.imgur.com/gqqnF3d.png',
 };
+// Sơ đồ chụp từ trang báo còn dính chữ bị cắt dở ở trên và dưới: chỉ lấy phần hình, đặt giữa khung 16:9 nền trắng.
+const diagrams = {
+  'gated-delta-net': ['gated-delta-net-diagram.png', { left: 296, top: 156, width: 828, height: 882 }],
+  'qwen3-8-flash-next': ['qwen3-8-flash-next-architecture.png', { left: 190, top: 38, width: 1218, height: 1244 }],
+  'sparse-attention': ['qwen-sparse-attention-diagram.png', { left: 80, top: 222, width: 1434, height: 740 }],
+};
 await mkdir(covers, { recursive: true });
+for (const [slug, [file, area]] of Object.entries(diagrams)) {
+  const drawing = await sharp(fileURLToPath(new URL(`../src/assets/figures/${file}`, import.meta.url))).flatten({ background: '#fff' }).extract(area)
+    .resize(1500, 830, { fit: 'inside' }).toBuffer();
+  await sharp({ create: { width: 1600, height: 900, channels: 3, background: '#fff' } }).composite([{ input: drawing }]).webp({ quality: 88 }).toFile(fileURLToPath(new URL(`${slug}.webp`, covers)));
+}
+if (process.argv.includes('--diagrams')) process.exit(0);
 for (const [slug, source] of Object.entries(sources)) {
   let input;
   if (source.startsWith('https:')) {

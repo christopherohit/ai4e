@@ -5,6 +5,10 @@ export default {
   src: "tools/kien-thuc/ganlab",
   install: "npx -y yarn@1 install --frozen-lockfile --ignore-engines --ignore-scripts --non-interactive --network-timeout 600000",
   replacements: [
+    // Nét vẽ phải nằm đúng dưới con trỏ: bản gốc trừ đi vị trí của khung tính từ đầu trang, chỉ đúng khi công cụ nằm ở đầu trang.
+    { file: "demo/ganlab_drawing.ts", from: "    const drawingContainer =\n      document.getElementById('vis-content-container') as HTMLDivElement;\n    const offsetLeft = drawingContainer.offsetLeft + 5;\n    const offsetTop = drawingContainer.offsetTop + 15;\n", to: "" },
+    { file: "demo/ganlab_drawing.ts", from: "[event.pageX - offsetLeft, event.pageY - offsetTop]", to: "[event.offsetX * canvas.width / canvas.clientWidth, event.offsetY * canvas.height / canvas.clientHeight]", all: true },
+    { file: "demo/ganlab.ts", from: "alert('Draw something on canvas')", to: "alert('Hãy vẽ vài nét vào khung trước.')" },
     { file: "demo/ganlab.html", from: 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/2.4.0/Chart.bundle.min.js', to: '../node_modules/chart.js/dist/Chart.bundle.min.js' },
     { file: "tsconfig.json", from: '"declaration": false,', to: '"declaration": false, "typeRoots": ["./node_modules/@types"], "types": ["polymer", "webcomponents.js"],' },
     { file: "tsconfig-dev.json", from: '"**/*"', to: '"demo/**/*.ts", "lib/**/*.d.ts"' },
