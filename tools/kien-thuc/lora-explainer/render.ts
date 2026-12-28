@@ -91,7 +91,7 @@ const chapter2: Scene = {
     const r = runNow();
     return [
       { at: 0, text: `Huấn luyện thật ${LORA.model.split('/')[1]} trên ${LORA.steps} bước GLUE SST-2 (${LORA.device}). Đường xanh là ${r.name}, đường tím là QLoRA-style 4-bit.` },
-      { at: 4, text: 'QLoRA-style bắt đầu với loss cao vọt (~2,79) do lượng tử hóa 4-bit làm lệch trọng số nền, nhưng chỉ sau 20–30 bước adapter LoRA đã "vá" gần sạch sai số!' },
+      { at: 4, text: 'QLoRA-style bắt đầu với loss cao vọt (~2,79) do lượng tử hoá 4-bit làm lệch trọng số nền, nhưng chỉ sau 20–30 bước adapter LoRA đã "vá" gần sạch sai số!' },
       { at: 8, text: `${r.name} cần ${vn(r.trainable / 1e6, 2)}M tham số (${vn(trainablePct(r), 2)}%) và chạy xong 160 bước trong ${vn(r.seconds, 1)} giây trên NVIDIA L4.` },
     ];
   },
@@ -231,7 +231,7 @@ const chapter5: Scene = {
   duration: 10,
   beats: () => [
     { at: 0, text: 'Mặc định an toàn nhất: LoRA r=8..16 trên cả attention + MLP (q,k,v,o,gate,up,down) với α = 2r hoặc điều chỉnh lr.' },
-    { at: 3.5, text: 'Thiếu VRAM nghiêm trọng (1 GPU 24GB train model 14B–32B): dùng QLoRA (nền NF4 4-bit + adapter BF16) — nhớ train đủ số bước để adapter bù sai số lượng tử hóa.' },
+    { at: 3.5, text: 'Thiếu VRAM nghiêm trọng (1 GPU 24GB train model 14B–32B): dùng QLoRA (nền NF4 4-bit + adapter BF16) — nhớ train đủ số bước để adapter bù sai số lượng tử hoá.' },
     { at: 7, text: 'Phục vụ hàng trăm khách hàng (multi-tenant adapter): VeRA chỉ tốn ~74K tham số/adapter (vài trăm KB trên đĩa). Cần chất lượng tiệm cận full FT và dư compute: thử DoRA (+48% thời gian train).' },
   ],
   formula: 'Mặc định: LoRA r=8..16  |  Hẹp VRAM: QLoRA (NF4)  |  Siêu nhẹ multi-tenant: VeRA  |  Chất lượng cao: DoRA',

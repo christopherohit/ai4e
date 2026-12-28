@@ -59,7 +59,7 @@ const chapter2: Scene = {
       { at: 0, text: `Một ảnh chữ số ${s.label} thật (8×8 điểm ảnh) đi vào lớp MoE đã huấn luyện. Ở LLM, mỗi “ảnh” này là hidden state của một token.` },
       { at: 2, text: 'Router là một lớp tuyến tính nhỏ: cho ra 8 điểm, qua softmax thành xác suất cho từng expert.' },
       { at: 5, text: `Chỉ giữ top-2: expert ${s.experts[0] + 1} (${vn(s.routerProbs[s.experts[0]] * 100, 0)}%) và expert ${s.experts[1] + 1} (${vn(s.routerProbs[s.experts[1]] * 100, 0)}%). Sáu expert còn lại không chạy.` },
-      { at: 8, text: `Hai đầu ra được trộn theo trọng số chuẩn hóa ${vn(s.gates[0], 2)} và ${vn(s.gates[1], 2)}. Dự đoán: ${s.pred}${s.pred === s.label ? ' (đúng)' : ' (sai)'}.` },
+      { at: 8, text: `Hai đầu ra được trộn theo trọng số chuẩn hoá ${vn(s.gates[0], 2)} và ${vn(s.gates[1], 2)}. Dự đoán: ${s.pred}${s.pred === s.label ? ' (đúng)' : ' (sai)'}.` },
     ];
   },
   formula: () => { const s = MOE.balanced.samples[state.sample]; return `g = softmax(W_r · x),  T = top-2(g)\ny = Σ_{i∈T} (gᵢ / Σ_{j∈T} gⱼ) · Expertᵢ(x) = ${vn(s.gates[0], 2)}·E${s.experts[0] + 1}(x) + ${vn(s.gates[1], 2)}·E${s.experts[1] + 1}(x)`; },
@@ -134,14 +134,14 @@ const chapter3: Scene = {
   duration: 10,
   beats: () => [
     { at: 0, text: 'Đếm trên 540 ảnh kiểm tra: mỗi chữ số được gửi tới expert nào, bao nhiêu phần trăm (mỗi hàng cộng lại 100%, vì mỗi ảnh chọn 2 expert).' },
-    { at: 3, text: 'Không ai gán nhãn cho expert. Router tự học gửi chữ số 0 tới expert 3 và 7, chữ số 4 tới expert 6 và 8: các expert chuyên môn hóa.' },
-    { at: 6.5, text: 'Ở LLM, chuyên môn hóa thường theo kiểu token (dấu câu, số, mã nguồn, một ngôn ngữ) hơn là theo chủ đề lớn như “toán” hay “lịch sử”.' },
+    { at: 3, text: 'Không ai gán nhãn cho expert. Router tự học gửi chữ số 0 tới expert 3 và 7, chữ số 4 tới expert 6 và 8: các expert chuyên môn hoá.' },
+    { at: 6.5, text: 'Ở LLM, chuyên môn hoá thường theo kiểu token (dấu câu, số, mã nguồn, một ngôn ngữ) hơn là theo chủ đề lớn như “toán” hay “lịch sử”.' },
   ],
   formula: 'ô (chữ số d, expert e) = tỷ lệ lượt chọn expert e trong các ảnh chữ số d',
   render(f) {
     const { t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1.2, 1] : [1.1, 1], narrow);
-    heatmap(f, left, MOE.balanced.heat, 'Chuyên môn hóa (có loss cân bằng tải)', C.violet, seg(t, 0.3, 3));
+    heatmap(f, left, MOE.balanced.heat, 'Chuyên môn hoá (có loss cân bằng tải)', C.violet, seg(t, 0.3, 3));
     const s = MOE.balanced.samples;
     f.g.panel(right.x, right.y, right.w, right.h, 'Mỗi chữ số và 2 expert router chọn', C.amber);
     const cell = Math.min(54, (right.h - 70) / 5 - 8), cols = 2;
@@ -187,7 +187,7 @@ const chapter5: Scene = {
     { at: 0, text: 'Mỗi token chỉ chạy vài expert, nên phép tính mỗi token như một mô hình nhỏ. Nhưng mọi expert vẫn phải nằm sẵn trong bộ nhớ GPU.' },
     { at: 3.5, text: 'Ở batch 1, mỗi bước decode chỉ đọc trọng số của các expert được chọn: nhanh như mô hình nhỏ.' },
     { at: 6.5, text: 'Batch lớn thì các token chọn khác nhau, gần như mọi expert đều bị chạm tới: Mixtral (2/8) chạm tới ~99% expert chỉ với 16 token; DeepSeek-V3 (8/256) cần khoảng 128 token.' },
-    { at: 9, text: `Mô hình nhỏ minh họa: MoE ${vn(MOE.balanced.accuracy * 100, 1)}% với ${MOE.balanced.activeParams} tham số kích hoạt / ${MOE.balanced.totalParams} tổng; mạng dense cùng cỡ kích hoạt đạt ${vn(MOE.dense.accuracy * 100, 1)}%. Lợi ích của MoE xuất hiện ở quy mô lớn.` },
+    { at: 9, text: `Mô hình nhỏ minh hoạ: MoE ${vn(MOE.balanced.accuracy * 100, 1)}% với ${MOE.balanced.activeParams} tham số kích hoạt / ${MOE.balanced.totalParams} tổng; mạng dense cùng cỡ kích hoạt đạt ${vn(MOE.dense.accuracy * 100, 1)}%. Lợi ích của MoE xuất hiện ở quy mô lớn.` },
   ],
   formula: 'phần expert bị chạm trong một batch B ≈ 1 − (1 − k/E)^B',
   render(f) {

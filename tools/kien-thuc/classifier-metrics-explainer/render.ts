@@ -96,8 +96,8 @@ const chapter3: Scene = {
   beats: () => [
     { at: 0, text: 'Recall (độ nhạy) = TP / (TP + FN): trong các ca ác tính thật, bắt được bao nhiêu phần trăm.' },
     { at: 3, text: 'Precision = TP / (TP + FP): trong các ca bị báo ác tính, bao nhiêu phần trăm đúng là ác tính.' },
-    { at: 6, text: 'Hạ ngưỡng: recall tăng, precision giảm. Nâng ngưỡng: ngược lại. F1 là trung bình điều hòa của hai chỉ số.' },
-    { at: 9, text: 'Sàng lọc ung thư ưu tiên recall (bỏ sót rất đắt), lọc thư rác ưu tiên precision (xóa nhầm thư quan trọng rất đắt).' },
+    { at: 6, text: 'Hạ ngưỡng: recall tăng, precision giảm. Nâng ngưỡng: ngược lại. F1 là trung bình điều hoà của hai chỉ số.' },
+    { at: 9, text: 'Sàng lọc ung thư ưu tiên recall (bỏ sót rất đắt), lọc thư rác ưu tiên precision (xoá nhầm thư quan trọng rất đắt).' },
   ],
   formula: () => { const m = metrics(thrNow(1, 11)); return `ngưỡng ${vn(thrNow(1, 11), 2)}: precision = ${m.tp}/${m.tp + m.fp} = ${pct(m.precision)},  recall = ${m.tp}/${m.tp + m.fn} = ${pct(m.recall)}\nF1 = 2PR/(P + R) = ${pct(m.f1)}`; },
   render(f) {

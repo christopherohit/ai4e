@@ -24,7 +24,7 @@ const guides: Record<string, readonly [question: string, observation: string, in
   ],
   "pca": [
     "Một đơn vị mã lực và một đơn vị cân nặng có nên được so trực tiếp?",
-    "So đám điểm trước và sau chuẩn hóa hai cột. Tâm và thang trục đổi, nhưng mỗi chấm vẫn là cùng một chiếc xe.",
+    "So đám điểm trước và sau chuẩn hoá hai cột. Tâm và thang trục đổi, nhưng mỗi chấm vẫn là cùng một chiếc xe.",
     "Đưa các cột về thang tương đương giúp PCA tìm hướng biến thiên chung thay vì ưu tiên cột chỉ vì đơn vị của nó lớn."
   ],
   "bias-variance": [
@@ -40,7 +40,7 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "regularization": [
     "Vì sao hai cách hạn chế hệ số lại có thể cho ra hai mô hình khác nhau?",
     "So điểm chạm của các đường đồng mức với đường biên tròn và đường biên hình thoi.",
-    "Góc nhọn của hình thoi có thể đặt một hệ số đúng bằng 0. Hình tròn thường làm nhỏ các hệ số thay vì xóa hẳn một hệ số."
+    "Góc nhọn của hình thoi có thể đặt một hệ số đúng bằng 0. Hình tròn thường làm nhỏ các hệ số thay vì xoá hẳn một hệ số."
   ],
   "hypothesis": [
     "Hai lần đo trên cùng một người nên được so ra sao?",
@@ -60,7 +60,7 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "paged-attention": [
     "Khi cuộc trò chuyện dài ra, mô hình phải giữ thêm những gì?",
     "So lượng bộ nhớ cho mỗi token ở các cấu hình. Thông tin được lưu lại là key và value để có thể đọc lại ngữ cảnh.",
-    "Nhiều token đồng nghĩa cần thêm chỗ lưu. Chia trang trong các chương sau nhằm quản lý chỗ lưu đó, không phải xóa nội dung câu hỏi."
+    "Nhiều token đồng nghĩa cần thêm chỗ lưu. Chia trang trong các chương sau nhằm quản lý chỗ lưu đó, không phải xoá nội dung câu hỏi."
   ],
   "sparse-attention": [
     "Trong cả đoạn văn, một token thực sự tập trung vào đâu?",
@@ -85,7 +85,7 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "kv-compression": [
     "Ngoài trọng số, vì sao ngữ cảnh dài còn có thể làm hết bộ nhớ?",
     "So dung lượng lưu key và value ở cùng một độ dài ngữ cảnh, trước và sau nén.",
-    "Nén nhắm vào phần lưu ngữ cảnh. Đây là so sánh bộ nhớ trong cấu hình minh họa, chưa phải kết luận về độ chính xác."
+    "Nén nhắm vào phần lưu ngữ cảnh. Đây là so sánh bộ nhớ trong cấu hình minh hoạ, chưa phải kết luận về độ chính xác."
   ],
   "flash-attention": [
     "Tính attention theo từng khối tiết kiệm công việc ở đâu?",
@@ -100,7 +100,7 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "diff-attention": [
     "Trừ hai bản đồ chú ý có thể làm vùng nhiễu thay đổi thế nào?",
     "So vùng nền lẫn tín hiệu hữu ích ở bản đồ thường và bản đồ hiệu. Chú ý phần cùng xuất hiện ở cả hai bản đồ.",
-    "Phép trừ có thể làm thành phần chung yếu đi; kết quả còn phụ thuộc hệ số và mẫu minh họa, không bảo đảm xóa mọi nhiễu."
+    "Phép trừ có thể làm thành phần chung yếu đi; kết quả còn phụ thuộc hệ số và mẫu minh hoạ, không bảo đảm xoá mọi nhiễu."
   ],
   "graphrag": [
     "Nếu hai đoạn văn không dùng cùng từ, làm sao nhìn được quan hệ giữa chúng?",
@@ -110,7 +110,7 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "agentic-rag": [
     "Điều gì xảy ra nếu hệ thống tìm được tài liệu không trả lời đúng câu hỏi?",
     "So đường đi trả lời ngay với đường đi kiểm tra tài liệu trước. Nhìn quyết định ở điểm rẽ cùng kết quả của ví dụ.",
-    "Kiểm tra thêm có thể tránh dựa vào tài liệu lạc đề, nhưng cũng thêm bước xử lý. Số liệu ở đây thuộc kịch bản minh họa."
+    "Kiểm tra thêm có thể tránh dựa vào tài liệu lạc đề, nhưng cũng thêm bước xử lý. Số liệu ở đây thuộc kịch bản minh hoạ."
   ],
   "mcp-agent": [
     "Có nhiều ứng dụng và nhiều công cụ thì phải viết bao nhiêu bộ kết nối?",
@@ -125,11 +125,11 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "flow-matching": [
     "Cùng số bước cập nhật, đường đi khác nhau ảnh hưởng sai số đích ra sao?",
     "Theo hai quỹ đạo trong hình 2D và so khoảng cách giữa điểm cuối với đích của từng cách.",
-    "Đường đi dễ theo hơn có thể giảm sai số khi chỉ có ít bước. Đây là minh họa hình học, không phải thử nghiệm chất lượng ảnh."
+    "Đường đi dễ theo hơn có thể giảm sai số khi chỉ có ít bước. Đây là minh hoạ hình học, không phải thử nghiệm chất lượng ảnh."
   ],
   "speech-asr": [
     "Làm thế nào một đoạn âm thanh trở thành đầu vào cho mô hình ngôn ngữ?",
-    "Theo thứ tự tín hiệu âm thanh, đặc trưng qua bộ mã hóa, rồi biểu diễn đi vào mô hình ngôn ngữ.",
+    "Theo thứ tự tín hiệu âm thanh, đặc trưng qua bộ mã hoá, rồi biểu diễn đi vào mô hình ngôn ngữ.",
     "Không gửi thẳng sóng âm như một chuỗi từ. Mỗi khâu đổi hình thức hoặc độ dài của tín hiệu để khâu sau có thể dùng."
   ],
   "kernel-eval": [

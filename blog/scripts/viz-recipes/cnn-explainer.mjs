@@ -22,6 +22,8 @@ export default {
     { file: "src/article/Youtube.svelte", from: 'window.dispatchEvent(new Event("iframeApiReady"));', to: 'window.dispatchEvent(new Event("iframeApiReady"));\n  }' },
     { file: "src/article/Youtube.svelte", from: 'player.seekTo(startSecond);', to: 'if (!player) {\n      window.open(`https://www.youtube.com/watch?v=${videoId}&t=${startSecond}s`, "_blank", "noopener,noreferrer");\n      return;\n    }\n    player.seekTo(startSecond);' },
     { file: "src/article/Youtube.svelte", from: '<div id={playerId} />', to: '{#if embedded}<a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noopener noreferrer">Watch the tutorial on YouTube</a>{:else}<div id={playerId} />{/if}' },
+    // Nhãn lớp tiếng Việt dài hơn bản gốc (“xe buýt trường học”), nên màn mờ bên phải phải rộng thêm để che hết.
+    { file: "src/overview/intermediate-draw.js", from: "    .style('stroke', 'none')\n    .attr('width', width)\n    .attr('height', height)\n    .attr('x', x)", to: "    .style('stroke', 'none')\n    .attr('width', gradientName === 'overlay-gradient-left' ? width : width + 60)\n    .attr('height', height)\n    .attr('x', x)" },
     // Root-absolute links in the HTML shell.
     { file: "public/index.html", from: 'href="/', to: 'href="./', all: true },
     { file: "public/index.html", from: 'src="/bundle.js"', to: 'src="./bundle.js"' },

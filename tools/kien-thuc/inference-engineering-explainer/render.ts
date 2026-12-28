@@ -191,7 +191,7 @@ const chapter6: Scene = {
   duration: 8,
   beats: () => [
     { at: 0, text: 'Năm chặng: nền tảng suy luận, khái niệm Transformer, phần cứng GPU, kỹ thuật tối ưu và các engine phục vụ.' },
-    { at: 3, text: 'Mới bắt đầu: tập trung chặng 1 tới 4. Kỹ sư nhiều kinh nghiệm: đi tiếp sang song song hóa và suy luận phân tán.' },
+    { at: 3, text: 'Mới bắt đầu: tập trung chặng 1 tới 4. Kỹ sư nhiều kinh nghiệm: đi tiếp sang song song hoá và suy luận phân tán.' },
     { at: 5.5, text: 'Các bài viết khác trên trang đi sâu từng mục: KV cache và PagedAttention, quantization, MoE, giải mã ràng buộc kiểu Jev.' },
   ],
   metrics: () => [{ label: 'Chặng', value: String(ROADMAP.length), tone: 'violet' }, { label: 'Kỹ thuật tối ưu', value: String(ROADMAP[3].items.length), tone: 'cyan' }],

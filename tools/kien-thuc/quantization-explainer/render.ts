@@ -18,7 +18,7 @@ const chapter1: Scene = {
   duration: 10,
   beats: () => [
     { at: 0, text: 'Mô hình được huấn luyện ở FP32 hoặc BF16: mỗi trọng số 32 hoặc 16 bit, gồm bit dấu, số mũ (phạm vi) và phần định trị (độ chính xác).' },
-    { at: 3, text: 'Lượng tử hóa lưu trọng số bằng ít bit hơn: số nguyên 8 bit, 4 bit, hoặc số thực 8 bit (FP8), kèm một thang đo để đổi về giá trị thật.' },
+    { at: 3, text: 'Lượng tử hoá lưu trọng số bằng ít bit hơn: số nguyên 8 bit, 4 bit, hoặc số thực 8 bit (FP8), kèm một thang đo để đổi về giá trị thật.' },
     { at: 6, text: 'Bộ nhớ chỉ cho trọng số: mô hình 70B ở FP16 cần 140 GB, quá một GPU 80 GB; ở INT4 chỉ còn khoảng 36 GB.' },
   ],
   formula: 'bộ nhớ trọng số = số tham số × bit mỗi trọng số / 8\n70 tỷ × 16 bit = 140 GB · 70 tỷ × 4,125 bit (INT4 nhóm 128) ≈ 36 GB',
@@ -55,7 +55,7 @@ const chapter2: Scene = {
   idle: false,
   beats: () => [
     { at: 0, text: `512 trọng số đầu của một hàng thật trong ${Q.sampleName.replace('model.', '')} của Qwen2.5-0.5B. Phần lớn rất gần 0, vài giá trị lớn hơn hẳn.` },
-    { at: 3, text: `Lượng tử hóa đối xứng ${state.bits} bit: chia cho thang đo s = max|w| / ${2 ** (state.bits - 1) - 1}, làm tròn về số nguyên trong [−${2 ** (state.bits - 1)}, ${2 ** (state.bits - 1) - 1}], rồi nhân lại với s.` },
+    { at: 3, text: `Lượng tử hoá đối xứng ${state.bits} bit: chia cho thang đo s = max|w| / ${2 ** (state.bits - 1) - 1}, làm tròn về số nguyên trong [−${2 ** (state.bits - 1)}, ${2 ** (state.bits - 1) - 1}], rồi nhân lại với s.` },
     { at: 6.5, text: 'Các vạch dọc là các giá trị biểu diễn được. Mọi trọng số bị kéo về vạch gần nhất; khoảng cách giữa vạch là sai số tối đa.' },
     { at: 9.5, text: 'Thang đo theo giá trị lớn nhất, nên một ngoại lai làm vạch thưa ra và các trọng số nhỏ (phần đông) đều bị làm tròn về 0. Thử nhóm 32 ở bảng điều khiển.' },
   ],
@@ -78,7 +78,7 @@ const chapter2: Scene = {
       for (let k = -qmax - 1; k <= qmax; k++) { const x = plot.px(k * s); if (x < plot.box.x || x > plot.box.x + plot.box.w) continue; g.line([[x, plot.box.y + 4], [x, plot.box.y + plot.box.h]], alpha(k === 0 ? C.white : C.amber, (k === 0 ? 0.75 : 0.55) * seg(t, 3, 4)), { width: 1.2 }); }
     }
     // bottom: original vs quantized values for the first 128 weights
-    g.panel(bottom.x, bottom.y, bottom.w, bottom.h, '128 trọng số đầu: gốc (xanh) và sau lượng tử hóa (cam)', C.amber);
+    g.panel(bottom.x, bottom.y, bottom.w, bottom.h, '128 trọng số đầu: gốc (xanh) và sau lượng tử hoá (cam)', C.amber);
     const bp = new Plot(g, bottom, [0, 127], [-max, max], { l: 44, r: 16, t: 40, b: 24 });
     bp.axes({ yTicks: [-max * 0.6, 0, max * 0.6], fy: v => vn(v, 3) });
     const reveal = seg(t, 6.5, 8.5);
@@ -127,10 +127,10 @@ const chapter4: Scene = {
   duration: 13,
   idle: false,
   beats: () => [
-    { at: 0, text: `Đo perplexity của Qwen2.5-0.5B trên ${vn(Q.evalTokens, 0)} token WikiText-2 sau khi lượng tử hóa mọi ma trận trong 24 lớp. Càng thấp càng tốt; FP32 = ${vn(BASE.perplexity, 2)}.` },
+    { at: 0, text: `Đo perplexity của Qwen2.5-0.5B trên ${vn(Q.evalTokens, 0)} token WikiText-2 sau khi lượng tử hoá mọi ma trận trong 24 lớp. Càng thấp càng tốt; FP32 = ${vn(BASE.perplexity, 2)}.` },
     { at: 3, text: 'INT8 theo kênh gần như không đổi. INT4 với một thang đo cho cả ma trận làm mô hình sụp đổ hoàn toàn.' },
     { at: 6.5, text: 'Cùng 4 bit, chỉ đổi độ mịn thang đo: theo kênh, nhóm 128 rồi nhóm 32, perplexity về dần mức gốc.' },
-    { at: 9.5, text: 'Dưới 4 bit, cách làm tròn đơn giản (RTN) không còn đủ: cần GPTQ, AWQ hoặc huấn luyện có lượng tử hóa.' },
+    { at: 9.5, text: 'Dưới 4 bit, cách làm tròn đơn giản (RTN) không còn đủ: cần GPTQ, AWQ hoặc huấn luyện có lượng tử hoá.' },
   ],
   formula: () => { const r = Q.results[configNow()]; return `${CONFIG_LABEL(r.name)}: ${vn(r.bitsPerWeight, 3)} bit/trọng số, perplexity ${r.perplexity > 1000 ? vn(r.perplexity, 0) : vn(r.perplexity, 2)} (FP32 ${vn(BASE.perplexity, 2)})`; },
   render(f) {
@@ -157,7 +157,7 @@ const chapter5: Scene = {
   beats: () => [
     { at: 0, text: 'Decode ở batch nhỏ bị giới hạn bởi băng thông bộ nhớ: mỗi token phải đọc toàn bộ trọng số một lần.' },
     { at: 3, text: 'Tốc độ tối đa ≈ băng thông / số byte trọng số. Với H100 (3,35 TB/s), mô hình 7B: FP16 khoảng 239 token/s, INT4 khoảng 928 token/s.' },
-    { at: 6.5, text: 'Lượng tử hóa chỉ trọng số (W4A16) tăng tốc decode; muốn tăng tốc prefill (compute-bound) cần lượng tử hóa cả activation (W8A8, FP8) để dùng tensor core số nguyên hoặc FP8.' },
+    { at: 6.5, text: 'Lượng tử hoá chỉ trọng số (W4A16) tăng tốc decode; muốn tăng tốc prefill (compute-bound) cần lượng tử hoá cả activation (W8A8, FP8) để dùng tensor core số nguyên hoặc FP8.' },
   ],
   formula: 'token/s (batch 1) ≤ băng thông HBM / (số tham số × bit / 8)',
   render(f) {

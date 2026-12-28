@@ -70,7 +70,7 @@ const chapter1: Scene = {
     const r = ridge(PAIR, lam2()), l = lasso(PAIR, lam2());
     return [{ label: 'λ', value: vn(lam2(), 1), tone: 'violet' }, { label: 'Ridge β huyết áp', value: vn(r[1], 2), tone: 'cyan' }, { label: 'Lasso β huyết áp', value: vn(l[1], 2), tone: l[1] === 0 ? 'lime' : 'amber' }];
   },
-  table: () => ({ headers: ['λ', 'Ridge β BMI', 'Ridge β HA', 'Lasso β BMI', 'Lasso β HA'], rows: [0, 5, 10, 20, 26.5, 30, 40, 45].map(l => { const r = ridge(PAIR, l), s = lasso(PAIR, l); return [vn(l, 1), vn(r[0], 2), vn(r[1], 2), vn(s[0], 2), vn(s[1], 2)]; }), caption: 'Hệ số trên đặc trưng đã chuẩn hóa (đơn vị: điểm tiến triển bệnh mỗi độ lệch chuẩn).' }),
+  table: () => ({ headers: ['λ', 'Ridge β BMI', 'Ridge β HA', 'Lasso β BMI', 'Lasso β HA'], rows: [0, 5, 10, 20, 26.5, 30, 40, 45].map(l => { const r = ridge(PAIR, l), s = lasso(PAIR, l); return [vn(l, 1), vn(r[0], 2), vn(r[1], 2), vn(s[0], 2), vn(s[1], 2)]; }), caption: 'Hệ số trên đặc trưng đã chuẩn hoá (đơn vị: điểm tiến triển bệnh mỗi độ lệch chuẩn).' }),
 };
 
 // ---------- Chapter 2: shrink vs soft-threshold ----------
@@ -81,7 +81,7 @@ const chapter2: Scene = {
   beats: () => [
     { at: 0, text: 'Khi các đặc trưng trực giao, cả hai có công thức đóng theo hệ số bình phương tối thiểu β̂.' },
     { at: 2.5, text: 'Ridge chia mọi hệ số cho (1 + λ): co theo tỉ lệ, không hệ số nào về đúng 0.' },
-    { at: 5, text: 'Lasso trừ λ rồi cắt ở 0: mọi hệ số có |β̂| ≤ λ bị xóa hẳn (vùng giữa hai vạch đứng).' },
+    { at: 5, text: 'Lasso trừ λ rồi cắt ở 0: mọi hệ số có |β̂| ≤ λ bị xoá hẳn (vùng giữa hai vạch đứng).' },
     { at: 7.5, text: 'Lý do nằm ở đạo hàm của phạt: L2 kéo về 0 với lực λβ, yếu dần gần 0; L1 kéo với lực λ không đổi, đủ để ghim hệ số tại 0.' },
   ],
   formula: () => `λ = ${vn(shrinkNow(), 2)}\nRidge: β = β̂ / (1 + λ)     Lasso: β = sign(β̂) · max(|β̂| − λ, 0)`,
@@ -176,7 +176,7 @@ const chapter3: Scene = {
     cvPanel(f, bottom, index, t);
   },
   metrics() { const i = indexNow(), c = CV(); return [{ label: 'λ', value: vn(LAMBDAS[i], LAMBDAS[i] < 1 ? 3 : 1), tone: 'violet' }, { label: 'Biến giữ lại (Lasso)', value: `${nonZero(LASSO_PATH[i])} / 10`, tone: 'amber' }, { label: 'CV Lasso', value: vn(c.lasso[i], 0), tone: 'amber' }, { label: 'CV Ridge', value: vn(c.ridge[i], 0), tone: 'cyan' }]; },
-  table: () => ({ headers: ['λ', 'Biến Lasso giữ', 'CV Lasso', 'CV Ridge', ...SHORT.map(s => `Lasso ${s}`)], rows: LAMBDAS.map((l, i) => [vn(l, 3), nonZero(LASSO_PATH[i]), vn(CV().lasso[i], 0), vn(CV().ridge[i], 0), ...LASSO_PATH[i].map(v => vn(v, 1))]).filter((_, i) => i % 4 === 0), caption: 'Hệ số trên đặc trưng chuẩn hóa; CV = MSE cross-validation 10 phần.' }),
+  table: () => ({ headers: ['λ', 'Biến Lasso giữ', 'CV Lasso', 'CV Ridge', ...SHORT.map(s => `Lasso ${s}`)], rows: LAMBDAS.map((l, i) => [vn(l, 3), nonZero(LASSO_PATH[i]), vn(CV().lasso[i], 0), vn(CV().ridge[i], 0), ...LASSO_PATH[i].map(v => vn(v, 1))]).filter((_, i) => i % 4 === 0), caption: 'Hệ số trên đặc trưng chuẩn hoá; CV = MSE cross-validation 10 phần.' }),
 };
 
 function cvPanel(f: Frame, rect: Rect, index: number, t: number) {
@@ -213,7 +213,7 @@ const chapter4: Scene = {
       { at: 0, text: `s1 (cholesterol toàn phần) và s2 (LDL) tương quan 0,90. Mỗi chấm là kết quả trên một mẫu bootstrap: chọn lại 442 bệnh nhân có hoàn lại.` },
       { at: 2.5, text: `OLS (hồng): β s1 = ${vn(s('ols', 4).mean, 0)} ± ${vn(s('ols', 4).sd, 0)}, β s2 = ${vn(s('ols', 5).mean, 0)} ± ${vn(s('ols', 5).sd, 0)}. Hai hệ số lớn, trái dấu, nhảy loạn: chúng triệt tiêu nhau.` },
       { at: 5.5, text: `Ridge (λ = 0,1, xanh): cụm thu về sát gốc, độ lệch chỉ còn ±${vn(s('ridge', 4).sd, 1)}. Cùng lỗi dự đoán như OLS nhưng ổn định gấp nhiều lần.` },
-      { at: 8.5, text: `Lasso (λ = 1, cam): chấm nằm trên các trục. ${Math.round(b.filter(r => r.lasso[5] === 0).length / b.length * 100)}% số lần nó bỏ hẳn s2, ${Math.round(b.filter(r => r.lasso[4] === 0).length / b.length * 100)}% bỏ s1: giữ biến nào là khá tùy ý.` },
+      { at: 8.5, text: `Lasso (λ = 1, cam): chấm nằm trên các trục. ${Math.round(b.filter(r => r.lasso[5] === 0).length / b.length * 100)}% số lần nó bỏ hẳn s2, ${Math.round(b.filter(r => r.lasso[4] === 0).length / b.length * 100)}% bỏ s1: giữ biến nào là khá tuỳ ý.` },
     ];
   },
   formula: 'Elastic Net: λ₁‖β‖₁ + λ₂‖β‖² — thưa như Lasso, giữ nhóm biến tương quan như Ridge',

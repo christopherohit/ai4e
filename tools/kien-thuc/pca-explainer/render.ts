@@ -17,7 +17,7 @@ function stdPlot(f: Frame, rect: Rect, title: string, accent: string = C.violet,
   f.g.panel(rect.x, rect.y, rect.w, rect.h, title, accent);
   const [x, y] = fitEqual(rect, PAD, [-extent, extent], [-extent * 0.8, extent * 0.8]);
   const plot = new Plot(f.g, rect, x, y, PAD);
-  plot.axes({ xTicks: [-2, -1, 0, 1, 2], yTicks: [-2, -1, 0, 1, 2], xLabel: 'khối lượng (chuẩn hóa)', yLabel: 'mã lực (chuẩn hóa)', fx: v => vn(v, 0), fy: v => vn(v, 0) });
+  plot.axes({ xTicks: [-2, -1, 0, 1, 2], yTicks: [-2, -1, 0, 1, 2], xLabel: 'khối lượng (chuẩn hoá)', yLabel: 'mã lực (chuẩn hoá)', fx: v => vn(v, 0), fy: v => vn(v, 0) });
   return plot;
 }
 function scatter(plot: Plot, points: Vec[], color: string = C.cyan, r = 2.6, a = 0.85) {
@@ -47,7 +47,7 @@ const chapter1: Scene = {
     { at: 0, text: `392 chiếc xe thật (Auto MPG): khối lượng từ ${vn(Math.min(...RAW.map(p => p[0])), 1)} tới ${vn(Math.max(...RAW.map(p => p[0])), 1)} nghìn pound, công suất từ ${Math.min(...RAW.map(p => p[1]))} tới ${Math.max(...RAW.map(p => p[1]))} mã lực.` },
     { at: 2.5, text: 'Hai cột có đơn vị khác nhau. Nếu để nguyên, cột có số lớn (mã lực) sẽ lấn át mọi phương sai.' },
     { at: 4.5, text: 'Trừ trung bình để đám mây về tâm (0, 0), rồi chia độ lệch chuẩn để mỗi trục có phương sai 1.' },
-    { at: 7.5, text: `Ma trận hiệp phương sai sau chuẩn hóa: đường chéo bằng 1, ngoài đường chéo ${vn(COV[0][1], 3)}. Hai biến tương quan rất mạnh.` },
+    { at: 7.5, text: `Ma trận hiệp phương sai sau chuẩn hoá: đường chéo bằng 1, ngoài đường chéo ${vn(COV[0][1], 3)}. Hai biến tương quan rất mạnh.` },
   ],
   formula: `zᵢ = (xᵢ − μ) / σ,  μ = (${vn(MPG.mean[0], 2)}; ${vn(MPG.mean[1], 1)}),  σ = (${vn(MPG.std[0], 2)}; ${vn(MPG.std[1], 1)})\nS = (1/n) Σ zᵢzᵢᵀ = [[${vn(COV[0][0], 3)}; ${vn(COV[0][1], 3)}], [${vn(COV[1][0], 3)}; ${vn(COV[1][1], 3)}]]`,
   render(f) {
@@ -62,7 +62,7 @@ const chapter1: Scene = {
       const a: Vec = [lerp(raw[0], centred[0], c), lerp(raw[1], centred[1], c)];
       return [lerp(a[0], z[0], s), lerp(a[1], z[1], s)];
     });
-    g.panel(left.x, left.y, left.w, left.h, s > 0.98 ? 'Sau chuẩn hóa: tâm (0, 0), phương sai 1 mỗi trục' : c > 0.98 ? 'Đã trừ trung bình' : 'Dữ liệu gốc', C.violet);
+    g.panel(left.x, left.y, left.w, left.h, s > 0.98 ? 'Sau chuẩn hoá: tâm (0, 0), phương sai 1 mỗi trục' : c > 0.98 ? 'Đã trừ trung bình' : 'Dữ liệu gốc', C.violet);
     const [x, y] = fitEqual(left, PAD, [-3.5, 4.5], [-2.8, 4.2]);
     const plot = new Plot(g, left, x, y, PAD);
     plot.axes({ xTicks: [-2, 0, 2, 4], yTicks: [-2, 0, 2, 4], fx: v => vn(v, 0), fy: v => vn(v, 0) });
@@ -95,7 +95,7 @@ const chapter2: Scene = {
   duration: 13,
   beats: () => [
     { at: 0, text: 'Chọn một hướng u (vector đơn vị). Chiếu từng chiếc xe vuông góc lên đường thẳng theo hướng đó.' },
-    { at: 2.5, text: 'Các điểm cam là hình chiếu. Chúng trải rộng hay co cụm tùy hướng: đó là phương sai Var(uᵀz) = uᵀSu.' },
+    { at: 2.5, text: 'Các điểm cam là hình chiếu. Chúng trải rộng hay co cụm tuỳ hướng: đó là phương sai Var(uᵀz) = uᵀSu.' },
     { at: 6, text: 'Biểu đồ bên phải ghi lại phương sai theo mọi góc. Có đúng một đỉnh.' },
     { at: 9.5, text: `Đỉnh nằm ở ${vn(PC1_ANGLE, 0)}°, phương sai ${vn(EIG.values[0], 3)}. Hướng giữ lại nhiều thông tin nhất này là thành phần chính thứ nhất (PC1).` },
   ],
@@ -171,10 +171,10 @@ const chapter4: Scene = {
   title: 'Giảm chiều: chiếu lên PC1',
   duration: 11,
   beats: () => [
-    { at: 0, text: 'Giữ một con số cho mỗi xe thay vì hai: tọa độ của nó trên PC1.' },
+    { at: 0, text: 'Giữ một con số cho mỗi xe thay vì hai: toạ độ của nó trên PC1.' },
     { at: 2, text: 'Mọi điểm trượt vuông góc xuống trục PC1. Đoạn trượt chính là phần thông tin bị bỏ đi.' },
     { at: 6, text: `PC1 giữ ${vn(MPG.explained[0] * 100, 1)}% tổng phương sai; PC2 chỉ ${vn(MPG.explained[1] * 100, 1)}%. Một chiều đã mô tả gần hết hai chiều.` },
-    { at: 8.5, text: 'PC1 ≈ (khối lượng + mã lực)/√2 sau chuẩn hóa: một “chỉ số độ lớn” của xe. Đó là ý nghĩa của thành phần chính.' },
+    { at: 8.5, text: 'PC1 ≈ (khối lượng + mã lực)/√2 sau chuẩn hoá: một “chỉ số độ lớn” của xe. Đó là ý nghĩa của thành phần chính.' },
   ],
   formula: `tᵢ = PC1ᵀ zᵢ,  ẑᵢ = tᵢ · PC1\nphương sai giữ lại = λ₁ / (λ₁ + λ₂) = ${vn(MPG.explained[0] * 100, 1)}%`,
   render(f) {
@@ -250,7 +250,7 @@ const chapter5: Scene = {
     image(f, bx + big + 20, by, big, rec, false, `tái tạo (${k} số)`);
     // cumulative explained variance bar
     const cx0 = bx + 2 * big + 50, cw = bottom.x + bottom.w - 20 - cx0, ch = big;
-    g.text('phương sai tích lũy', cx0, by - 6, { size: 11, color: C.muted });
+    g.text('phương sai tích luỹ', cx0, by - 6, { size: 11, color: C.muted });
     g.line([[cx0, by + ch], [cx0 + cw, by + ch]], C.faint);
     g.line(cumulative.map((v, i) => [cx0 + i / 63 * cw, by + ch - v * ch] as Point), C.lime, { width: 2, glow: 8 });
     g.circle(cx0 + (k - 1) / 63 * cw, by + ch - cumulative[k - 1] * ch, 5, C.amber, { glow: 12 });
@@ -259,7 +259,7 @@ const chapter5: Scene = {
     g.text(`sai số MSE = ${vn(mse(rec, sample.pixels), 2)}`, cx0, by + ch + 18, { size: 11.5, color: C.ink });
   },
   metrics: () => { const k = kNow(); return [{ label: 'Số chiều gốc', value: '64', tone: 'violet' }, { label: 'Giữ k', value: String(k), tone: 'amber' }, { label: 'Phương sai giữ lại', value: `${vn(cumulative[k - 1] * 100, 1)}%`, tone: 'lime' }]; },
-  table: () => ({ headers: ['Thành phần', 'Tỷ lệ phương sai', 'Tích lũy'], rows: DIGITS.explained.slice(0, 30).map((v, i) => [`PC${i + 1}`, `${vn(v * 100, 2)}%`, `${vn(cumulative[i] * 100, 1)}%`]) }),
+  table: () => ({ headers: ['Thành phần', 'Tỷ lệ phương sai', 'Tích luỹ'], rows: DIGITS.explained.slice(0, 30).map((v, i) => [`PC${i + 1}`, `${vn(v * 100, 2)}%`, `${vn(cumulative[i] * 100, 1)}%`]) }),
 };
 
 export const initPcaLab = () => glassLab('pca', [chapter1, chapter2, chapter3, chapter4, chapter5], lab => {

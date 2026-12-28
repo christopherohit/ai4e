@@ -225,7 +225,7 @@ const chapter6: Scene = {
   render(f) {
     const { g, t, narrow } = f; currentT = t;
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1.3, 1], narrow);
-    barChart(f, left, '20 kiểm định trên nhiễu thuần túy: p-value', NOISE.map((_, i) => String(i + 1)), NOISE, { max: 1.05, reveal: seg(t, 3, 5.5), colors: NOISE.map(p => (p < 0.05 / (t > 7 ? 20 : 1) ? C.red : p < 0.05 ? C.amber : C.cyan)), format: p => (p < 0.05 ? vn(p, 3) : '') });
+    barChart(f, left, '20 kiểm định trên nhiễu thuần tuý: p-value', NOISE.map((_, i) => String(i + 1)), NOISE, { max: 1.05, reveal: seg(t, 3, 5.5), colors: NOISE.map(p => (p < 0.05 / (t > 7 ? 20 : 1) ? C.red : p < 0.05 ? C.amber : C.cyan)), format: p => (p < 0.05 ? vn(p, 3) : '') });
     g.panel(right.x, right.y, right.w, right.h, 'Hiểu sai → hiểu đúng', C.amber);
     const rows = [['p là xác suất H₀ đúng', 'p là xác suất dữ liệu (hoặc cực đoan hơn) khi H₀ đúng'], ['p < 0,05 ⇒ quan trọng thực tế', 'ý nghĩa thống kê ≠ ý nghĩa thực tiễn'], ['p lớn ⇒ H₀ đúng', 'chỉ là chưa đủ bằng chứng để bác bỏ H₀'], ['chỉ cần nhìn p', 'xem thêm kích thước hiệu ứng, khoảng tin cậy, cỡ mẫu, thiết kế']];
     rows.forEach(([bad, good], i) => {

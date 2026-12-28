@@ -125,7 +125,7 @@ const chapter3: Scene = {
   duration: 15,
   idle: false,
   beats: () => [
-    { at: 0, text: 'Thêm phi tuyến đơn giản nhất: ReLU(z) = max(0, z), áp lên từng tọa độ sau lớp affine.' },
+    { at: 0, text: 'Thêm phi tuyến đơn giản nhất: ReLU(z) = max(0, z), áp lên từng toạ độ sau lớp affine.' },
     { at: 1.5, text: 'Bước affine của 2 nơron ReLU (đã huấn luyện) xoay và kéo hai mặt trăng ra.' },
     { at: 5, text: 'ReLU ép mọi giá trị âm về 0: nửa mặt phẳng bị gập lên trục. Đường lưới gãy khúc, điều mà affine không làm được.' },
     { at: 9, text: 'Bên phải là XOR, bài toán kinh điển không đường thẳng nào tách được. Hai nơron ReLU đưa (1,0) và (0,1) về cùng một điểm.' },

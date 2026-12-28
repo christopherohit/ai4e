@@ -253,7 +253,7 @@ const chapter2: Scene = {
       },
       {
         at: 7.4,
-        text: `Nếu token bị từ chối (xác suất 1 − β = ${vn(1 - audit.beta, 2)}), ta lấy mẫu lại từ phân phối phần dư chuẩn hóa norm(max(0, p(x) − q(x))). Cộng hai nhánh lại: min(p, q) + (p − q)₊ = p(x) CHÍNH XÁC tuyệt đối!`,
+        text: `Nếu token bị từ chối (xác suất 1 − β = ${vn(1 - audit.beta, 2)}), ta lấy mẫu lại từ phân phối phần dư chuẩn hoá norm(max(0, p(x) − q(x))). Cộng hai nhánh lại: min(p, q) + (p − q)₊ = p(x) CHÍNH XÁC tuyệt đối!`,
       },
     ];
   },
@@ -412,7 +412,7 @@ const chapter3: Scene = {
         text:
           state.treeMode === 'dynamic'
             ? `EAGLE-2 (arXiv:2406.16858) nhận ra độ tin cậy của Draft đã hiệu chỉnh tốt theo ngữ cảnh: thay vì cây cố định, nó tự mở sâu nhánh chắc chắn (${state.regime === 'code' ? 'tới 5 bước trên code!' : 'hoặc trải rộng top-k khi entropy cao'}) và xếp hạng lại toàn cây.`
-            : 'Cây tĩnh (Static Tree của Medusa / EAGLE-1) luôn cấp phát cấu trúc đối xứng cố định — lãng phí hàng loạt nút xác minh cho các nhánh có xác suất chỉ 0,01–0,05 và bị khóa trần độ sâu.',
+            : 'Cây tĩnh (Static Tree của Medusa / EAGLE-1) luôn cấp phát cấu trúc đối xứng cố định — lãng phí hàng loạt nút xác minh cho các nhánh có xác suất chỉ 0,01–0,05 và bị khoá trần độ sâu.',
       },
       {
         at: 7.4,
@@ -565,11 +565,11 @@ const chapter4: Scene = {
     return [
       {
         at: 0,
-        text: 'Speculative Decoding không phải lúc nào cũng nhanh hơn! Nếu mô hình Draft quá nặng (c cao) hoặc đoán lệch miền (α thấp), thời gian chạy K lượt Draft sẽ nuốt sạch phần lợi ích — đưa hệ thống xuống dưới đường hòa vốn 1,0×.',
+        text: 'Speculative Decoding không phải lúc nào cũng nhanh hơn! Nếu mô hình Draft quá nặng (c cao) hoặc đoán lệch miền (α thấp), thời gian chạy K lượt Draft sẽ nuốt sạch phần lợi ích — đưa hệ thống xuống dưới đường hoà vốn 1,0×.',
       },
       {
         at: 3.8,
-        text: `Trên bản đồ nhiệt (α, c) bên trái tại K = ${state.lookaheadK}: điểm làm việc hiện tại (α = ${vn(state.alphaRate, 2)}, c = ${vn(state.costRatioC, 2)}) đạt tốc độ ${vn(sp, 2)}×. Đường nét đứt đỏ là ranh giới hòa vốn 1,0×.`,
+        text: `Trên bản đồ nhiệt (α, c) bên trái tại K = ${state.lookaheadK}: điểm làm việc hiện tại (α = ${vn(state.alphaRate, 2)}, c = ${vn(state.costRatioC, 2)}) đạt tốc độ ${vn(sp, 2)}×. Đường nét đứt đỏ là ranh giới hoà vốn 1,0×.`,
       },
       {
         at: 7.4,
@@ -624,7 +624,7 @@ const chapter4: Scene = {
     g.line([[plot.box.x, cy], [plot.box.x + plot.box.w, cy]], alpha(C.white, 0.35), { width: 1, dash: [3, 3] });
     g.circle(cx, cy, 7, curSp >= 1.0 ? C.lime : C.red, { glow: 16, stroke: C.white, width: 1.8 });
     g.tag(`${vn(curSp, 2)}×`, clamp(cx, plot.box.x + 36, plot.box.x + plot.box.w - 36), Math.max(plot.box.y + 18, cy - 18), curSp >= 1.0 ? C.lime : C.red);
-    g.text('Đường đỏ = hòa vốn 1,0×', plot.box.x + 8, plot.box.y + plot.box.h - 10, { size: 9.8, color: C.red, weight: 700 });
+    g.text('Đường đỏ = hoà vốn 1,0×', plot.box.x + 8, plot.box.y + plot.box.h - 10, { size: 9.8, color: C.red, weight: 700 });
 
     // Right: Speedup vs Lookahead K curve showing optimal K*
     g.panel(right.x, right.y, right.w, right.h, `Tìm Lookahead tối ưu K* (α = ${vn(state.alphaRate, 2)}, c = ${vn(state.costRatioC * 100, 0)}%)`, C.cyan);
@@ -641,7 +641,7 @@ const chapter4: Scene = {
 
     // Break-even 1.0x reference line
     p2.line([[1, 1.0], [12, 1.0]], alpha(C.red, 0.7), { width: 1.3, dash: [4, 4] });
-    g.text('Hòa vốn 1,0×', p2.px(11.8), p2.py(1.0) - 9, { size: 9.5, color: C.red, align: 'right', weight: 650 });
+    g.text('Hoà vốn 1,0×', p2.px(11.8), p2.py(1.0) - 9, { size: 9.5, color: C.red, align: 'right', weight: 650 });
 
     const nPts = Math.max(2, Math.round(12 * prog));
     const pts: Point[] = Array.from({ length: nPts }, (_, i) => [i + 1, speculativeSpeedup(state.alphaRate, i + 1, state.costRatioC)] as const);

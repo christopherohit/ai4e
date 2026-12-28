@@ -212,7 +212,7 @@ const chapter3: Scene = {
     const r = evidence(state.text, alphaNow());
     return [{ label: 'Từ dùng được', value: `${r.steps.filter(s => s.known).length} / ${r.steps.length}`, tone: 'violet' }, { label: 'Tổng log-odds', value: vn(r.logOdds, 2), tone: r.logOdds >= 0 ? 'magenta' : 'cyan' }, { label: 'P(spam)', value: prob(r.pSpam), tone: r.pSpam >= 0.5 ? 'magenta' : 'cyan' }];
   },
-  table: () => { const r = evidence(state.text, alphaNow()); return { headers: ['Từ', 'Có trong từ vựng', 'Đóng góp', 'Log-odds tích lũy'], rows: [['prior', 'có', vn(r.prior, 3), vn(r.prior, 3)], ...r.steps.map(s => [s.word, s.known ? 'có' : 'không', vn(s.delta, 3), vn(s.total, 3)])] }; },
+  table: () => { const r = evidence(state.text, alphaNow()); return { headers: ['Từ', 'Có trong từ vựng', 'Đóng góp', 'Log-odds tích luỹ'], rows: [['prior', 'có', vn(r.prior, 3), vn(r.prior, 3)], ...r.steps.map(s => [s.word, s.known ? 'có' : 'không', vn(s.delta, 3), vn(s.total, 3)])] }; },
 };
 
 /** Half-ring gauge for P(spam). */

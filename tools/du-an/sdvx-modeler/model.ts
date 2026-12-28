@@ -76,7 +76,7 @@ export const PROPOSALS: Proposal[] = [
     stopsAt: 'DOMAIN_INVARIANT', code: 'ECUC_OBSERVED_UNIQUE',
     detail: 'Invariant UNIQUE trên NvMNvramBlockIdentifier: 18 lần xuất hiện trong baseline, 0 phản ví dụ, kiểu INTEGER. Id 7 đã thuộc NvMBlock_Calibration.',
     repair: 'identity_allocation.next_in_observed_progression đề xuất id tiếp theo trong dãy quan sát được.',
-    lesson: 'Invariant được khai thác từ baseline, không từ chính thay đổi, nên một transaction không thể tự hợp thức hóa lỗi của mình. Chỉ chặn khi đủ bằng chứng: ít nhất 3 lần ủng hộ, 0 phản ví dụ, có định nghĩa kiểu.',
+    lesson: 'Invariant được khai thác từ baseline, không từ chính thay đổi, nên một transaction không thể tự hợp thức hoá lỗi của mình. Chỉ chặn khi đủ bằng chứng: ít nhất 3 lần ủng hộ, 0 phản ví dụ, có định nghĩa kiểu.',
   },
   {
     id: 'closure', title: 'Thêm DID nhưng quên phía Rte',

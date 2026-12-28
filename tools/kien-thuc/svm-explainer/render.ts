@@ -82,7 +82,7 @@ const chapter1: Scene = {
     { at: 4.5, text: 'Phần lớn các hướng cắt qua dữ liệu (đỏ). Chỉ một dải hướng hẹp tách được hai loài, và hành lang rộng hẹp khác nhau.' },
     { at: 8, text: `SVM chọn hướng có hành lang rộng nhất (khoảng ${vn(BEST, 0)}°): điểm mới hơi lệch vẫn rơi đúng phía.` },
   ],
-  formula: 'lề = khoảng cách từ đường phân tách tới điểm gần nhất của mỗi loài (đơn vị chuẩn hóa)',
+  formula: 'lề = khoảng cách từ đường phân tách tới điểm gần nhất của mỗi loài (đơn vị chuẩn hoá)',
   render(f) {
     const { g, t, narrow } = f; currentT = t;
     const [left, right] = split(f.safe, narrow ? [1.4, 1] : [1.5, 1], narrow);
@@ -124,7 +124,7 @@ const chapter2: Scene = {
   render(f) {
     const { g, t, narrow, time } = f; currentT = t;
     const [left, right] = split(f.safe, narrow ? [1.4, 1] : [1.5, 1], narrow);
-    const plot = canvasFor(f, left, SEPARABLE, 'Dải lề rộng nhất (đơn vị chuẩn hóa)');
+    const plot = canvasFor(f, left, SEPARABLE, 'Dải lề rộng nhất (đơn vị chuẩn hoá)');
     pickPlot = plot;
     const fit = hardModel();
     if (fit) {
