@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { translateToolLabel } from '../../src/integrations/runtime/tool-locale';
 
@@ -37,4 +39,11 @@ it('dịch nhãn có số thay đổi của VisCUIT và Diffusion Explainer, gi�
   expect(translateToolLabel('- Well-performing (#296): ', 'viscuit')).toBe('- Hiệu suất tốt (#296): ');
   expect(translateToolLabel('Representation of timestep 37', 'diffusion-explainer')).toBe('Representation ở bước 37');
   expect(translateToolLabel('Subgroup #2')).toBe('Subgroup #2');
+});
+
+it('nhãn trong VisCUIT trùng với chữ mà câu hỏi cuối bài nhắc tới', () => {
+  const article = readFileSync(resolve(import.meta.dirname, '../../src/content/posts/du-an/danh-gia-thien-lech/viscuit.mdx'), 'utf8');
+  for (const label of ['Prediction', 'Ground Truth', 'Confusion Matrix', 'Activation Score Threshold']) {
+    expect(article).toContain(`“${translateToolLabel(label, 'viscuit')}`);
+  }
 });
