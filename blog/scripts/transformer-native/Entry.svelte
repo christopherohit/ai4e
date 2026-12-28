@@ -13,7 +13,8 @@
 </div>
 <style>
   .transformer-toolbar { position: relative; z-index: 20; background: white; }
-  .transformer-canvas { position: relative; height: 700px; min-width: 1180px; overflow: clip; }
+  /* isolation: giữ mọi lớp của hình ở dưới thanh công cụ, để danh sách “Ví dụ” mở ra không bị chữ trong hình đè lên. */
+  .transformer-canvas { position: relative; isolation: isolate; height: 700px; min-width: 1180px; overflow: clip; }
   .transformer-canvas :global(.steps) { grid-template-rows: minmax(0, 1fr); }
   .transformer-canvas :global(.step) { min-height: 0; grid-template-rows: var(--title-height) minmax(0, 1fr); }
   /* Chữ ứng viên nằm tràn sang trái cột này, tiêu đề cột nằm tràn lên trên: đừng cắt (overflow) ở đây. */

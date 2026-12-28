@@ -30,3 +30,11 @@ it('chỉ dịch nhãn của Dodrio, giữ tên thuật ngữ', () => {
   expect(translateToolLabel('Show Comparison', 'dodrio')).toBe('Hiện so sánh');
   expect(translateToolLabel('syntactic correlations', 'dodrio')).toBe('syntactic correlations');
 });
+
+it('dịch nhãn có số thay đổi của VisCUIT và Diffusion Explainer, giữ nguyên con số', () => {
+  expect(translateToolLabel('Subgroup #2', 'viscuit')).toBe('Nhóm #2');
+  expect(translateToolLabel('Similar Subgroup #296', 'viscuit')).toBe('Nhóm tương tự #296');
+  expect(translateToolLabel('- Well-performing (#296): ', 'viscuit')).toBe('- Hiệu suất tốt (#296): ');
+  expect(translateToolLabel('Representation of timestep 37', 'diffusion-explainer')).toBe('Representation ở bước 37');
+  expect(translateToolLabel('Subgroup #2')).toBe('Subgroup #2');
+});

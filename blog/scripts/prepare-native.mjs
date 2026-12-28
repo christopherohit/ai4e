@@ -59,7 +59,7 @@ for (const slug of slugs) {
   const document = parse(readFileSync(join(sourceDir, 'index.html'), 'utf8'));
   const scripts = [];
   const styles = [];
-  function visit(node) {
+  function visit(node, module) {
     const children = [];
     for (const child of node.childNodes ?? []) {
       const attributes = Object.fromEntries((child.attrs ?? []).map(attr => [attr.name, attr.value]));
@@ -94,6 +94,14 @@ for (const slug of slugs) {
         if (url.origin === 'https://local') styles.push(css(readFileSync(join(publicDir, url.pathname), 'utf8'), url));
         continue;
       }
+      if (child.tagName === 'style' && slug === 'ganlab' && (module || (attributes.is === 'custom-style' && serialize(child).includes(':root')))) {
+        // Polymer tự gắn kiểu từ <style> nằm trong khuôn của từng nút. Kéo ra ngoài thì ":host" không trỏ vào đâu, các cỡ chữ riêng cũng mất:
+        // mũi tên to đùng, chữ trong danh sách tràn ra sơ đồ. Vì vậy để nguyên tại chỗ, chỉ sửa đường dẫn ảnh.
+        // Kiểu dùng chung (custom-style) phải giữ đúng chữ ":root", Polymer dựa vào đó để tìm giá trị mặc định.
+        if (module) child.childNodes = [{ nodeName: '#text', value: css(serialize(child), new URL(`https://local/viz/${slug}/index.html`)), parentNode: child }];
+        children.push(child);
+        continue;
+      }
       if (child.tagName === 'style' && node.tagName !== 'template') {
         styles.push(css(serialize(child), new URL(`https://local/viz/${slug}/index.html`)));
         continue;
@@ -104,8 +112,9 @@ for (const slug of slugs) {
           attr.value = new URL(attr.value, `https://local/viz/${slug}/`).href.replace('https://local', '');
         }
       }
-      visit(child);
-      if (child.content) visit(child.content);
+      const inside = child.tagName === 'dom-module' ? attributes.id : module;
+      visit(child, inside);
+      if (child.content) visit(child.content, inside);
       children.push(child);
     }
     node.childNodes = children;
