@@ -6,7 +6,8 @@ export default {
   replacements: [
     { file: "index.html", from: 'https://d3js.org/d3.v7.min.js', to: './vendor/d3.v7.min.js' }
   ],
-  build: "mkdir -p vendor && curl -fsSL --retry 2 --max-time 60 https://d3js.org/d3.v7.min.js -o vendor/d3.v7.min.js",
+  install: "npm install --prefix . --no-save --no-package-lock --no-audit --no-fund d3@7.9.0",
+  build: "mkdir -p vendor && cp node_modules/d3/dist/d3.min.js vendor/d3.v7.min.js",
   out: ".",
   outExclude: [
     "README.md",

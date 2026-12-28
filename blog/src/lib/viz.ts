@@ -36,3 +36,16 @@ export function isVizAvailable(slug: string, publicDir = join(process.cwd(), 'pu
   const entry = readManifest(publicDir)?.[slug];
   return entry ? entry.ok !== false : true;
 }
+
+/** Public demos of the external tools, linked when our own build of a tool is missing. */
+const ORIGINAL_DEMOS: Record<string, string> = {
+  'cnn-explainer': 'https://poloclub.github.io/cnn-explainer/',
+  'transformer-explainer': 'https://poloclub.github.io/transformer-explainer/',
+  'diffusion-explainer': 'https://poloclub.github.io/diffusion-explainer/',
+  ganlab: 'https://poloclub.github.io/ganlab/',
+  dodrio: 'https://poloclub.github.io/dodrio/',
+  fairvis: 'https://poloclub.github.io/FairVis/',
+  viscuit: 'https://poloclub.github.io/VisCUIT/',
+  energyvis: 'https://poloclub.github.io/EnergyVis/',
+};
+export const originalDemo = (slug: string): string | undefined => (Object.hasOwn(ORIGINAL_DEMOS, slug) ? ORIGINAL_DEMOS[slug] : undefined);

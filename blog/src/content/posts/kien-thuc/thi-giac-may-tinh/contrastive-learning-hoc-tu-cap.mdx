@@ -1,328 +1,290 @@
 ---
-title: "Contrastive learning: Vì sao ảnh và câu mô tả đứng gần nhau?"
-description: "Bóc tách InfoNCE (CLIP) và Pairwise Sigmoid (SigLIP): ví dụ tính tay ma trận Cosine 3×3, Alignment & Uniformity trên mặt cầu đơn vị và code PyTorch chuẩn."
+title: "Contrastive learning: học bằng cách ghép đúng đôi"
+short: "Contrastive learning"
+description: "Không ai gán nhãn cho máy. Nó chỉ được đưa ảnh kèm chú thích, rồi tự kéo đúng đôi lại gần và đẩy sai đôi ra xa. Vậy mà học xong, nó nhận ra được cả những thứ chưa ai dạy tên."
 category: kien-thuc
 topic: thi-giac-may-tinh
+viz: contrastive-explainer
 tags: ["contrastive-learning", "clip", "infonce", "siglip", "representation-learning"]
 order: 113
 date: 2026-12-18
 cover: ../../../../assets/covers/contrastive-learning-hoc-tu-cap.webp
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import Callout from '../../../../components/Callout.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+<Beginner>
 
-<StoryHook
-  question="Làm sao một mô hình chưa từng được dạy nhãn 'chó corgi mặc áo mưa' vẫn tìm đúng bức ảnh đó chỉ từ một câu mô tả?"
-  analogy="Hãy tưởng tượng bạn thả 32.768 cặp ảnh–chú thích lên bề mặt một quả cầu. Học tương phản gắn nam châm hút từng cặp đúng lại sát nhau, đồng thời đẩy mọi cặp sai tản đều khắp bề mặt quả cầu để không có hai khái niệm khác nhau nào bị dồn vào một góc."
-  level="Trung cấp"
-  takeaways={[
-    "Alignment và Uniformity là hai lực đối kháng bắt buộc trên mặt cầu đơn vị để tránh sụp đổ biểu diễn (representation collapse).",
-    "CLIP dùng InfoNCE đối xứng (Softmax theo hàng và theo cột), đòi hỏi batch cực lớn và đồng bộ toàn cục giữa các GPU.",
-    "SigLIP thay Softmax bằng Pairwise Sigmoid độc lập từng cặp, bỏ nút cổ chai toàn batch và mở rộng tốt hơn ở cả batch nhỏ lẫn batch lớn."
-  ]}
-/>
+## Học tên đồ vật mà không cần cô giáo
 
-<MetricStrip
-  items={[
-    { value: "400M", label: "Cặp ảnh–văn bản (WIT)", detail: "Tập huấn luyện CLIP học trực tiếp từ ngôn ngữ tự nhiên thay vì 1.000 lớp cố định.", accent: "primary" },
-    { value: "32,768", label: "Batch size chuẩn CLIP", detail: "Mỗi bước cập nhật so khớp hơn 1 tỷ cặp ảnh–chữ trong cùng một ma trận.", accent: "secondary" },
-    { value: "ln(100)", label: "Trần clamp logit_scale", detail: "Giới hạn nhiệt độ tối thiểu τ = 0.01 giúp tránh tràn số mũ và nổ NaN.", accent: "warning" },
-    { value: "O(1)", label: "Phụ thuộc chuẩn hóa SigLIP", detail: "Sigmoid tính độc lập từng ô ma trận, không cần tổng toàn batch như Softmax.", accent: "success" }
-  ]}
-/>
+Hồi nhỏ, không ai đưa cho bạn một danh sách 1.000 món đồ để học thuộc. Bạn thấy con mèo, và **cùng lúc đó** nghe ai đấy nói “mèo”. Nhiều lần như thế, bạn tự ghép được hình với tiếng.
 
-## 1. Trực giác ELI10: Hai lực tạo nên không gian chung trên mặt cầu đơn vị
+Trên mạng cũng có vô số cặp như vậy: một bức ảnh, bên dưới là dòng chú thích. Không ai phải ngồi dán nhãn. Máy có thể học từ những cặp có sẵn này không?
 
-Các mô hình phân loại ảnh cổ điển (như ResNet trên ImageNet) học bằng cách ép ảnh vào một danh sách lớp đóng kín: lớp 0 là cá vàng, lớp 281 là mèo mướp. Nhược điểm chí mạng là mô hình chỉ biết những gì nằm trong danh sách cố định đó; gặp một khái niệm mới, bạn phải gán nhãn lại từ đầu.
+Được, và cách học rất giống trò **ghép đôi**.
 
-**Contrastive Learning (Học tương phản)** đảo ngược bài toán: thay vì dự đoán số thứ tự lớp, mô hình dùng hai bộ mã hóa độc lập — **Image Encoder** $f_\theta$ và **Text Encoder** $g_\phi$ — để chiếu cả ảnh $I_i$ và câu mô tả $T_i$ vào **cùng một không gian vector $d$ chiều**, sau đó chuẩn hóa $L_2$ sao cho mọi vector đều có độ dài bằng $1$:
+## Bản đồ nghĩa
 
-$$\mathbf{v}_i = \frac{f_\theta(I_i)}{\|f_\theta(I_i)\|_2} \in \mathbb{S}^{d-1}, \qquad \mathbf{t}_i = \frac{g_\phi(T_i)}{\|g_\phi(T_i)\|_2} \in \mathbb{S}^{d-1}$$
+Tưởng tượng một vòng tròn. Mỗi bức ảnh là một chấm tròn trên đó, mỗi chữ là một ô vuông. Ta mong:
 
-Khi mọi vector nằm trên **mặt cầu đơn vị** $\mathbb{S}^{d-1}$, tích vô hướng $\mathbf{v}_i^\top \mathbf{t}_j$ chính là **độ tương đồng Cosine** $\cos(\theta_{ij}) \in [-1, 1]$. Góc càng nhỏ, hai khái niệm càng giống nhau.
+- Ảnh con mèo đứng **gần** chữ “mèo”.
+- Ảnh con mèo đứng **xa** chữ “xe”, “cây”, “nhà”.
 
-<Callout type="eli10" title="Vì sao chỉ hút cặp đúng lại khiến mô hình sụp đổ?">
-Nếu hàm mất mát chỉ yêu cầu "kéo ảnh mèo và chữ mèo lại gần nhau", mạng nơ-ron sẽ tìm ra một đường tắt lười biếng: **ánh xạ mọi ảnh và mọi câu chữ vào cùng một điểm duy nhất** trên mặt cầu! Khi đó khoảng cách mọi cặp đúng đều bằng $0$, loss bằng $0$, nhưng mô hình hoàn toàn vô dụng vì ảnh mèo, ảnh chó và ảnh xe đều có cùng một vector. Hiện tượng này gọi là **Representation Collapse (Sụp đổ biểu diễn)**.
-</Callout>
+Lúc đầu máy chưa biết gì nên đặt lung tung. Trong hình, ảnh mèo lại đứng sát chữ “xe”.
 
-Wang & Isola (ICML 2020) chỉ ra rằng một hàm mất mát tương phản tốt phải cân bằng đồng thời hai tính chất hình học trên $\mathbb{S}^{d-1}$:
+<Try step={1}>Nhìn đường nối giữa mỗi ảnh và chữ của nó. Càng dài là càng sai.</Try>
 
-1. **Alignment (Gióng hàng)**: Kéo các cặp dương tính $(\mathbf{v}_i, \mathbf{t}_i)$ lại gần nhau nhất có thể, tức tối thiểu hóa $\mathbb{E}_{(x,y)^+}[\|\mathbf{v} - \mathbf{t}\|_2^2]$.
-2. **Uniformity (Đồng đều)**: Đẩy các cặp âm tính $(\mathbf{v}_i, \mathbf{t}_j)$ ($i \ne j$) tản đều ra toàn bộ bề mặt mặt cầu đơn vị, giữ lại tối đa thông tin phân biệt giữa các khái niệm.
+## Đo xem có cùng hướng không
 
-<Callout type="key" title="Bản chất của Contrastive Learning trong một câu">
-Học tương phản không dạy mô hình "đây là nhãn số 5"; nó dạy mô hình **bảo toàn cấu trúc ngữ nghĩa bằng hình học**: cặp khớp nhau phải hướng về cùng một phía, còn mọi cặp không khớp phải bị đẩy xa nhau trên mặt cầu đơn vị.
-</Callout>
+Từ tâm vòng tròn, kẻ một mũi tên tới ảnh, một mũi tên tới chữ. Rồi chấm điểm:
 
-## 2. Ví dụ tính tay từng con số: Ma trận Cosine $3 \times 3$ và CLIP InfoNCE
+- Cùng hướng: **1** điểm.
+- Vuông góc: **0** điểm.
+- Ngược hướng: **−1** điểm.
 
-Để không bao giờ coi InfoNCE là một hộp đen, ta hãy tính tay hoàn chỉnh một batch $N = 3$ cặp ảnh–chú thích: **(1) Mèo**, **(2) Chó**, **(3) Xe** trong không gian 2 chiều ($d = 2$).
+Ảnh mèo lúc đầu được: với “mèo” 0,66, với “xe” 0,99, với “cây” −0,45, với “nhà” −0,92.
 
-### Bước 1: Vector đã chuẩn hóa $L_2$ trên vòng tròn đơn vị $\mathbb{S}^1$
+Giờ biến thành câu trắc nghiệm: “Ảnh này đi với chữ nào?”. Đổi điểm ra phần trăm, máy trả lời: mèo 32%, **xe 63%**, cây 4%, nhà 1%. Sai rồi.
 
-Giả sử sau khi đi qua hai encoder và chuẩn hóa $L_2$ (bạn có thể kiểm tra ngay tổng bình phương tọa độ của từng vector đều bằng đúng $1.0000$):
+<Try step={2}>Mỗi hàng là một câu trắc nghiệm. Đáp án đúng luôn nằm trên đường chéo.</Try>
 
-- **Cặp 1 (Mèo)**: $\mathbf{v}_1 = (1.00,\; 0.00)$, $\quad \mathbf{t}_1 = (0.96,\; 0.28)$
-- **Cặp 2 (Chó)**: $\mathbf{v}_2 = (0.60,\; 0.80)$, $\quad \mathbf{t}_2 = (0.28,\; 0.96)$
-- **Cặp 3 (Xe)**: $\mathbf{v}_3 = (-0.80,\; -0.60)$, $\quad \mathbf{t}_3 = (-0.60,\; -0.80)$
+## Kéo và đẩy
 
-Lưu ý cấu trúc thực tế trong ví dụ này: **Mèo** và **Chó** đều là động vật nên nằm gần nhau ở góc phần tư thứ nhất (tạo thành **hard negative** — cặp âm tính khó), trong khi **Xe** nằm đối diện ở góc phần tư thứ ba.
+Sai thì sửa. Mỗi bước học có hai lực:
 
-### Bước 2: Tính ma trận tương đồng Cosine $S = V T^\top \in \mathbb{R}^{3 \times 3}$
+1. **Kéo**: ảnh và chữ cùng một cặp lại gần nhau thêm chút.
+2. **Đẩy**: ảnh và chữ khác cặp ra xa nhau thêm chút.
 
-Mỗi phần tử $S_{ij} = \mathbf{v}_i^\top \mathbf{t}_j$ đo mức độ khớp giữa ảnh $i$ và câu $j$:
+Điểm phạt lúc đầu là 1,37. Sau một bước còn 0,83. Sau ba bước còn 0,48, và cả bốn ảnh đã ghép đúng.
 
-- **Hàng 1 (Ảnh Mèo)**:
-  - $S_{11} = 1.00(0.96) + 0.00(0.28) = \mathbf{0.960}$
-  - $S_{12} = 1.00(0.28) + 0.00(0.96) = 0.280$
-  - $S_{13} = 1.00(-0.60) + 0.00(-0.80) = -0.600$
-- **Hàng 2 (Ảnh Chó)**:
-  - $S_{21} = 0.60(0.96) + 0.80(0.28) = 0.576 + 0.224 = 0.800$ *(hard negative!)*
-  - $S_{22} = 0.60(0.28) + 0.80(0.96) = 0.168 + 0.768 = \mathbf{0.936}$
-  - $S_{23} = 0.60(-0.60) + 0.80(-0.80) = -0.360 - 0.640 = -1.000$
-- **Hàng 3 (Ảnh Xe)**:
-  - $S_{31} = -0.80(0.96) - 0.60(0.28) = -0.768 - 0.168 = -0.936$
-  - $S_{32} = -0.80(0.28) - 0.60(0.96) = -0.224 - 0.576 = -0.800$
-  - $S_{33} = -0.80(-0.60) - 0.60(-0.80) = 0.480 + 0.480 = \mathbf{0.960}$
+<Try step={3}>Bấm “Xếp lại như đầu”, rồi “Học 1 bước” vài lần và nhìn các chấm di chuyển.</Try>
 
-### Bước 3: Chia nhiệt độ $\tau = 0.1$ để tạo ma trận Logits $Z = S / \tau$
+## Chỉ kéo thôi, không đẩy, được không?
 
-Vì độ tương đồng Cosine bị kẹt trong $[-1, 1]$, nếu đưa thẳng vào Softmax thì phân phối xác suất sẽ quá phẳng (ví dụ $e^{0.96} / (e^{0.96} + e^{0.28}) \approx 0.66$, mô hình khó đạt tự tin cao). Ta chia cho tham số nhiệt độ **$\tau = 0.1$** (tương đương nhân $1/\tau = 10$):
+Nghe thì hiền hơn. Nhưng thử nghĩ: cách dễ nhất để mọi cặp đều gần nhau là gì? Là **dồn tất cả vào một chỗ**!
 
-$$
-Z = \frac{S}{0.1} =
-\begin{pmatrix}
-\mathbf{9.60} & 2.80 & -6.00 \\
-8.00 & \mathbf{9.36} & -10.00 \\
--9.36 & -8.00 & \mathbf{9.60}
-\end{pmatrix}
-$$
+Lúc ấy ảnh mèo ở sát chữ “mèo”, nhưng cũng sát chữ “xe”, “cây”, “nhà”. Câu trắc nghiệm nào cũng ra 25% cho mỗi đáp án. Máy chẳng phân biệt được gì.
 
-### Bước 4: Tính InfoNCE Loss đối xứng từng con số
+Vì vậy phải có lực đẩy. Những cặp sai không phải thứ bỏ đi: chúng dạy máy **sự khác nhau**.
 
-Để tính Cross-Entropy ổn định số học mà không bị tràn $e^{9.60}$, ta dùng đồng nhất thức trừ phần tử đường chéo chính $z_{ii}$:
+<Try step={4}>Xem chuyện gì xảy ra khi mọi thứ dồn về một điểm.</Try>
 
-$$\ell_i = -\log \frac{e^{z_{ii}}}{\sum_{j=1}^N e^{z_{ij}}} = \ln\left(1 + \sum_{j \ne i} e^{z_{ij} - z_{ii}}\right)$$
+## Càng nhiều lựa chọn sai, càng phải hiểu kỹ
 
-**Chiều Ảnh $\to$ Văn bản ($\mathcal{L}_{I \to T}$, chuẩn hóa Softmax theo từng hàng):**
+Trắc nghiệm hai đáp án thì đoán bừa cũng đúng một nửa. Trắc nghiệm **ba mươi nghìn** đáp án thì phải hiểu thật mới chọn đúng.
 
-| Hàng (Ảnh truy vấn) | Hiệu logit $z_{ij} - z_{ii}$ ($j \ne i$) | $p_{ii}$ (Xác suất đúng) | Loss $\ell_{i, I\to T}$ |
-| :--- | :--- | :---: | :---: |
-| **1. Ảnh Mèo** | $-6.80,\; -15.60$ | $99.89\%$ | $\ln(1 + e^{-6.80} + e^{-15.60}) = \ln(1.00111) \approx \mathbf{0.0011}$ |
-| **2. Ảnh Chó** | $-1.36,\; -19.36$ | $79.58\%$ | $\ln(1 + e^{-1.36} + e^{-19.36}) = \ln(1.25666) \approx \mathbf{0.2285}$ |
-| **3. Ảnh Xe** | $-18.96,\; -17.60$ | $100.00\%$ | $\ln(1 + e^{-18.96} + e^{-17.60}) \approx \mathbf{0.0000}$ |
+Vì vậy người ta cho máy xem rất nhiều cặp cùng lúc. Một mô hình nổi tiếng tên là **CLIP** xem 32.768 cặp mỗi lượt, tổng cộng học từ 400 triệu cặp.
 
-Trung bình chiều Ảnh $\to$ Văn bản:
+Ngoài ra còn một nút chỉnh **độ khắt khe**. Khắt khe thấp thì hơn kém chút không sao. Khắt khe cao thì chỉ cần hơn một chút là coi như chắc chắn, và máy dồn sức vào những cặp dễ nhầm. Khắt khe quá mức thì hỏng, nên phải có giới hạn.
 
-$$\mathcal{L}_{I \to T} = \frac{0.0011 + 0.2285 + 0.0000}{3} \approx \mathbf{0.0765}$$
+## Cách chấm khác: hỏi đúng hay sai từng cặp
 
-**Chiều Văn bản $\to$ Ảnh ($\mathcal{L}_{T \to I}$, chuẩn hóa Softmax theo từng cột):**
+Trắc nghiệm có một điều phiền: muốn chấm một câu, phải nhìn đủ mọi đáp án. Cả đội máy tính phải chuyền bài cho nhau liên tục.
 
-- **Cột 1 (Câu "Mèo")**: hiệu so với $z_{11} = 9.60$ là $-1.60$ và $-18.96 \implies \ell_{1, T\to I} = \ln(1 + e^{-1.60}) = \ln(1.20190) \approx \mathbf{0.1839}$ ($p_{11} = 83.20\%$).
-- **Cột 2 (Câu "Chó")**: hiệu so với $z_{22} = 9.36$ là $-6.56$ và $-17.36 \implies \ell_{2, T\to I} = \ln(1 + e^{-6.56}) = \ln(1.00142) \approx \mathbf{0.0014}$ ($p_{22} = 99.86\%$).
-- **Cột 3 (Câu "Xe")**: hiệu so với $z_{33} = 9.60$ là $-15.60$ và $-19.60 \implies \ell_{3, T\to I} \approx \mathbf{0.0000}$ ($p_{33} = 100.00\%$).
+**SigLIP** đổi cách hỏi. Với từng cặp, nó chỉ hỏi: “Hai thứ này có đi với nhau không? Có hay không?”. Mỗi cặp chấm riêng, không cần chờ ai.
 
-Trung bình chiều Văn bản $\to$ Ảnh:
+## Phép màu sau khi học xong
 
-$$\mathcal{L}_{T \to I} = \frac{0.1839 + 0.0014 + 0.0000}{3} \approx \mathbf{0.0618}$$
+Chưa ai dạy máy bài “nhận biết con voi”. Nhưng ta có thể viết mấy câu: “ảnh một con voi”, “ảnh một cái xe”, “ảnh một cái cây”, rồi hỏi bức ảnh mới đứng gần câu nào nhất. Muốn thêm món mới, chỉ cần **viết thêm một câu**.
 
-**Hàm mất mát CLIP đối xứng cuối cùng:**
+Cũng nhờ vậy mà bạn gõ “hoàng hôn trên biển” và điện thoại tìm ra đúng tấm ảnh, dù bạn chưa bao giờ đặt tên cho nó.
 
-$$\mathcal{L}_{\text{CLIP}} = \frac{1}{2}\left(\mathcal{L}_{I \to T} + \mathcal{L}_{T \to I}\right) = \frac{1}{2}(0.0765 + 0.0618) = \mathbf{0.0692}$$
+## Chỗ còn vướng
 
-<Callout type="note" title="Quan sát đắt giá từ con số 0.0765 vs 0.0618">
-Dù ma trận $S$ dùng cùng một tập cặp, $\mathcal{L}_{I\to T}$ và $\mathcal{L}_{T\to I}$ **không bằng nhau** vì Softmax chuẩn hóa độc lập theo hàng và theo cột. Ngoài ra, gần **99% tổng loss** đến từ duy nhất một cặp hard negative (Ảnh Chó vs Câu Mèo với $S_{21} = 0.80$), còn các cặp easy negative như Xe hầu như không tạo ra gradient ($e^{-17.6} \approx 0$). Đây chính là lý do $\tau$ nhỏ biến InfoNCE thành cơ chế **tự động khai thác mẫu âm khó (implicit hard negative mining)**.
-</Callout>
+Giả sử trong cùng một lượt có hai bức ảnh chó vàng chạy trên cỏ. Ảnh thứ nhất hợp với cả hai chú thích, nhưng máy vẫn bị bắt phải đẩy chú thích thứ hai ra xa. Oan cho nó!
 
-## 3. Toán học cốt lõi: Từ chặn dưới Mutual Information đến SigLIP
+Và máy thường chỉ nhớ **có những gì**, chứ không để ý **ai làm gì ai**. “Chó đuổi mèo” với “mèo đuổi chó” đứng gần như một chỗ.
 
-Tại sao một bài toán phân loại $N$-lớp trên đường chéo ma trận lại học được biểu diễn ngữ nghĩa tổng quát đến vậy? Câu trả lời nằm ở mối liên hệ chặt chẽ giữa **InfoNCE** và **Thông tin tương hỗ (Mutual Information)** $I(X; Y)$ giữa biến ngẫu nhiên ảnh $X$ và văn bản $Y$.
+<mark>Kéo đúng đôi lại gần, đẩy sai đôi ra xa. Thiếu một trong hai thì không học được gì.</mark>
 
-<MathFold
-  title="Chứng minh: InfoNCE chặn dưới Mutual Information & bước chuyển sang SigLIP"
-  hint="Mở rộng để xem chứng minh I(X; Y) ≥ log N - L_InfoNCE và cách SigLIP phá vỡ nút cổ chai Softmax"
->
-### Phần A: InfoNCE là chặn dưới của Mutual Information
+## Hỏi thêm một chút
 
-Xét một cặp dương tính $(x, y_1) \sim p(x, y)$ và $N - 1$ mẫu âm tính độc lập $y_2, \dots, y_N \sim p(y)$. Theo định nghĩa InfoNCE (van den Oord et al., 2018), với hàm chấm điểm $f(x, y) = \exp(\mathbf{v}^\top \mathbf{t} / \tau)$:
+<AskMore items={[
+  ['Trong rổ có hai tấm ảnh cùng một con mèo thì sao?', 'Máy bị dạy sai, vì nó phải đẩy hai tấm ấy ra xa nhau. Nên lọc ảnh trùng trước khi xếp vào rổ.'],
+  ['Sao mọi mũi tên phải dài bằng nhau?', 'Không thì máy ăn gian: cứ kéo mũi tên dài ra là điểm cao, chẳng cần hiểu gì.'],
+  ['Ảnh và chữ được 0,3 điểm thì có khớp không?', 'Với máy kiểu này, 0,3 đã là khớp. Ảnh và chữ ở hai khu hơi xa nhau, đừng đòi gần 1.'],
+  ['Lật ngang ảnh để có thêm bài tập được không?', 'Được, trừ khi lời tả có chữ “bên trái”. Lật ảnh mà quên sửa lời là dạy sai.'],
+  ['Học xong dùng để làm gì?', 'Tìm ảnh bằng chữ, xếp ảnh vào loại chưa từng học, và làm đôi mắt cho máy trò chuyện về ảnh.'],
+]} />
 
-$$\mathcal{L}_{\text{InfoNCE}} = -\mathbb{E}\left[\log \frac{f(x, y_1)}{f(x, y_1) + \sum_{j=2}^{N} f(x, y_j)}\right]$$
-
-Điểm cực tiểu lý thuyết của hàm chấm điểm này đạt được khi $f^*(x, y) \propto \frac{p(y \mid x)}{p(y)} = \frac{p(x, y)}{p(x)p(y)}$ (tỷ số mật độ xác suất). Thay $f^*$ vào biểu thức trên:
-
-$$\mathcal{L}_{\text{InfoNCE}}^{\text{opt}} = \mathbb{E}\left[\log \left(1 + \frac{p(y_1)}{p(y_1 \mid x)} \sum_{j=2}^{N} \frac{p(y_j \mid x)}{p(y_j)}\right)\right]$$
-
-Với $N$ đủ lớn, theo Luật số lớn, tổng của $N - 1$ mẫu độc lập theo $p(y)$ xấp xỉ:
-
-$$\sum_{j=2}^{N} \frac{p(y_j \mid x)}{p(y_j)} \approx (N - 1)\,\mathbb{E}_{y \sim p(y)}\left[\frac{p(y \mid x)}{p(y)}\right] = (N - 1) \int p(y \mid x)\,dy = N - 1$$
-
-Thay ngược vào và bỏ hằng số $1$ (làm chặt bất đẳng thức theo hướng chặn dưới):
-
-$$\mathcal{L}_{\text{InfoNCE}} \ge \mathcal{L}_{\text{InfoNCE}}^{\text{opt}} \approx \mathbb{E}\left[\log\left(1 + (N - 1)\frac{p(x)p(y_1)}{p(x, y_1)}\right)\right] \ge \log N - \mathbb{E}_{p(x,y)}\left[\log \frac{p(x, y)}{p(x)p(y)}\right]$$
-
-Biểu thức kỳ vọng cuối cùng chính là định nghĩa của Mutual Information $I(X; Y)$. Đảo vế, ta thu được bất đẳng thức kinh điển:
-
-$$I(X; Y) \ge \log N - \mathcal{L}_{\text{InfoNCE}}$$
-
-Hệ quả trực tiếp: **tối thiểu hóa $\mathcal{L}_{\text{InfoNCE}}$ đồng nghĩa với việc tối đa hóa chặn dưới của $I(X; Y)$**. Tuy nhiên, chặn dưới này bị giới hạn trần bởi $\log N$ — muốn nắm bắt lượng thông tin tương hỗ lớn giữa ảnh và ngôn ngữ tự nhiên, CLIP buộc phải đẩy kích thước batch $N$ lên hàng chục nghìn ($32.768$).
-
-### Phần B: Bước nhảy sang SigLIP (Pairwise Sigmoid Loss)
-
-Nhược điểm lớn nhất của InfoNCE nằm ở mẫu số Softmax $\sum_{j=1}^N e^{z_{ij}}$: để tính loss cho **một** bức ảnh trên GPU 0, bạn phải gom (All-Gather) toàn bộ vector của $N$ mẫu từ hàng trăm GPU khác để chuẩn hóa theo hàng và theo cột.
-
-Zhai et al. (ICCV 2023) đề xuất **SigLIP** bằng cách bỏ hoàn toàn Softmax và chuyển bài toán về **phân loại nhị phân độc lập trên từng cặp** $(i, j)$ với nhãn $y_{ij} = +1$ nếu $i = j$ và $y_{ij} = -1$ nếu $i \ne j$:
-
-$$\mathcal{L}_{\text{SigLIP}} = -\frac{1}{N} \sum_{i=1}^{N} \sum_{j=1}^{N} \log \frac{1}{1 + \exp\big(-y_{ij}\,(t \cdot \mathbf{v}_i^\top \mathbf{t}_j + b)\big)}$$
-
-Trong đó $t = \exp(t') > 0$ là hệ số phóng đại (tương đương $1/\tau$) và **$b$ là một tham số bias học được** (thường khởi tạo ở $b = -10$). Tại sao cần $b = -10$? Bởi vì trong ma trận $N \times N$, có tới $N(N - 1)$ cặp âm tính nhưng chỉ có $N$ cặp dương tính; nếu $b = 0$, ngay ở bước đầu tiên các cặp âm tính sẽ áp đảo hoàn toàn gradient. Khởi tạo $b = -10$ khiến xác suất ban đầu của mọi cặp tiến sát $0$, giúp quá trình huấn luyện khởi động êm ái mà không cần phép đồng bộ chuẩn hóa toàn batch.
-</MathFold>
-
-## 4. Code PyTorch chuẩn Production: CLIP vs SigLIP
-
-Dưới đây là cài đặt sạch, sẵn sàng chạy cho cả `CLIPContrastiveLoss` và `SigLIPLoss`, kèm đúng bài kiểm tra số học trên batch $N = 3$ (Mèo, Chó, Xe) mà ta vừa tính tay ở mục 2.
-
-```python
-import math
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-
-class CLIPContrastiveLoss(nn.Module):
-    """Symmetric InfoNCE Loss chuẩn CLIP (Radford et al., 2021)."""
-
-    def __init__(self, init_temp: float = 0.07, max_scale: float = 100.0):
-        super().__init__()
-        # Học log(1 / tau) thay vì tau để đảm bảo scale luôn dương
-        self.logit_scale = nn.Parameter(torch.tensor(math.log(1.0 / init_temp)))
-        self.max_log_scale = math.log(max_scale)
-
-    def forward(
-        self, image_embeds: torch.Tensor, text_embeds: torch.Tensor
-    ) -> torch.Tensor:
-        # 1. Chuẩn hóa L2 lên mặt cầu đơn vị S^{d-1}
-        v = F.normalize(image_embeds, p=2, dim=-1)
-        t = F.normalize(text_embeds, p=2, dim=-1)
-
-        # 2. BẮT BUỘC clamp logit_scale <= log(100) để tránh nổ NaN
-        scale = self.logit_scale.clamp(max=self.max_log_scale).exp()
-
-        # 3. Ma trận logits (N, N)
-        logits_per_image = scale * (v @ t.T)
-        logits_per_text = logits_per_image.T
-
-        # 4. Nhãn đường chéo chính [0, 1, ..., N-1]
-        labels = torch.arange(v.size(0), device=v.device)
-        loss_i2t = F.cross_entropy(logits_per_image, labels)
-        loss_t2i = F.cross_entropy(logits_per_text, labels)
-        return 0.5 * (loss_i2t + loss_t2i)
-
-class SigLIPLoss(nn.Module):
-    """Pairwise Sigmoid Loss chuẩn SigLIP (Zhai et al., 2023)."""
-
-    def __init__(self, init_scale: float = 10.0, init_bias: float = -10.0):
-        super().__init__()
-        self.logit_scale = nn.Parameter(torch.tensor(math.log(init_scale)))
-        self.logit_bias = nn.Parameter(torch.tensor(init_bias))
-
-    def forward(
-        self, image_embeds: torch.Tensor, text_embeds: torch.Tensor
-    ) -> torch.Tensor:
-        v = F.normalize(image_embeds, p=2, dim=-1)
-        t = F.normalize(text_embeds, p=2, dim=-1)
-
-        # Logits có thêm tham số bias học được
-        logits = self.logit_scale.exp() * (v @ t.T) + self.logit_bias
-
-        # Ma trận nhãn y_ij: +1 trên đường chéo, -1 ngoài đường chéo
-        n = v.size(0)
-        labels = 2.0 * torch.eye(n, device=v.device, dtype=logits.dtype) - 1.0
-
-        # -log(sigmoid(y_ij * logits_ij)) = -logsigmoid(y_ij * logits_ij)
-        # Chia cho N (không chia N^2) để cân bằng quy mô gradient
-        return -F.logsigmoid(labels * logits).sum() / n
-
-if __name__ == "__main__":
-    # Kiểm chứng lại đúng ví dụ tính tay N = 3 (Mèo, Chó, Xe) với tau = 0.1
-    V = torch.tensor([[1.00, 0.00], [0.60, 0.80], [-0.80, -0.60]])
-    T = torch.tensor([[0.96, 0.28], [0.28, 0.96], [-0.60, -0.80]])
-
-    clip_loss_fn = CLIPContrastiveLoss(init_temp=0.1)
-    siglip_loss_fn = SigLIPLoss(init_scale=10.0, init_bias=-5.0)
-
-    print(f"CLIP InfoNCE Loss : {clip_loss_fn(V, T).item():.4f}")  # ~0.0692
-    print(f"SigLIP Loss       : {siglip_loss_fn(V, T).item():.4f}")
-```
-
-Chú ý hai chi tiết sống còn trong mã nguồn trên:
-- Trong `CLIPContrastiveLoss`, ta dùng `clamp(max=math.log(100.0))` **trước** khi gọi `.exp()`, đảm bảo $1/\tau \le 100$ (tức $\tau \ge 0.01$). Không kẹp `logit_scale` in-place trên tham số gốc ngay trong forward nếu bạn không quản lý `no_grad()`, vì như vậy dễ làm hỏng đồ thị autograd; cách gọn nhất là clamp bản sao trong `forward` (hoặc clamp in-place sau `optimizer.step()`).
-- Trong `SigLIPLoss`, ta chia tổng loss cho `n` (số cặp dương tính) thay vì `n * n`, nhờ đó biên độ gradient không bị loãng đi khi tăng kích thước batch.
-
-## 5. So sánh trực diện: CLIP (InfoNCE) vs SigLIP (Pairwise Sigmoid)
-
-<CompareGrid
-  leftTitle="CLIP — Symmetric InfoNCE (Softmax)"
-  rightTitle="SigLIP — Pairwise Sigmoid"
-  leftItems={[
-    "Chuẩn hóa toàn cục theo từng hàng và từng cột bằng Softmax.",
-    "Cần gom toàn bộ ma trận logits N×N giữa các GPU để tính mẫu số.",
-    "Phụ thuộc mạnh vào batch size lớn (thường 32K–64K) để chặn dưới MI chặt.",
-    "Một cặp âm tính quá dễ vẫn ảnh hưởng nhẹ qua mẫu số, dễ nhạy cảm với nhiễu batch.",
-    "Chỉ học 1 tham số nhiệt độ (logit_scale), không cần bias."
-  ]}
-  rightItems={[
-    "Tính Binary Cross-Entropy (Sigmoid) độc lập cho từng ô (i, j).",
-    "Hỗ trợ kỹ thuật Chunked All-Gather: giảm mạnh đỉnh bộ nhớ VRAM khi train đa GPU.",
-    "Hội tụ hiệu quả ngay ở batch vừa (4K–16K) và vẫn mở rộng tốt lên 32K+.",
-    "Đề kháng tốt hơn với nhãn nhiễu vì không ép tổng xác suất trên mỗi hàng phải bằng 1.",
-    "Học đồng thời 2 tham số: logit_scale và logit_bias (khởi tạo b ≈ -10)."
-  ]}
-  verdict="Nếu bạn huấn luyện lại từ đầu hoặc fine-tune trên cụm GPU hạn chế VRAM (batch nhỏ–vừa), SigLIP gần như luôn là lựa chọn ưu tiên nhờ bộ nhớ nhẹ, tối ưu ổn định và không bị nút cổ chai đồng bộ Softmax."
-/>
-
-## 6. Chiến trường Production: 3 cái bẫy khiến hệ thống hỏng ngầm
-
-<Callout type="warstory" title="Modality Gap, False Negatives 32K và cú nổ NaN từ logit_scale">
-1. **Bẫy nổ `NaN` vì quên clamp `logit_scale`**: Khi huấn luyện CLIP ở chế độ `fp16` / `bf16`, mô hình có xu hướng đẩy `logit_scale` tăng không phanh để ép xác suất Softmax tiến sát $1.0$. Chỉ cần `logit_scale` vượt ngưỡng $\sim 4.6$ ($\exp(4.6) \approx 100$) và leo lên $11$–$12$, giá trị $\exp(z_{ij})$ lập tức vượt trần `fp16` ($65504$) và biến toàn bộ gradient thành `NaN` chỉ sau 1 bước cập nhật. Kẹp chặt `logit_scale <= log(100)` là luật bất thành văn trong mọi codebase CLIP/OpenCLIP.
-2. **False Negatives (Âm tính giả) trong batch 32K**: Khi bốc ngẫu nhiên 32.768 cặp từ web, chắc chắn sẽ có hàng chục bức ảnh cùng chụp "một chú chó golden retriever trên bãi cỏ". InfoNCE mặc định coi ảnh chó số 12 và câu mô tả chó số 9.401 là **cặp âm tính** và ra sức đẩy chúng ra xa nhau! Hệ quả là không gian biểu diễn bị xé nhỏ và giảm độ mượt khi truy hồi ngữ nghĩa. Cách giảm thiểu thực chiến: lọc trùng lặp ngữ nghĩa (semantic deduplication) trước khi gom batch hoặc chuyển sang SigLIP kết hợp làm mịn nhãn.
-3. **Modality Gap (Khoảng trống phương thức)**: Nghiên cứu của Liang et al. (NeurIPS 2022) phát hiện một sự thật gây sốc: sau khi huấn luyện CLIP xong, toàn bộ vector ảnh nằm gọn trong một "nón" (cone) trên mặt cầu, còn toàn bộ vector văn bản nằm trong một "nón" khác cách biệt hẳn! Độ tương đồng Cosine giữa ảnh đúng và câu mô tả đúng thường chỉ loanh quanh **$0.25$–$0.35$**, hiếm khi đạt $0.90$. Vì vậy trong production, **tuyệt đối không đặt ngưỡng cứng** kiểu `cosine_sim > 0.8` để lọc kết quả CLIP — bạn phải hiệu chỉnh ngưỡng dựa trên phân phối điểm thực tế của tập validation (hoặc dùng z-score theo truy vấn).
-</Callout>
-
-<Callout type="try" title="Thử nghiệm 2 phút để kiểm chứng trực giác">
-Chạy đoạn code PyTorch ở mục 4, sau đó thử thay `init_temp = 0.01` rồi `init_temp = 1.0` trên cùng cặp ma trận `V, T`. Bạn sẽ thấy ngay: khi $\tau = 1.0$, loss tăng vọt lên trên $0.6$ dù mọi cặp đúng đã đứng đầu bảng, vì Softmax không đủ sắc nét để tách biệt góc trên mặt cầu đơn vị.
-</Callout>
-
-
-## Tài liệu tham khảo gốc
-
-- [Radford và cộng sự, Learning Transferable Visual Models From Natural Language Supervision](https://arxiv.org/abs/2103.00020)
+<Vocab words={[
+  ['Contrastive learning', 'Học bằng cách so sánh: đôi nào đúng, đôi nào sai.'],
+  ['Cặp dương, cặp âm', 'Đúng đôi và sai đôi.'],
+  ['Embedding', 'Vị trí của một bức ảnh hay một câu trên bản đồ nghĩa.'],
+  ['Nhiệt độ τ', 'Nút chỉnh độ khắt khe khi chấm.'],
+  ['CLIP, SigLIP', 'Hai mô hình học ghép ảnh với chữ. Một cái chấm kiểu trắc nghiệm, một cái hỏi có hay không.'],
+]} />
 
 <QuizCheck
-  question="Trong huấn luyện CLIP bằng Symmetric InfoNCE ở độ chính xác hỗn hợp (fp16), vì sao bắt buộc phải kẹp (clamp) tham số logit_scale ở trần log(100)?"
+  question="Vì sao không thể chỉ kéo đúng đôi lại gần nhau?"
   options={[
-    {
-      label: "Để buộc độ tương đồng Cosine của mọi cặp dương tính không bao giờ vượt quá 0.5.",
-      correct: false,
-      feedback: "Sai. Độ tương đồng Cosine đã bị chặn tự nhiên trong [-1, 1] nhờ chuẩn hóa L2; logit_scale chỉ nhân phóng đại giá trị Cosine trước khi đưa vào Softmax."
-    },
-    {
-      label: "Để ngăn nhiệt độ τ tiến về 0 khiến logits phóng đại quá lớn, gây tràn số mũ (overflow) và nổ gradient NaN.",
-      correct: true,
-      feedback: "Chính xác! Khi logit_scale tăng không kiểm soát (τ → 0), phép tính exp(scale * cos) rất dễ vượt giới hạn fp16 và làm phân phối Softmax sụp đổ thành one-hot cứng, kéo theo gradient NaN."
-    },
-    {
-      label: "Để loại bỏ hoàn toàn hiện tượng Modality Gap giữa vector ảnh và vector văn bản.",
-      correct: false,
-      feedback: "Chưa đúng. Modality Gap xuất phát từ hình học khởi tạo của hai encoder độc lập và cấu trúc hàm mục tiêu tương phản, không biến mất chỉ nhờ clamp nhiệt độ."
-    },
-    {
-      label: "Để chuyển đổi InfoNCE Softmax thành Pairwise Sigmoid giống như kiến trúc SigLIP.",
-      correct: false,
-      feedback: "Sai. Clamp logit_scale vẫn giữ nguyên Softmax của InfoNCE; SigLIP thay đổi hẳn hàm mất mát sang Binary Cross-Entropy độc lập từng cặp kèm tham số bias học được."
-    }
+    { label: 'Vì kéo tốn nhiều điện hơn đẩy.', feedback: 'Hai việc tốn như nhau. Hãy nghĩ xem máy sẽ “ăn gian” thế nào nếu chỉ được thưởng khi mọi đôi gần nhau.' },
+    { label: 'Vì máy sẽ dồn tất cả vào một chỗ: đôi nào cũng gần, nhưng không phân biệt được gì.', correct: true, feedback: 'Người ta gọi đó là sụp. Lực đẩy giữ cho bản đồ trải rộng ra.' },
+    { label: 'Vì các ảnh sẽ rơi khỏi vòng tròn.', feedback: 'Các chấm luôn nằm trên vòng tròn. Vấn đề là chúng nằm chồng lên nhau.' },
   ]}
 />
+
+</Beginner>
+
+<Engineer>
+
+## InfoNCE hai chiều
+
+Hai encoder cho ra $\mathbf{v}_i$ (ảnh) và $\mathbf{t}_i$ (văn bản), chuẩn hoá L2. Với batch $B$ cặp:
+
+$$
+S = V T^\top, \qquad \mathcal{L} = \tfrac12\left[\mathrm{CE}(S/\tau,\ I) + \mathrm{CE}(S^\top/\tau,\ I)\right]
+$$
+
+$I$ là nhãn “hàng thứ $i$ đúng ở cột $i$”. Mỗi batch cho $B$ cặp dương và $B^2 - B$ cặp âm miễn phí.
+
+## Tính tay ba cặp
+
+Ảnh mèo (1; 0), chó (0,6; 0,8), xe (−0,8; −0,6). Chú thích (0,96; 0,28), (0,28; 0,96), (−0,6; −0,8). Với τ = 0,1:
+
+| Ảnh | cos với “mèo” | “chó” | “xe” | Xác suất đúng | Loss |
+| --- | --- | --- | --- | --- | --- |
+| mèo | **0,960** | 0,280 | −0,600 | 99,9% | 0,001 |
+| chó | 0,800 | **0,936** | −1,000 | 79,6% | 0,228 |
+| xe | −0,936 | −0,800 | **0,960** | 100% | 0,000 |
+
+Hàng chó có một *cặp âm khó*: ảnh chó gần chữ “mèo” ở mức 0,800. Gần như toàn bộ loss, và do đó gradient, đến từ đấy.
+
+## Code
+
+```python
+import torch
+import torch.nn.functional as F
+
+def clip_loss(image, text, scale):
+    """image, text: (B, d), đã chuẩn hoá L2. scale = 1/τ."""
+    logits = scale * image @ text.T
+    target = torch.arange(len(image))
+    return (F.cross_entropy(logits, target) + F.cross_entropy(logits.T, target)) / 2
+
+def siglip_loss(image, text, scale, bias):
+    logits = scale * image @ text.T + bias
+    sign = 2 * torch.eye(len(image)) - 1                 # +1 trên đường chéo, −1 ở chỗ khác
+    return -F.logsigmoid(sign * logits).sum() / len(image)
+
+V = torch.tensor([[1., 0], [.6, .8], [-.8, -.6]])
+T = torch.tensor([[.96, .28], [.28, .96], [-.6, -.8]])
+for tau in (1., .1):
+    print(tau, round(clip_loss(V, T, 1 / tau).item(), 4))   # 1.0 0.5074 / 0.1 0.0691
+
+same = torch.tensor([[1., 0]] * 3)
+print(round(clip_loss(same, same, 10.).item(), 4))          # 1.0986 = ln 3: đã sụp
+
+torch.manual_seed(0)
+a, b = (F.normalize(torch.randn(1024, 256), dim=-1) for _ in range(2))
+print(round(siglip_loss(a, b, 10., 0.).item()), round(siglip_loss(a, b, 10., -10.).item()))
+# 757 10
+```
+
+Dòng cuối cho thấy vì sao SigLIP cần bias khởi đầu −10. Với 1.024 cặp, cặp âm nhiều gấp nghìn lần cặp dương; không có bias thì loss ban đầu là 757 và bước đầu tiên chỉ để sửa sự mất cân bằng ấy.
+
+## CLIP và SigLIP
+
+| | InfoNCE (CLIP) | Sigmoid (SigLIP) |
+| --- | --- | --- |
+| Câu hỏi | chọn một trong $B$ | từng cặp: có hay không |
+| Mẫu số chung | cả batch | không có |
+| Trao đổi giữa GPU | gom mọi embedding | chuyền từng khối được |
+| Tham số thêm | $\tau$ | $\tau$ và bias $b$ |
+| Batch nhỏ | kém rõ rệt | giảm ít hơn |
+
+CLIP học luôn $\log(1/\tau)$, khởi đầu $\tau = 0{,}07$, chặn $1/\tau \le 100$. Bài báo nói phải chặn như vậy thì huấn luyện mới không mất ổn định.
+
+## Nhìn từ nhiều phía
+
+**Phía hình học.** Loss tách thành *alignment* (cặp dương trùng nhau) và *uniformity* (điểm trải đều trên mặt cầu). Theo dõi riêng hai số này cho biết đang thiếu lực nào.
+
+**Phía thông tin.** $I(x;y) \ge \ln B - \mathcal{L}$. Chặn dưới này không bao giờ vượt $\ln B$, nên batch 256 chỉ “chứng nhận” được tối đa 5,5 nat.
+
+**Phía ứng dụng.** Phân loại không cần huấn luyện: viết mỗi lớp thành một câu, lấy cosine lớn nhất. Độ chính xác của CLIP lớn trên ImageNet ngang ResNet-50 có giám sát.
+
+**Phía tìm kiếm.** Đặc trưng đã chuẩn hoá nên dùng thẳng chỉ mục láng giềng gần. Nhưng cosine giữa ảnh và chữ thường chỉ quanh 0,2 tới 0,3 ngay cả khi khớp; đừng đặt ngưỡng theo cảm tính.
+
+## Lỗi hay gặp
+
+- **Quên chuẩn hoá L2.** Mô hình “học” bằng cách tăng độ dài vector.
+- **Gom embedding giữa GPU mà mất gradient.** `all_gather` thường không truyền gradient về các máy khác.
+- **Ảnh trùng hoặc gần trùng trong một batch.** Chúng là cặp âm giả.
+- **Tăng cường dữ liệu làm sai chú thích.** Lật ngang ảnh có chữ “bên trái”.
+- **Đọc cosine như xác suất.** Thang của nó phụ thuộc $\tau$ và mô hình.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['InfoNCE, NT-Xent', 'Hàm mất mát coi mỗi hàng là bài chọn một trong B. NT-Xent là bản dùng trong SimCLR.'],
+  ['hard negative', 'Cặp âm trông rất giống cặp dương, nơi sinh ra gần hết gradient.'],
+  ['false negative', 'Hai mẫu bị coi là khác nhau dù thật ra cùng nghĩa.'],
+  ['representation collapse', 'Mọi đầu vào đều ra cùng một vector.'],
+  ['BYOL, SimSiam, DINO', 'Học không cần cặp âm, tránh sụp bằng mạng thầy trung bình trượt hoặc chặn gradient.'],
+  ['alignment, uniformity', 'Cặp dương nằm sát nhau; toàn bộ điểm trải đều trên mặt cầu.'],
+  ['zero-shot classification', 'Phân loại bằng cách so ảnh với câu tả từng lớp, không học thêm.'],
+  ['modality gap', 'Ảnh và chữ nằm ở hai khu riêng trên mặt cầu dù đã được ghép đôi.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'cross-entropy-va-perplexity', why: 'InfoNCE chỉ là cross-entropy với nhãn nằm trên đường chéo.' },
+  { id: 'vit-anh-thanh-token', why: 'Encoder ảnh quen thuộc nhất của CLIP và SigLIP.' },
+  { id: 'temperature-va-lay-mau', why: 'Cùng một chữ τ, cùng một tác dụng lên softmax.' },
+  { id: 'reranker-nguong-tu-choi', why: 'Dùng điểm tương đồng để tìm kiếm, và khi nào nên trả lời “không có”.' },
+  { id: 'embedding-tra-bang', why: 'Bản đồ nghĩa của riêng chữ, học theo cách khác.' },
+]} />
+
+**Nguồn gốc:** [CLIP, Radford và cộng sự](https://arxiv.org/abs/2103.00020) · [SigLIP, Zhai và cộng sự](https://arxiv.org/abs/2303.15343) · [InfoNCE, van den Oord và cộng sự](https://arxiv.org/abs/1807.03748) · [Alignment và uniformity, Wang và Isola](https://arxiv.org/abs/2005.10242)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Contrastive learning dạy mô hình **vừa đủ để phân biệt các cặp trong batch**, không hơn. Thứ gì không giúp chọn đúng đáp án thì không có lý do để được mã hoá. Đó vừa là lời giải thích cho thành công của CLIP trong nhận diện, vừa là lời giải thích cho việc nó mù về đếm, vị trí và quan hệ.
+
+<Verdict
+  good={[
+    'Dùng được dữ liệu có sẵn trên mạng, không cần danh sách nhãn.',
+    'Cho một không gian chung để tìm kiếm và phân loại bằng câu chữ.',
+    'Mục tiêu đơn giản, ổn định, dễ mở rộng.',
+  ]}
+  bad={[
+    'Biểu diễn như túi từ: yếu về thứ tự, số lượng, quan hệ.',
+    'Phụ thuộc batch lớn và cặp âm chất lượng.',
+    'Cặp âm giả bị phạt như thật.',
+  ]}
+  use="tìm kiếm ảnh bằng chữ, lọc dữ liệu, phân loại mở, làm bộ mắt cho mô hình đa phương thức."
+  avoid="kiểm tra chi tiết, đếm, đọc chữ, so sánh quan hệ không gian; ngưỡng an toàn dựa trên cosine."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Túi từ có gắn ảnh.** Trên [Winoground](https://arxiv.org/abs/2204.03162), nơi hai chú thích dùng cùng từ nhưng khác thứ tự, các mô hình kiểu này gần mức đoán bừa. [Yuksekgonul và cộng sự](https://arxiv.org/abs/2210.01936) đưa ra lời giải thích: chọn đúng cặp trên các bộ dữ liệu truy hồi hiếm khi cần để ý thứ tự từ. Mục tiêu không hỏi thì mô hình không học.
+
+**2. Lối tắt là nghiệm tối ưu.** Nếu một đặc trưng dễ đã đủ tách các cặp, đặc trưng khó [bị nén lại](https://arxiv.org/abs/2106.11230). Tăng batch không chữa được hẳn, vì lối tắt vẫn tách tốt.
+
+**3. Câu chuyện “tối đa hoá thông tin chung” không giải thích được gì nhiều.** [Tschannen và cộng sự](https://arxiv.org/abs/1907.13625) cho thấy chặn chặt hơn có thể cho biểu diễn *tệ hơn*. Kiến trúc encoder và cách chọn cặp quan trọng hơn con số thông tin.
+
+**4. Ảnh và chữ sống ở hai khu riêng.** Sau huấn luyện, hai loại embedding nằm trên [hai vùng tách rời](https://arxiv.org/abs/2203.02053) của mặt cầu. Vì vậy so ảnh với ảnh và so ảnh với chữ không cùng thang, và trộn chúng trong một chỉ mục tìm kiếm sẽ thiên lệch theo loại.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Thêm cặp âm khó có chủ đích: đổi thứ tự, đổi số lượng, đổi thuộc tính | Bắt mô hình phải dùng cấu trúc câu | Điểm trên bộ kiểm tra ghép cấu trúc |
+| Viết lại chú thích cho đầy đủ hơn | Chú thích trên mạng ngắn và lệch | Độ chính xác truy hồi câu dài |
+| Sigmoid theo cặp thay vì softmax cả batch | Bớt trao đổi giữa máy, chịu được batch nhỏ | Điểm theo cỡ batch |
+| Kết hợp với mục tiêu dự đoán phần bị che | Giữ lại thông tin mà ghép cặp bỏ qua | Điểm phân vùng, ước lượng độ sâu |
+| Gộp trùng trước khi chia batch | Bớt cặp âm giả | Tỉ lệ cặp gần trùng trong batch |
+
+## Góc nhìn dài hạn
+
+Tôi không tin cặp âm là con đường xa nhất. Trong không gian nhiều chiều có quá nhiều chỗ phải đẩy, nên số cặp âm cần thiết tăng rất nhanh; batch hàng chục nghìn là triệu chứng của việc ấy. Các phương pháp điều hoà như [VICReg](https://arxiv.org/abs/2105.04906) chống sụp bằng cách yêu cầu mỗi chiều có độ biến thiên và các chiều không lặp lại nhau, không cần cặp âm nào. Còn ngôn ngữ, dù tiện, là một bản tóm tắt nghèo nàn của ảnh: chú thích “chó trên bãi biển” bỏ qua 99% những gì mắt thấy. Muốn hiểu thế giới, máy phải học từ chính hình ảnh và chuyển động, rồi mới học cách gọi tên.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'rapid-distillation-thi-giac', why: 'Chắt lọc encoder thị giác lớn thành bản nhỏ.' },
+  { id: 'cap-nhat-encoder-giu-classifier', why: 'Đổi encoder mà không phải tính lại hàng triệu vector.' },
+  { id: 'rsprune-token-anh', why: 'Mô hình đa phương thức dùng các đặc trưng này thế nào.' },
+]} />
+
+</Expert>

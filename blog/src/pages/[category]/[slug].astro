@@ -2,12 +2,12 @@
 import { getCollection, render } from 'astro:content';
 import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
 import PostLayout from '../../layouts/PostLayout.astro';
-import InteractivePostLayout from '../../layouts/InteractivePostLayout.astro';
 import CnnTool from '../../integrations/CnnTool.astro';
 import ToolWorkspace from '../../integrations/ToolWorkspace.astro';
 import LocalTool from '../../integrations/LocalTool.astro';
 import { nativeTools } from '../../../../tools/native-tools.mjs';
 import { relatedPosts } from '../../lib/posts';
+import { mdxComponents } from '../../components/mdx';
 
 export const getStaticPaths = (async () => {
   const posts = await getCollection('posts');
@@ -18,14 +18,19 @@ export const getStaticPaths = (async () => {
 }) satisfies GetStaticPaths;
 type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 const { post, related } = Astro.props;
-const { Content, headings } = await render(post);
+const { Content, headings, remarkPluginFrontmatter } = await render(post);
+const headingMeta = remarkPluginFrontmatter.modeHeadings;
+const { viz } = post.data;
+/** Hình tự dựng đi kèm công cụ gốc của bài này, nếu có. */
+const companion = Object.entries(nativeTools as Record<string, { companionOf?: string }>).find(([, tool]) => viz && tool.companionOf === viz)?.[0];
 ---
 
-{post.data.viz ? (
-  <InteractivePostLayout post={post} headings={headings} related={related}>
+{viz ? (
+  <PostLayout post={post} headings={headings} headingMeta={headingMeta} related={related}>
     <Fragment slot="tool">
-      {post.data.viz === 'cnn-explainer' ? <CnnTool /> : Object.hasOwn(nativeTools, post.data.viz) ? <LocalTool slug={post.data.viz} /> : <ToolWorkspace post={post} />}
+      {companion && <LocalTool slug={companion} />}
+      {viz === 'cnn-explainer' ? <CnnTool /> : Object.hasOwn(nativeTools, viz) ? <LocalTool slug={viz} /> : <ToolWorkspace post={post} folded={Boolean(companion)} />}
     </Fragment>
-    <Content />
-  </InteractivePostLayout>
-) : <PostLayout post={post} headings={headings} related={related}><Content /></PostLayout>}
+    <Content components={mdxComponents} />
+  </PostLayout>
+) : <PostLayout post={post} headings={headings} headingMeta={headingMeta} related={related}><Content components={mdxComponents} /></PostLayout>}

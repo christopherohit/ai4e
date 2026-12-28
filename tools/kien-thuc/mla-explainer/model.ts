@@ -1,145 +1,33 @@
-// Analytical model for Multi-Head Latent Attention (MLA) in DeepSeek-V2 (arXiv:2405.04434)
-// and DeepSeek-V3 (arXiv:2412.19437): KV footprint, matrix absorption compute/IO,
-// decoupled RoPE overhead, and 61-layer BF16 HBM memory curves across 4K..128K context.
+// Multi-Head Latent Attention: ví dụ tính tay ba trang giấy, và sổ kho của DeepSeek-V3 (arXiv:2412.19437).
+import { dot, matmul, softmax, transpose } from '../../_shared/o-ly/kit';
 
-export const DEEPSEEK_V3_MLA = {
-  layers: 61,
-  dModel: 7168,
-  nHeads: 128,
-  headDim: 128,
-  dc: 512,
-  dcPrime: 1536,
-  dRope: 64,
-  v2KvReductionVs67BPct: 93.3,
-  v2ThroughputGainX: 5.76,
-  v2TrainingCostSavePct: 42.5,
-} as const;
+/** Ba tờ tóm tắt chung, mỗi tờ hai số. Đây là thứ duy nhất phải lưu. */
+export const NOTES = [[2, 0], [0, 1], [1, 1]];
+/** Mỗi bạn (head) có cặp kính riêng W^UK và câu hỏi riêng q. */
+export const HEADS = {
+  an: { name: 'An', W: [[1, 3], [2, 1]], q: [1, 2] },
+  binh: { name: 'Bình', W: [[0, 2], [1, 1]], q: [2, 1] },
+};
+export type Head = keyof typeof HEADS;
 
-export interface KvPerTokenBreakdown {
-  readonly mhaElems: number;
-  readonly gqa8Elems: number;
-  readonly mlaElems: number;
-  readonly mhaBytesPerLayer: number;
-  readonly gqa8BytesPerLayer: number;
-  readonly mlaBytesPerLayer: number;
-  readonly mlaVsMhaSavingPct: number;
-  readonly gqaEquivGroups: number;
-}
+/** Cách dài: dịch cả kho (k = W·c) rồi mới hỏi. */
+export const unpack = (head: Head, q = HEADS[head].q, notes = NOTES) => { const keys = matmul(notes, transpose(HEADS[head].W)); return { keys, scores: keys.map((k) => dot(k, q)) }; };
+/** Cách ngắn: dịch câu hỏi (q̃ = Wᵀq) rồi hỏi thẳng vào bản nén. */
+export const absorb = (head: Head, q = HEADS[head].q, notes = NOTES) => { const asked = matmul([q], HEADS[head].W)[0]; return { asked, scores: notes.map((c) => dot(c, asked)) }; };
 
-/**
- * Computes per-token per-layer KV cache elements and BF16 bytes (2 B/elem)
- * for MHA (nHeads), GQA (8 KV groups), and MLA (dc latent + dRope shared key).
- */
-export function kvPerTokenStats(nHeads: number, dc: number, dRope = 64, headDim = 128): KvPerTokenBreakdown {
-  const nh = Math.max(16, Math.min(128, nHeads));
-  const mhaElems = 2 * nh * headDim;
-  const gqaGroups = Math.min(8, nh);
-  const gqa8Elems = 2 * gqaGroups * headDim;
-  const mlaElems = dc + dRope;
-  const bytes = 2; // BF16
+/** Tấm vé số trang: kim quay 30° mỗi trang, dài 2. Chữ đang hỏi đứng ngay sau trang cuối. */
+export const ticket = (page: number) => { const a = (page * Math.PI) / 6; return [2 * Math.cos(a), 2 * Math.sin(a)]; };
+export const withPlace = (head: Head, q = HEADS[head].q) => {
+  const now = ticket(NOTES.length + 1), content = absorb(head, q).scores, place = NOTES.map((_, i) => dot(ticket(i + 1), now));
+  const total = content.map((x, i) => (x + place[i]) / Math.sqrt(2 + 2));
+  return { content, place, total, weights: softmax(total) };
+};
 
-  const mlaVsMhaSavingPct = (1 - mlaElems / mhaElems) * 100;
-  const gqaEquivGroups = mlaElems / (2 * headDim);
+/** Số phép nhân cho một lần hỏi khi kho có `pages` trang: dịch cả kho, và chỉ dịch câu hỏi. */
+export const work = (pages: number, d = 2, latent = 2) => ({ unpack: pages * d * latent + pages * d, absorb: d * latent + pages * latent });
 
-  return {
-    mhaElems,
-    gqa8Elems,
-    mlaElems,
-    mhaBytesPerLayer: mhaElems * bytes,
-    gqa8BytesPerLayer: gqa8Elems * bytes,
-    mlaBytesPerLayer: mlaElems * bytes,
-    mlaVsMhaSavingPct: Number(mlaVsMhaSavingPct.toFixed(2)),
-    gqaEquivGroups: Number(gqaEquivGroups.toFixed(2)),
-  };
-}
-
-export interface AbsorptionDecodeStats {
-  readonly mode: 'naive' | 'absorbed';
-  readonly hbmReadMBPerStep: number;
-  readonly gflopsPerStep: number;
-  readonly arithmeticIntensity: number;
-  readonly relativeDecodeSpeedup: number;
-}
-
-/**
- * Compares Naive MLA Decode (reconstructing full K,V = W^UK c^KV, W^UV c^KV per step)
- * vs Matrix-Absorbed MLA Decode (absorbing W^UK into W^Q and W^UV into W^O) at 16K context, 1 layer, BF16.
- */
-export function absorptionDecodeCompare(
-  mode: 'naive' | 'absorbed',
-  batchSize: number,
-  seqLen = 16384,
-): AbsorptionDecodeStats {
-  const B = Math.max(1, Math.min(64, batchSize));
-  const L = seqLen;
-  const nh = DEEPSEEK_V3_MLA.nHeads;
-  const dh = DEEPSEEK_V3_MLA.headDim;
-  const dc = DEEPSEEK_V3_MLA.dc;
-  const dr = DEEPSEEK_V3_MLA.dRope;
-
-  // Naive: must read latent c_t (B*L*576) AND write/read reconstructed K,V (2*B*L*nh*dh) if materialized per head
-  // Plus W^UK, W^UV up-projection FLOPs across all L historical tokens!
-  const naiveBytes = (B * L * (dc + dr) + 2 * B * L * nh * dh) * 2;
-  const naiveFlops = 2 * B * L * nh * (2 * dh * dc + 2 * dh); // up-proj K,V for every cached token + QK + PV
-
-  // Absorbed: read ONLY compressed c_t^KV + k_t^R once from HBM; compute q_absorbed = q * W^UK once per current token!
-  // Then dot(q_absorbed, c_t^KV) across L tokens directly in latent dim d_c!
-  const absorbedBytes = (B * L * (dc + dr) + B * nh * (dc + dr)) * 2;
-  const absorbedFlops = 2 * B * nh * (2 * dh * dc) + 2 * B * L * nh * (2 * dc + dr);
-
-  const bytes = mode === 'naive' ? naiveBytes : absorbedBytes;
-  const flops = mode === 'naive' ? naiveFlops : absorbedFlops;
-  const hbmReadMB = bytes / 1e6;
-  const gflops = flops / 1e9;
-  const ai = flops / Math.max(1, bytes);
-
-  // Decode is HBM-bandwidth bound on H100 (3.35 TB/s): speedup scales mostly with HBM reduction
-  const speedup = naiveBytes / Math.max(1, absorbedBytes);
-
-  return {
-    mode,
-    hbmReadMBPerStep: Number(hbmReadMB.toFixed(1)),
-    gflopsPerStep: Number(gflops.toFixed(2)),
-    arithmeticIntensity: Number(ai.toFixed(1)),
-    relativeDecodeSpeedup: mode === 'absorbed' ? Number(speedup.toFixed(1)) : 1.0,
-  };
-}
-
-export interface RopeSplitStats {
-  readonly dRope: number;
-  readonly totalCachedDims: number;
-  readonly ropeOverheadPct: number;
-  readonly posResolutionScore: number;
-  readonly absorbedOk: boolean;
-}
-
-/** Analyzes trade-off of decoupled RoPE dimension d_R^h alongside d_c = 512 latent content cache. */
-export function decoupledRopeStats(dRope: number, dc = 512): RopeSplitStats {
-  const dr = Math.max(0, Math.min(128, dRope));
-  const totalCachedDims = dc + dr;
-  const ropeOverheadPct = (dr / totalCachedDims) * 100;
-  // Positional fidelity saturates cleanly around d_R^h = 64 (32 rotary frequency pairs)
-  const posResolutionScore = dr === 0 ? 12 : Math.min(99.5, 100 * (1 - Math.exp(-dr / 18)));
-  return {
-    dRope: dr,
-    totalCachedDims,
-    ropeOverheadPct: Number(ropeOverheadPct.toFixed(1)),
-    posResolutionScore: Number(posResolutionScore.toFixed(1)),
-    absorbedOk: true,
-  };
-}
-
-/** Full-model BF16 KV cache footprint in GB across all 61 DeepSeek-V3 layers for given batchSize & seqLen. */
-export function fullModelKvCacheGB(
-  arch: 'mha' | 'gqa8' | 'mla',
-  batchSize: number,
-  seqLen: number,
-  dc: number = DEEPSEEK_V3_MLA.dc,
-): number {
-  const layers = DEEPSEEK_V3_MLA.layers;
-  const nh = DEEPSEEK_V3_MLA.nHeads;
-  const dh = DEEPSEEK_V3_MLA.headDim;
-  const elemsPerLayer = arch === 'mha' ? 2 * nh * dh : arch === 'gqa8' ? 2 * 8 * dh : dc + DEEPSEEK_V3_MLA.dRope;
-  const bytes = batchSize * seqLen * layers * elemsPerLayer * 2; // BF16 = 2 bytes
-  return Number((bytes / 1e9).toFixed(2));
-}
+export const V3 = { layers: 61, heads: 128, dim: 128, latent: 512, ticket: 64 };
+/** Số phải lưu cho mỗi chữ ở mỗi lớp. */
+export const stored = { mha: 2 * V3.heads * V3.dim, gqa: 2 * 8 * V3.dim, mla: V3.latent + V3.ticket };
+/** GB cho cả 61 lớp, mỗi số 2 byte. */
+export const gigabytes = (numbers: number, users: number, tokens: number) => (numbers * 2 * V3.layers * users * tokens) / 1e9;

@@ -1,336 +1,98 @@
-import { glassLab, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Plot, alpha, seg, split, vn } from '../../_shared/glass-lab/gfx';
-import { barChart } from '../../_shared/glass-lab/views';
-import {
-  MDCT_COEFFS,
-  NEMOTRON_PROFILES,
-  OLMO_MOE,
-  activeParamsForTopK,
-  computeSavingsVsDense32B,
-  mdctFidelityPct,
-  reconstructMdctSample,
-  tpuWallClockDays,
-} from './model';
+import { explorer, h, num, pct, s, say, vn, type Block, type MatrixBlock, type Text } from '../../_shared/o-ly/kit';
+import { Plane, bars, type Bar } from '../../_shared/o-ly/parts';
+import { BINS, HOURS, LEDGER, LEVELS, MFU, N, RATE, REAL, TOY, glances, loud, pitch, render as sound, saved, work } from './model';
 
-export const explainerKind = 'analytical-simulation';
-const vis = (t: number, a: number, b: number) => 0.58 + 0.42 * seg(t, a, b);
-const fast = (t: number, d = 0.8) => 0.82 + 0.18 * seg(t, 0, d);
+type View = 'bep' | 'luot' | 'gio' | 'so' | 'tranh' | 'nhac';
+const css = (name: string) => `var(--${name})`;
+explorer('moe-tpu-multimodal-explainer', (ex) => {
+  let view: View = 'bep', real = false, long = 10, wide = 60, smoke = 3, bowl = 'q';
+  const toy = TOY.map((k) => ({ ...k })) as [(typeof TOY)[0], (typeof TOY)[1]], levels = [3, 0, 4, 2, 3, 0, 1, 0];
+  const on = (...v: View[]) => () => !v.includes(view), pair = () => (real ? REAL : toy);
+  const chart = (id: string, v: View, title: Text, note: Text, items: () => Bar[], big = true): Block => ({ ...bars(id, title, items, note), hidden: on(v), from: [], wide: big });
+  const keys = ['all', 'called', 'bowls'] as const;
 
-const state = {
-  topK: 8,
-  tpuChips: 3072,
-  nemotronIdx: 0,
-  mdctTerms: 8,
-  bandNoise: true,
-};
+  // ---------- Sổ nguyên liệu: có gì và còn thiếu gì ----------
+  const ledger = h('div', { class: 'mt-so ex-plug' }), entry = (ok: boolean, name: Text, more: Text) => h('li', { class: ok ? 'co' : 'thieu' }, h('b', { html: say(name) }), h('span', { html: say(more) }));
+  const drawLedger = () => ledger.replaceChildren(
+    h('ul', {}, h('h4', {}, say({ beginner: 'Đã ghi trong sổ', engineer: 'Đã công khai' })), entry(true, { beginner: '72 bao nguyên liệu', engineer: '72 bộ dữ liệu' }, { beginner: 'ai cũng mở ra xem được', engineer: 'trên Hugging Face, kèm giấy phép từng bộ' }), entry(true, { beginner: 'nấu món nào dùng bao nào', engineer: 'bộ nào huấn luyện mô hình nào' }, { beginner: 'ghi trên nhãn từng bao', engineer: 'ghi trong thẻ dữ liệu' }), entry(true, { beginner: '338 nghìn câu đố để luyện', engineer: 'khoảng 338 nghìn đề cho học tăng cường' }, { beginner: 'cùng cách chấm điểm', engineer: 'đề và môi trường chấm' })),
+    h('ul', {}, h('h4', {}, say({ beginner: 'Còn để trống', engineer: 'Chưa công khai' })), entry(false, { beginner: 'các bao còn lại', engineer: 'phần dữ liệu còn lại' }, { beginner: '72 bao chỉ là một phần của cả kho', engineer: '72 bộ là tập con của dữ liệu đã dùng' }), entry(false, { beginner: 'chính các tấm ảnh', engineer: 'ảnh gốc' }, { beginner: 'chỉ cho địa chỉ để tự tìm', engineer: 'chỉ có nhãn và đường dẫn' }), entry(false, { beginner: 'mỗi loại bao nặng bao nhiêu', engineer: 'số token theo từng loại' }, { beginner: 'mới ghi rõ phần chữ lấy từ web', engineer: 'chỉ nêu Nemotron-CC: 9,1 nghìn tỉ' })));
 
-const nemoNow = () => NEMOTRON_PROFILES[state.nemotronIdx]!;
+  // ---------- Bức tranh viết bằng mã ----------
+  const picture = h('div', { class: 'mt-tranh ex-plug' }), code = h('pre', { class: 'mt-ma ex-plug' });
+  const n = (value: string | number, tone = 'k') => `<mark class="t-${tone}">${value}</mark>`;
+  const drawPicture = () => {
+    const tone = css(bowl), steam = [-24, 0, 24].map((dx, i) => { const p = s('path', { class: 'mt-khoi', d: `M${150 + dx} 88q-10 -14 0 -28t0 -28`, style: `animation-duration:${vn(6 / smoke, 1).replace(',', '.')}s;animation-delay:${-i * 0.7}s` }); return p; });
+    picture.replaceChildren(s('svg', { viewBox: '0 0 300 220', role: 'img', 'aria-label': 'Bát phở bốc khói' }, ...steam, s('ellipse', { cx: 150, cy: 116, rx: wide + 34, ry: 20, fill: tone }), s('ellipse', { cx: 150, cy: 114, rx: wide + 24, ry: 14, fill: 'color-mix(in srgb, var(--out) 45%, var(--color-surface))' }), s('path', { d: `M${150 - wide - 34} 118C${150 - wide - 20} 200 ${150 + wide + 20} 200 ${150 + wide + 34} 118Z`, fill: tone })));
+    code.innerHTML = [`&lt;svg viewBox="0 0 300 220"&gt;`, `  &lt;path class="khoi" d="…"`, `    dur="${n(`${vn(6 / smoke, 1).replace(',', '.')}s`, 'w')}" /&gt;`, `  &lt;ellipse cx="150" cy="116"`, `    rx="${n(wide + 34)}" ry="20"`, `    fill="${n(({ q: 'xanh', k: 'đỏ cam', v: 'lục' } as Record<string, string>)[bowl], 'out')}" /&gt;`, `  &lt;path d="M${n(150 - wide - 34)} 118C… Z" /&gt;`, `&lt;/svg&gt;`].join('\n');
+  };
 
-const chapter1: Scene = {
-  title: 'Olmo MoE 72,6B / 4,1B Active + Hybrid Attention 7:1',
-  duration: 11,
-  idle: false,
-  beats: () => {
-    const active = activeParamsForTopK(state.topK);
-    const save = computeSavingsVsDense32B(state.topK);
-    return [
-      { at: 0, text: 'Thay vì đánh thức toàn bộ 72,6 tỷ tham số cho mọi token như Dense LLM, mỗi lớp MoE của Olmo chia thành 256 chuyên gia (routed experts) + 1 chuyên gia dùng chung (shared expert).' },
-      { at: 3.8, text: `Với top-k = ${state.topK}/256 chuyên gia được router chọn, mỗi token chỉ kích hoạt ~${vn(active, 2)}B tham số (chỉ ${vn((active / OLMO_MOE.totalParamsB) * 100, 1)}% tổng bộ não!) — tiết kiệm ~${vn(save, 0)}% compute so với Olmo 3 32B.` },
-      { at: 7.4, text: 'Chưa hết: cứ 7 lớp Kimi Delta Linear Attention (trạng thái kích thước cố định, tốc độ O(1)/token) mới chèn 1 lớp Full Attention — tỷ lệ 7:1 đồng thiết kế thẳng cho phần cứng TPU!' },
-    ];
-  },
-  formula: () => `Active = ${vn(activeParamsForTopK(state.topK), 2)}B / 72,6B (${state.topK}/256 routed + 1 shared)  |  Hybrid 7:1  |  Tiết kiệm ≈ ${vn(computeSavingsVsDense32B(state.topK), 0)}% compute vs Dense 32B`,
-  render(f) {
-    const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.3, 1], narrow);
+  // ---------- Tám nốt nhạc ----------
+  const plane = new Plane(470, 230, [0, 24], [-1.05, 1.05], { l: 12, r: 12, t: 12, b: 36 }, 'Làn sóng do tám nốt cộng lại');
+  const wave = (ms: number) => { const top = levels.reduce((a, v) => a + loud(LEVELS[v]), 0) || 1; return levels.reduce((a, v, i) => a + loud(LEVELS[v]) * Math.cos(2 * Math.PI * pitch(BINS[i]) * ms / 1000), 0) / top; };
+  const drawWave = () => { plane.clear().axes([0, 6, 12, 18, 24], [], say({ beginner: 'phần nghìn giây', engineer: 'ms' })); plane.line([[0, 0], [24, 0]], css('color-border-strong'), 1.5); if (levels.some(Boolean)) plane.curve(wave, css('w'), 3, 480); };
+  const score = h('pre', { class: 'mt-ma ex-plug' });
+  const drawScore = () => { score.innerHTML = [`&lt;audio rate="16000" n="512"&gt;`, ...BINS.flatMap((k, i) => (levels[i] ? [`  &lt;cosine k="${k}" q="${n(LEVELS[levels[i]])}" /&gt;`] : [])), `&lt;/audio&gt;`].join('\n'); };
+  let playing: AudioContext | null = null;
+  const play = () => {
+    const samples = sound(levels); playing?.close(); playing = new AudioContext();
+    const buffer = playing.createBuffer(1, samples.length, RATE); buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0);
+    const source = playing.createBufferSource(), gain = playing.createGain(), end = playing.currentTime + samples.length / RATE;
+    source.buffer = buffer; gain.gain.setValueAtTime(0, playing.currentTime); gain.gain.linearRampToValueAtTime(0.7, playing.currentTime + 0.03); gain.gain.setValueAtTime(0.7, end - 0.25); gain.gain.linearRampToValueAtTime(0, end);
+    source.connect(gain).connect(playing.destination); source.start();
+  };
 
-    // Left: 16x16 = 256 Routed Experts Grid + 1 Shared Expert
-    g.panel(left.x, left.y, left.w, left.h, `Router kích hoạt ${state.topK}/256 Chuyên gia + 1 Shared Expert`, C.cyan);
-    const cols = 16, rows = 16;
-    const padX = 18, topY = left.y + 44, footH = 44;
-    const gridW = left.w - padX * 2;
-    const gridH = Math.max(80, left.h - 44 - footH - 8);
-    const cellW = gridW / cols, cellH = gridH / rows;
-    const step = Math.floor(t * 1.4);
-    const activeSet = new Set<number>();
-    for (let i = 0; i < state.topK; i++) {
-      activeSet.add((step * 37 + i * 29 + 11) % 256);
-    }
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const idx = r * cols + c;
-        const on = activeSet.has(idx);
-        const cx = left.x + padX + c * cellW + 1;
-        const cy = topY + r * cellH + 1;
-        g.ctx.fillStyle = on ? alpha(C.lime, 0.92) : 'rgba(130,155,210,0.12)';
-        g.ctx.fillRect(cx, cy, Math.max(2, cellW - 2.2), Math.max(2, cellH - 2.2));
-      }
-    }
-    // Shared expert bar at bottom of grid
-    const sy = topY + gridH + 10;
-    g.ctx.fillStyle = alpha(C.amber, 0.24);
-    g.ctx.strokeStyle = alpha(C.amber, 0.85);
-    g.ctx.lineWidth = 1.2;
-    g.ctx.beginPath(); g.ctx.roundRect(left.x + padX, sy, gridW, 24, 6); g.ctx.fill(); g.ctx.stroke();
-    g.text('1 Shared Expert (luôn bật cho mọi token)  +  Router Top-' + state.topK, left.x + left.w / 2, sy + 12, { size: 11, color: C.amber, align: 'center', weight: 650 });
+  ex.graph([
+    { id: 'bep', tone: 'q', hidden: on('bep'), title: { beginner: 'Hai gian bếp', engineer: 'Dày đặc và nhiều chuyên gia' }, get note(): Text { return real ? { beginner: 'tỉ, tỉ, và nghìn tỉ', engineer: 'tỉ tham số, tỉ tham số, nghìn tỉ token' } : { beginner: 'bấm hai lần để đổi số', engineer: 'bấm hai lần để sửa' }; }, rows: () => (real ? ['Olmo 3 32B', 'mô hình mới'] : [say({ beginner: 'bếp cũ', engineer: 'dày đặc' }), say({ beginner: 'bếp mới', engineer: 'nhiều chuyên gia' })]), cols: () => (say({ beginner: 'thợ trong<br>bếp|thợ nấu<br>mỗi bát|số<br>bát', engineer: 'tham số<br>lưu|tham số<br>gọi|số<br>token' })).split('|'), value: (r, c) => pair()[r][keys[c]], shade: () => 0.3,
+      edit: (r, c, v) => { if (!real) toy[r][keys[c]] = Math.max(1, v); }, trace: (r, c) => ({ calc: { beginner: [`Bếp này có <mark>${vn(pair()[r].all)}</mark>${real ? ' tỉ' : ''} thợ.`, `Mỗi bát chỉ gọi <mark>${vn(pair()[r].called)}</mark>${real ? ' tỉ' : ''} thợ.`, `Cả thảy phải nấu <mark>${vn(pair()[r].bowls)}</mark>${real ? ' nghìn tỉ' : ''} bát.`][c] } }) },
+    { id: 'cong', tone: 'out', hidden: on('bep'), from: ['bep'], title: { beginner: 'Tổng công', engineer: 'Công huấn luyện' }, get note(): Text { return real ? { beginner: 'nghìn tỉ tỉ phép tính', engineer: '× 10²¹ phép tính' } : { beginner: '6 × thợ nấu × số bát', engineer: '6 × tham số gọi × token' }; }, rows: () => 2, cols: () => 1, value: (r) => work(pair()[r]), text: (_, __, v) => vn(v, 0), shade: (v) => v / Math.max(...pair().map(work)),
+      trace: (r) => { const k = pair()[r]; return { uses: [['bep', [[r, 1], [r, 2]]]], calc: `<span class="eq">6 × ${num('q', k.called)} × ${num('q', k.bowls)} = <mark>${vn(work(k), 0)}</mark></span>` }; } } as MatrixBlock,
+    chart('luot', 'luot', { beginner: 'Tám tầng phải nhìn bao nhiêu lần?', engineer: 'Chi phí chú ý của tám tầng' }, { beginner: 'câu dài bao nhiêu thì bấy nhiêu', engineer: 'đầy đủ: 8L²; lai: 7 × 2L + L²' }, () => { const g = glances(long); return [{ label: say({ beginner: 'tầng nào cũng nhìn kỹ', engineer: '8 tầng đầy đủ' }), p: 1, text: vn(g.full, 0), tone: 'k' }, { label: say({ beginner: '7 tầng lướt, 1 tầng kỹ', engineer: '7 tuyến tính, 1 đầy đủ' }), p: g.hybrid / g.full, text: vn(g.hybrid, 0), tone: 'v', hit: true }]; }),
+    chart('gio', 'gio', { beginner: '422 giờ, tính ra gần 18 ngày', engineer: '422 giờ trên 3.072 TPU v4' }, { beginner: '3.072 con chip chạy cùng lúc', engineer: 'phân chia thời gian thực' }, () => ([[{ beginner: 'nấu thật', engineer: 'bước huấn luyện' }, HOURS.train, 'v'], [{ beginner: 'nếm thử, cất mẻ', engineer: 'lưu trạng thái, đánh giá' }, HOURS.check, 'q'], [{ beginner: 'bếp hỏng, nhóm lại', engineer: 'khởi động lại sau sự cố' }, HOURS.restart, 'k']] as const).map(([label, v, tone]) => ({ label: say(label), p: v / 422, text: `${vn(v, 1)} giờ, ${pct(v / 422, 1)}`, tone }))),
+    chart('suc', 'gio', { beginner: 'Mỗi con chip dùng được mấy phần sức?', engineer: 'Tỉ lệ phép tính so với đỉnh (MFU)' }, { beginner: 'lúc nấu thật thì cũng không hết sức', engineer: 'đầu tháng 10 và lúc chạy chính' }, () => [{ label: say({ beginner: 'lúc mới dọn sang', engineer: 'đầu tháng 10' }), p: MFU.before, text: pct(MFU.before), tone: 'k' }, { label: say({ beginner: 'sau khi chỉnh bếp', engineer: 'lần chạy chính' }), p: MFU.after, text: `khoảng ${pct(MFU.after)}`, tone: 'v', hit: true }]),
+    { id: 'so', el: ledger, wide: true, hidden: on('so'), from: [], title: { beginner: 'Cuốn sổ nguyên liệu', engineer: 'Dữ liệu sau Nemotron 3 và 3.5' }, note: { beginner: 'mở nhiều, chưa mở hết', engineer: 'được 83/100 ở chỉ số cởi mở của Artificial Analysis' }, render: drawLedger },
+    chart('bao', 'so', { beginner: 'Riêng món lớn nhất đã dùng', engineer: 'Tiền huấn luyện của Nemotron 3 Ultra' }, { beginner: 'nghìn tỉ chữ', engineer: 'nghìn tỉ token' }, () => [{ label: say({ beginner: 'chữ lọc từ web', engineer: 'Nemotron-CC' }), p: LEDGER.web / LEDGER.total, text: vn(LEDGER.web, 1), tone: 'q', hit: true }, { label: say({ beginner: 'mã, toán, khoa học, luật…', engineer: 'mã, toán, khoa học, luật' }), p: 1 - LEDGER.web / LEDGER.total, text: `khoảng ${vn(LEDGER.total - LEDGER.web, 0)}`, tone: 'w' }]),
+    { id: 'ma', el: code, hidden: on('tranh'), from: [], title: { beginner: 'Công thức', engineer: 'Mã SVG' }, note: { beginner: 'chữ và số, đọc được', engineer: 'văn bản, sửa được' } },
+    { id: 'tranh', el: picture, hidden: on('tranh'), from: ['ma'], title: { beginner: 'Bức tranh', engineer: 'Kết quả dựng' }, note: { beginner: 'đổi số là đổi tranh', engineer: 'trình duyệt dựng trực tiếp' }, render: drawPicture },
+    { id: 'not', tone: 'w', hidden: on('nhac'), from: [], title: { beginner: 'Tám nốt, to hay nhỏ', engineer: 'Tám hệ số cosine' }, note: { beginner: 'bấm vào ô để vặn nốt ấy', engineer: 'cột: chỉ số k; hàng: mức |q|' }, rows: () => ['9', '7', '5', '3'], cols: () => ['đô', 'sol', 'đô', 'mi', 'sol', 'đô', 'mi', 'sol'], value: (r, c) => +(levels[c] >= 4 - r), text: () => '', shade: (v) => v * 0.85, where: (r, c) => `nốt ${c + 1}, mức ${[9, 7, 5, 3][r]}`, trace: (r, c) => ({ calc: { beginner: `Nốt này rung <mark>${vn(pitch(BINS[c]), 0)}</mark> lần mỗi giây. Đang vặn ở mức ${LEVELS[levels[c]]} trên 9.`, engineer: `k = ${BINS[c]}: (k + ½) × 16.000 ÷ 1.024 = <mark>${vn(pitch(BINS[c]), 1)} Hz</mark>. q = ${LEVELS[levels[c]]}, biên độ (q ÷ 9)² = ${vn(loud(LEVELS[levels[c]]))}.` } }) },
+    { id: 'khuong', el: score, hidden: on('nhac'), from: ['not'], title: { beginner: 'Công thức', engineer: 'Mã âm thanh' }, note: { beginner: 'mỗi dòng một nốt', engineer: 'q là số nguyên từ −9 tới 9' }, render: drawScore },
+    { id: 'song', el: plane.el as unknown as HTMLElement, hidden: on('nhac'), from: ['khuong'], title: { beginner: 'Tiếng loa phát ra', engineer: 'Dạng sóng' }, note: { beginner: 'tám nốt cộng lại', engineer: `khung ${2 * N} mẫu, bước ${N} mẫu` }, render: drawWave },
+  ], [['luot', 'gio', 'suc', 'so', 'bao'], ['bep', 'ma', 'not'], ['cong', 'tranh', 'khuong'], ['song']]);
+  ex.stage.querySelector('[data-block="not"]')!.addEventListener('click', (event) => { const cell = (event.target as HTMLElement).closest<HTMLElement>('.ex-cell'); if (!cell) return; const c = Number(cell.dataset.c), level = 4 - Number(cell.dataset.r); levels[c] = levels[c] === level ? level - 1 : level; ex.refresh(); });
 
-    // Right: 16-layer Hybrid Attention 7:1 tower
-    g.panel(right.x, right.y, right.w, right.h, 'Tháp 16 lớp Hybrid Attention (tỷ lệ 7:1)', C.violet);
-    const lPad = 16, lTop = right.y + 44, lH = (right.h - 84) / 16;
-    const rev = fast(t, 1.0);
-    for (let i = 0; i < 16; i++) {
-      const isFull = (i + 1) % 8 === 0;
-      const ly = lTop + i * lH;
-      const a = Math.min(1, Math.max(0.15, rev * 16 - i));
-      const col = isFull ? C.magenta : C.cyan;
-      g.ctx.fillStyle = alpha(col, (isFull ? 0.34 : 0.16) * a);
-      g.ctx.strokeStyle = alpha(col, (isFull ? 0.9 : 0.45) * a);
-      g.ctx.lineWidth = isFull ? 1.4 : 0.8;
-      g.ctx.fillRect(right.x + lPad, ly + 1, right.w - lPad * 2, Math.max(4, lH - 2.5));
-      g.ctx.strokeRect(right.x + lPad, ly + 1, right.w - lPad * 2, Math.max(4, lH - 2.5));
-      if (lH >= 11 || isFull) {
-        g.text(
-          isFull ? `L${i + 1} · Full Attention (nhớ toàn cục)` : `L${i + 1} · Kimi Delta Linear`,
-          right.x + lPad + 8,
-          ly + lH / 2,
-          { size: isFull ? 10.5 : 9.5, color: isFull ? C.ink : C.muted, weight: isFull ? 700 : 500, alpha: a },
-        );
-      }
-    }
-    g.text('7 Linear : 1 Full → giữ ngữ cảnh dài, cắt mạnh KV VRAM', right.x + right.w / 2, right.y + right.h - 18, { size: 10.5, color: C.cyan, align: 'center' });
-  },
-  metrics: () => [
-    { label: 'Active / Total', value: `${vn(activeParamsForTopK(state.topK), 2)}B / 72,6B`, tone: 'lime' },
-    { label: 'Tiết kiệm Compute', value: `~${vn(computeSavingsVsDense32B(state.topK), 0)}%`, tone: 'amber' },
-    { label: 'Hybrid Ratio', value: '7 Delta : 1 Full', tone: 'magenta' },
-  ],
-};
-
-const chapter2: Scene = {
-  title: '3.072 Cloud TPU v4: 14T Tokens trong 17,8 ngày & Portability PyTorch ↔ JAX',
-  duration: 11,
-  idle: false,
-  beats: () => {
-    const days = tpuWallClockDays(state.tpuChips);
-    return [
-      { at: 0, text: `Ai2 + Google Cloud pretrain 14 nghìn tỷ tokens trên 1 slice 3.072 TPU v4 (768 host) qua JAX + MaxText + Cloud Pathways + Pallas kernels trong đúng 17,8 ngày (422 giờ, hiệu suất 96,3%).` },
-      { at: 3.8, text: `Thử kéo thanh số chip TPU v4: ở mức ${vn(state.tpuChips, 0)} chip, cùng 14T tokens ước tính cần ~${vn(days, 1)} ngày — Cloud Pathways điều phối single-controller giúp mở rộng gần tuyến tính.` },
-      { at: 7.4, text: 'Bí quyết kỹ thuật sống còn: trước khi scale, nhóm chuyển checkpoint qua lại giữa PyTorch (Olmo-core) và JAX (MaxText) trên cùng data loader để kiểm chứng đường loss khớp tuyệt đối!' },
-    ];
-  },
-  formula: () => `${vn(state.tpuChips, 0)} TPU v4 (${Math.round(state.tpuChips / 4)} host) · 14T tokens ≈ ${vn(tpuWallClockDays(state.tpuChips), 1)} ngày  |  Thực nghiệm gốc: 3.072 chip = 17,8 ngày (96,3% eff.)`,
-  render(f) {
-    const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.05, 1.15], narrow);
-
-    // Left: Wall-clock days bar chart across TPU slice sizes
-    const slices = [512, 1024, 2048, 3072];
-    const labels = slices.map(s => `${s} TPU`);
-    const daysVals = slices.map(s => tpuWallClockDays(s));
-    const nearest = slices.reduce((best, s, i) => (Math.abs(s - state.tpuChips) < Math.abs(slices[best]! - state.tpuChips) ? i : best), 0);
-    barChart(f, left, 'Thời gian train 14T tokens theo kích thước slice TPU v4 (ngày)', labels, daysVals, {
-      max: 115,
-      highlight: nearest,
-      reveal: fast(t, 0.9),
-      format: v => `${vn(v, 1)}d`,
-      colors: slices.map((_, i) => (i === nearest ? C.amber : i === 3 ? C.lime : C.cyan)),
-    });
-
-    // Right: PyTorch (Olmo-core) vs JAX (MaxText) Loss Alignment verification
-    g.panel(right.x, right.y, right.w, right.h, 'Đối chiếu Loss: PyTorch (Olmo-core) vs JAX (MaxText)', C.lime);
-    const plot = new Plot(g, right, [0, 14], [1.6, 3.6], { l: 46, r: 16, t: 44, b: 36 });
-    plot.axes({
-      xTicks: [0, 3.5, 7, 10.5, 14],
-      yTicks: [1.8, 2.2, 2.6, 3.0, 3.4],
-      fx: v => `${v}T`,
-      fy: v => vn(v, 1),
-      xLabel: 'Tokens (nghìn tỷ)',
-    });
-    const prog = fast(t, 1.4);
-    const steps = 48;
-    const nShow = Math.max(2, Math.round(steps * prog));
-    const ptCurve = Array.from({ length: nShow }, (_, i) => {
-      const x = (i / (steps - 1)) * 14;
-      const y = 1.78 + 1.68 * Math.exp(-0.34 * x) + 0.022 * Math.sin(x * 2.4);
-      return [x, y] as const;
-    });
-    const jaxCurve = Array.from({ length: nShow }, (_, i) => {
-      const x = (i / (steps - 1)) * 14;
-      const y = 1.78 + 1.68 * Math.exp(-0.34 * x) + 0.022 * Math.sin(x * 2.4) + 0.012;
-      return [x, y] as const;
-    });
-    plot.line(ptCurve, C.cyan, { width: 3.2, glow: 8 });
-    plot.line(jaxCurve, C.amber, { width: 2.0, dash: [5, 4] });
-    // Highlight checkpoint parity handoff at x = 2T
-    const handX = plot.px(2.0);
-    g.line([[handX, plot.box.y + 8], [handX, plot.box.y + plot.box.h]], alpha(C.lime, 0.55), { width: 1.3, dash: [3, 3] });
-    g.text('Verify Checkpoint Parity', handX + 5, plot.box.y + 18, { size: 10, color: C.lime, weight: 650 });
-    g.text('── PyTorch (Olmo-core)', plot.px(7.2), plot.py(3.25), { size: 10.5, color: C.cyan, weight: 650 });
-    g.text('- - JAX (MaxText/Pathways)', plot.px(7.2), plot.py(3.0), { size: 10.5, color: C.amber, weight: 650 });
-  },
-  metrics: () => [
-    { label: 'Slice đang chọn', value: `${vn(state.tpuChips, 0)} TPU v4`, tone: 'amber' },
-    { label: 'Ước tính 14T', value: `${vn(tpuWallClockDays(state.tpuChips), 1)} ngày`, tone: 'lime' },
-    { label: 'Hiệu suất gốc', value: '96,3% (422h)', tone: 'cyan' },
-  ],
-};
-
-const chapter3: Scene = {
-  title: 'NVIDIA Nemotron 3 & 3.5: 72 Dataset Công khai & Openness 83/100',
-  duration: 10,
-  idle: false,
-  beats: () => {
-    const p = nemoNow();
-    return [
-      { at: 0, text: 'Phần lớn mô hình "mở" chỉ phát hành file trọng số (open-weights). NVIDIA mở luôn 72 Hugging Face datasets dùng để train dòng Nemotron 3 & 3.5 (đạt 83/100 Artificial Analysis Openness Index).' },
-      { at: 3.5, text: `Cấu hình đang xem (${p.name}): cốt lõi web sạch Nemotron-CC chiếm 9,1T tokens ở Ultra, phối hợp Code, Math, STEM và dữ liệu tổng hợp giúp tăng tốc hội tụ tới 4×.` },
-      { at: 7, text: 'Ba tầng dữ liệu khép kín: Pretraining (20–25T tokens) → SFT (synthetic teacher đã kiểm duyệt) → RL NeMo Gym (unit test & schema verifier). Lưu ý: dữ liệu ảnh chỉ phát hành annotation + link nguồn do bản quyền.' },
-    ];
-  },
-  formula: () => `${nemoNow().name}  |  Openness Index: ${nemoNow().opennessScore}/100  |  72 HF Datasets (Pretrain → SFT → NeMo Gym RL)`,
-  render(f) {
-    const { g, t, narrow } = f;
-    const p = nemoNow();
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.3, 1], narrow);
-    const palette = [C.cyan, C.lime, C.amber, C.violet, C.magenta];
-    const isCount = p.id === 'stages';
-
-    barChart(
-      f,
-      left,
-      isCount ? 'Phân bổ 72 Hugging Face Datasets theo 3 giai đoạn (minh họa tỷ trọng)' : `Phân bổ thành phần corpus ${p.name} (nghìn tỷ tokens)`,
-      p.slices.map(s => s.label),
-      p.slices.map(s => s.tokensT),
-      {
-        max: isCount ? 48 : 13,
-        reveal: fast(t, 0.9),
-        format: v => (isCount ? `${vn(v, 0)} tập` : `${vn(v, 1)}T`),
-        colors: p.slices.map((_, i) => palette[i % palette.length]!),
-        highlight: 0,
-      },
-    );
-
-    // Right: 3-stage pipeline + Openness scorecard
-    g.panel(right.x, right.y, right.w, right.h, 'Chuỗi 3 tầng dữ liệu & Minh bạch (83/100)', C.amber);
-    const cards = [
-      { title: '1. Pretraining (20–25T)', desc: 'Nemotron-CC (9,1T), Code, Math, STEM, Law', col: C.cyan },
-      { title: '2. SFT (Post-Training)', desc: 'Chat, Agentic tool use, SWE, Synthetic đã lọc', col: C.lime },
-      { title: '3. RL (NeMo Gym)', desc: 'Môi trường chấm điểm unit-test & tool schema', col: C.violet },
-    ];
-    const pad = 14, ch = Math.max(46, (right.h - 104) / 3);
-    cards.forEach((c, i) => {
-      const cy = right.y + 42 + i * (ch + 8);
-      const a = vis(t, 1.5 + i * 1.4, 3 + i * 1.4);
-      g.ctx.fillStyle = alpha(c.col, 0.13 * a);
-      g.ctx.strokeStyle = alpha(c.col, 0.72 * a);
-      g.ctx.beginPath(); g.ctx.roundRect(right.x + pad, cy, right.w - pad * 2, ch, 9); g.ctx.fill(); g.ctx.stroke();
-      g.text(c.title, right.x + pad + 12, cy + ch * 0.34, { size: 11.5, color: c.col, weight: 700, alpha: a });
-      g.text(c.desc, right.x + pad + 12, cy + ch * 0.72, { size: 10.5, color: C.ink, alpha: a });
-    });
-    g.text('Lưu ý VLM: phát hành annotation + URL ảnh gốc (không phân phối file ảnh).', right.x + right.w / 2, right.y + right.h - 16, { size: 10, color: C.amber, align: 'center' });
-  },
-  metrics: () => [
-    { label: 'Public Datasets', value: '72 tập HF', tone: 'cyan' },
-    { label: 'Openness Index', value: '83 / 100', tone: 'lime' },
-    { label: 'Nemotron-CC', value: '9,1T tokens', tone: 'amber' },
-  ],
-};
-
-const chapter4: Scene = {
-  title: 'Qwen-SVG: Hợp nhất Hình ảnh, Chữ viết, Chuyển động & Âm thanh MDCT trong 1 file SVG',
-  duration: 11,
-  idle: false,
-  beats: () => {
-    const fid = mdctFidelityPct(state.mdctTerms, state.bandNoise);
-    return [
-      { at: 0, text: 'Qwen-SVG (arXiv:2612.15631) không nén đa phương thức vào vector đen kín: toàn bộ một cảnh gồm hình, chuyển động, chữ viết và âm thanh đều viết bằng mã SVG có thể đọc và sửa tay!' },
-      { at: 3.8, text: 'CodeImage/CodeVideo dùng <path>, <linearGradient>, <animateTransform>; CodeLanguage dùng <text> và nét ink/median; còn CodeAudio lưu hệ số lượng tử hóa MDCT trong thẻ <cosine> + <band>.' },
-      { at: 7.4, text: `Kéo thanh số hệ số <cosine> (${state.mdctTerms}/16) để xem bộ giải mã JavaScript tổng hợp lại sóng âm ngay trong trình duyệt — độ khớp hiện tại đạt ${vn(fid, 1)}% (${state.bandNoise ? 'có' : 'tắt'} <band> noise)!` },
-    ];
-  },
-  formula: () => `x[n] = Σ_{k=0..${state.mdctTerms - 1}} c_k·cos(π/N·(n+½+N/2)(k+½)) ${state.bandNoise ? '+ <band>' : ''}  |  Độ khớp sóng: ${vn(mdctFidelityPct(state.mdctTerms, state.bandNoise), 1)}%`,
-  render(f) {
-    const { g, t, narrow } = f;
-    const [left, right] = split(f.safe, narrow ? [1, 1] : [1.05, 1.15], narrow);
-
-    // Left: Unified SVG scene preview + executable code tags
-    g.panel(left.x, left.y, left.w, left.h, '1 file .svg duy nhất = Vision + Motion + Text + Audio', C.violet);
-    const sceneBox = { x: left.x + 16, y: left.y + 42, w: left.w - 32, h: Math.max(90, left.h * 0.44) };
-    // Mini rendered SVG scene canvas
-    const grad = g.ctx.createLinearGradient(sceneBox.x, sceneBox.y, sceneBox.x + sceneBox.w, sceneBox.y + sceneBox.h);
-    grad.addColorStop(0, 'rgba(30,48,108,0.65)');
-    grad.addColorStop(1, 'rgba(110,48,142,0.45)');
-    g.ctx.fillStyle = grad;
-    g.ctx.strokeStyle = alpha(C.cyan, 0.4);
-    g.ctx.beginPath(); g.ctx.roundRect(sceneBox.x, sceneBox.y, sceneBox.w, sceneBox.h, 10); g.ctx.fill(); g.ctx.stroke();
-
-    // Animated orbit / path (<animateTransform>)
-    const ox = sceneBox.x + sceneBox.w * 0.28 + Math.sin(t * 1.4) * 24;
-    const oy = sceneBox.y + sceneBox.h * 0.46 + Math.cos(t * 1.4) * 10;
-    g.circle(ox, oy, 16, C.amber, { glow: 14 });
-    // Vector wave path (<path>)
-    const hillPts = Array.from({ length: 24 }, (_, i) => {
-      const px = sceneBox.x + 8 + (i / 23) * (sceneBox.w - 16);
-      const py = sceneBox.y + sceneBox.h - 14 - Math.sin(i * 0.35) * 16 - Math.cos(i * 0.2) * 8;
-      return [px, py] as const;
-    });
-    g.line(hillPts, C.cyan, { width: 2.2, glow: 6 });
-    // Editable <text> inside SVG
-    g.text('<text> Qwen-SVG Scene </text>', sceneBox.x + sceneBox.w * 0.62, sceneBox.y + sceneBox.h * 0.36, { size: 11.5, color: C.white, align: 'center', weight: 700 });
-    g.text('Editable DOM · Zero Neural Runtime', sceneBox.x + sceneBox.w * 0.62, sceneBox.y + sceneBox.h * 0.58, { size: 9.8, color: C.lime, align: 'center', mono: true });
-
-    // Code lines underneath
-    const lines = [
-      { tag: '<path d="M..." fill="url(#g)"/>', note: 'CodeImage', col: C.cyan },
-      { tag: '<animateTransform type="translate"/>', note: 'CodeVideo', col: C.amber },
-      { tag: '<text> / <path class="ink"/>', note: 'CodeLanguage', col: C.violet },
-      { tag: `<cosine k="${state.mdctTerms}"/> + <band ${state.bandNoise ? 'on' : 'off'}/>`, note: 'CodeAudio', col: C.lime },
-    ];
-    const lineY0 = sceneBox.y + sceneBox.h + 18;
-    const lineStep = Math.min(24, (left.y + left.h - lineY0 - 8) / 4);
-    lines.forEach((ln, i) => {
-      const y = lineY0 + i * lineStep;
-      g.text(ln.tag, left.x + 18, y, { size: 10.2, color: ln.col, mono: true });
-      g.text(ln.note, left.x + left.w - 18, y, { size: 9.8, color: C.muted, align: 'right' });
-    });
-
-    // Right: Live MDCT Audio Reconstruction (Reference vs K-term <cosine> + <band>)
-    g.panel(right.x, right.y, right.w, right.h, `Giải mã CodeAudio MDCT (${state.mdctTerms}/${MDCT_COEFFS.length} hệ số <cosine>)`, C.lime);
-    const plot = new Plot(g, right, [0, 63], [-2.1, 2.1], { l: 42, r: 16, t: 44, b: 36 });
-    plot.axes({
-      xTicks: [0, 16, 32, 48, 63],
-      yTicks: [-1.5, 0, 1.5],
-      fx: v => `${v}`,
-      fy: v => vn(v, 1),
-      xLabel: 'Mẫu thời gian n (JS MDCT Decoder)',
-    });
-    const N = 64;
-    const refPts = Array.from({ length: N }, (_, n) => [n, reconstructMdctSample(n, N, MDCT_COEFFS.length, true)] as const);
-    const recPts = Array.from({ length: N }, (_, n) => [n, reconstructMdctSample(n, N, state.mdctTerms, state.bandNoise)] as const);
-    plot.line(refPts, alpha(C.cyan, 0.45), { width: 1.6, dash: [4, 4] });
-    plot.line(recPts, C.lime, { width: 2.5, glow: 8 });
-    g.text('- - Sóng gốc (16 MDCT + band)', plot.px(2), plot.py(1.82), { size: 10, color: C.cyan });
-    g.text(`── Tái tạo (${state.mdctTerms} <cosine>${state.bandNoise ? ' + <band>' : ''})`, plot.px(32), plot.py(1.82), { size: 10, color: C.lime, weight: 650 });
-  },
-  metrics: () => [
-    { label: 'Hệ số <cosine>', value: `${state.mdctTerms} / 16`, tone: 'lime' },
-    { label: 'Thẻ <band>', value: state.bandNoise ? 'Bật' : 'Tắt', tone: state.bandNoise ? 'cyan' : 'amber' },
-    { label: 'Độ khớp sóng', value: `${vn(mdctFidelityPct(state.mdctTerms, state.bandNoise), 1)}%`, tone: 'amber' },
-  ],
-};
-
-export const initMoeTpuMultimodalLab = () => glassLab('moe-tpu-multimodal', [chapter1, chapter2, chapter3, chapter4], lab => {
-  lab.range('topk', v => `top-${v} / 256`, v => { state.topK = v; });
-  lab.range('tpu', v => `${v} chip`, v => { state.tpuChips = v; });
-  lab.on('[data-nemo]', 'click', el => {
-    state.nemotronIdx = Number(el.dataset.nemo);
-    lab.root.querySelectorAll<HTMLElement>('[data-nemo]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-    lab.invalidate();
+  const which = ex.choice<'nho' | 'that'>({ beginner: 'Số', engineer: 'Số' }, [['nho', 'ví dụ nhỏ'], ['that', 'số thật']], 'nho', (v) => { real = v === 'that'; ex.clear(); });
+  const span = ex.slider({ beginner: 'Câu dài', engineer: 'Độ dài L' }, { min: 2, max: 100, step: 1, value: long, format: (v) => `${v} chữ` }, (v) => { long = v; });
+  const big = ex.slider({ beginner: 'Bát to', engineer: 'rx' }, { min: 20, max: 100, step: 5, value: wide, format: (v) => vn(v, 0) }, (v) => { wide = v; });
+  const fast = ex.slider({ beginner: 'Khói bay nhanh', engineer: 'Tốc độ khói' }, { min: 1, max: 6, step: 1, value: smoke, format: (v) => String(v) }, (v) => { smoke = v; });
+  const paint = ex.choice<string>({ beginner: 'Màu bát', engineer: 'fill' }, [['q', 'xanh'], ['k', 'đỏ cam'], ['v', 'lục']], bowl, (v) => { bowl = v; });
+  ex.button('Nghe thử', play);
+  ex.button('Tắt hết nốt', () => { levels.fill(0); });
+  const tools = [...ex.controls.children] as HTMLElement[], shown: Partial<Record<View, number[]>> = { bep: [0], luot: [1], tranh: [2, 3, 4], nhac: [5, 6] };
+  ex.onRefresh(() => {
+    tools.forEach((el, i) => { el.hidden = !(shown[view] ?? []).includes(i); });
+    const g = glances(long), less = saved(pair() as typeof TOY);
+    const says: Record<View, Text> = {
+      bep: { beginner: `Bếp mới đông thợ hơn mà ${less >= 0 ? `đỡ được <mark>${pct(less)}</mark> công` : `tốn thêm <mark>${pct(-less)}</mark> công`}, vì mỗi bát chỉ gọi vài người.`, engineer: real ? `Ước lượng thô: giảm <mark>${pct(less)}</mark>. Ai2 nói “khoảng 70%” và chưa công bố cách tính.` : `Giảm <mark>${pct(less)}</mark>. Số tham số lưu không vào công thức.` },
+      luot: { beginner: `Câu ${long} chữ: nhìn kỹ cả tám tầng thì ${vn(g.full, 0)} lần, cách mới chỉ ${vn(g.hybrid, 0)} lần. Đỡ <mark>${pct(1 - g.hybrid / g.full)}</mark>.`, engineer: `Giảm <mark>${pct(1 - g.hybrid / g.full, 1)}</mark>; khi L rất lớn thì tiến tới 87,5%, vì vẫn còn một tầng bậc hai.` },
+      gio: { beginner: 'Hỏng hóc chỉ mất 8 giờ trong 422 giờ. Với hơn ba nghìn con chip thì thế là khéo lắm.', engineer: '96,3% là phần <i>thời gian</i> dành cho bước huấn luyện, không phải 96,3% sức của chip.' },
+      so: { beginner: 'Mở sổ thì người khác mới soi được có gì ôi thiu không. Sổ này còn thiếu trang.', engineer: 'Theo báo cáo của Mozilla tháng 9/2026, trong 16 dòng mô hình được soát, chỉ Nemotron có công khai dữ liệu huấn luyện, và là một phần.' },
+      tranh: { beginner: 'Ảnh chụp thì muốn đổi màu bát phải vẽ lại. Công thức thì chỉ cần sửa <mark>một chữ</mark>.', engineer: 'Cùng một biểu diễn cho mô hình sinh ra, cho người sửa, và cho trình duyệt dựng.' },
+      nhac: { beginner: 'Bấm “Nghe thử”. Rồi tắt một nốt trầm, nghe lại xem khác gì.', engineer: 'Mỗi khung biến đổi cosine ngược, nhân cửa sổ hình sin, cộng gối đầu với khung bên cạnh.' },
+    };
+    ex.idle(says[view]);
   });
-  lab.range('mdct', v => `${v} hệ số`, v => { state.mdctTerms = v; });
-  lab.on('[data-band]', 'click', el => {
-    state.bandNoise = el.dataset.band === 'on';
-    lab.root.querySelectorAll<HTMLElement>('[data-band]').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
-    lab.invalidate();
-  });
+  const show = (next: View) => () => { view = next; real = false; long = 10; which.set('nho'); span.set(long); big.set(wide); fast.set(smoke); paint.set(bowl); ex.clear(); ex.refresh(); };
+  ex.setSteps([
+    { title: { beginner: 'Bếp đông thợ, mỗi bát gọi vài người', engineer: 'Công huấn luyện của mô hình nhiều chuyên gia', expert: 'Tham số lưu và tham số gọi' }, enter: show('bep'), select: ['cong', 1, 0],
+      text: { beginner: 'Bếp cũ 40 thợ, bát nào cả 40 người cũng xúm vào. Bếp mới 100 thợ, mỗi bát chỉ gọi 6 người đúng việc. Đổi sang “số thật” để xem mô hình thật.', engineer: 'Quy tắc thô: 2 phép tính lúc đi xuôi và 4 lúc đi ngược cho mỗi tham số được gọi.', expert: 'Kho kiến thức lớn gấp đôi mà công ít đi, nhưng mỗi tham số cũng được học ít lần hơn.' } },
+    { title: { beginner: 'Bảy tầng đọc lướt, một tầng nhìn kỹ', engineer: 'Chú ý lai 7 trên 1', expert: 'Còn một tầng bậc hai' }, enter: show('luot'),
+      text: { beginner: 'Nhìn kỹ là mỗi chữ so với mọi chữ khác. Đọc lướt là chỉ ghi vào sổ tay. Kéo cho câu dài ra xem.', engineer: 'Cứ tám lớp thì một lớp chú ý đầy đủ, bảy lớp kia là chú ý tuyến tính.', expert: 'Hằng số giảm tám lần, bậc thì không đổi.' } },
+    { title: { beginner: '422 giờ đi đâu?', engineer: 'Phân chia 422 giờ', expert: '96,3% của cái gì?' }, enter: show('gio'),
+      text: { beginner: 'Dọn sang bếp mới, thổi lửa liền gần 18 ngày. Phần lớn thời gian là nấu thật.', engineer: 'Trước khi mở cả cụm, nhóm nghiên cứu chạy song song hai bộ mã trên cùng dữ liệu, tới khi đường loss trùng nhau.', expert: 'Hai con số hay bị lẫn: thời gian hữu ích 96,3%, và sức tính hữu ích khoảng 30%.' } },
+    { title: { beginner: 'Mở cuốn sổ nguyên liệu', engineer: '72 bộ dữ liệu sau Nemotron', expert: 'Cởi mở một phần' }, enter: show('so'),
+      text: { beginner: 'Ăn thì phải biết bên trong có gì. NVIDIA mở 72 bao nguyên liệu đã dùng để dạy bảy mô hình. Nhiều, nhưng chưa phải tất cả.', engineer: 'Gồm dữ liệu tiền huấn luyện, tinh chỉnh và học tăng cường.', expert: 'Danh sách đủ để soi thiên lệch của phần đã mở, chưa đủ để dựng lại mô hình.' } },
+    { title: { beginner: 'Bức tranh viết bằng chữ', engineer: 'Ảnh là mã', expert: 'Biểu diễn kiểm tra được' }, enter: show('tranh'),
+      text: { beginner: 'Thay vì gửi một tấm ảnh, hãy gửi công thức vẽ nó. Đổi con số xem bát phở đổi theo.', engineer: 'Qwen-SVG sinh chữ, hình, hoạt hình và âm thanh dưới dạng mã chạy được.', expert: 'Mã thì sửa được, so sánh được, kiểm tra được. Đổi lại nó khó tả những thứ lộn xộn như tóc hay lá cây.' } },
+    { title: { beginner: 'Nốt nhạc cũng viết bằng chữ', engineer: 'Âm thanh là hệ số cosine', expert: 'Mã hoá thời kỳ MP3, viết bằng văn bản' }, enter: show('nhac'),
+      text: { beginner: 'Âm thanh nào cũng là nhiều sợi dây rung cộng lại. Dây nào rung mạnh thì ghi số to. Bấm vào các ô để tự viết một hợp âm.', engineer: 'Biến đổi cosine rời rạc cải biên: khung 1.024 mẫu, bước 512 mẫu, 16 kHz.', expert: 'Số nguyên từ −9 tới 9 rất hợp với mô hình ngôn ngữ, và cũng là giới hạn độ trung thực.' } },
+  ]);
 });

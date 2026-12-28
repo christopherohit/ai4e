@@ -1,430 +1,300 @@
 ---
-title: 'Diffusion Explainer: Từ nhiễu ngẫu nhiên đến hình ảnh theo lời bạn'
-description: 'Khám phá Stable Diffusion qua từng bước khử nhiễu, hiểu vai trò của prompt, seed và guidance scale bằng Diffusion Explainer tương tác.'
+title: "Diffusion: gạt dần lớp cát để thấy bức tranh"
+short: "Diffusion"
+description: "Máy tạo ảnh không vẽ nét nào cả. Nó bắt đầu từ một tờ giấy phủ đầy cát, rồi năm mươi lần liền, mỗi lần gạt đi một ít. Tự rắc, tự gạt trên tám bức tranh nhỏ, rồi xem Stable Diffusion thật."
 category: kien-thuc
 topic: mo-hinh-sinh
 order: 3
-tags: ['Mô hình sinh', 'Học sâu', 'Thị giác máy tính', 'Trực quan hóa']
+tags: ['Mô hình sinh', 'Học sâu', 'Thị giác máy tính', 'Trực quan hoá']
 viz: diffusion-explainer
 vizHeight: 900
 cover: ../../../../assets/covers/diffusion-explainer.webp
 date: 2026-10-03
 ---
 
-import Callout from '../../../../components/Callout.astro';
-import KeyTerm from '../../../../components/KeyTerm.astro';
-import StoryHook from '../../../../components/StoryHook.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
-import Figure from '../../../../components/Figure.astro';
-import ToyExample from '../../../../components/ToyExample.astro';
-import figHero from '../../../../assets/figures/editorial/diffusion-explainer.jpg';
-
-<StoryHook
-  level="Cơ bản"
-  question="Khi bạn gõ một câu mô tả vào Stable Diffusion, mô hình không hề cầm cọ vẽ từng nét mắt hay cánh hoa — vậy làm sao nó tạc ra cả bức ảnh sắc nét từ một tấm nhiễu hạt tivi?"
-  takeaways={[
-    '<strong>Khử nhiễu lặp trong không gian tiềm ẩn:</strong> Thay vì chỉnh trực tiếp từng pixel độ phân giải cao, mạng UNet dự đoán và gọt bỏ dần nhiễu trên một biểu diễn nén gọn qua 50 bước liên tiếp.',
-    '<strong>Hai núm vặn độc lập:</strong> <code>Random Seed</code> quyết định "khối đá nhiễu" khởi đầu (bố cục, tư thế), còn <code>Guidance Scale</code> chỉnh lực bẻ lái của lời nhắc bằng cách khuếch đại chênh lệch giữa dự đoán có prompt và prompt rỗng.',
-    '<strong>Upscale là mạng giải mã đã học:</strong> Bước tái dựng ảnh cuối dùng bộ giải mã (Decoder) để dịch ngược latent thành điểm ảnh, không đơn thuần là phóng to bằng nội suy.',
-  ]}
-  analogy="Stable Diffusion làm việc như một nhà điêu khắc đứng trước tảng đá nhiễu ngẫu nhiên: qua 50 nhịp đục tinh chỉnh, mạng UNet lắng nghe câu chữ của bạn để gọt bỏ từng lớp nhiễu thừa cho đến khi bức tượng ẩn bên trong hiện rõ."
-/>
+<Beginner>
 
-## 1. Cú đảo chiều của nghệ thuật sinh ảnh: gọt nhiễu thay vì vẽ nét
+## Trò chơi gạt cát
 
-Hãy thử nhớ lại lần đầu bạn gõ một <KeyTerm vi="lời nhắc" en="Prompt" /> — tức câu văn bạn đưa cho AI để ra lệnh — kiểu *"a cute panda playing the guitar in a bamboo forest"* vào công cụ tạo ảnh. Nếu đoán theo thói quen con người, bạn sẽ nghĩ mô hình làm việc như máy in phun vẽ từng hàng từ trên xuống dưới, hoặc cắt ghép vài tấm ảnh gấu trúc và đàn guitar có sẵn trong kho.
+Thầy giáo dán một bức tranh con mèo lên bàn, rồi rắc cát lên. Rắc một nắm, tranh hơi mờ. Rắc năm mươi nắm, chỉ còn thấy cát.
 
-Thực tế lại ngược hẳn. Ở bước đầu tiên, thứ nằm trên khung vẽ chỉ là một mảng **hạt nhiễu Gaussian hỗn loạn** (những chấm sáng tối rải ngẫu nhiên theo hình chuông chuẩn, trông chẳng khác gì màn hình tivi cũ bị mất sóng).
+Bây giờ thầy đố ngược lại: “Nhìn bàn cát này, em chỉ xem **hạt nào là cát**?”. Chỉ đúng thì gạt cát đi, tranh hiện ra.
 
-Qua 50 vòng lặp <KeyTerm vi="khử nhiễu" en="Denoising" /> (nhặt bỏ từng lớp hạt sạn mờ), <KeyTerm vi="mô hình khuếch tán" en="Diffusion model" /> làm một việc nghe vừa lạ vừa thông minh: nó học cách **tua ngược quá trình làm mờ ảnh**. Ở mỗi lượt, một mạng nơ-ron hình đồng hồ cát tên là **UNet** nhìn đám nhiễu hiện tại kèm câu chữ của bạn, đoán xem phần nào là "bụi nhiễu thừa", rồi gọt bớt phần bụi đó đi. Cứ lặp lại 50 lần như vậy, hình khối gấu trúc, thân tre và dây đàn hiện lên liền mạch từ hư không.
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
-
-Hãy tưởng tượng có một trò chơi rất vui ở lớp mỹ thuật: thầy giáo vẽ một bức tranh chú gấu trúc cầm đàn, rồi cứ mỗi phút lại rắc thêm một nắm cát màu ngẫu nhiên lên mặt tranh. Sau 50 nắm cát, cả tờ giấy chỉ còn một bãi cát lộn xộn chẳng ai nhận ra hình gì nữa.
-
-Bây giờ thầy dạy một bạn họa sĩ siêu trí nhớ cách chơi **ngược lại**: đưa cho bạn ấy một tờ giấy phủ đầy cát ngẫu nhiên và dặn *"tìm cho thầy chú gấu trúc đang chơi đàn trong rừng tre nhé!"*.
-
-- **Tờ giấy cát ban đầu** chính là điểm xuất phát ngẫu nhiên. Nếu bạn đưa cho họa sĩ một tờ giấy có các hạt cát xếp kiểu khác, bạn ấy sẽ gạt cát ra chú gấu trúc ngồi ở góc khác hoặc xoay mặt sang hướng khác.
-- **50 lượt gạt cát**: mỗi lượt, bạn họa sĩ không vẽ thêm nét nào cả, mà chỉ lắng nghe câu dặn rồi khéo léo phủi đi một lớp cát thừa. Phủi lượt thứ 10 mới lờ mờ thấy bóng tròn tròn; tới lượt thứ 50 thì từng sợi lông và dây đàn hiện ra sắc nét.
-- **Mức độ nghe lời**: nếu bạn dặn nhẹ nhàng, họa sĩ vừa gạt cát vừa tự do sáng tạo; nếu bạn đứng cạnh nhắc to hơn, họa sĩ sẽ gạt cát bám sát từng chữ trong câu dặn — nhưng nhắc gắt quá thì bức tranh lại thành cứng đờ và màu sắc chói lòa!
-
-</Callout>
-
-Công cụ **Diffusion Explainer** ngay phía trên cho bạn tua chậm toàn bộ 50 nhịp điêu khắc đó, đổi **Random Seed** (hạt giống quyết định tờ giấy cát ban đầu) và vặn **Guidance Scale** (núm chỉnh mức độ nghe lời câu mô tả) để chứng kiến câu chữ bẻ lái đường nét mạnh đến cỡ nào.
-
-<Callout type="note">
-
-Bản tương tác này dùng lời nhắc và ảnh trung gian chuẩn bị sẵn để chạy mượt ngay tức thì trên trình duyệt (không đốt GPU của máy bạn). Hãy đổi các lựa chọn có sẵn và kéo thanh bước thời gian để soi từng tầng biểu diễn.
-
-</Callout>
-
-<MetricStrip
-  title="Thông số vận hành trong không gian khám phá Diffusion Explainer"
-  items={[
-    {
-      value: '77 tokens',
-      label: 'Độ dài chuỗi văn bản CLIP',
-      detail: 'Cấu hình trình bày trong công cụ; lời nhắc ngắn được đệm bằng token kết thúc.',
-      accent: 'primary',
-    },
-    {
-      value: '50 bước',
-      label: 'Chuỗi khử nhiễu cố định',
-      detail: 'Thanh Timestep đi từ 1 đến 50 theo tiến độ tinh chỉnh ảnh trên giao diện.',
-      accent: 'slate',
-    },
-    {
-      value: '0 · 1 · 7 · 20',
-      label: '4 mức Guidance Scale',
-      detail: 'Từ phớt lờ hoàn toàn lời nhắc (0) đến khuếch đại bám prompt cực mạnh (20).',
-      accent: 'sage',
-    },
-    {
-      value: '3 Seeds',
-      label: 'Điểm khởi tạo nhiễu (1, 2, 3)',
-      detail: 'Cùng một lời nhắc nhưng đổi tảng đá nhiễu ban đầu sẽ mở ra bố cục khác hẳn.',
-      accent: 'primary',
-    },
-  ]}
-  source="Diffusion Explainer (IEEE VIS 2024), Rombach et al. (CVPR 2022) và Ho & Salimans (2022)"
-/>
+Máy tạo ảnh học đúng trò này. Tên của nó là **diffusion**, nghĩa là khuếch tán: như giọt mực loang dần trong cốc nước. Máy học cách làm cho giọt mực **tụ lại**.
 
-## 2. Văn bản dẫn đường cho quá trình khử nhiễu ra sao?
+## Lúc học: tự rắc rồi tự đoán
 
-Để biến một dòng chữ thành bức ảnh, Stable Diffusion đưa dữ liệu đi qua đúng **3 trạm nối tiếp nhau**: trạm dịch chữ ra số, trạm gọt nhiễu lặp 50 vòng, và trạm bung bức ảnh hoàn chỉnh.
+Điều hay là bài tập tự có đáp án. Máy lấy một bức ảnh thật, **tự rắc cát** lên, nên nó biết chính xác đã rắc cái gì.
 
-### Trạm 1: Biến câu chữ thành tọa độ số
+Thử với đúng một con số. Độ sáng của một chấm ảnh là **100**. Hạt cát rắc vào có giá trị **20**. Trộn tám phần ảnh với sáu phần cát:
 
-Máy tính và mạng nơ-ron không biết chữ cái tiếng Anh hay tiếng Việt là gì — chúng chỉ biết cộng, trừ, nhân, chia các con số. Vì thế khối **Text Representation Generator** (bộ tạo biểu diễn văn bản) phải dịch lời nhắc sang ngôn ngữ toán học trước khi gửi vào vòng khử nhiễu; nó hoàn toàn không tự cầm bút vẽ chữ "chú thỏ" thành bức ảnh.
+- 0,8 × 100 + 0,6 × 20 = 80 + 12 = **92**.
 
-Bên trong trạm này có hai nhân viên làm việc ăn ý với nhau:
+<Try step={1}>Chỉ vào từng chấm của “Tranh đã phủ cát” để thấy phép trộn này.</Try>
 
-- **<KeyTerm vi="Bộ tách token" en="Tokenizer" />**: chặt câu văn dài thành từng mẩu văn bản cơ sở gọi là <KeyTerm vi="token" en="Token" /> (một token có thể là một từ quen thuộc, hoặc nửa từ nếu đó là từ hiếm), rồi đổi mỗi mẩu thành một mã số nguyên trong từ điển.
-- **<KeyTerm vi="Bộ mã hóa văn bản" en="Text encoder" /> của CLIP**: nhận chuỗi mã số đó và biến chúng thành các **vector** (danh sách nhiều con số xếp thẳng hàng) gọi là <KeyTerm vi="biểu diễn nhúng" en="Embedding" />. Điểm thần kỳ của CLIP là nó đã được huấn luyện trên hàng trăm triệu cặp ảnh–chữ, nên vector của câu *"gấu trúc chơi đàn"* nằm rất gần với khái niệm hình ảnh gấu trúc và cây đàn trong thế giới số.
+Máy chỉ được nhìn số 92 và phải đoán hạt cát. Nếu đoán đúng 20:
 
-Một lưu ý trung thực khi soi giao diện: phần giải thích của công cụ minh họa độ dài chuẩn **77 tokens** (cấu hình riêng của pipeline này, không phải trần cố định của mọi mô hình tạo ảnh). Tuy nhiên, mã vẽ các ô token trên màn hình chỉ tách chữ theo dấu cách rồi gắn ký hiệu đầu–cuối thay vì chạy tokenizer thật của CLIP, còn các ô số chỉ trích một lát cắt từ `text_vector.json` để gợi hình dung — đừng đọc từng tọa độ đơn lẻ như một công tắc ngữ nghĩa độc lập.
+- Bỏ cát đi: 92 − 12 = 80.
+- Chia lại cho 0,8: 80 : 0,8 = **100**. Ra đúng số ban đầu!
 
-### Trạm 2: UNet khử nhiễu lặp trong không gian tiềm ẩn
+Nếu đoán hơi lệch, là 18, thì ra 101,5. Gần đúng, và bước sau sẽ sửa tiếp.
 
-Nếu bắt mạng nơ-ron gọt nhiễu trực tiếp trên từng **pixel** (điểm ảnh màu Đỏ–Lục–Lam, hay RGB) của một tấm ảnh độ phân giải cao, máy tính sẽ phải xử lý hàng trăm nghìn con số ở mỗi bước — lặp lại 50 lần sẽ làm nghẽn ngay GPU gia đình.
+Làm bài này hàng tỷ lần với hàng trăm triệu bức ảnh, máy đoán cát rất giỏi. Đoán được cát thì cũng là đoán được tranh, vì lấy đám đang thấy trừ cát đi là ra tranh.
 
-Bí quyết giúp Stable Diffusion chạy gọn trên máy cá nhân nằm ở <KeyTerm vi="không gian tiềm ẩn" en="Latent space" />: hãy hình dung đó là một **bản phác thảo siêu nén** chỉ giữ lại cấu trúc cốt lõi của bức ảnh (bố cục, hình dáng, ánh sáng) và gạt bỏ những chi tiết li ti dư thừa mà mắt người khó phân biệt. Thay vì sửa trực tiếp bức ảnh lớn, mô hình nén ảnh xuống lưới số nhỏ gọn ấy rồi mới chạy 50 vòng tinh chỉnh. Trên giao diện, ô vuông nhỏ **Refined Representation** đại diện cho bản phác thảo nén đó, đặt cạnh bức ảnh lớn đã giải mã ở bên phải.
+<Try step={2}>Xem máy so đám cát với tám bức nó đã học.</Try>
 
-Bên trong khối **Image Representation Refiner**, mạng hình đồng hồ cát **UNet** nhận đúng ba đầu vào ở mỗi nhịp: bản phác thảo đang còn nhiễu hiện tại, số thứ tự bước thời gian để biết ảnh đang mờ tới đâu, và các vector văn bản từ Trạm 1. UNet dự đoán phần nhiễu đang lẫn trong bản phác thảo, gọt bỏ bớt nhiễu rồi đẩy ngược kết quả vào vòng lặp kế tiếp. Không hề có bước riêng nào chỉ "vẽ đôi mắt" rồi bước sau mới "vẽ bông hoa" — toàn bộ bố cục hiện dần lên đồng bộ qua từng nhịp.
+## Lúc vẽ: bắt đầu từ… toàn cát
 
-<Figure
-  src={figHero}
-  alt="Sơ đồ dòng chảy Diffusion từ trái sang phải: khối nhiễu Noise t=T đi qua ba khối hình đồng hồ cát UNet (Stage 1, Stage 2, Stage 3) nhận mũi tên dẫn hướng từ ống dẫn Text Prompt màu đỏ gạch phía trên, làm hiện dần chú cáo đỏ giữa đồi cỏ xanh cho đến bức tranh hoàn chỉnh Image t=0."
-  label="HÌNH 01 · DÒNG CHẢY KHỬ NHIỄU CÓ ĐIỀU KIỆN VĂN BẢN"
-  caption="Khởi đầu từ mảng nhiễu ngẫu nhiên Noise t=T bên trái, trạng thái tiềm ẩn đi qua chuỗi vòng lặp của mạng UNet hình đồng hồ cát (Stage 1 → Stage 2 → Stage 3). Đường ống Text Prompt màu đỏ gạch liên tục bơm tín hiệu ngữ nghĩa vào từng nhịp khử nhiễu để gọt sạch hạt sạn, biến đám mây xám mờ thành hình ảnh rõ nét chú cáo trên đồi cỏ ở Image t=0."
-/>
+Đây là chỗ thú vị. Ta đưa cho máy một tờ giấy **chỉ có cát, không có tranh nào bên dưới**, rồi vẫn hỏi: “Hạt nào là cát?”.
 
-<Callout type="analogy" title="Hình dung đời thường: Nhà điêu khắc và khối đá nhiễu">
+Máy cố tìm. Nó thấy một đám hạt hơi giống mái nhà, liền gạt bớt những hạt “không giống mái nhà” đi. Lần sau, mái nhà rõ hơn một chút, nên nó đoán được chỗ của cửa sổ. Sau **50 lần gạt** thì ra một bức tranh.
 
-Hãy tưởng tượng một nhà điêu khắc đứng trước tảng đá cẩm thạch thô (**Random Seed**) với tờ yêu cầu đặt hàng (**Prompt**) đặt ngay bên cạnh.
+<Try step={4}>Bấm “Gạt hết một lượt” rồi nhìn dải phim. Hình dáng ra trước, chi tiết ra sau.</Try>
 
-Ở những nhát đục đầu tiên, họ chỉ gọt đi những mảng đá lớn để định hình dáng tổng thể; càng về các bước cuối, mũi đục càng tinh để làm sắc ánh mắt, nếp áo và độ bóng. Nếu bạn đưa cho họ một tảng đá khác kích thước hay vân đá khác, cùng tờ yêu cầu ấy vẫn sẽ cho ra một bức tượng mang tư thế và bố cục mới mẻ.
+Sao không gạt một lần cho xong? Vì nhìn một đống cát thì đoán gì cũng mơ hồ. Có thể là mèo, có thể là cá, cũng có thể là hoa. Máy đành đoán lưng chừng, ra một bức mờ mờ pha trộn mọi thứ. Gạt từng chút thì mỗi lần được nhìn lại và đoán kỹ hơn.
 
-</Callout>
+<Try step={3}>Xem bức mờ mờ ấy.</Try>
 
-<CompareGrid
-  leftBadge="Cách cũ · Khuếch tán trên không gian Pixel"
-  leftTitle="Chạy UNet trực tiếp trên ảnh độ phân giải cao"
-  leftItems={[
-    '<strong>Chi phí tính toán phình to:</strong> Mọi bước khử nhiễu đều phải tính tích chập và attention trên toàn bộ lưới điểm ảnh RGB.',
-    '<strong>Lãng phí năng lực mô hình:</strong> Mạng vừa phải lo bố cục ngữ nghĩa vĩ mô, vừa phải vật lộn với từng dao động nhiễu li ti mà mắt người khó phân biệt.',
-    '<strong>Khó triển khai đại trà:</strong> Đòi hỏi VRAM lớn và thời gian suy luận kéo dài ngay cả ở độ phân giải trung bình.',
-  ]}
-  rightBadge="Đột phá · Latent Diffusion (Stable Diffusion)"
-  rightTitle="Khử nhiễu trên biểu diễn nén rồi giải mã 1 lần"
-  rightItems={[
-    '<strong>Tiết kiệm tài nguyên gấp nhiều lần:</strong> 50 vòng lặp UNet chỉ diễn ra trên lưới tiềm ẩn (<code>Refined Representation</code>) nhỏ gọn hơn ảnh thật rất nhiều.',
-    '<strong>Tập trung tối đa vào ngữ nghĩa:</strong> Lớp nén loại bỏ dư thừa cấp pixel để UNet dồn sức ghép câu chữ với cấu trúc hình ảnh.',
-    '<strong>Tái dựng ảnh cuối bằng Decoder:</strong> Mạng giải mã chỉ chạy duy nhất một lượt ở cuối chuỗi để bung biểu diễn tiềm ẩn thành ảnh hoàn chỉnh.',
-  ]}
-  verdict="Chuyển toàn bộ 50 nhịp khử nhiễu sang không gian tiềm ẩn chính là bước ngoặt đưa Stable Diffusion từ phòng thí nghiệm xuống GPU cá nhân."
-/>
+## Câu dặn chen vào ở đâu?
 
-Trước khi nhìn công thức toán học đầy ký hiệu Hy Lạp, hãy cùng cầm giấy bút tính nhẩm bằng **đúng 1 ô số tí hon** để thấy hóa ra việc "rắc nhiễu" và "nhặt nhiễu" đơn giản như pha một cốc nước cam vậy!
+Bạn viết: “chú gấu trúc chơi đàn trong rừng tre”. Câu ấy được đổi thành các hàng số, rồi ở **mỗi lần gạt**, máy đều liếc nhìn câu dặn trước khi quyết định.
 
-<ToyExample
-  title="Cầm giấy bút pha ảnh sạch với nhiễu — rồi nhặt ngược lại đúng con số gốc"
-  subtitle="Thu nhỏ cả bức ảnh nén xuống còn 1 con số duy nhất để thấy chính xác UNet đã học phép trừ nhiễu như thế nào."
->
+Muốn nó nghe lời hơn, người ta dùng một mẹo. Mỗi lần gạt, hỏi máy hai câu:
 
-Giả sử ô số biểu diễn độ sáng chiếc tai gấu trúc trên bản ảnh nén sạch của ta là **`100`**, và hạt bụi nhiễu ngẫu nhiên rắc vào mang giá trị **`20`**.
+1. “Nếu không ai dặn gì, em gạt thế nào?” Máy đáp: **10**.
+2. “Nếu dặn là gấu trúc chơi đàn?” Máy đáp: **12**.
 
-**1. Lúc huấn luyện — Tạo bài tập rắc nhiễu (Forward Diffusion):**
+Khác nhau **2**. Đó chính là phần do câu dặn mà có. Ta nhân phần ấy lên 7 lần: 10 + 7 × 2 = **24**.
 
-Ta muốn trộn dần ảnh sạch với nhiễu qua 2 bước rắc, mỗi bước làm phai đi `20%` (tức giữ lại `0,8` phần cũ):
+Con số 7 gọi là **độ bám câu dặn**. Để 0 thì máy mặc kệ câu dặn. Để 20 thì ra 50, đẩy quá tay: màu gắt, hình cứng.
 
-- Tỷ lệ tín hiệu gốc còn giữ lại tích lũy sau 2 bước là: `0,8 × 0,8 = 0,64`.
-- Để tổng năng lượng (phương sai) không bị phình to hay teo nhỏ, toán học dùng căn bậc hai cho hai hệ số pha trộn:
-  - Hệ số giữ lại ảnh sạch: $\sqrt{0{,}64} = \mathbf{0{,}8}$
-  - Hệ số pha thêm bụi nhiễu: $\sqrt{1 - 0{,}64} = \sqrt{0{,}36} = \mathbf{0{,}6}$ *(kiểm tra nhanh: $0{,}8^2 + 0{,}6^2 = 0{,}64 + 0{,}36 = 1$ tròn trịa!)*
-- Con số nhiễu thu được sau khi trộn:
-  `0,8 × 100 + 0,6 × 20 = 80 + 12 = 92`
+<Try step={5}>Cùng một tờ cát, không dặn thì ra cái nhà. Dặn “mèo” thì ra mèo.</Try>
 
-Nếu rắc nhiễu nặng tay hơn (tỷ lệ giữ gốc tụt xuống `0,36`, nên hai hệ số đổi vai thành $\sqrt{0{,}36} = 0{,}6$ và $\sqrt{0{,}64} = 0{,}8$), con số bị trộn sâu thêm:
-  `0,6 × 100 + 0,8 × 20 = 60 + 16 = 76`
+## Làm trên bản thu nhỏ cho nhanh
 
-**2. Lúc sinh ảnh — UNet đoán nhiễu để khôi phục con số sạch:**
+Ảnh cỡ 512 × 512 có gần tám trăm nghìn con số. Gạt năm mươi lần thì lâu lắm.
 
-Ta giấu số gốc `100`, chỉ đưa con số mờ **`92`** cho mạng UNet.
+Nên máy gạt cát trên một **bản tóm tắt** nhỏ hơn 48 lần. Gạt xong, một bộ phận khác mở bản tóm tắt ra thành bức ảnh đầy đủ, đúng một lần.
 
-- Nếu UNet đoán trúng phóc hạt nhiễu là **`20`**:
-  1. Gọt phần nhiễu vừa pha vào: `92 − (0,6 × 20) = 92 − 12 = 80`
-  2. Chia lại cho hệ số giữ gốc `0,8`: `80 / 0,8 = 100` — **Khôi phục chuẩn xác 100% con số ban đầu!**
-- Còn nếu UNet đoán hơi lệch một chút là **`18`**:
-  `(92 − 0,6 × 18) / 0,8 = (92 − 10,8) / 0,8 = 81,2 / 0,8 = 101,5` — đã rất sát `100`, và các bước tinh chỉnh kế tiếp sẽ tiếp tục gọt mượt nốt sai số `1,5` đó!
+## Xem máy thật vẽ
 
-</ToyExample>
+Tám bức tranh nhỏ ở trên là để ta tính được từng chấm. Muốn xem một máy tạo ảnh thật, mở phần **“Stable Diffusion thật vẽ ra sao?”** ngay dưới hình:
 
-Bây giờ hãy nhìn vào phương trình chính thức trong bài báo gốc — bạn sẽ thấy mọi ký hiệu khó nhằn đều khớp từng ly từng tý với phép nhân `0,8 × 100 + 0,6 × 20 = 92` mà ta vừa tính tay!
+1. Kéo thanh thời gian từ 1 tới 50. Lúc nào bạn bắt đầu nhận ra con vật?
+2. Đổi **seed**: đó là đổi tờ cát ban đầu. Cùng câu dặn, ra bức khác.
+3. Đổi **guidance scale** giữa 0, 1, 7, 20. Mức 20 có đẹp không?
 
-<MathFold
-  open
-  title="Phương trình quá trình thêm nhiễu (Forward Diffusion) trong không gian tiềm ẩn"
-  hint="Công thức toán học chuẩn xác kèm bảng dịch từng ký hiệu ra tiếng người"
->
+Mỗi lần chỉ đổi **một thứ** thôi, thì mới biết thứ nào gây ra khác biệt.
 
-Để tạo hàng triệu bài tập cho UNet luyện kỹ năng đoán nhiễu, ta viết công thức trộn biểu diễn ảnh sạch $z_0$ với nhiễu Gaussian chuẩn tại mức nhiễu $t$:
+## Nó có hiểu mình vẽ gì không?
 
-$$
-z_t = \sqrt{\bar{\alpha}_t}\,z_0 + \sqrt{1-\bar{\alpha}_t}\,\epsilon,
-\qquad \epsilon \sim \mathcal{N}(0,I)
-$$
+Không hẳn. Máy trong hình chỉ học tám bức nên chỉ vẽ lại được đúng tám bức. Máy thật học rất nhiều ảnh và đoán không hoàn hảo, nhờ vậy nó trộn ra được bức **chưa từng có**. Nhưng nó chỉ biết một đám chấm trông giống ảnh thật hay không, chứ không đếm. Vì vậy hay có bàn tay sáu ngón, hay “ba quả táo” mà ra bốn. Và vì học từ ảnh của người khác, đôi khi nó chép lại gần y nguyên một bức đã thấy nhiều lần.
 
-trong đó hệ số giữ lại tín hiệu tích lũy sau $t$ bước rắc nhiễu là:
+<mark>Học cách tìm cát. Rồi bắt đầu từ một tờ toàn cát, gạt từng chút, cho tới khi ra tranh.</mark>
 
-$$
-\bar{\alpha}_t = \prod_{j=1}^{t}(1-\beta_j)
-$$
+## Hỏi thêm một chút
 
-**Đọc từng ký hiệu ra tiếng người:**
+<AskMore items={[
+  ['Sao không gạt một phát cho xong?', 'Gạt một phát thì máy phải đoán trung bình của mọi bức tranh có thể có, nên ra một vệt mờ. Gạt từng chút thì mỗi lần chỉ phải quyết định một ít.'],
+  ['Có cách gạt ít lần hơn không?', 'Có. Tính khéo hơn thì chỉ cần 15 tới 25 lần. Dạy thêm một máy trò thì còn 1 tới 4 lần.'],
+  ['Bảo máy <em>đừng</em> vẽ cái gì được không?', 'Được. Đưa câu “không muốn” vào chỗ câu trống, máy sẽ tránh ra hướng khác.'],
+  ['Cùng một câu dặn, sao mỗi lần ra một tranh khác?', 'Vì mỗi lần bắt đầu từ một đống cát khác. Giữ nguyên đống cát thì ra lại đúng bức tranh ấy.'],
+  ['Máy có chép lại tranh cũ không?', 'Đôi khi có, nhất là bức tranh lặp lại nhiều lần trong bộ học. Vì vậy phải bỏ những bức trùng nhau trước khi dạy.'],
+]} />
 
-- $z_0$: **bản phác thảo nén sạch ban đầu** (chính là con số `100` trong ví dụ trên).
-- $z_t$: **bản phác thảo đã bị phủ bụi nhiễu ở bước thứ $t$** (chính là con số `92` hoặc `76`).
-- $\epsilon$ (đọc là *ép-xi-lon*): **nắm cát nhiễu ngẫu nhiên** (con số `20` ở ví dụ trên). Ký hiệu $\epsilon \sim \mathcal{N}(0, I)$ nghĩa là các hạt nhiễu được bốc ngẫu nhiên theo phân phối chuông chuẩn có trung bình `0`, phương sai `1`, và độc lập giữa các ô ($I$ là ma trận đơn vị).
-- $\beta_j$ (đọc là *bê-ta*): **tỷ lệ cát rắc thêm ở riêng bước $j$** (ví dụ `0,2` ở mỗi bước), nên $(1 - \beta_j)$ là phần tranh sạch còn sót lại sau bước $j$.
-- $\prod_{j=1}^{t}$ (ký hiệu chữ Pi hoa): **phép nhân dồn liên tiếp** từ bước $1$ đến bước $t$ — giống hệt phép `0,8 × 0,8 = 0,64` ta vừa bấm tay!
-- $\bar{\alpha}_t$ (đọc là *an-pha ngang*): **tổng tỷ lệ tín hiệu gốc còn sót lại** sau $t$ lần rắc cát. Hai hệ số $\sqrt{\bar{\alpha}_t}$ và $\sqrt{1 - \bar{\alpha}_t}$ luôn thỏa mãn tổng bình phương bằng $1$ để cường độ tín hiệu không bị phình vỡ.
-
-**Thử lắp đúng các con số ở Ví dụ số tí hon vào công thức:**
-
-Với $z_0 = 100$, $\epsilon = 20$, hai bước rắc $\beta_1 = \beta_2 = 0{,}2$:
-
-$$
-\bar{\alpha}_2 = (1 - 0{,}2)(1 - 0{,}2) = 0{,}64
-$$
-
-$$
-z_2 = \sqrt{0{,}64}\cdot 100 + \sqrt{1 - 0{,}64}\cdot 20 = 0{,}8\cdot 100 + 0{,}6\cdot 20 = 92
-$$
-
-Khi huấn luyện, mạng UNet nhìn $z_t$ để đoán lại chính xác $\epsilon$; khi sinh ảnh, nó vận dụng khả năng ấy để đi ngược từ nhiễu thuần về dữ liệu sạch. *(Công thức này giải thích nền tảng toán học chung, không phải phép tính chạy trực tiếp trong khung iframe.)*
-
-</MathFold>
-
-<Callout type="note">
-
-Thanh **Timestep** của Diffusion Explainer chạy từ **1** đến **50** theo tiến độ sinh ảnh: số lớn hơn nghĩa là ảnh càng gần hoàn thiện. Trong khi đó, ký hiệu $t$ ở công thức bài báo phía trên lại chạy theo chiều ngược lại ($t$ càng lớn càng nhiều nhiễu, ảnh sạch ở $t=0$). Đừng đồng nhất hai cách đánh số này!
-
-</Callout>
-
-Công cụ cố định chuỗi ở đúng 50 bước: kéo thanh thời gian chỉ chọn trạng thái để soi lại chứ không đổi tổng số bước lấy mẫu. Trong hệ thống thực tế, <KeyTerm vi="bộ điều phối bước lấy mẫu" en="Scheduler" /> (như DDIM, DPM-Solver, Euler) mới là bộ não quyết định công thức cập nhật trạng thái cụ thể sau khi có ước lượng nhiễu — sơ đồ trên màn hình đơn giản hóa bước đó thành "dự đoán nhiễu rồi trừ đi" cho dễ nắm luồng.
-
-### Trạm 3: Classifier-Free Guidance và Bộ giải mã Decoder
-
-Nếu chỉ đưa lời nhắc vào UNet một lần duy nhất, bức ảnh sinh ra thường khá "lười" tuân theo các chi tiết nhỏ trong câu chữ: bạn đòi *"gấu trúc chơi đàn guitar trong rừng tre"*, nó có thể chỉ vẽ mỗi con gấu trúc ngồi không cho an toàn.
-
-Giải pháp đột phá mang tên <KeyTerm vi="hướng dẫn không dùng bộ phân loại" en="Classifier-free guidance" /> (viết tắt là **CFG**) có một mẹo cực kỳ thông minh: ở mỗi bước, mô hình chạy UNet **hai lần song song** trên cùng trạng thái nhiễu $z_t$ — một lần có kèm lời nhắc của bạn (ra dự đoán nhiễu $\epsilon_{\mathrm{prompt}}$) và một lần để **ô lời nhắc trống trơn** (ra dự đoán nhiễu $\epsilon_{\mathrm{empty}}$).
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Mẹo so hai bức vẽ để nhấn đúng ý khách">
-
-Giả sử bạn nhờ một người thợ gọt đá tạc bức tượng *"con gấu trúc ôm cây đàn"* nhưng anh ấy hay làm hơi qua loa. Bạn bèn dùng một mẹo nhỏ:
-
-1. Trước tiên, bạn hỏi: *"Nếu không ai đặt hàng gì cả, anh định gọt nhát này thế nào?"* — anh ấy chỉ ra một hướng gọt chung chung.
-2. Tiếp theo, bạn đưa tờ đơn *"gấu trúc ôm đàn"* và hỏi lại: *"Còn đọc xong tờ đơn này thì anh định gọt thế nào?"* — anh ấy nhích mũi đục sang một chút để tạo hình cây đàn.
-3. Bạn lấy **đúng phần nhích thêm đó** (phần khác biệt giữa lúc có đơn và lúc không có đơn), rồi bảo anh ấy: *"Tốt lắm! Đúng hướng đó, anh đẩy mạnh tay gấp 7 lần cho em!"*
-
-Đó chính là cách núm vặn **mức độ nghe lời** hoạt động:
-- Vặn về **0**: bỏ luôn phần nhích thêm, thợ thích gọt gì thì gọt!
-- Vặn về **1**: thợ gọt vừa đúng như ban đầu, không nhấn thêm.
-- Vặn lên **7**: cây đàn và chú gấu trúc hiện lên rất rõ ràng, sắc nét.
-- Vặn quá đà lên **20**: thợ ấn mũi đục quá mạnh tay khiến bức tượng bị góc cạnh gắt gỏng, màu sơn chói lòa mất hết vẻ tự nhiên!
-
-</Callout>
-
-Hiệu số giữa hai dự đoán chính là "mũi tên chỉ hướng của câu chữ". <KeyTerm vi="Hệ số hướng dẫn" en="Guidance scale" /> ($s$) đóng vai trò bàn đạp ga khuếch đại mũi tên này: kéo $s$ lên cao ép ảnh bám lời nhắc chặt hơn, nhưng đạp quá lố sẽ khiến màu sắc bệt gắt, chi tiết bị phóng đại thiếu tự nhiên. Hãy bấm thử đúng **4 mốc `0 · 1 · 7 · 20`** có trong Diffusion Explainer để thấy vì sao mức `20` dễ làm "cháy" bức ảnh!
-
-<ToyExample
-  title="Bàn đạp ga CFG: Thay đúng 4 mốc s = 0, 1, 7, 20 của Diffusion Explainer"
-  subtitle="Xem hiệu số nhỏ xíu +2 bị khuếch đại thành +40 khi bạn vặn Guidance Scale lên 20."
->
-
-Xét 1 tọa độ nhiễu trong bản ảnh nén ở bước hiện tại. Ta chạy UNet hai lượt:
-
-- Lượt 1 (lời nhắc rỗng — vẽ tự do): dự đoán nhiễu $\epsilon_{\mathrm{empty}} = \mathbf{10}$.
-- Lượt 2 (có lời nhắc *"gấu trúc chơi đàn"*): dự đoán nhiễu $\epsilon_{\mathrm{prompt}} = \mathbf{12}$.
-
-**Bước 1 — Tìm "mũi tên chỉ hướng của câu chữ" (phần chênh lệch):**
-
-`12 − 10 = +2`
-
-**Bước 2 — Nhân phần chênh lệch `+2` với hệ số hướng dẫn $s$ rồi cộng lại vào gốc `10`:**
-
-| Mốc Guidance Scale ($s$) | Phép tính chi tiết | Kết quả $\hat{\epsilon}$ | Ý nghĩa thực tế trên bức ảnh |
-| --- | --- | --- | --- |
-| **`s = 0`** | `10 + 0 × (+2) = 10 + 0` | **`10`** | Triệt tiêu sạch câu chữ, y hệt lời nhắc rỗng. |
-| **`s = 1`** | `10 + 1 × (+2) = 10 + 2` | **`12`** | Đúng bằng dự đoán có lời nhắc bình thường, chưa khuếch đại. |
-| **`s = 7`** | `10 + 7 × (+2) = 10 + 14` | **`24`** | Đẩy mạnh thêm 6 lần hiệu số — ảnh bám sát "gấu trúc + đàn", nổi bật rõ ràng. |
-| **`s = 20`** | `10 + 20 × (+2) = 10 + 40` | **`50`** | Vọt gấp hơn 4 lần dự đoán ban đầu (`50` so với `12`) — đẩy số vượt quá miền tự nhiên, dễ gây bệt màu và cháy nét! |
-
-</ToyExample>
-
-<MathFold
-  open
-  title="Công thức kết hợp dự đoán trong Classifier-Free Guidance (CFG)"
-  hint="Đọc từng ký hiệu và đối chiếu trực tiếp với bảng 4 mốc s = 0, 1, 7, 20 vừa tính"
->
-
-Cơ chế Classifier-Free Guidance kết hợp dự đoán không điều kiện $\epsilon_{\mathrm{empty}}$ và dự đoán có lời nhắc $\epsilon_{\mathrm{prompt}}$ (cả hai cùng dùng chung trạng thái $z_t$ và mức nhiễu $t$) như sau:
-
-$$
-\hat{\epsilon} = \epsilon_{\mathrm{empty}} + s\left(\epsilon_{\mathrm{prompt}}-\epsilon_{\mathrm{empty}}\right)
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- $\hat{\epsilon}$ (có dấu mũ): **ước lượng nhiễu cuối cùng sau khi đã pha lực lái** — con số này sẽ được gửi vào bộ điều phối bước lấy mẫu (Scheduler) để cập nhật ảnh.
-- $\epsilon_{\mathrm{empty}}$: **dự đoán nhiễu khi không đưa lời nhắc** (lời nhắc rỗng `""`, giống bước "vẽ tự do" ở trên).
-- $\epsilon_{\mathrm{prompt}}$: **dự đoán nhiễu khi có lời nhắc của bạn**.
-- $(\epsilon_{\mathrm{prompt}} - \epsilon_{\mathrm{empty}})$: **vector chỉ hướng thuần túy của câu chữ** (phần khác biệt đúng do lời nhắc tạo ra, bằng `+2` trong ví dụ).
-- $s$: **hệ số hướng dẫn** (Guidance Scale — độ mạnh của bàn đạp ga).
-
-**Kiểm chứng ngay bằng số ở Ví dụ số tí hon ($\epsilon_{\mathrm{empty}} = 10,\; \epsilon_{\mathrm{prompt}} = 12$):**
-
-- Khi $s = 0$: $\hat{\epsilon} = 10 + 0(12 - 10) = 10 = \epsilon_{\mathrm{empty}}$ — lời nhắc bị ngắt hoàn toàn.
-- Khi $s = 1$: $\hat{\epsilon} = 10 + 1(12 - 10) = 12 = \epsilon_{\mathrm{prompt}}$ — trùng khớp dự đoán có lời nhắc chuẩn.
-- Khi $s = 7$: $\hat{\epsilon} = 10 + 7(12 - 10) = 24$ — phần chênh lệch do văn bản mang lại được phóng đại thêm $(s - 1) = 6$ lần.
-
-*(Lưu ý: $\hat{\epsilon}$ là ước lượng nhiễu sau khi kết hợp để đưa vào bước cập nhật, chưa phải biểu diễn ảnh đã cập nhật.)*
-
-</MathFold>
-
-Cuối cùng, sau 50 nhịp tinh chỉnh trong không gian tiềm ẩn, <KeyTerm vi="bộ giải mã" en="Decoder" /> tiếp quản để dựng lại bức ảnh màu RGB đầy đủ. Mũi tên **Upscale** (phóng to) trên giao diện chỉ mô tả bước này ở mức trực giác — đừng nhầm nó với thuật toán phóng to nội suy thông thường trong phần mềm sửa ảnh, bởi phía sau là một mạng nơ-ron đã học cách phục dựng từng kết cấu lông, vân gỗ và ánh sáng từ **tensor** (mảng số nhiều chiều) nén.
-
-## 3. Thực hành 5 bài soi trực tiếp trên Diffusion Explainer
-
-Giao diện gốc được thiết kế rộng (chiều rộng tối thiểu 1200 px). Nếu khung nhúng hơi chật, bạn hãy dùng nút **Mở tab mới** trên thanh công cụ của blog hoặc [mở viz trực tiếp](/viz/diffusion-explainer/). Bộ điều khiển phát nằm phía trên khối màu hồng, với nút giữa là biểu tượng tam giác để phát và hai vạch để tạm dừng (không in chữ "Play").
-
-### Thí nghiệm 1: Theo dõi hình khối mọc ra từ nhiễu
-
-<Callout type="try">
-
-Nhấp **Select another prompt** và chọn **a cute panda playing the guitar in a bamboo forest**. Kéo thanh **Timestep** về **1**, rồi lần lượt tới **10**, **25** và **50**. Việc kéo thanh tự tạm dừng phát. So sánh ô **Refined Representation** với ảnh lớn: tìm thời điểm bố cục và hình dáng gấu trúc bắt đầu dễ nhận ra.
-
-</Callout>
-
-Tiếp đó bấm nút tam giác ở giữa để xem toàn bộ quá trình chạy tự động, hoặc dùng hai nút hai bên để nhích từng bước một. Khi chạy chạm bước 50, công cụ quay vòng lại bước 1 (chỉ là phát lại, không phải tiếp tục khử nhiễu thêm). Hãy để ý kỹ: chất lượng chi tiết không hề tăng đều theo đường thẳng — đôi khi mô hình điều chỉnh lại dáng tay hay cây đàn giữa chừng trước khi chốt hạ.
-
-### Thí nghiệm 2: Khóa lời nhắc, xoay Random Seed
-
-<KeyTerm vi="Hạt giống ngẫu nhiên" en="Random seed" /> chỉ xác định tờ giấy nhiễu xuất phát, tuyệt đối không phải thang điểm chất lượng (seed 3 không "xịn hơn" seed 1). Để cô lập đúng tác động của seed, hãy giữ bất động mọi thông số khác.
-
-<Callout type="try">
-
-Giữ cùng lời nhắc và chọn **7** trong **Guidance scale**. Kéo **Timestep** tới **50**, rồi mở **Seed** và lần lượt chọn **1**, **2**, **3**. Quan sát tư thế, vị trí chủ thể và bố cục ảnh. Sau đó quay về cùng một bước sớm để so sánh những đường đi khác nhau từ các điểm khởi đầu khác nhau.
-
-</Callout>
-
-Một câu mô tả ngắn chỉ ràng buộc một phần nhỏ nội dung, chừa lại vô số cách dàn cảnh hợp lệ — Seed khai thác chính khoảng tự do đó. Ngoài đời thực, muốn tái lập y hệt một bức ảnh, riêng con số seed là chưa đủ: bạn còn phải khóa trùng phiên bản mô hình, bộ điều phối lấy mẫu (scheduler) và toàn bộ cấu hình liên quan.
-
-### Thí nghiệm 3: Vặn Guidance Scale qua 4 ngưỡng
-
-<Callout type="try">
-
-Chọn **1** trong **Seed**, giữ cùng lời nhắc và kéo **Timestep** tới **50**. Mở **Guidance scale**, lần lượt chọn **0**, **1**, **7**, **20**. Kiểm tra ảnh có thể hiện chủ thể và bối cảnh được mô tả không, rồi so sánh màu sắc và độ tự nhiên. Đừng mặc định **20** là lựa chọn tốt nhất chỉ vì số lớn hơn.
-
-</Callout>
-
-Bốn mốc trên là bốn lượt sinh đã tính sẵn chứ không phải thanh trượt liên tục. Tại mức `0`, lời nhắc của bạn bị ngắt hẳn khỏi công thức CFG (đúng như phép nhân `0 × (+2)` ta vừa tính) — nếu ảnh tình cờ có vài nét giống mô tả, đó hoàn toàn không phải bằng chứng cho thấy mô hình đã nghe theo prompt.
-
-### Thí nghiệm 4: Thử nghiệm A/B khi cắt bỏ cụm từ phong cách
-
-<Callout type="try">
-
-Qua **Select another prompt**, chọn mô tả chú thỏ có cụm **in the style of cute pixar character**. Nhấp chính cụm được gạch chân ấy để mở chế độ so sánh. Hai lời nhắc được chuẩn bị sẵn hiện cùng hai chuỗi ảnh. Kéo **Timestep** tới **50** để dừng phát. Giữ chung **Seed**, **Guidance scale** và **Timestep**, rồi quan sát thay đổi về phong cách. Nhấp **Back to Overview** để quay lại.
-
-</Callout>
-
-Đây không phải ô sửa prompt tự do mà là cặp đối chứng được biên soạn sẵn. Điều đáng học nhất nằm ở tư duy thí nghiệm có kiểm soát: khóa mọi biến khác, chỉ tháo đúng một cụm từ phong cách để xem ảnh xoay chuyển ra sao — và vẫn giữ sự tỉnh táo rằng một cặp ảnh đơn lẻ chưa đủ kết luận cụm đó luôn tác động y hệt lên mọi chủ thể hay mọi seed.
-
-### Thí nghiệm 5: Mở bung hai khối cốt lõi
-
-Trở lại màn hình tổng quan (bấm **Back to Overview** nếu đang ở chế độ so sánh), hãy nhấp **Text Representation Generator** để xem **Tokenizer**, **77 tokens** và **Text Encoder**, rồi nhấp **Image Representation Refiner** để mở **UNet**, **Noise** và vòng cập nhật biểu diễn.
-
-Thử tự tóm tắt vòng lặp bằng đúng một câu của riêng bạn: *"UNet dự đoán phần nhiễu thừa dựa trên trạng thái hiện tại và nhúng văn bản, rồi cập nhật biểu diễn tiềm ẩn."* Nếu còn cảm giác Text Encoder tự tay vẽ ảnh, hãy nhìn lại mũi tên tổng quan: nhánh văn bản chỉ rẽ vào bộ tinh chỉnh UNet, còn ảnh cuối do Decoder phía sau tái dựng.
+<Vocab words={[
+  ['Nhiễu', 'Những hạt cát: các con số ngẫu nhiên trộn vào ảnh.'],
+  ['Khử nhiễu', 'Đoán xem đâu là cát rồi gạt bớt đi.'],
+  ['Seed', 'Con số chọn tờ cát ban đầu. Cùng seed, cùng câu dặn thì ra cùng ảnh.'],
+  ['Guidance scale', 'Độ bám câu dặn.'],
+  ['Không gian tiềm ẩn', 'Bản tóm tắt nhỏ gọn của ảnh, nơi máy gạt cát.'],
+]} />
 
 <QuizCheck
-  question="Bạn giữ nguyên lời nhắc chú gấu trúc chơi đàn guitar, chốt Timestep = 50 và Seed = 1, rồi nâng Guidance scale từ 7 lên 20. Điều gì thực sự đang xảy ra trong công thức CFG?"
+  question="Vì sao máy gạt cát năm mươi lần thay vì một lần?"
   options={[
-    {
-      label: 'Mô hình tự động tăng thêm số bước khử nhiễu lên hơn 50 bước để trau chuốt bức ảnh mượt hơn.',
-      feedback: 'Không đúng! Guidance scale không thay đổi tổng số bước lấy mẫu — chuỗi vẫn cố định ở 50 bước.',
-    },
-    {
-      label: 'Hiệu số giữa dự đoán có lời nhắc và dự đoán rỗng bị khuếch đại mạnh hơn, ép ảnh bám chặt từ khóa nhưng dễ làm màu gắt và chi tiết mất tự nhiên.',
-      correct: true,
-      feedback: 'Chính xác! Trong CFG, s càng lớn thì độ khuếch đại (ε_prompt − ε_empty) càng mạnh. Bám prompt hơn không đồng nghĩa đẹp hơn — mức 20 thường làm quá bão hòa hoặc phóng đại nét.',
-    },
-    {
-      label: 'Random Seed tự động bị thay đổi nên mô hình chuyển sang vẽ một tư thế hoàn toàn khác.',
-      feedback: 'Seed và Guidance scale là hai tham số độc lập. Giữ nguyên Seed nghĩa là bạn vẫn xuất phát từ cùng một tảng đá nhiễu ban đầu.',
-    },
+    { label: 'Vì mỗi lần chỉ gạt được một góc ảnh.', feedback: 'Mỗi lần nó xử lý cả bức. Vấn đề là lần đầu nó chưa biết nên vẽ gì.' },
+    { label: 'Vì mỗi lần gạt xong, hình rõ hơn một chút, nên lần sau đoán được chính xác hơn.', correct: true, feedback: 'Nhìn toàn cát mà đoán ngay thì chỉ ra một bức mờ trung bình của mọi thứ.' },
+    { label: 'Vì càng gạt nhiều thì ảnh càng to ra.', feedback: 'Kích thước không đổi trong lúc gạt. Ảnh chỉ được mở to một lần, ở cuối.' },
   ]}
 />
 
-## 4. Tỉnh táo trước khi suy diễn từ bản minh họa
+</Beginner>
 
-Các ảnh tính sẵn giúp bạn khám phá Stable Diffusion không cần GPU, nhưng cũng đồng nghĩa bạn không đang chạy lượt suy luận thật. Khi bạn đổi một lựa chọn, mã giao diện chỉ tra cứu đúng tệp ảnh đã lưu tương ứng với bộ tứ `(prompt, seed, guidance scale, timestep)` — nên tốc độ phát của nút Play hoàn toàn không đo tốc độ sinh ảnh trên máy bạn, và bộ lựa chọn tiếng Anh cố định cũng không dùng để đánh giá khả năng hiểu tiếng Việt của mô hình.
+<Engineer>
 
-<Callout type="note">
+## Ba bộ phận
 
-Bản nhúng vẫn tải thư viện D3 từ bên ngoài và sử dụng bộ tài nguyên ảnh khá lớn. Nếu mạng chậm, số bước có thể nhảy trước khi ảnh tải kịp — hãy bấm tạm dừng và chờ vài giây thay vì tưởng quá trình khử nhiễu gặp lỗi.
+| Bộ phận | Vào | Ra | Chạy mấy lần |
+| --- | --- | --- | --- |
+| Bộ mã hoá văn bản (CLIP) | câu dặn, 77 token | 77 × 768 | 1 |
+| UNet đoán nhiễu | latent 64 × 64 × 4, bước $t$, văn bản | nhiễu 64 × 64 × 4 | 50 × 2 |
+| Bộ giải mã VAE | latent 64 × 64 × 4 | ảnh 512 × 512 × 3 | 1 |
 
-</Callout>
+Từ 786.432 số xuống 16.384 số: ít hơn 48 lần. Đó là lý do Stable Diffusion chạy được trên GPU cá nhân.
 
-<Callout type="warstory" title="Chuyện thực chiến: Ba ngộ nhận kinh điển khi nhìn sơ đồ Diffusion">
+## Rắc và gạt
 
-**1. Coi ô Refined Representation như ảnh thu nhỏ giải nghĩa được từng pixel.** Thực tế, đó chỉ là phép trực quan hóa của một lát tensor tiềm ẩn chứ không phải toàn bộ biểu diễn bên trong — không có điểm màu nào mang nhãn cố định kiểu *"đây là tai thỏ"*.
+Rắc nhiễu một phát tới bước $t$:
 
-**2. Nhầm lúc suy luận với lúc học.** Mô hình không hề ngồi "học về gấu trúc" lúc bạn chọn prompt; toàn bộ tri thức hình ảnh–ngôn ngữ đã được đóng băng từ giai đoạn huấn luyện khổng lồ trước đó. Công cụ chỉ cho xem pha suy luận (inference — lúc dùng mô hình đã học xong để trả kết quả).
+$$
+z_t = \sqrt{\bar\alpha_t}\,z_0 + \sqrt{1-\bar\alpha_t}\;\epsilon,\qquad \epsilon \sim \mathcal{N}(0, I)
+$$
 
-**3. Tin rằng mũi tên "trừ nhiễu" là toàn bộ thuật toán lấy mẫu — và đánh đổi thí nghiệm có kiểm soát.** Các scheduler thực tế (DDIM, DPM-Solver, Euler…) có công thức cập nhật phức tạp hơn phép trừ đơn giản trên hình. Khi tinh chỉnh prompt ngoài thực tế, hãy luôn **chỉ đổi một biến mỗi lần** (khóa seed khi sửa chữ, rồi kiểm tra lại trên ít nhất 3 seed) và tách bạch hai tiêu chí: *ảnh có đẹp về thị giác không* và *ảnh có thực sự đủ mọi chi tiết mô tả không*.
+Huấn luyện là hồi quy thường: $\mathcal{L} = \lVert \epsilon - \epsilon_\theta(z_t, t, c)\rVert^2$. Với $\bar\alpha_t = 0{,}64$, $z_0 = 100$, $\epsilon = 20$ thì $z_t = 92$.
 
-</Callout>
+Lấy mẫu bằng DDIM: đoán ảnh sạch, rồi rắc lại ít nhiễu hơn.
 
-## Tóm tắt
+$$
+\hat z_0 = \frac{z_t - \sqrt{1-\bar\alpha_t}\,\hat\epsilon}{\sqrt{\bar\alpha_t}},\qquad
+z_{s} = \sqrt{\bar\alpha_{s}}\,\hat z_0 + \sqrt{1-\bar\alpha_{s}}\,\hat\epsilon
+$$
 
-<Callout type="key">
+**Classifier-free guidance:** $\hat\epsilon = \epsilon_\varnothing + s\,(\epsilon_c - \epsilon_\varnothing)$. Tốn gấp đôi vì phải chạy UNet hai lần mỗi bước.
 
-- Văn bản được mã hóa qua Tokenizer và CLIP Text Encoder thành biểu diễn số để dẫn đường cho UNet.
-- UNet lặp lại quá trình dự đoán và gọt nhiễu trong không gian tiềm ẩn; Decoder ở cuối chuyển biểu diễn ấy thành ảnh RGB.
-- **Seed** đổi mảng nhiễu khởi tạo; **Guidance scale** chỉnh độ mạnh của điều kiện văn bản qua Classifier-Free Guidance.
-- **Timestep** trên giao diện chọn mốc để xem trong chuỗi 50 bước cố định, không làm thay đổi số bước lấy mẫu.
-- Viz sử dụng tài nguyên tính sẵn — rất mạnh để học cơ chế bằng thí nghiệm có kiểm soát, nhưng không thay thế đánh giá định lượng trên mọi prompt.
+## Code: toàn bộ vòng lấy mẫu, trên dữ liệu một chiều
 
-</Callout>
+Thay UNet bằng bộ đoán nhiễu tối ưu viết ra được bằng công thức, để nhìn riêng thuật toán lấy mẫu:
 
-## Nguồn tham khảo
+```python
+import torch
 
-- [Bài báo Diffusion Explainer, báo cáo ngắn tại IEEE VIS 2024](https://arxiv.org/abs/2305.03509).
-- [Mã nguồn Diffusion Explainer, giấy phép MIT](https://github.com/poloclub/diffusion-explainer).
-- [Demo chính thức của Polo Club](https://poloclub.github.io/diffusion-explainer/).
-- [High-Resolution Image Synthesis with Latent Diffusion Models — Rombach và cộng sự, CVPR 2022](https://arxiv.org/abs/2112.10752): nền tảng khuếch tán trong không gian tiềm ẩn.
-- [Classifier-Free Diffusion Guidance — Ho và Salimans, 2022](https://arxiv.org/abs/2207.12598): cơ chế kết hợp dự đoán có điều kiện và không điều kiện.
+torch.manual_seed(0)
+# lịch nhiễu của Stable Diffusion
+beta = torch.linspace(.00085 ** .5, .012 ** .5, 1000) ** 2
+keep = torch.cumprod(1 - beta, 0)                               # ᾱ: phần tín hiệu còn lại
+print([round(keep[t].item(), 3) for t in (0, 499, 999)])        # [0.999, 0.278, 0.005]
+
+# "dữ liệu": hai cụm quanh −1 và 1
+MEAN, SPREAD = torch.tensor([-1., 1.]), .3
+
+def denoiser(x, a, only_right):
+    var = a * SPREAD ** 2 + 1 - a
+    gap = x[:, None] - a.sqrt() * MEAN
+    weight = (-gap ** 2 / (2 * var)).softmax(-1)
+    # có lời nhắc: chỉ cụm bên phải
+    if only_right: weight = torch.tensor([[0., 1.]])
+    return (weight * gap).sum(-1) * (1 - a).sqrt() / var
+
+def sample(n, steps, guide=0.):
+    x = torch.randn(n)                                          # toàn nhiễu
+    times = torch.linspace(999, 0, steps + 1).long()
+    for now, nxt in zip(times[:-1], times[1:]):
+        a, b = keep[now], keep[nxt]
+        eps = denoiser(x, a, False)
+        eps = eps + guide * (denoiser(x, a, True) - eps)        # classifier-free guidance
+        clean = (x - (1 - a).sqrt() * eps) / a.sqrt()           # đoán bản sạch
+        x = b.sqrt() * clean + (1 - b).sqrt() * eps             # rắc lại ít hơn
+    return x
+
+# đỉnh bên phải phải nằm ở 1.0
+for steps in (2, 10, 50):
+    x = sample(20000, steps)
+    print(steps, round(x[x > 0].mean().item(), 2))              # 2 0.46 / 10 0.93 / 50 0.99
+for s in (1., 7., 20.):
+    x = sample(20000, 50, s)
+    print(s, round(x.mean().item(), 2), round(x.std().item(), 2))
+    # 1.0 0.98 0.28 / 7.0 1.52 0.13 / 20.0 1.97 0.1
+```
+
+Hai điều đáng nhìn. Ít bước thì mẫu bị kéo về giữa hai cụm, tức là *mờ*. Guidance lớn đẩy mẫu tới 1,52 rồi 1,97, trong khi dữ liệu thật nằm quanh 1, và độ đa dạng giảm từ 0,28 còn 0,10. Màu gắt ở mức 20 trong hình là đúng hiện tượng này.
+
+## Nhìn từ nhiều phía
+
+**Phía dữ liệu hữu hạn.** Với tập ảnh hữu hạn, bộ khử nhiễu tối ưu có công thức đóng: trung bình các ảnh huấn luyện, trọng số là softmax của $-\lVert z_t-\sqrt{\bar\alpha_t}\,z_0\rVert^2 / 2(1-\bar\alpha_t)$. Hình phía trên chạy đúng công thức này trên tám ảnh. <Try step={3}>Xem hậu nghiệm lúc nhiễu lớn</Try>.
+
+**Phía xác suất.** $\epsilon_\theta$ ước lượng *score* $-\sqrt{1-\bar\alpha_t}\,\nabla\log p_t(z)$: hướng đi tới chỗ có mật độ cao.
+
+**Phía phương trình vi phân.** DDIM là một cách giải ODE. Bộ giải tốt hơn (DPM-Solver, Heun) cho cùng chất lượng với 15 tới 25 bước.
+
+**Phía kiến trúc.** Văn bản vào UNet qua cross-attention: điểm ảnh hỏi, chữ trả lời. Các mô hình mới thay UNet bằng Transformer.
+
+**Phía đường đi.** Flow matching học vận tốc trên đường thẳng từ nhiễu tới ảnh, cong ít hơn nên cần ít bước hơn.
+
+## Lỗi hay gặp
+
+- **Quên hệ số thang của latent** (0,18215 ở Stable Diffusion 1.x). Ảnh ra bệt màu.
+- **Lẫn kiểu dự đoán.** Mô hình dự đoán $\epsilon$, $v$ hay $z_0$; bộ lấy mẫu phải biết đúng loại.
+- **Chỉ so một seed.** Hãy giữ một bộ seed cố định, ít nhất mười.
+- **Tăng guidance để sửa câu dặn mơ hồ.** Sửa câu dặn trước.
+- **Tưởng thanh thời gian trong Diffusion Explainer đổi số bước.** Nó chỉ chọn mốc để xem trong chuỗi 50 bước đã tính sẵn.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['noise schedule, ᾱₜ', 'Lịch quyết định ở bước t còn lại bao nhiêu phần ảnh, bao nhiêu phần nhiễu.'],
+  ['scheduler, sampler', 'Bộ điều phối các bước gạt nhiễu, như DDPM, DDIM, DPM-Solver, Heun.'],
+  ['DDPM, DDIM', 'Mỗi bước có rắc thêm nhiễu ngẫu nhiên; hoặc đi tất định, nhờ vậy cần ít bước hơn.'],
+  ['score function', 'Hướng đi tới chỗ dữ liệu dày đặc hơn. Mạng đoán nhiễu chính là đang ước lượng nó.'],
+  ['classifier-free guidance (CFG)', 'Khuếch đại chênh lệch giữa lúc có và lúc không có câu dặn.'],
+  ['negative prompt', 'Đặt câu “không muốn” vào chỗ câu dặn rỗng của guidance.'],
+  ['latent diffusion, VAE', 'Gạt nhiễu trên bản nén, xong mới giải ra ảnh.'],
+  ['v-prediction, x₀-prediction', 'Hai cách khác để hỏi mạng: đoán vận tốc, hoặc đoán thẳng ảnh sạch.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'dit-va-flow-matching', why: 'Thế hệ sau: Transformer thay UNet, đường thẳng thay đường cong.' },
+  { id: 'cross-attention-nguon-va-dich', why: 'Cơ chế để câu dặn chen vào từng bước.' },
+  { id: 'contrastive-learning-hoc-tu-cap', why: 'Bộ mã hoá văn bản của Stable Diffusion được học như thế nào.' },
+  { id: 'ganlab', why: 'Cách tạo ảnh trước diffusion: hai mạng đấu với nhau.' },
+  { id: 'temperature-va-lay-mau', why: 'Cùng sự đánh đổi giữa bám sát và đa dạng, ở mô hình chữ.' },
+]} />
+
+**Nguồn gốc:** [Diffusion Explainer](https://arxiv.org/abs/2305.03509) · [Mã nguồn](https://github.com/poloclub/diffusion-explainer) · [DDPM](https://arxiv.org/abs/2006.11239) · [DDIM](https://arxiv.org/abs/2010.02502) · [Latent Diffusion](https://arxiv.org/abs/2112.10752) · [Classifier-free guidance](https://arxiv.org/abs/2207.12598)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Diffusion thắng vì nó **đổi một bài toán sinh rất khó thành hàng nghìn bài hồi quy dễ**, mỗi bài có đáp án sẵn và loss trơn tru. GAN chưa bao giờ có được sự yên ổn ấy. Đổi lại, ta có một mô hình không biết mình đang vẽ *vật thể*: nó chỉ biết các điểm ảnh trông có hợp lý với nhau hay không.
+
+<Verdict
+  good={[
+    'Huấn luyện ổn định, phủ được nhiều kiểu dữ liệu, ít sụp mode.',
+    'Dễ gắn điều kiện: chữ, tư thế, mặt nạ, ảnh mẫu.',
+    'Cùng một mô hình dùng được để sửa, phóng to, tô lại.',
+  ]}
+  bad={[
+    'Chậm: hàng chục lần chạy mạng cho một mẫu.',
+    'Đếm, chữ viết, quan hệ không gian vẫn yếu.',
+    'Có thể nhả lại ảnh huấn luyện gần như nguyên bản.',
+  ]}
+  use="ảnh, âm thanh, video, cấu trúc phân tử; nơi cần mẫu đa dạng và chấp nhận vài giây."
+  avoid="phản hồi dưới 50 mili giây, dữ liệu rời rạc như văn bản, chỗ cần đúng tuyệt đối về số lượng và nhãn."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Guidance không lấy mẫu từ phân phối nào cả.** Ta hay nói $s = 7$ là “lấy mẫu có điều kiện mạnh hơn”. Thí nghiệm một chiều ở bản kỹ thuật cho thấy điều khác: tâm mẫu trôi khỏi dữ liệu và phương sai sụp. [Kynkäänniemi và cộng sự](https://arxiv.org/abs/2404.07724) chỉ bật guidance ở các mức nhiễu giữa và được cả chất lượng lẫn đa dạng. Bật nó suốt 50 bước là thói quen, không phải tối ưu.
+
+**2. Lịch nhiễu bị thủng ở cuối.** Với lịch của Stable Diffusion, $\bar\alpha_{T} \approx 0{,}005$ chứ không phải 0. Lúc huấn luyện, bước cuối vẫn rò một chút độ sáng trung bình; lúc sinh thì bắt đầu từ nhiễu thuần. Hậu quả: không tạo nổi ảnh rất tối hay rất sáng. [Lin và cộng sự](https://arxiv.org/abs/2305.08891) tìm ra khi mô hình đã được hàng triệu người dùng.
+
+**3. Ghi nhớ là có thật.** [Carlini và cộng sự](https://arxiv.org/abs/2301.13188) trích được ảnh huấn luyện từ mô hình đã phát hành, chủ yếu là ảnh lặp nhiều lần. Gộp trùng dữ liệu giảm mạnh rủi ro, và đáng lẽ phải là bước bắt buộc.
+
+**4. Ta đo bằng cái thước cong.** FID so thống kê đặc trưng của một mạng phân loại ImageNet. [Stein và cộng sự](https://arxiv.org/abs/2306.04675) cho thấy nó lệch với đánh giá của người, và lệch theo hướng bất lợi cho diffusion. Nhiều cải tiến “giảm FID 0,3” có lẽ chưa bao giờ nhìn thấy được.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Guidance theo khoảng nhiễu, kèm chặn biên độ | Bám câu dặn mà không cháy màu | Độ bám và độ đa dạng, báo cáo cùng nhau |
+| Chưng cất xuống 1 tới 4 bước | Chi phí suy luận là chi phí chính | Người chấm mù so với bản 50 bước |
+| Viết lại chú thích dữ liệu cho chi tiết | Phần lớn lỗi nghe lời đến từ chú thích nghèo | Bộ câu hỏi về số lượng, màu, vị trí |
+| Bộ mã hoá văn bản mạnh hơn CLIP | CLIP yếu về thứ tự và quan hệ | Cùng bộ câu hỏi ấy |
+| Dò trùng với tập huấn luyện trước khi phát hành | Ghi nhớ là rủi ro pháp lý | Tỉ lệ mẫu gần trùng |
+
+## Góc nhìn dài hạn
+
+Hình phía trên để lộ một nghịch lý. Bộ khử nhiễu *tối ưu* chỉ biết nhả lại tám bức đã học. Mọi sự “sáng tạo” của mô hình thật đến từ chỗ mạng *không* đạt tối ưu, và sai theo kiểu có ích: chỉ nhìn cục bộ, xử lý mọi vị trí như nhau, nên ghép mảnh của bức này với mảnh của bức kia. [Kamb và Ganguli](https://arxiv.org/abs/2412.20292) dựng được lý thuyết dự đoán khá sát ảnh sinh ra chỉ từ hai ràng buộc ấy của mạng tích chập. Vậy thứ đáng thiết kế là *kiểu sai*, không phải loss thấp hơn.
+
+Tạo ra ảnh đẹp và hiểu thế giới là hai việc khác nhau. Diffusion phải dự đoán *mọi* chi tiết, kể cả từng chiếc lá mà không ai cần biết trước. Để làm ra ảnh thì đúng là phải thế. Để một cái máy biết ly nước đặt mép bàn sẽ rơi, dự đoán từng điểm ảnh là cách phí phạm: phần quan trọng chiếm rất ít bit. Tôi trông đợi các mô hình dự đoán trong không gian trừu tượng làm nền cho việc hiểu, còn diffusion là *cây cọ* gắn ở đầu ra khi cần hình ảnh.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'gaussian-splatting', why: 'Khi cần một cảnh ba chiều thật sự, không phải ảnh trông như ba chiều.' },
+  { id: 'realrecon-du-lieu-that', why: 'Khoảng cách giữa ảnh đẹp và dữ liệu thật.' },
+  { id: 'distillation-hoc-phan-phoi', why: 'Ý tưởng chưng cất, gốc của các bản ít bước.' },
+]} />
+
+</Expert>

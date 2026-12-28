@@ -33,13 +33,13 @@ const chapter1: Scene = {
     { at: 4.5, text: 'Mỗi bước, gradient descent xoay và dịch đường thẳng theo hướng làm MSE giảm nhanh nhất.' },
     { at: 9.5, text: `Sau 40 bước: mpg ≈ ${vn(stdToRaw(PATH1[40])[1], 1)} − ${vn(-stdToRaw(PATH1[40])[0], 2)} × (nghìn pound), đúng nghiệm bình phương tối thiểu.` },
   ],
-  formula: 'MSE(w, b) = (1/392) Σ (w·xᵢ + b − mpgᵢ)²\nθ ← θ − η ∇MSE(θ),  η = 0,1 (x đã chuẩn hóa, lý do ở chương 4)',
+  formula: 'MSE(w, b) = (1/392) Σ (w·xᵢ + b − mpgᵢ)²\nθ ← θ − η ∇MSE(θ),  η = 0,1 (x đã chuẩn hoá, lý do ở chương 4)',
   render(f) {
     const { g, t, narrow } = f;
     currentT = t;
     const [left, right] = split(f.safe, narrow ? [3, 2] : [1.7, 1], narrow);
     g.panel(left.x, left.y, left.w, left.h, 'Khối lượng và mức tiêu thụ nhiên liệu', C.cyan);
-    const plot = new Plot(g, left, [1500, 5250], [6, 48], { l: 46, r: 16, t: 40, b: 36 });
+    const plot = new Plot(g, left, [1500, 5250], [6, 53], { l: 46, r: 16, t: 40, b: 36 });
     scatter = plot;
     plot.axes({ xTicks: [2000, 3000, 4000, 5000], yTicks: [10, 20, 30, 40], xLabel: 'khối lượng (pound)', yLabel: 'mpg (dặm / gallon)', fx: v => vn(v, 0), fy: v => vn(v, 0) });
     const k = seg(t, 4.5, 10.5) * 40;
@@ -193,15 +193,15 @@ const PATH_RAW4 = raw.descend(START_RAW, 0.09, 40), PATH_STD4 = std.descend(STAR
 const STEPS_RAW = raw.stepsTo(START_RAW, 0.09), STEPS_STD = std.stepsTo(START_STD, 0.3);
 
 const chapter4: Scene = {
-  title: 'Chuẩn hóa đặc trưng',
+  title: 'Chuẩn hoá đặc trưng',
   duration: 12,
   beats: () => [
-    { at: 0, text: 'Cùng 392 xe, cùng đường thẳng xuất phát. Bên trái x tính bằng nghìn pound, bên phải x đã chuẩn hóa: trừ trung bình, chia độ lệch chuẩn.' },
-    { at: 3, text: `Chuẩn hóa biến thung lũng hẹp (số điều kiện ${vn(raw.condition, 0)}) thành cái bát tròn (số điều kiện ${vn(std.condition, 0)}).` },
+    { at: 0, text: 'Cùng 392 xe, cùng đường thẳng xuất phát. Bên trái x tính bằng nghìn pound, bên phải x đã chuẩn hoá: trừ trung bình, chia độ lệch chuẩn.' },
+    { at: 3, text: `Chuẩn hoá biến thung lũng hẹp (số điều kiện ${vn(raw.condition, 0)}) thành cái bát tròn (số điều kiện ${vn(std.condition, 0)}).` },
     { at: 6, text: `Bát tròn cho phép bước dài hơn 10 lần. Gradient chỉ thẳng về đáy: ${STEPS_STD} bước so với ${STEPS_RAW} bước.` },
-    { at: 9.5, text: 'Hai bên tìm ra cùng một đường thẳng. Chuẩn hóa không đổi mô hình, chỉ đổi hình dạng mặt loss.' },
+    { at: 9.5, text: 'Hai bên tìm ra cùng một đường thẳng. Chuẩn hoá không đổi mô hình, chỉ đổi hình dạng mặt loss.' },
   ],
-  formula: () => `z = (x − ${vn(WEIGHT_MEAN, 2)}) / ${vn(WEIGHT_SD, 3)}\nλ (thô) = ${vn(raw.curvatures[0], 2)} và ${vn(raw.curvatures[1], 3)};  λ (chuẩn hóa) = 2 và 2`,
+  formula: () => `z = (x − ${vn(WEIGHT_MEAN, 2)}) / ${vn(WEIGHT_SD, 3)}\nλ (thô) = ${vn(raw.curvatures[0], 2)} và ${vn(raw.curvatures[1], 3)};  λ (chuẩn hoá) = 2 và 2`,
   render(f) {
     const { g, t, narrow } = f;
     currentT = t;
@@ -209,7 +209,7 @@ const chapter4: Scene = {
     const k = seg(t, 1.5, 10.5) * 40;
     const a = mapRaw(f, left, `x thô · η = 0,09 · cần ${STEPS_RAW} bước`, ['w', 'b']);
     trail(a, PATH_RAW4, k, C.magenta);
-    const b = lossMap(f, right, std, VIEW_STD, zStd, `x chuẩn hóa · η = 0,3 · cần ${STEPS_STD} bước`, ['w', 'b'], true);
+    const b = lossMap(f, right, std, VIEW_STD, zStd, `x chuẩn hoá · η = 0,3 · cần ${STEPS_STD} bước`, ['w', 'b'], true);
     trail(b, PATH_STD4, k, C.lime);
     for (const [plot, problem, path] of [[a, raw, PATH_RAW4], [b, std, PATH_STD4]] as const) {
       const v = problem.loss(at(path, k));
@@ -217,10 +217,10 @@ const chapter4: Scene = {
     }
   },
   metrics: () => [
-    { label: 'Số điều kiện (thô)', value: vn(raw.condition, 0), tone: 'magenta' }, { label: 'Số điều kiện (chuẩn hóa)', value: vn(std.condition, 0), tone: 'lime' },
+    { label: 'Số điều kiện (thô)', value: vn(raw.condition, 0), tone: 'magenta' }, { label: 'Số điều kiện (chuẩn hoá)', value: vn(std.condition, 0), tone: 'lime' },
     { label: 'Bước tới 1% tối thiểu', value: `${STEPS_RAW} → ${STEPS_STD}`, tone: 'amber' },
   ],
-  table: () => ({ headers: ['', 'x thô (nghìn lb)', 'x chuẩn hóa'], rows: [
+  table: () => ({ headers: ['', 'x thô (nghìn lb)', 'x chuẩn hoá'], rows: [
     ['λ_max', vn(raw.curvatures[0], 3), vn(std.curvatures[0], 3)], ['λ_min', vn(raw.curvatures[1], 4), vn(std.curvatures[1], 3)], ['Số điều kiện', vn(raw.condition, 1), vn(std.condition, 1)],
     ['η tối đa (2/λ_max)', vn(raw.maxStableLr, 4), vn(std.maxStableLr, 3)], ['η dùng ở đây', '0,09', '0,3'], ['Bước tới MSE ≤ 1,01 × tối thiểu', STEPS_RAW, STEPS_STD],
     ['Nghiệm (đổi về pound)', `${vn(raw.optimum[1], 2)} ${vn(raw.optimum[0], 3)}·x`, `${vn(stdToRaw(std.optimum)[1], 2)} ${vn(stdToRaw(std.optimum)[0], 3)}·x`],

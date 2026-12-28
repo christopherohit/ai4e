@@ -1,8 +1,10 @@
 ---
-title: "Residual connection: cao tốc giữ nguyên gradient qua hàng trăm lớp"
-description: "Giải mã cơ chế kết nối phần dư (Residual Connection): từ nghịch lý suy thoái độ sâu 2015, phép tính tay 0.8^50, kiến trúc Pre-LN/Post-LN/DeepNorm với hệ số 1/sqrt(2L) đến góc nhìn tập hợp 2^L."
+title: "Đường tắt: đừng chép lại, hãy viết thêm"
+short: "Residual, đường tắt"
+description: "Bốn bạn chuyền nhau một con số. Chép lại từng trang thì số tắt dần, viết thêm vào một cuốn sổ thì giữ được. Mẹo nhỏ ấy giúp mạng sâu hàng trăm tầng học nổi."
 category: kien-thuc
 topic: nen-tang
+viz: residual-explainer
 date: 2026-12-18
 order: 15
 cover: ../../../../assets/covers/residual-va-duong-tat.webp
@@ -10,409 +12,245 @@ tags: ["deep-learning", "residual-connection", "resnet", "transformer", "pre-ln"
 readingTime: "15 phút"
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import Callout from '../../../../components/Callout.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+<Beginner>
 
-<StoryHook
-  question="Vì sao mạng 56 lớp lại học kém hơn mạng 20 lớp — ngay trên chính tập huấn luyện?"
-  analogy=""
-  level="Trung cấp"
-  takeaways={["Trực giác cơ chế hoạt động từ ví dụ tính tay từng con số.", "Chứng minh toán học KaTeX chặt chẽ và kiểm chứng shape tensor.", "Mã nguồn PyTorch chuẩn thực chiến sẵn sàng chạy và so sánh biến thể."]}
-/>
+## Trò chơi chuyền giấy
 
-Nếu phải chọn ra **một** phát minh đơn giản nhất nhưng có sức ảnh hưởng sâu rộng nhất trong lịch sử Deep Learning hiện đại, **Residual Connection** (kết nối phần dư, hay *skip connection*) chắc chắn nằm ở vị trí dẫn đầu. Từ ResNet (2015) lật đổ rào cản 20 lớp trong thị giác máy tính, cho đến GPT-4, Claude, Gemini hay Llama với hàng trăm lớp Transformer xếp chồng, tất cả đều sống nhờ một đường ống dẫn tín hiệu duy nhất: cộng trực tiếp đầu vào với đầu ra của mỗi khối tính toán.
+Bốn bạn ngồi thành hàng. Trên tờ giấy có số **10**. Mỗi bạn nhận giấy, nhân với *số riêng* của mình, rồi **chép kết quả sang tờ mới**, bỏ tờ cũ đi.
 
-Bài viết này sẽ đi từ trực giác vật lý kiểu Feynman, tính tay từng con số để thấy gradient "chết yểu" nhanh ra sao, phân tích cuộc chiến giữa **Pre-LN**, **Post-LN** và **DeepNorm**, bóc tách góc nhìn *"tập hợp $2^L$ đường đi"* của Veit et al., và kết thúc bằng mã nguồn PyTorch chạy được để bạn tự kiểm chứng trên máy của mình.
+Số riêng của bốn bạn là 0,1; 0,2; −0,1 và 0,5. Tính thử nhé:
 
----
+- Bạn 1: 10 × 0,1 = 1
+- Bạn 2: 1 × 0,2 = 0,2
+- Bạn 3: 0,2 × (−0,1) = −0,02
+- Bạn 4: −0,02 × 0,5 = **−0,01**
 
-## 1. Trực giác Feynman: Đường cao tốc vượt trạm thu phí
+Số 10 gần như biến mất. Mới có bốn bạn thôi, mà lớp này có khi năm mươi bạn.
 
-Hãy hình dung bạn cần gửi một bức thư mật (tín hiệu gradient báo lỗi từ tầng đầu ra) ngược từ thành phố $B$ (lớp cuối cùng $L$) về thành phố $A$ (lớp đầu tiên $0$) để sửa lại bản đồ đường đi.
+<Try step={1}>Xem số 10 tắt dần qua bốn bạn.</Try>
 
-Trong một **mạng truyền thẳng cổ điển** (*plain network*), bức thư buộc phải đi qua một tuyến quốc lộ độc đạo có $50$ trạm thu phí nối tiếp nhau. Tại mỗi trạm, nhân viên đọc lại bức thư, sao chép sang một tờ giấy mới với chất lượng mực chỉ giữ lại được $80\%$ độ rõ nét, rồi chuyển cho trạm kế tiếp. Chuyện gì xảy ra khi tờ giấy về tới thành phố $A$? Sau vài chục lần sao chép liên tiếp, mặt giấy gần như trắng xóa — mọi thông tin chỉ đạo sửa lỗi đều bốc hơi sạch sẽ.
+## Chuyện lạ năm 2015
 
-Bây giờ, kỹ sư giao thông áp dụng một ý tưởng thiên tài mang tên **Residual Connection**:
+Người ta từng nghĩ: máy càng nhiều tầng càng giỏi. Vậy mà máy **56 tầng** làm bài *kém hơn* máy **20 tầng**, kém ngay cả trên những bài nó đã học.
 
-> Thay vì bắt toàn bộ dòng xe phải chui qua trạm thu phí, hãy xây một **làn đường cao tốc đi thẳng xuyên suốt** từ đầu đến cuối. Mỗi lớp mạng chỉ còn là một **nhánh rẽ phụ (detour)** tách ra từ cao tốc, tính toán một *phần điều chỉnh nhỏ* $F(x)$, rồi nhập làn cộng ngược trở lại vào dòng xe chính:
-> $$y = x + F(x)$$
+Lạ thật. 36 tầng thừa ra cứ chép y nguyên thì ít nhất cũng phải bằng chứ? Nhưng “chép y nguyên” hoá ra rất khó học. Số riêng phải đúng bằng **1**, không lệch tí nào.
 
-Từ góc nhìn toán học, thay vì ép một khối nơ-ron phi tuyến phải học trực tiếp ánh xạ mong muốn $H(x)$, ta đặt $F(x) = H(x) - x$ và để khối đó chỉ học **phần dư (residual)** $F(x)$. Nhìn bề ngoài hai cách viết $H(x)$ và $x + F(x)$ có vẻ tương đương nhau về sức mạnh biểu diễn, nhưng về mặt **hình học tối ưu hóa**, chúng cách nhau một trời một vực:
+## Đổi luật: chuyền luôn cuốn sổ
 
-- **Khi một lớp không cần làm gì thêm** (tức hàm tối ưu gần với hàm đồng nhất $H(x) \approx x$): Ở mạng cổ điển, chồng các phép nhân ma trận và hàm kích hoạt ReLU/GELU sao cho tích của chúng khớp chính xác ma trận đơn vị $I$ là một bài toán cực khó cho SGD. Ngược lại, với $y = x + F(x)$, mạng chỉ cần đẩy các trọng số trong nhánh $F(x)$ về gần $0$ — điều mà khởi tạo trọng số nhỏ và *weight decay* làm cực kỳ tự nhiên!
-- **Khi truyền ngược gradient (backpropagation)**: Tín hiệu lỗi giờ đây có một làn cao tốc không rào cản để chạy thẳng từ lớp $100$ về lớp $1$ mà không bị nghiền nát bởi hàng chục phép nhân đạo hàm nối tiếp.
+Giờ không chép sang tờ mới nữa. Cả nhóm dùng chung **một cuốn sổ**. Mỗi bạn đọc số trong sổ, rồi chỉ **viết thêm** phần của mình.
 
-<Callout type="warstory" title="Đừng nhầm lẫn: Degradation Problem không phải Overfitting">
-  Khi thấy mạng 56 lớp có độ chính xác thấp hơn mạng 20 lớp, phản xạ đầu tiên của nhiều người là đổ lỗi cho *overfitting* (mạng quá nhiều tham số nên học thuộc nhiễu). Nhưng trong bài báo ResNet gốc, Kaiming He chứng minh sai số **trên tập huấn luyện** của mạng 56 lớp cũng cao hơn hẳn mạng 20 lớp. Điều này chứng tỏ thủ phạm là **khó khăn trong tối ưu hóa** (*optimization difficulty*) — ngay cả khi đã dùng Batch Normalization để giữ phương sai ổn định, mạng sâu không có đường tắt vẫn không thể truyền tín hiệu học hiệu quả về các lớp đáy.
-</Callout>
+| Bạn | Đọc trong sổ | Viết thêm | Sổ thành |
+| --- | --- | --- | --- |
+| 1 | 10 | 10 × 0,1 = 1 | 11 |
+| 2 | 11 | 11 × 0,2 = 2,2 | 13,2 |
+| 3 | 13,2 | 13,2 × (−0,1) = −1,32 | 11,88 |
+| 4 | 11,88 | 11,88 × 0,5 = 5,94 | **17,82** |
 
----
+Số 10 vẫn còn nằm nguyên trong đó. Bạn nào chưa biết làm gì thì viết thêm **0**, và cuốn sổ không đổi. “Không làm gì” giờ dễ như không.
 
-## 2. Tính tay gradient qua 50 lớp: Cú sốc $0.8^{50}$ và phép màu của số $1$
+Lối đi thẳng của cuốn sổ gọi là **đường tắt**. Phần viết thêm gọi là *phần dư*.
 
-Để thấy sức tàn phá của phép nhân chuỗi (*chain rule*) khi không có đường tắt, hãy lấy giấy bút ra và xét một mạng đơn giản gồm $L = 50$ lớp vô hướng nối tiếp nhau.
+<Try step={2}>Kéo “Viết to gấp” về 0. Sổ có đổi không?</Try>
 
-### Trường hợp A: Mạng truyền thẳng (không có đường tắt)
+## Lời nhắc của cô đi về tới đâu?
 
-Giả sử mỗi lớp thực hiện phép biến đổi $x_l = w_l \cdot x_{l-1}$ (hoặc kèm hàm kích hoạt có đạo hàm cục bộ trung bình là $w = 0.8$). Theo quy tắc dây chuyền, đạo hàm của đầu ra lớp cuối $x_{50}$ theo đầu vào $x_0$ là tích của $50$ hệ số:
+Cuối trò chơi, cô thấy kết quả sai và gửi lời nhắc **ngược lên** từng bạn: “Em sửa số riêng một chút nhé”.
 
-$$\frac{\partial x_{50}}{\partial x_0} = \prod_{l=1}^{50} \frac{\partial x_l}{\partial x_{l-1}} = w^{50}$$
+Với cách chép lại, lời nhắc cũng bị nhân nhỏ dần. Về tới bạn đầu chỉ còn một phần nghìn. Bạn ấy chẳng nghe thấy gì, nên chẳng sửa gì.
 
-Hãy nhìn con số $0.8^L$ sụp đổ nhanh đến mức nào theo độ sâu $L$:
+Có đường tắt, qua mỗi bạn lời nhắc được **1 phần đi thẳng**, cộng phần ghé qua bạn ấy: 1,1 × 1,2 × 0,9 × 1,5 = **1,78**. Nghe rõ mồn một.
 
-| Độ sâu ($L$) | Biểu thức $0.8^L$ | Giá trị gradient còn lại | Phần trăm tín hiệu gốc |
-| :--- | :--- | :--- | :--- |
-| $L = 1$ | $0.8^1$ | $0.800000$ | $80.00\%$ |
-| $L = 5$ | $0.8^5$ | $0.327680$ | $32.77\%$ |
-| $L = 10$ | $0.8^{10}$ | $0.107374$ | $10.74\%$ |
-| $L = 20$ | $0.8^{20}$ | $0.011529$ | $1.15\%$ |
-| $L = 30$ | $0.8^{30}$ | $0.001238$ | $0.12\%$ |
-| **$L = 50$** | **$0.8^{50}$** | **$1.427 \times 10^{-5}$** | **$0.0014\%$** |
+<Try step={3}>Bấm ngược từ cuối về đầu, xem lời nhắc lớn hay nhỏ.</Try>
 
-Chỉ cần mỗi lớp làm hao hụt $20\%$ biên độ ($w = 0.8$, một con số trông hết sức "hiền lành"), sau $50$ lớp ta có:
+Ở mỗi bạn, lời nhắc có hai lối: đi thẳng hoặc ghé vào. Bốn bạn thì có 2 × 2 × 2 × 2 = **16 con đường**. Chặn một lối, vẫn còn những lối khác. Vì thế rút bớt một bạn giữa hàng, trò chơi vẫn chạy.
 
-$$0.8^{50} \approx 1.427 \times 10^{-5} \approx 1.4 \times 10^{-5}$$
+<Try step={4}>Mười sáu con đường, đường nào góp nhiều nhất?</Try>
 
-Tín hiệu gradient bị nghiền nát hơn **70.000 lần**! Nếu bạn đang huấn luyện ở độ chính xác bán phần FP16 (vốn chỉ biểu diễn số dương chuẩn nhỏ nhất khoảng $6.1 \times 10^{-5}$), gradient ở lớp đầu tiên thậm chí **làm tròn thẳng về $0$** (*underflow*). Các lớp đáy hoàn toàn đóng băng, không cập nhật nổi một chút trọng số nào.
+## Viết mãi thì sổ phình ra
 
-Và ngược lại, nếu bạn cố tăng trọng số nhỉnh hơn $1$ một chút, chẳng hạn $w = 1.2$, thì sau $50$ lớp:
+Có một điều phải cẩn thận. Ai cũng viết to như nhau thì sau 96 lần, con số trong sổ to gấp gần **10 lần** lúc đầu.
 
-$$1.2^{50} \approx 9{,}100.44$$
+Cách chữa: dặn mọi người **viết nhỏ lại**, nhóm càng đông càng viết nhỏ. Sau 96 lần, con số chỉ to gấp 1,4 lần. Thêm nữa, trước khi tính, mỗi bạn chỉnh số vừa đọc về cỡ vừa phải rồi mới làm.
 
-Gradient lập tức **bùng nổ** gần $10.000$ lần, làm văng tham số ra `NaN`. Trong một mạng truyền thẳng sâu, ranh giới giữa *tiêu biến* ($w < 1$) và *bùng nổ* ($w > 1$) mỏng như lưỡi dao cạo tại đúng điểm $w = 1$.
+<Try step={5}>So hai đường: viết to như nhau và viết nhỏ lại.</Try>
 
-### Trường hợp B: Có đường tắt $y = x + F(x)$
+<mark>Đừng bắt mỗi tầng làm lại từ đầu. Hãy giữ nguyên cái đang có, và chỉ hỏi: cần thêm gì?</mark>
 
-Bây giờ hãy lắp thêm đường tắt vào đúng kiến trúc đó: $x_l = x_{l-1} + F_l(x_{l-1})$. Đạo hàm cục bộ tại mỗi lớp lập tức thay đổi cấu trúc từ phép nhân thuần túy sang **tổng có hằng số $1$**:
+## Hỏi thêm một chút
 
-$$\frac{\partial x_l}{\partial x_{l-1}} = 1 + \frac{\partial F_l(x_{l-1})}{\partial x_{l-1}}$$
+<AskMore items={[
+  ['Hai cuốn sổ khác khổ thì cộng kiểu gì?', 'Phải có một người chép lại cho vừa khổ. Chỉ làm vậy ở chỗ đổi khổ, còn lại cứ để nguyên.'],
+  ['Một tầng chẳng có gì để viết thì sao?', 'Thì để trống, cuốn sổ đi qua y nguyên. Nhờ vậy thêm tầng ít khi làm máy dở đi.'],
+  ['Xé bớt vài tầng được không?', 'Thường là được. Bỏ một tầng ở giữa, máy vẫn làm gần như cũ, vì những dòng người khác viết vẫn còn trong sổ.'],
+  ['Chỉnh cỡ số ở đâu cho đúng?', 'Bây giờ người ta chỉnh <em>trước</em> khi đưa vào tầng, còn dòng chính để yên. Cách cũ chỉnh luôn cả cuốn sổ nên khó dạy hơn.'],
+  ['Tầng nào cũng làm nhiều như nhau à?', 'Không. Trong các máy viết văn lớn, nhiều tầng về cuối chỉ sửa rất nhẹ. Người ta đang tìm cách cho những chữ dễ được ra sớm.'],
+]} />
 
-Hãy xem chuyện gì xảy ra khi mở rộng công thức này qua toàn bộ $L = 50$ lớp.
-
-<MathFold title="Chứng minh toán học: Vì sao đường cao tốc giữ nguyên gradient qua L lớp?">
-  Ta cộng dồn phương trình $x_l = x_{l-1} + F_l(x_{l-1})$ từ lớp $l = 1$ đến lớp $L$ (tổng rút gọn *telescoping sum*):
-
-  $$x_L = x_0 + \sum_{l=1}^{L} F_l(x_{l-1})$$
-
-  Áp dụng quy tắc dây chuyền cho hàm mất mát $\mathcal{L}$ theo $x_0$:
-
-  $$\frac{\partial \mathcal{L}}{\partial x_0} = \frac{\partial \mathcal{L}}{\partial x_L} \cdot \frac{\partial x_L}{\partial x_0} = \frac{\partial \mathcal{L}}{\partial x_L} \left( 1 + \frac{\partial}{\partial x_0} \sum_{l=1}^{L} F_l(x_{l-1}) \right)$$
-
-  Hãy tách vế phải thành hai thành phần:
-  $$\frac{\partial \mathcal{L}}{\partial x_0} = \underbrace{\frac{\partial \mathcal{L}}{\partial x_L}}_{\text{Làn cao tốc trực tiếp}} + \underbrace{\frac{\partial \mathcal{L}}{\partial x_L} \cdot \frac{\partial}{\partial x_0} \sum_{l=1}^{L} F_l(x_{l-1})}_{\text{Tổng đóng góp qua các nhánh rẽ } F_l}$$
-
-  **Hai hệ quả cốt lõi từ phương trình trên:**
-  1. Thành phần đầu tiên $\frac{\partial \mathcal{L}}{\partial x_L}$ truyền thẳng từ lớp $L$ về lớp $0$ với hệ số chính xác bằng $1$ — **không phụ thuộc vào trọng số của bất kỳ lớp trung gian nào**.
-  2. Gradient tổng thể chỉ có thể triệt tiêu về $0$ nếu thành phần thứ hai tình cờ bằng chính xác $-1$ trên mọi chiều không gian và mọi mẫu dữ liệu trong mini-batch cùng một lúc — một sự kiện có xác suất gần như bằng $0$ trong không gian nhiều chiều.
-</MathFold>
-
-Ngay cả khi mọi nhánh $F_l$ ở thời điểm khởi tạo đều rất nhỏ (ví dụ $\frac{\partial F_l}{\partial x_{l-1}} \approx 0.01$ hoặc thậm chí bằng $0$), đạo hàm tổng từ lớp $50$ về lớp $0$ vẫn giữ vững ở mức xấp xỉ $1.0$ thay vì rơi xuống $1.4 \times 10^{-5}$. Đường cao tốc đảm bảo mọi lớp — dù nằm ở tầng sâu thứ nhất hay tầng thứ một trăm — đều nhận được tín hiệu học rõ ràng ngay từ bước huấn luyện đầu tiên.
-
----
-
-## 3. Pre-LN vs Post-LN, hệ số $1/\sqrt{2L}$ ở GPT-2/Llama và DeepNorm
-
-Nếu phép cộng $x_l = x_{l-1} + F_l(x_{l-1})$ đã tuyệt vời như vậy, tại sao khi xây dựng Transformer hàng trăm lớp (GPT-2, GPT-3, Llama, DeepSeek), các kỹ sư vẫn phải đau đầu về **vị trí đặt LayerNorm** và **hệ số thu phóng trọng số**?
-
-Câu trả lời nằm ở **chiều xuôi (forward pass)**. Khi bạn cộng dồn $2L$ nhánh phụ vào luồng chính (mỗi block Transformer có 2 sublayer là Self-Attention và FFN/MLP), phương sai của vector trên làn cao tốc không đứng yên — nó **phình to tuyến tính theo độ sâu $L$**! Nếu không kiểm soát tốt việc chuẩn hóa (*Normalization*) và biên độ của từng nhánh, mạng sẽ rơi vào bất ổn số học.
-
-Từ đó xuất hiện ba trường phái kiến trúc lớn trong kỷ nguyên Transformer:
-
-### 3.1. Post-LN (Transformer gốc 2017 — Vaswani et al.)
-
-Kiến trúc Transformer đầu tiên đặt LayerNorm **ngay trên làn cao tốc**, sau phép cộng residual:
-
-$$x_{l+1} = \text{LN}\big(x_l + F_l(x_l)\big)$$
-
-Thoạt nhìn cách đặt này giúp đầu ra mỗi lớp luôn có phương sai đẹp bằng $1$. Nhưng xét về chiều ngược, mỗi lần đi qua một tầng $\text{LN}$ trên trục chính, gradient bị nhân thêm Jacobian của phép chuẩn hóa (có biên độ tỷ lệ nghịch với độ lệch chuẩn của tổng $x_l + F_l(x_l)$). Nghiên cứu của Xiong et al. (2020) chỉ ra rằng trong **Post-LN**, độ lớn gradient tại các lớp gần đầu ra rất lớn nhưng lại suy giảm mạnh ở các lớp đáy. Vì vậy, Post-LN **bắt buộc phải có giai đoạn learning-rate warmup** rất dài và nhạy cảm; nếu tăng độ sâu lên $50$–$100$ lớp, mô hình thường phân kỳ ngay từ đầu.
-
-### 3.2. Pre-LN và phép chuẩn hóa $1/\sqrt{2L}$ (GPT-2, GPT-3, Llama)
-
-Để trả lại một **làn cao tốc hoàn toàn sạch bóng vật cản**, GPT-2 (Radford et al., 2019) và hầu hết LLM hiện đại (GPT-3, Llama 1/2/3, Mistral, Gemma) chuyển sang **Pre-LN** (hoặc Pre-RMSNorm):
-
-$$x_{l+1} = x_l + F_l\big(\text{LN}(x_l)\big)$$
-
-Lúc này, trục chính $x_0 \to x_1 \to \dots \to x_L$ chỉ toàn phép cộng thuần túy, giống hệt thiết kế Pre-Activation ResNet (He et al., 2016). Một tầng LayerNorm/RMSNorm cuối cùng chỉ đặt sau lớp $L$ trước khi đưa vào đầu dự đoán ngôn ngữ (*LM Head*).
-
-Tuy nhiên, GPT-2 nhận ra một vấn đề tinh tế: vì không còn LayerNorm chặn trên trục chính, sau $L$ lớp Transformer (gồm $2L$ phép cộng residual từ Attention và MLP), phương sai của $x_L$ sẽ tăng lên tỷ lệ với $2L$. Để khống chế sự phình to này ngay từ bước khởi tạo, GPT-2 áp dụng quy tắc vàng:
-
-> Nhân độ lệch chuẩn khởi tạo của **ma trận chiếu đầu ra** (*output projection* $W_O$ trong Multi-Head Attention và $W_{\text{down}}$ trong MLP) với hệ số:
-> $$\frac{1}{\sqrt{2L}}$$
-
-Nhờ hệ số này, đóng góp phương sai của mỗi sublayer giảm xuống $O\left(\frac{1}{2L}\right)$, khiến tổng phương sai của cả mạng $L$ lớp giữ nguyên ở mức hằng số $O(1)$! Llama tiếp tục kế thừa đúng nguyên lý này (nhân chuẩn khởi tạo tầng `wo` và `w2` với $\frac{1}{\sqrt{2L}}$ kết hợp `RMSNorm`).
-
-<MathFold title="Chứng minh nhanh: Tại sao lại là 1/sqrt(2L) chứ không phải 1/L?">
-  Giả sử tại thời điểm khởi tạo, vector đầu vào $x_0$ có phương sai $\text{Var}(x_0) = 1$, và mỗi nhánh con $F_k(\text{LN}(x))$ (với $k = 1, \dots, 2L$ cho cả Attention và MLP) sinh ra tín hiệu gần như độc lập với $x_0$ và có phương sai $\sigma_F^2$.
-
-  Theo tính chất cộng phương sai của các biến ngẫu nhiên không tương quan:
-  $$\text{Var}(x_L) = \text{Var}(x_0) + \sum_{k=1}^{2L} \text{Var}(F_k) = 1 + 2L \cdot \sigma_F^2$$
-
-  Nếu không thu phóng ($\sigma_F^2 = 1$), độ lệch chuẩn của luồng residual sẽ tăng thành $\sqrt{1 + 2L}$ (với $L = 96$, chuẩn vector tăng gấp $\approx 14$ lần!).
-
-  Nếu ta nhân trọng số chiếu đầu ra của mỗi nhánh với hệ số $s = \frac{1}{\sqrt{2L}}$, phương sai của mỗi nhánh trở thành $\sigma_F^2 = s^2 = \frac{1}{2L}$. Khi đó:
-  $$\text{Var}(x_L) = 1 + 2L \cdot \frac{1}{2L} = 2 = O(1)$$
-
-  Nếu ta nhân với $\frac{1}{2L}$ (quá mạnh), phương sai tổng chỉ còn $1 + \frac{1}{2L} \to 1$, khiến các nhánh phụ đóng góp quá yếu so với luồng chính ở giai đoạn đầu huấn luyện. Tỷ lệ $\frac{1}{\sqrt{2L}}$ chính là điểm cân bằng chuẩn xác theo định lý giới hạn trung tâm.
-</MathFold>
-
-### 3.3. DeepNorm (Microsoft Research, 2022): Hồi sinh Post-LN tới 1.000 lớp
-
-Dù Pre-LN huấn luyện cực kỳ ổn định, giới nghiên cứu phát hiện nó có một nhược điểm kín đáo gọi là **suy giảm biểu diễn ở tầng sâu** (*representation collapse*): khi norm của luồng residual $x_l$ lớn dần theo $l$, mỗi nhánh $F_l(\text{LN}(x_l))$ có norm bị ghìm bởi LayerNorm nên tỷ lệ $\frac{\|F_l\|}{\|x_l\|}$ càng lên cao càng bé, làm các lớp trên cùng đóng góp ít hơn kỳ vọng so với Post-LN.
-
-Năm 2022, nhóm tác giả của **DeepNet** (Wang et al.) giới thiệu **DeepNorm** — chỉ sửa đúng hai hệ số trong Post-LN:
-
-$$x_{l+1} = \text{LN}\big(\alpha \cdot x_l + G_l(x_l)\big)$$
-
-Trong đó, với mô hình Decoder-only (hoặc Encoder-only) gồm $N$ lớp:
-- Phóng đại làn cao tốc trước khi cộng bằng hệ số $\alpha = (2N)^{1/4}$.
-- Thu nhỏ khởi tạo trọng số bên trong nhánh $G_l$ (cụ thể là các lớp FFN và phép chiếu Value/Output trong Attention) bằng hệ số $\beta = (8N)^{-1/4}$.
-
-Bằng cách "ưu ái" làn cao tốc lên $\alpha$ lần và giữ bước cập nhật nhánh $G_l$ ở mức nhỏ $\beta$, DeepNorm chứng minh được độ thay đổi hàm số của toàn bộ mô hình sau mỗi bước cập nhật SGD luôn bị chặn bởi một hằng số độc lập với độ sâu $N$. Kết quả là họ đã huấn luyện thành công Transformer **1.000 lớp** ổn định ngay từ đầu mà vẫn giữ được chất lượng biểu diễn sắc bén của Post-LN.
-
-| Tiêu chí | Post-Norm (Transformer 2017, BERT) | Pre-Norm (GPT-2/3, Llama 1–3, Qwen) | Sandwich-Norm / QK-Norm (Gemma 2, ViT-22B) |
-| :--- | :--- | :--- | :--- |
-| **Đường tắt Identity** | Bị chặn bởi LayerNorm trên nhánh chính | Sạch 100%: $x_{l+1} = x_l + F(\text{Norm}(x_l))$ | Sạch + kẹp biên độ sau nhánh F |
-| **Cần Warmup LR?** | Bắt buộc (dễ nổ gradient sớm) | Ổn định từ bước đầu, ít nhạy LR | Rất ổn định ở quy mô >70B tham số |
-| **Đặc điểm thực chiến** | Khó train sâu nhưng ít dư thừa biểu diễn | Chuẩn công nghiệp cho mọi LLM hiện đại | Chặn logit/attention spike trên BF16 |
-
----
-
-## 4. Góc nhìn đột phá của Veit et al.: Mạng Residual là tập hợp $2^L$ đường đi
-
-Suốt một thời gian dài sau khi ResNet ra đời, mọi người chỉ nhìn nhận Residual Connection như một "thủ thuật" để chữa bệnh tiêu biến gradient. Cho đến hội nghị NeurIPS 2016, bài báo nổi tiếng của Andreas Veit, Michael Wilber và Serge Belongie (*"Residual Networks Behave Like Ensembles of Relatively Shallow Networks"*) đã thay đổi hoàn toàn cách chúng ta hiểu về cấu trúc bên trong của mạng sâu.
-
-Hãy thử **khai triển** một mạng residual nhỏ chỉ có $3$ lớp ($x_1, x_2, x_3$) theo từng bước thay thế:
-
-- Sau lớp 1: $x_1 = x_0 + f_1(x_0)$ — có **$2^1 = 2$** đường đi từ $x_0$ tới $x_1$.
-- Sau lớp 2: $x_2 = x_1 + f_2(x_1) = x_0 + f_1(x_0) + f_2\big(x_0 + f_1(x_0)\big)$ — có **$2^2 = 4$** đường đi.
-- Sau lớp 3:
-$$x_3 = x_0 + f_1(x_0) + f_2\big(x_0 + f_1(x_0)\big) + f_3\Big(x_0 + f_1(x_0) + f_2\big(x_0 + f_1(x_0)\big)\Big)$$
-
-Mỗi lớp đóng vai trò như một ngã ba giao thông với $2$ lựa chọn: **đi thẳng** (bỏ qua $f_l$) hoặc **rẽ vào** khối $f_l$. Với $L$ lớp xếp chồng, tổng số tuyến đường riêng biệt nối từ đầu vào tới đầu ra tăng theo hàm mũ:
-
-$$\text{Tổng số đường đi} = 2^L$$
-
-Một mô hình ngôn ngữ có $L = 96$ lớp như GPT-3 sở hữu tới $2^{96} \approx 7.9 \times 10^{28}$ đường đi khác nhau cùng chia sẻ trọng số!
-
-### Thí nghiệm "cắt bỏ lớp" (Lesion Study) và chiều dài đường đi hiệu dụng
-
-Veit et al. đã làm một thí nghiệm kinh điển để kiểm chứng giả thuyết *ensemble*: lấy một mạng đã huấn luyện xong, sau đó **xóa ngẫu nhiên một lớp ở giữa** (nối thẳng đầu vào lớp đó sang đầu ra) lúc suy luận mà không huấn luyện lại:
-
-- **Trên mạng VGG (không đường tắt)**: Xóa đúng $1$ lớp duy nhất khiến độ chính xác rơi thẳng về mức đoán mò ngẫu nhiên (sai số nhảy vọt gần $90\%$). Vì toàn bộ mạng chỉ có $1$ đường đi duy nhất, chặt đứt một mắt xích là mất sạch thông tin.
-- **Trên ResNet**: Xóa $1$ lớp bất kỳ ở giữa chỉ làm độ chính xác giảm rất nhẹ (chưa tới $1$–$2\%$), và sai số chỉ tăng dần mượt mà khi xóa ngày càng nhiều lớp! Lý do: xóa $1$ lớp trong mạng $L$ lớp chỉ cắt bỏ một nửa số đường đi ($2^{L-1}$ đường), vẫn còn $2^{L-1}$ đường khác hoạt động bình thường.
-
-Điều bất ngờ hơn nữa khi họ đo **độ lớn gradient phân bổ theo độ dài đường đi**: dù phân phối số lượng đường đi tuân theo phân phối nhị thức $\binom{L}{k}$ tập trung quanh độ sâu trung bình $L/2$, nhưng **hầu hết gradient hiệu dụng trong quá trình huấn luyện chỉ chảy qua các đường đi tương đối nông** (chỉ dài khoảng $10$ đến $34$ lớp ngay cả trong ResNet $110$ lớp!).
-
-<Callout type="note" title="Góc nhìn Residual Stream trong Transformer hiện đại">
-  Trong cơ chế diễn giải (*Mechanistic Interpretability*, tiêu biểu là nhóm Anthropic — Elhage et al.), các nhà nghiên cứu nâng tầm góc nhìn của Veit et al. thành khái niệm **Residual Stream** (luồng phần dư). Hãy xem trục chính $x$ như một **bộ nhớ dùng chung (shared bus)** có kích thước $D$: mỗi Attention Head hay tầng MLP không "thay thế" biểu diễn cũ mà chỉ *đọc* thông tin từ một không gian con của luồng residual, xử lý, rồi *ghi cộng thêm* kết quả vào luồng đó để các lớp sau tiếp tục đọc. Đây chính là nền tảng lý thuyết của hiện tượng *induction heads* và khả năng học ngữ cảnh (*in-context learning*) ở LLM.
-</Callout>
-
----
-
-## 5. Thực hành PyTorch: Kiểm chứng $0.8^{50}$ và xây dựng Pre-LN Block chuẩn GPT-2/Llama
-
-Lý thuyết sẽ trở nên vô cùng sống động khi bạn tự tay đo trực tiếp gradient trên PyTorch. Đoạn mã hoàn chỉnh dưới đây gồm hai phần chạy độc lập được ngay:
-
-1. **Thí nghiệm 1**: So sánh trực tiếp độ lớn gradient truyền về lớp đầu tiên qua $50$ lớp giữa `PlainDeepNet` (khởi tạo trọng số trung bình $w = 0.8$) và `ResidualDeepNet` (có đường tắt $y = x + F(x)$).
-2. **Thí nghiệm 2**: Xây dựng một `PreLNTransformerBlock` chuẩn GPT-2/Llama với `RMSNorm`, Self-Attention, MLP và **hệ số chuẩn hóa $1/\sqrt{2L}$** cho các tầng chiếu đầu ra, kèm chú thích rõ kích thước tensor `# [B, T, D]` trên từng phép biến đổi.
-
-```python
-import math
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-
-# ============================================================
-# PHẦN 1: KIỂM CHỨNG TAY ĐỘ LỚN GRADIENT QUA 50 LỚP (w = 0.8)
-# ============================================================
-def verify_gradient_50_layers(num_layers: int = 50, w: float = 0.8) -> None:
-    torch.manual_seed(42)
-
-    # 1. Mạng truyền thẳng (không đường tắt): x_l = w * x_{l-1}
-    x_plain = torch.ones(1, requires_grad=True)  # [1]
-    h = x_plain
-    for _ in range(num_layers):
-        h = w * h
-    h.backward()
-    grad_plain = x_plain.grad.item()
-
-    # 2. Mạng có đường tắt: x_l = x_{l-1} + F_l(x_{l-1}), với nhánh nhỏ alpha = 0.01
-    # (hoặc ngay cả khi mỗi nhánh có đạo hàm -0.2, hãy xem nhánh khởi tạo nhỏ chuẩn thực tế)
-    x_res = torch.ones(1, requires_grad=True)  # [1]
-    h_res = x_res
-    branch_scale = 0.01  # tượng trưng nhánh F_l được khởi tạo nhỏ
-    for _ in range(num_layers):
-        h_res = h_res + branch_scale * torch.tanh(w * h_res)
-    h_res.backward()
-    grad_res = x_res.grad.item()
-
-    print("=== KIỂM CHỨNG GRADIENT QUA 50 LỚP ===")
-    print(f"Lý thuyết 0.8^{num_layers}           : {w ** num_layers:.6e}")
-    print(f"Plain Net (không đường tắt)  : {grad_plain:.6e}")
-    print(f"Residual Net (có đường tắt)  : {grad_res:.6e}")
-    print(f"Tỷ lệ bảo toàn (Res / Plain) : {grad_res / grad_plain:,.0f} lần\n")
-
-# ============================================================
-# PHẦN 2: PRE-LN TRANSFORMER BLOCK CHUẨN GPT-2 / LLAMA
-# ============================================================
-class RMSNorm(nn.Module):
-    """Root Mean Square Normalization dùng trong Llama / Gemma."""
-
-    def __init__(self, dim: int, eps: float = 1e-6):
-        super().__init__()
-        self.eps = eps
-        self.weight = nn.Parameter(torch.ones(dim))  # [D]
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: [B, T, D]
-        rms = torch.rsqrt(x.pow(2).mean(dim=-1, keepdim=True) + self.eps)  # [B, T, 1]
-        return (x * rms) * self.weight  # [B, T, D]
-
-class PreLNTransformerBlock(nn.Module):
-    """
-    Khối Transformer Pre-LN tích hợp khởi tạo 1 / sqrt(2 * L)
-    cho tầng chiếu đầu ra của Attention (W_o) và MLP (W_down).
-    """
-
-    def __init__(
-        self,
-        d_model: int,
-        n_heads: int,
-        num_layers: int,
-        mlp_ratio: int = 4,
-    ):
-        super().__init__()
-        assert d_model % n_heads == 0, "d_model phải chia hết cho n_heads"
-        self.d_model = d_model
-        self.n_heads = n_heads
-        self.head_dim = d_model // n_heads
-        self.num_layers = num_layers
-
-        # Pre-Norm đặt TRƯỚC nhánh tính toán, giữ làn cao tốc sạch
-        self.norm1 = RMSNorm(d_model)
-        self.norm2 = RMSNorm(d_model)
-
-        # Self-Attention projections
-        self.qkv_proj = nn.Linear(d_model, 3 * d_model, bias=False)
-        self.out_proj = nn.Linear(d_model, d_model, bias=False)
-
-        # MLP (FFN) projections
-        hidden_dim = d_model * mlp_ratio
-        self.fc_up = nn.Linear(d_model, hidden_dim, bias=False)
-        self.fc_down = nn.Linear(hidden_dim, d_model, bias=False)
-
-        self._init_gpt2_llama_scaling()
-
-    def _init_gpt2_llama_scaling(self) -> None:
-        base_std = 0.02
-        residual_std = base_std / math.sqrt(2 * self.num_layers)
-
-        # Khởi tạo chuẩn cho các lớp đầu vào
-        nn.init.normal_(self.qkv_proj.weight, mean=0.0, std=base_std)
-        nn.init.normal_(self.fc_up.weight, mean=0.0, std=base_std)
-
-        # Áp dụng scaling 1 / sqrt(2L) cho 2 tầng ghi vào luồng residual
-        nn.init.normal_(self.out_proj.weight, mean=0.0, std=residual_std)
-        nn.init.normal_(self.fc_down.weight, mean=0.0, std=residual_std)
-
-    def _self_attention(self, x: torch.Tensor) -> torch.Tensor:
-        B, T, D = x.shape  # [B, T, D]
-        qkv = self.qkv_proj(x)  # [B, T, 3*D]
-        q, k, v = qkv.chunk(3, dim=-1)  # mỗi tensor: [B, T, D]
-
-        # Tách thành nhiều head: [B, n_heads, T, head_dim]
-        q = q.view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
-        k = k.view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
-        v = v.view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
-
-        # Flash/SDPA Causal Attention
-        attn_out = F.scaled_dot_product_attention(q, k, v, is_causal=True)  # [B, H, T, Dh]
-        attn_out = attn_out.transpose(1, 2).contiguous().view(B, T, D)  # [B, T, D]
-        return self.out_proj(attn_out)  # [B, T, D]
-
-    def _mlp(self, x: torch.Tensor) -> torch.Tensor:
-        # x: [B, T, D]
-        h = F.silu(self.fc_up(x))  # [B, T, 4*D]
-        return self.fc_down(h)  # [B, T, D]
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: [B, T, D] — Làn cao tốc Residual Stream
-        x = x + self._self_attention(self.norm1(x))  # [B, T, D]
-        x = x + self._mlp(self.norm2(x))             # [B, T, D]
-        return x  # [B, T, D]
-
-class DeepPreLNStack(nn.Module):
-    def __init__(self, num_layers: int = 50, d_model: int = 128, n_heads: int = 4):
-        super().__init__()
-        self.blocks = nn.ModuleList([
-            PreLNTransformerBlock(d_model, n_heads, num_layers=num_layers)
-            for _ in range(num_layers)
-        ])
-        self.final_norm = RMSNorm(d_model)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: [B, T, D]
-        for block in self.blocks:
-            x = block(x)  # [B, T, D]
-        return self.final_norm(x)  # [B, T, D]
-
-if __name__ == "__main__":
-    verify_gradient_50_layers(num_layers=50, w=0.8)
-
-    # Kiểm thử stack 50 lớp Pre-LN Transformer với input [B, T, D]
-    B, T, D = 2, 16, 128
-    model = DeepPreLNStack(num_layers=50, d_model=D, n_heads=4)
-    x = torch.randn(B, T, D, requires_grad=True)  # [B, T, D]
-
-    y = model(x)  # [B, T, D]
-    loss = y.pow(2).mean()
-    loss.backward()
-
-    print("=== KIỂM THỬ STACK 50 LỚP PRE-LN TRANSFORMER ===")
-    print(f"Input shape                  : {tuple(x.shape)}  # [B, T, D]")
-    print(f"Output shape                 : {tuple(y.shape)}  # [B, T, D]")
-    print(f"Std đầu vào vs đầu ra        : {x.std().item():.4f} -> {y.std().item():.4f}")
-    print(f"Grad norm tại input x        : {x.grad.norm().item():.6f}")
-    print(f"Grad norm khối đầu (layer 0) : {model.blocks[0].out_proj.weight.grad.norm().item():.6f}")
-    print(f"Grad norm khối cuối (L = 49) : {model.blocks[-1].out_proj.weight.grad.norm().item():.6f}")
-```
-
-Khi chạy đoạn script trên, bạn sẽ thấy kết quả đúng như phân tích lý thuyết:
-
-- Ở **Phần 1**, `Plain Net` trả về gradient đúng bằng `1.427248e-05` ($0.8^{50}$), trong khi `Residual Net` giữ nguyên gradient quanh mức `~1.0` — mạnh hơn trên **70.000 lần**.
-- Ở **Phần 2**, dù đi qua **50 khối Transformer** (tương đương 100 tầng sublayer Attention + MLP nối tiếp), độ lệch chuẩn đầu ra vẫn ổn định ở mức `~1.0`, và `grad_norm` tại khối đầu tiên (`layer 0`) hoàn toàn cùng bậc độ lớn với khối cuối cùng (`layer 49`), không hề xảy ra tiêu biến hay bùng nổ.
-
-<Callout type="key" title="Mẹo debug thực chiến khi huấn luyện mạng sâu">
-  Nếu bạn tự huấn luyện một mạng Transformer sâu từ đầu và thấy `loss` bị đứng yên (*plateau*) hoặc vọt lên `NaN`, hãy log ngay hai chỉ số theo từng lớp: **(1) `residual_stream_norm`** ($\|x_l\|_2$ ở mỗi lớp $l$) và **(2) tỷ lệ `||F_l(x)|| / ||x||`**. Ở một mô hình Pre-LN khỏe mạnh có scaling $1/\sqrt{2L}$, norm của luồng residual tăng rất chậm và mượt theo độ sâu, còn gradient ở lớp $0$ và lớp $L-1$ chênh nhau không quá một bậc độ lớn.
-</Callout>
-
----
-
-## Tóm lại: Bài học thiết kế từ một phép cộng
-
-Residual Connection dạy chúng ta một triết lý cốt lõi của kỹ thuật học sâu hiện đại: **đừng bắt thuật toán tối ưu phải làm việc khó nếu kiến trúc có thể giải quyết giúp nó ngay từ đầu**. Chỉ bằng cách đặt một đường cao tốc $y = x + F(x)$, ta cùng lúc đạt được ba lợi ích then chốt:
-
-1. **Bảo toàn gradient** nhờ hằng số $1$ trong $\frac{\partial y}{\partial x} = 1 + \frac{\partial F}{\partial x}$, xóa sổ thảm họa $0.8^{50}$.
-2. **Ổn định độ sâu cực lớn** khi kết hợp đúng chiến lược chuẩn hóa (Pre-LN + hệ số $1/\sqrt{2L}$ ở GPT-2/Llama, hoặc DeepNorm với $\alpha = (2N)^{1/4}$ ở quy mô 1.000 lớp).
-3. **Tạo ra tập hợp $2^L$ đường đi** song song giúp mạng chống chịu tốt trước nhiễu và đóng vai trò như bộ nhớ dùng chung (*residual stream*) cho toàn bộ hệ thống Attention và MLP.
-
-Hãy kiểm tra lại mức độ nắm vững kiến thức của bạn qua 4 câu hỏi nhanh dưới đây.
-
-
-## Tài liệu tham khảo gốc
-
-- [Deep Residual Learning for Image Recognition](https://arxiv.org/abs/1512.03385)
+<Vocab words={[
+  ['Tầng', 'Một bạn trong hàng: nhận số vào, tính, đưa số ra.'],
+  ['Đường tắt', 'Lối đi thẳng, mang nguyên con số cũ sang tầng sau.'],
+  ['Phần dư', 'Phần mà một tầng viết thêm vào sổ. Tiếng Anh là residual.'],
+  ['Gradient', 'Lời nhắc của cô, đi ngược từ cuối về đầu, bảo mỗi bạn sửa bao nhiêu.'],
+  ['Dòng chính', 'Cuốn sổ chung chạy suốt mạng. Tiếng Anh là residual stream.'],
+]} />
 
 <QuizCheck
-  question="Trong bài báo ResNet (2015), hiện tượng Degradation Problem (mạng 56 lớp có sai số cao hơn mạng 20 lớp) có bản chất là gì?"
+  question="Một tầng chưa biết làm gì có ích. Với đường tắt, nó chỉ cần làm gì để không phá hỏng?"
   options={[
-    { label: "Mạng 56 lớp bị overfitting nặng do quá nhiều tham số nên chỉ kém trên tập test.", correct: false, feedback: "Chưa đúng: Degradation Problem xảy ra ngay trên tập huấn luyện (training error tăng), không phải overfitting." },
-    { label: "Khó khăn trong tối ưu hóa (optimization difficulty): ngay cả sai số trên tập huấn luyện của mạng 56 lớp cũng cao hơn mạng 20 lớp.", correct: true, feedback: "Chính xác! Mạng sâu hơn khó học phép ánh xạ đồng nhất H(x)=x nếu không có đường tắt residual x + F(x)." },
-    { label: "Hàm kích hoạt ReLU làm mất toàn bộ giá trị dương sau 20 lớp.", correct: false, feedback: "Chưa đúng: ReLU chỉ triệt tiêu giá trị âm; vấn đề chính là tối ưu hóa chuỗi tích Jacobian qua nhiều lớp liên tiếp." },
-    { label: "Bộ dữ liệu CIFAR-10 quá nhỏ nên GPU bị tràn bộ nhớ khi tính gradient.", correct: false, feedback: "Chưa đúng: Mạng 56 lớp trên CIFAR-10 rất nhỏ về VRAM; nguyên nhân thuần túy là optimization difficulty." }
+    { label: 'Viết thêm số 0.', correct: true, feedback: 'Đúng. Sổ giữ nguyên, tầng sau vẫn nhận đủ những gì đã có.' },
+    { label: 'Nhân mọi thứ với 0.', feedback: 'Không có đường tắt thì làm vậy là xoá sạch. Có đường tắt, phần viết thêm bằng 0 mới là cách an toàn.' },
+    { label: 'Học đúng số 1 thật chính xác.', feedback: 'Đó là việc phải làm khi không có đường tắt, và nó rất khó.' },
   ]}
 />
+
+</Beginner>
+
+<Engineer>
+
+## Công thức
+
+$$
+x_{l+1} = x_l + F_l(x_l),\qquad
+\frac{\partial \mathcal{L}}{\partial x_l} = \frac{\partial \mathcal{L}}{\partial x_L}\prod_{i=l}^{L-1}\left(I + \frac{\partial F_i}{\partial x_i}\right)
+$$
+
+Khai triển tích ra, số hạng đầu là $\partial\mathcal{L}/\partial x_L$, đi thẳng không qua trọng số nào. Mạng thẳng chỉ có số hạng *cuối*: tích của mọi Jacobian.
+
+Kết quả gốc trên ImageNet, sai số top-1: mạng thẳng 18 lớp 27,94%, 34 lớp **28,54%**. Thêm đường tắt: 27,88% và **25,03%**. Đường tắt không thêm tham số nào.
+
+## Code
+
+```python
+import numpy as np
+
+own = [0.1, 0.2, -0.1, 0.5]
+
+def forward(x, shortcut):
+    seen = [x]
+    for w in own:
+        x = x + w * x if shortcut else w * x
+        seen.append(round(x, 4))
+    return seen
+
+def gradient(shortcut):
+    g = 1.
+    for w in reversed(own): g *= 1 + w if shortcut else w
+    return round(g, 4)
+
+for shortcut in (False, True): print(forward(10., shortcut), gradient(shortcut))
+# [10.0, 1.0, 0.2, -0.02, -0.01] -0.001
+# [10.0, 11.0, 13.2, 11.88, 17.82] 1.782
+
+# 50 lớp thẳng: hệ số 0,8 thì tắt, 1,2 thì nổ. Có đường tắt, nhánh nhỏ 0,01
+print(f'{0.8 ** 50:.1e}', round(1.2 ** 50), round(1.01 ** 50, 2))
+# 1.4e-05 9100 1.64
+
+# cỡ của dòng chính sau 96 nhánh độc lập, trước và sau khi co
+rng, dims, branches = np.random.default_rng(0), 4096, 96
+for scale in (1., branches ** -0.5):
+    stream = rng.normal(size=dims)
+    for _ in range(branches): stream += scale * rng.normal(size=dims)
+    print(round(float(stream.std()), 2))
+# 9.77
+# 1.41
+```
+
+## Đặt chuẩn hoá ở đâu
+
+| Kiểu | Công thức | Dòng chính | Dùng ở |
+| --- | --- | --- | --- |
+| Post-Norm | $\text{Norm}(x + F(x))$ | bị chuẩn hoá ở mỗi tầng, cần khởi động chậm | Transformer 2017, BERT |
+| Pre-Norm | $x + F(\text{Norm}(x))$ | sạch, chỉ có phép cộng | GPT-2 trở đi, Llama |
+| Kẹp hai đầu | $x + \text{Norm}(F(\text{Norm}(x)))$ | sạch, nhánh bị giới hạn cỡ | Gemma 2 |
+| DeepNorm | $\text{Norm}(\alpha x + F(x))$ | nhấn mạnh $x$, $\alpha = (2N)^{1/4}$ | thử tới 1.000 lớp |
+
+Một khối Transformer có hai nhánh, nên $L$ khối cộng $2L$ lần. GPT-2 khởi tạo trọng số đầu ra của mỗi nhánh nhỏ đi $\sqrt{2L}$ lần để dòng chính không phình.
+
+## Nhìn từ nhiều phía
+
+- **Tối ưu:** mặc định của một tầng là phép đồng nhất, nên thêm tầng không làm tệ đi ngay từ đầu.
+- **Phương trình vi phân:** $x_{l+1} - x_l = F(x_l)$ là một bước Euler.
+- **Mạch bên trong mô hình:** dòng chính là bảng tin chung. Mỗi head đọc từ đó và viết thêm vào đó.
+
+## Lỗi hay gặp
+
+- **Hai đầu khác kích thước.** Cần phép chiếu (tích chập 1×1) trên đường tắt, và chỉ ở chỗ đổi cỡ.
+- **Đặt hàm phi tuyến lên dòng chính.** ReLU sau phép cộng làm dòng chỉ tăng, không giảm được.
+- **Dropout trên đường tắt** thay vì trên nhánh.
+- **Quên chuẩn hoá cuối cùng** trong Pre-Norm: đầu ra của khối cuối có cỡ tuỳ tiện.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['degradation problem', 'Mạng thẳng sâu hơn lại có lỗi <em>huấn luyện</em> cao hơn. Đây không phải overfitting.'],
+  ['identity mapping', 'Đường tắt chép nguyên đầu vào, nên mặc định của một tầng là không làm gì.'],
+  ['pre-activation ResNet', 'Bản đặt chuẩn hoá và ReLU trước tích chập để dòng chính sạch.'],
+  ['bottleneck block', 'Khối 1×1, 3×3, 1×1: thu bớt kênh, tính, rồi nở lại cho rẻ.'],
+  ['ReZero, SkipInit, LayerScale', 'Nhân nhánh với một hệ số học được, khởi đầu bằng 0 hoặc rất nhỏ.'],
+  ['stochastic depth', 'Bỏ ngẫu nhiên cả nhánh lúc huấn luyện.'],
+  ['residual stream', 'Tên của dòng chính khi bàn về Transformer.'],
+  ['highway network', 'Họ hàng đi trước ResNet: đường tắt có cổng học được.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'backprop-quy-tac-day-chuyen', why: 'Vì sao gradient là một tích dài.' },
+  { id: 'layernorm-va-rmsnorm', why: 'Người bạn đồng hành của đường tắt.' },
+  { id: 'khoi-tao-va-doi-xung', why: 'Chọn cỡ trọng số ban đầu.' },
+  { id: 'ffn-va-swiglu', why: 'Một trong hai nhánh viết vào dòng chính.' },
+]} />
+
+**Nguồn gốc:** [ResNet](https://arxiv.org/abs/1512.03385) · [Đường tắt sạch](https://arxiv.org/abs/1603.05027) · [DeepNorm](https://arxiv.org/abs/2203.00555)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Đường tắt không làm mạng *mạnh* hơn, vì tập hàm biểu diễn được gần như không đổi. Nó làm mạng *dễ tìm* hơn. Đây là bài học lớn nhất của mười năm học sâu: phần lớn tiến bộ đến từ việc chọn cách tham số hoá sao cho gradient descent không lạc đường, chứ không phải từ sức chứa.
+
+<Verdict
+  good={[
+    'Không tham số, gần như không tốn phép tính.',
+    'Thêm tầng không còn làm tệ đi.',
+    'Bỏ bớt một tầng khi chạy vẫn dùng được.',
+  ]}
+  bad={[
+    'Phải giữ kích thước không đổi suốt mạng.',
+    'Dòng chính phình ra, sinh thêm chuyện chuẩn hoá và khởi tạo.',
+    'Nhiều tầng sâu lười, chỉ sửa rất ít.',
+  ]}
+  use="mọi mạng sâu hơn chừng mười tầng."
+  avoid="mạng nông, hoặc khi cần nén thông tin thật sự và đường tắt lại rò hết đầu vào ra ngoài."
+/>
+
+## Những chỗ chưa ổn
+
+**1. “Sâu” có khi chỉ là vẻ ngoài.** [Veit và cộng sự](https://arxiv.org/abs/1605.06431) đo trên ResNet 110 lớp: phần lớn gradient đi qua những đường chỉ dài 10 tới 34 lớp. Mạng rất sâu cư xử như một tập hợp nhiều mạng nông. Vậy ta đang trả tiền cho độ sâu, hay cho số lượng đường?
+
+**2. Nửa sau của LLM ít việc.** [Gromov và cộng sự](https://arxiv.org/abs/2403.17887) bỏ tới gần một nửa số tầng, chủ yếu ở phía sâu, mà điểm hỏi đáp giảm rất ít. Có thể vì bài kiểm tra nông. Cũng có thể vì đường tắt cho phép các tầng sau làm biếng mà không ai phạt.
+
+**3. Dòng chính là nút cổ chai dùng chung.** Mọi tầng viết vào cùng một vector. Tầng sau phải học cách xoá thứ tầng trước để lại. Không có cơ chế cấp chỗ, chỉ có cộng dồn.
+
+**4. Đường tắt cố định chưa chắc là tốt nhất.** Từ trước ResNet đã có [mạng cao tốc](https://arxiv.org/abs/1505.00387) với cổng học được. Gần đây [hyper-connections](https://arxiv.org/abs/2409.19606) cho nhiều dòng song song và học cách trộn chúng. Lợi ích có, nhưng phải giữ cho phép trộn không khuếch đại dần qua hàng trăm tầng.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Ghi lại tỉ lệ cỡ nhánh trên cỡ dòng chính, theo tầng | Phát hiện tầng lười | $\lVert F(x)\rVert / \lVert x\rVert$ trong lúc huấn luyện |
+| Dừng sớm theo từng token | Token dễ không cần đủ 80 tầng | Độ trễ ở cùng chất lượng |
+| Bỏ tầng rồi tinh chỉnh ngắn | Tầng sâu ít việc | Điểm trên bài suy luận nhiều bước |
+| Nhiều dòng với ràng buộc bảo toàn cỡ | Gỡ nút cổ chai | Loss ở cùng số tham số |
+
+## Góc nhìn dài hạn
+
+Cấu trúc “giữ trạng thái, sửa dần” không chỉ có ở mạng nơ-ron. Phương trình vật lý, thuật toán lặp, và cả việc suy nghĩ đều vậy. Nếu mỗi tầng là một *bước sửa*, thì không có lý do gì số bước phải cố định cho mọi câu hỏi. Mô hình nên lặp cho tới khi thấy ổn. Khi đó độ sâu trở thành thời gian suy nghĩ, chứ không còn là con số ghi trong tệp cấu hình.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'test-time-compute-va-grpo', why: 'Suy nghĩ lâu hơn khi câu hỏi khó.' },
+  { id: 'trang-thai-an-hai-transformer', why: 'Soi xem dòng chính chứa gì.' },
+  { id: 'gated-delta-net', why: 'Trạng thái biết xoá trước khi viết.' },
+]} />
+
+</Expert>

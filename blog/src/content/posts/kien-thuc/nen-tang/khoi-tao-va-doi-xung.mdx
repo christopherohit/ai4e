@@ -1,296 +1,254 @@
 ---
-title: "Khởi tạo trọng số: vì sao hai nơ-ron không nên bắt đầu giống nhau?"
-description: "Giải mã phá vỡ đối xứng (Symmetry Breaking) và bảo toàn phương sai qua hàng chục tầng mạng: tính tay Xavier/Kaiming, thí nghiệm PyTorch 30 tầng và mẹo khởi tạo LoRA $B=0$."
+title: "Khởi tạo trọng số: hai bạn sinh đôi không học được gì từ nhau"
+short: "Khởi tạo trọng số"
+description: "Vì sao máy phải bốc thăm số ban đầu, vì sao không được bốc quá to hay quá nhỏ, và vì sao LoRA lại cố ý để một nửa bằng 0."
 category: kien-thuc
 topic: nen-tang
+viz: initialization-explainer
 tags: ["initialization", "xavier", "kaiming", "symmetry-breaking", "deep-learning"]
 order: 6
 date: 2026-12-18
 cover: ../../../../assets/covers/khoi-tao-va-doi-xung.webp
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import Callout from '../../../../components/Callout.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+<Beginner>
 
-<StoryHook
-  question="Nếu hai nơ-ron trong cùng một tầng mạng nhận cùng một đầu vào và bắt đầu từ cùng một bộ trọng số y hệt nhau, liệu quá trình huấn luyện bằng Gradient Descent có tự động tách chúng ra thành hai chuyên gia khác nhau không?"
-  analogy="Hãy tưởng tượng một đội bóng 11 cầu thủ mà ngay từ giây đầu tiên, cả 11 người đứng chồng lên nhau ở đúng một điểm trên sân, suy nghĩ giống hệt nhau và nhận cùng một mệnh lệnh từ huấn luyện viên. Dù bạn có huấn luyện họ suốt 10 mùa giải, cả 11 người sẽ luôn chạy cùng một hướng, sút cùng một lúc và mãi mãi chỉ mạnh bằng đúng 1 cầu thủ duy nhất."
-  level="Cơ bản"
-  takeaways={[
-    "Khởi tạo toàn 0 (hoặc cùng một hằng số) khóa chết mọi nơ-ron trong cùng tầng vào trạng thái đối xứng vĩnh viễn: 1.000 nơ-ron chỉ có năng lực bằng 1 nơ-ron.",
-    "Khởi tạo ngẫu nhiên là chưa đủ: nếu độ lệch chuẩn σ quá lớn hoặc quá nhỏ, phương sai tín hiệu sẽ nổ thành Inf hoặc tắt ngúm về 0 chỉ sau 10 tầng.",
-    "Kaiming (He) và Xavier chọn đúng độ lệch chuẩn theo chiều rộng tầng để giữ Var(a) = 1, còn LoRA cố tình đặt B = 0 và A ngẫu nhiên để vừa giữ nguyên mô hình gốc ở bước 0 vừa phá vỡ đối xứng ở bước 1."
-  ]}
-/>
+## Trước khi học, trong đầu máy có gì?
 
-<MetricStrip
-  items={[
-    { value: "2^80 ≈ 1.2e24", label: "Phương sai sau 10 tầng (σ = 1.0)", detail: "Với n_in = 512 và ReLU, tràn số fp32 thành Inf ngay trước tầng 16", accent: "primary" },
-    { value: "1.2 × 10⁻¹⁶", label: "Phương sai sau 10 tầng (σ = 0.01)", detail: "Tín hiệu và gradient tắt lịm về 0 hoàn toàn", accent: "primary" },
-    { value: "0.0625", label: "Kaiming σ = √(2/512)", detail: "Giữ phương sai xấp xỉ đúng 1.000 qua 30–100 tầng ReLU", accent: "primary" },
-    { value: "B = 0, A ~ N", label: "Khởi tạo bất đối xứng LoRA", detail: "ΔW = BA = 0 ở bước 0 nhưng gradient của B vẫn khác 0 ngay lập tức", accent: "primary" }
-  ]}
-/>
+Bên trong máy là rất nhiều con số, gọi là **trọng số**. Học là sửa dần các con số ấy. Nhưng trước lần sửa đầu tiên, phải đặt vào đó số gì đã chứ?
 
-## 1. Bi kịch của sự giống hệt nhau: Symmetry Breaking
+Câu trả lời dễ nhất: cho tất cả bằng 0. Hoặc cho tất cả bằng nhau. Gọn gàng, công bằng. Và **hỏng hoàn toàn**.
 
-Khi mới viết mạng nơ-ron đầu tiên bằng NumPy hay PyTorch, phản xạ tự nhiên của hầu hết chúng ta là: *"Tại sao không đặt hết mọi trọng số $W = 0$ (hoặc $W = 0{,}5$) cho sạch sẽ rồi để Gradient Descent tự học?"*
+## Hai bạn sinh đôi
 
-Nghe có vẻ cực kỳ hợp lý — vì với hồi quy tuyến tính hay hồi quy logistic (chỉ có 1 tầng duy nhất), khởi tạo $W = 0$ thực sự hoạt động hoàn hảo vì hàm mất mát là hàm lồi! Nhưng ngay khi bạn thêm dù chỉ **một tầng ẩn (hidden layer)**, khởi tạo giống nhau lập tức biến mạng nơ-ron nghìn tỷ phép tính thành một cái xác rỗng.
+Lớp có hai bạn cùng làm một bài. Hai bạn được phát sách giống hệt nhau, ghi chú giống hệt nhau, nên trả lời giống hệt nhau. Cô giáo chấm: cả hai cùng sai, cùng bị nhắc *cộng thêm 0,2*. Hai bạn sửa như nhau. Lần sau lại trả lời giống hệt nhau.
 
-<Callout type="eli10" title="Vì sao 1.000 nơ-ron khởi tạo giống nhau chỉ bằng đúng 1 nơ-ron suốt đời?">
-Hãy tưởng tượng bạn thuê 1.000 thám tử (1.000 nơ-ron ẩn) để cùng điều tra một vụ án (dữ liệu đầu vào $x$). Nếu bạn giao cho cả 1.000 người <strong>cùng một danh sách câu hỏi y hệt nhau</strong> (trọng số ban đầu $w_1 = w_2 = \dots = w_{1000}$), thì cả 1.000 người sẽ đưa ra <strong>cùng một báo cáo giống hệt nhau</strong> ($a_1 = a_2 = \dots = a_{1000}$).
-<br/><br/>
-Khi ông chủ (hàm mất mát) đọc báo cáo và gửi lời phê bình ngược lại (lan truyền ngược gradient), vì mọi thám tử đều làm sai giống hệt nhau và đóng góp như nhau, họ nhận về <strong>đúng một lời phê bình giống hệt nhau</strong> ($\frac{\partial \mathcal{L}}{\partial w_1} = \frac{\partial \mathcal{L}}{\partial w_2} = \dots$). Sau bước cập nhật đầu tiên, cả 1.000 người lại đổi sang một bộ câu hỏi mới… <strong>vẫn giống hệt nhau</strong>! Hiện tượng này gọi là <strong>tính đối xứng (symmetry)</strong>. Muốn 1.000 nơ-ron chia nhau học 1.000 đặc trưng khác nhau (cạnh dọc, cạnh ngang, mắt mèo, tai chó…), bạn <em>bắt buộc</em> phải cho chúng xuất phát ở những vị trí ngẫu nhiên khác nhau để <strong>phá vỡ đối xứng (Symmetry Breaking)</strong>.
-</Callout>
+Một nghìn lần học sau, vẫn là một câu trả lời viết hai lần. Lớp có hai bạn mà chỉ được việc của một bạn. Lớp có một nghìn bạn cũng thế.
 
----
+Trong hình có hai **nơ-ron** (hai bạn) cùng giải câu đố công tắc: đèn sáng khi đúng một công tắc bật. Bài này cần hai bạn làm hai việc *khác* nhau. Cho hai bạn bắt đầu giống nhau, học 400 bước, sai số vẫn mắc lại quanh **0,18**: <Try step={2}>xem hai hàng số không chịu khác nhau</Try>.
 
-## 2. Ví dụ tính tay 2 phần: Phá vỡ đối xứng & Lan truyền phương sai qua 10 tầng
+## Toàn số 0 còn tệ hơn
 
-Không gì làm sáng tỏ lý thuyết bằng hai phép tính tay ngắn gọn nhưng sắc như dao cạo dưới đây.
+Nếu mọi số đều là 0 thì nhân kiểu gì cũng ra 0. Lời nhắc sửa lỗi đi ngược về cũng phải nhân với 0, nên thành 0. Không ai nhúc nhích. Sai số đứng yên ở **0,25**, đúng bằng việc lúc nào cũng trả lời “nửa sáng nửa tắt”: <Try step={3}>thử toàn số 0</Try>.
 
-### Phần A: Chứng minh bằng con số rằng $w_1 = w_2 = 0{,}5$ khóa chết gradient mãi mãi
+## Cách chữa: bốc thăm
 
-Xét một mạng MLP tối giản gồm: 1 đầu vào $x = 2{,}0$, **2 nơ-ron ẩn** với hàm kích hoạt ReLU và trọng số khởi tạo giống hệt nhau $w_1 = w_2 = 0{,}5$ (không bias), nối tới 1 đầu ra $\hat{y}$ với trọng số $v_1 = v_2 = 0{,}5$. Nhãn đích là $y = 3{,}0$ và hàm mất mát bình phương sai số $\mathcal{L} = \frac{1}{2}(\hat{y} - y)^2$.
+Cho mỗi bạn bốc thăm một bộ số khác nhau. Chỉ cần khác một chút thôi. Lời nhắc sửa của mỗi bạn sẽ khác, hai bạn càng học càng khác, rồi mỗi bạn lo một phần việc.
 
-**1. Chiều xuôi (Forward Pass):**
-- Nơ-ron ẩn 1: $z_1 = w_1 x = 0{,}5 \times 2{,}0 = 1{,}0 \implies a_1 = \text{ReLU}(1{,}0) = \mathbf{1{,}0}$.
-- Nơ-ron ẩn 2: $z_2 = w_2 x = 0{,}5 \times 2{,}0 = 1{,}0 \implies a_2 = \text{ReLU}(1{,}0) = \mathbf{1{,}0}$.
-- Đầu ra dự đoán: $\hat{y} = v_1 a_1 + v_2 a_2 = 0{,}5(1{,}0) + 0{,}5(1{,}0) = \mathbf{1{,}0}$.
-- Hàm mất mát: $\mathcal{L} = \frac{1}{2}(1{,}0 - 3{,}0)^2 = \frac{1}{2}(-2{,}0)^2 = \mathbf{2{,}0}$.
+Vẫn bài công tắc ấy, học 200 bước, sai số còn gần như **0**: <Try step={4}>bốc thăm rồi cho học</Try>. Việc này tên là **phá đối xứng**.
 
-**2. Chiều ngược (Backward Pass):**
-- Đạo hàm tại đầu ra: $\frac{\partial \mathcal{L}}{\partial \hat{y}} = \hat{y} - y = 1{,}0 - 3{,}0 = \mathbf{-2{,}0}$.
-- Gradient của hai trọng số tầng ra:
-  $$\frac{\partial \mathcal{L}}{\partial v_1} = \frac{\partial \mathcal{L}}{\partial \hat{y}} \cdot a_1 = (-2{,}0)(1{,}0) = \mathbf{-2{,}0}, \qquad \frac{\partial \mathcal{L}}{\partial v_2} = \frac{\partial \mathcal{L}}{\partial \hat{y}} \cdot a_2 = (-2{,}0)(1{,}0) = \mathbf{-2{,}0}$$
-- Gradient của hai trọng số tầng ẩn (vì $z_1 = z_2 = 1{,}0 > 0$ nên $\text{ReLU}'(z_1) = \text{ReLU}'(z_2) = 1$):
-  $$\frac{\partial \mathcal{L}}{\partial w_1} = (-2{,}0) \cdot v_1 \cdot 1 \cdot x = (-2{,}0)(0{,}5)(1)(2{,}0) = \mathbf{-2{,}0}$$
-  $$\frac{\partial \mathcal{L}}{\partial w_2} = (-2{,}0) \cdot v_2 \cdot 1 \cdot x = (-2{,}0)(0{,}5)(1)(2{,}0) = \mathbf{-2{,}0}$$
+## Bốc số to hay số nhỏ?
 
-**3. Cập nhật SGD với tốc độ học $\eta = 0{,}1$:**
-- $w_1^{\text{mới}} = 0{,}5 - 0{,}1(-2{,}0) = \mathbf{0{,}7}$ và $w_2^{\text{mới}} = 0{,}5 - 0{,}1(-2{,}0) = \mathbf{0{,}7}$.
-- $v_1^{\text{mới}} = 0{,}5 - 0{,}1(-2{,}0) = \mathbf{0{,}7}$ và $v_2^{\text{mới}} = 0{,}5 - 0{,}1(-2{,}0) = \mathbf{0{,}7}$.
+Bốc thăm thôi chưa đủ. Hãy chơi trò truyền tin: mười người đứng thành hàng, mỗi người nghe người trước rồi hô lại.
 
-Dù bạn chạy 1 triệu vòng lặp trên 1 tỷ mẫu dữ liệu, đẳng thức $w_1(t) \equiv w_2(t)$ và $v_1(t) \equiv v_2(t)$ vẫn giữ nguyên tuyệt đối! *(Trường hợp tệ hơn nữa là khởi tạo toàn $0$: ngay cả $\frac{\partial \mathcal{L}}{\partial w_1} = (-2{,}0)(0)(0)(2{,}0) = 0$ — tầng ẩn đứng yên bất động ở số $0$ mãi mãi!)*
+Nếu ai cũng hô to gấp 16 lần, tới người thứ mười, tiếng hô to gấp hơn **một nghìn tỉ** lần. Điếc cả tai, máy không ghi nổi con số lớn như vậy.
 
----
+Nếu ai cũng thì thầm nhỏ hơn 6 lần, tới người thứ mười chỉ còn một phần sáu mươi triệu. Chẳng ai nghe thấy gì.
 
-### Phần B: Ngẫu nhiên là chưa đủ — Tính tay phương sai qua 10 tầng ReLU ($n_{\text{in}} = 512$)
+Phải hô **đúng bằng** cỡ mình nghe được. Trong máy, mỗi nơ-ron cộng rất nhiều số ở lớp trước lại, ví dụ 512 số. Cộng càng nhiều thì tổng càng to. Vậy lớp trước càng đông, số bốc thăm càng phải **nhỏ**. Với 512 số thì cỡ vừa đẹp là 0,0625.
 
-Giả sử ta đã phá vỡ đối xứng bằng cách lấy mẫu ngẫu nhiên độc lập $W_{ij} \sim \mathcal{N}(0, \sigma^2)$ cho một mạng MLP sâu **10 tầng**, mỗi tầng rộng $n_{\text{in}} = 512$ nơ-ron, dùng hàm kích hoạt ReLU, đầu vào chuẩn hóa $\text{Var}(x_0) = 1{,}0$.
+Hai công thức hay dùng mang tên người nghĩ ra: **Xavier** và **Kaiming** (còn gọi là *He*). Khác nhau ở chỗ: Kaiming bốc số to hơn một chút, vì cửa ReLU đổi hết số âm thành 0, tức là làm mất một nửa tiếng, nên phải bù lại.
 
-Như ta sẽ chứng minh ngay ở Mục 3, sau mỗi tầng tuyến tính + ReLU, phương sai của vector kích hoạt nhân lên đúng một hệ số:
+## Có khi cố ý để số 0
 
-$$\text{Var}(a_\ell) = \left(\frac{1}{2}\, n_{\text{in}}\, \sigma^2\right) \text{Var}(a_{\ell-1}) = \left(256\,\sigma^2\right) \text{Var}(a_{\ell-1})$$
+Có lúc người ta muốn gắn thêm một mảnh nhỏ vào một cái máy đã học giỏi, để dạy nó việc mới. Mảnh này gồm hai bảng số nhân với nhau. Nếu mảnh mới nói lung tung ngay từ đầu thì cái máy giỏi bị phá.
 
-Do đó, sau $L = 10$ tầng nối tiếp, phương sai ở tầng cuối là $\text{Var}(a_{10}) = (256\,\sigma^2)^{10}$. Hãy thay thử 3 lựa chọn $\sigma$:
+Mẹo là: bảng thứ nhất bốc thăm, bảng thứ hai **toàn số 0**. Nhân lại ra 0, nên lúc đầu máy vẫn y như cũ. Nhưng bảng số 0 đang nhân với một bảng khác 0, nên nó vẫn nhận được lời nhắc sửa và học được ngay. Chỉ khi **cả hai** đều là 0 thì mới kẹt. Mẹo này nằm trong một cách tên là *LoRA*.
 
-1. **Khởi tạo chuẩn tắc ngây thơ ($\sigma = 1{,}0$):**
-   - Hệ số mỗi tầng: $256 \times 1{,}0^2 = 256 = 2^8$.
-   - Sau 10 tầng: $\text{Var}(a_{10}) = 256^{10} = 2^{80} \approx \mathbf{1{,}21 \times 10^{24}}$ (độ lệch chuẩn $\text{std} = 2^{40} \approx 1{,}10 \times 10^{12}$).
-   - Nếu kéo dài tới tầng thứ 16, độ lớn vượt trần `fp32` ($3{,}4 \times 10^{38}$) và biến thẳng thành **`Inf` / `NaN`** ngay ở lần forward đầu tiên!
+## Đoán khôn ngay từ câu đầu
 
-2. **Khởi tạo quá rụt rè ($\sigma = 0{,}01$):**
-   - Hệ số mỗi tầng: $256 \times (0{,}01)^2 = 256 \times 10^{-4} = 0{,}0256$.
-   - Sau 10 tầng: $\text{Var}(a_{10}) = (0{,}0256)^{10} \approx \mathbf{1{,}21 \times 10^{-16}}$ ($\text{std} \approx 1{,}10 \times 10^{-8}$).
-   - Tín hiệu bị bóp nghẹt gần như bằng $0$ tuyệt đối — mạng không thể phân biệt nổi ảnh con mèo với ảnh cái xe!
+Giả sử cứ 100 lá thư thì có 1 lá lừa đảo. Máy mới sinh ra trả lời “nửa nọ nửa kia” cho mọi lá thư, và phải mất rất lâu mới hiểu rằng thư lừa đảo hiếm. Ta giúp nó bằng cách chỉnh sẵn con số cộng thêm ở cuối, để câu trả lời đầu tiên đã là “1 phần trăm”. Điểm phạt lúc bắt đầu giảm từ 0,69 xuống 0,056.
 
-3. **Khởi tạo Kaiming / He ($\sigma = \sqrt{\frac{2}{n_{\text{in}}}} = \sqrt{\frac{2}{512}} = \frac{1}{16} = \mathbf{0{,}0625}$):**
-   - Hệ số mỗi tầng: $256 \times (0{,}0625)^2 = 256 \times \frac{1}{256} = \mathbf{1{,}0000}$.
-   - Sau 10 tầng (và thậm chí sau 100 tầng!): $\text{Var}(a_{10}) = 1{,}0^{10} = \mathbf{1{,}0000}$, $\text{std} = \mathbf{1{,}0000}$! Tín hiệu đi xuyên suốt chiều sâu mạng mà không hề phình to hay tắt lịm.
+<mark>Bắt đầu phải khác nhau, và phải vừa cỡ.</mark>
 
----
+## Hỏi thêm một chút
 
-## 3. Toán học chặt chẽ: Chứng minh công thức Xavier và Kaiming (He)
+<AskMore items={[
+  ['Đã có bước chỉnh cỡ số ở mỗi lớp, còn cần bốc thăm không?', 'Vẫn cần. Chỉnh cỡ chỉ làm số vừa tay. Hai bạn sinh đôi được chỉnh như nhau thì vẫn là sinh đôi.'],
+  ['Có cách nào khéo hơn bốc thăm?', 'Có. Chọn những hướng vuông góc với nhau, như các bức tường trong phòng. Thế là không bạn nào trùng việc bạn nào.'],
+  ['Nhà rất nhiều tầng thì sao?', 'Mỗi tầng góp thêm một chút. Có 100 tầng thì mỗi tầng phải góp nhẹ tay hơn, không thì cộng lại sẽ phình to.'],
+  ['Nhiều máy cùng học thì mỗi máy bốc một kiểu à?', 'Không. Mọi máy phải bắt đầu từ cùng một bộ số. Mỗi máy một kiểu thì lúc gộp bài lại chỉ ra một đống lộn xộn.'],
+  ['Đổi chỗ hai nơ-ron thì sao?', 'Chẳng khác gì, như đổi chỗ hai bạn trong đội kéo co. Vì thế so hai mạng đã học xong rất khó: cùng một tài, nhưng đứng khác chỗ.'],
+]} />
 
-<MathFold title="Chứng minh tường minh quy tắc bảo toàn phương sai Xavier (2010) và Kaiming (2015)" hint="Mở rộng để xem vì sao ReLU cần hệ số 2 trong √(2/n_in) còn Tanh/Sigmoid chỉ cần √(1/n_in)">
-Xét một tầng tuyến tính không bias $z = W a$, trong đó $a \in \mathbb{R}^{n_{\text{in}}}$ là đầu vào của tầng và $W \in \mathbb{R}^{n_{\text{out}} \times n_{\text{in}}}$ có các phần tử độc lập cùng phân phối với kỳ vọng $\mathbb{E}[W_{ij}] = 0$ và phương sai $\text{Var}(W_{ij}) = \sigma_W^2$.
-
-Với một phần tử đầu ra bất kỳ $z_i = \sum_{j=1}^{n_{\text{in}}} W_{ij} a_j$:
-1. Vì $W_{ij}$ độc lập với $a_j$ và $\mathbb{E}[W_{ij}] = 0$, ta có $\mathbb{E}[z_i] = 0$.
-2. Phương sai của $z_i$ bằng tổng phương sai của $n_{\text{in}}$ số hạng độc lập:
-   $$\text{Var}(z_i) = \sum_{j=1}^{n_{\text{in}}} \text{Var}(W_{ij} a_j) = \sum_{j=1}^{n_{\text{in}}} \mathbb{E}[W_{ij}^2]\,\mathbb{E}[a_j^2] = n_{\text{in}}\, \sigma_W^2\, \mathbb{E}[a^2]$$
-
-Bây giờ, sự khác biệt giữa **Xavier** và **Kaiming** xuất hiện đúng ở đại lượng $\mathbb{E}[a^2]$!
-
-**Trường hợp 1 — Xavier / Glorot (2010) cho hàm tuyến tính hoặc Tanh/Sigmoid gần 0:**
-Trong vùng tuyến tính quanh $0$, $a_{\ell} = \tanh(z_{\ell}) \approx z_{\ell}$ nên $\mathbb{E}[a_\ell] = 0$ và $\mathbb{E}[a_\ell^2] = \text{Var}(z_\ell)$. Để phương sai không đổi qua từng tầng ($\text{Var}(z_{\ell+1}) = \text{Var}(z_\ell)$):
-- Chiều xuôi đòi hỏi: $n_{\text{in}}\, \sigma_W^2 = 1 \implies \sigma_W^2 = \frac{1}{n_{\text{in}}}$.
-- Chiều ngược (lan truyền gradient $\delta_\ell = W^\top \delta_{\ell+1}$) đòi hỏi: $n_{\text{out}}\, \sigma_W^2 = 1 \implies \sigma_W^2 = \frac{1}{n_{\text{out}}}$.
-- Glorot & Bengio lấy trung bình điều hòa của hai điều kiện trên:
-  $$\text{Var}(W)_{\text{Xavier}} = \frac{2}{n_{\text{in}} + n_{\text{out}}} \quad\Longleftrightarrow\quad W \sim \mathcal{N}\!\left(0,\; \frac{2}{n_{\text{in}} + n_{\text{out}}}\right)$$
-
-**Trường hợp 2 — Kaiming / He (2015) cho ReLU:**
-Với $a_\ell = \text{ReLU}(z_\ell) = \max(0, z_\ell)$, nếu phân phối của $z_\ell$ đối xứng quanh $0$ (do $W$ đối xứng quanh $0$), thì **đúng một nửa số giá trị bị chặt về $0$**, nên kỳ vọng bình phương giảm đi đúng một nửa:
-$$\mathbb{E}[a_\ell^2] = \mathbb{E}[\max(0, z_\ell)^2] = \int_0^{+\infty} z^2 p(z)\,dz = \frac{1}{2}\int_{-\infty}^{+\infty} z^2 p(z)\,dz = \frac{1}{2}\text{Var}(z_\ell)$$
-*(Lưu ý tinh tế: $\mathbb{E}[a_\ell] > 0$ chứ không bằng $0$, nhưng công thức ở bước 2 chỉ phụ thuộc vào $\mathbb{E}[a_\ell^2]$ chứ không phải $\text{Var}(a_\ell)$!)*
-
-Thay $\mathbb{E}[a_\ell^2] = \frac{1}{2}\text{Var}(z_\ell)$ vào phương trình lan truyền:
-$$\text{Var}(z_{\ell+1}) = \frac{1}{2}\, n_{\text{in}}\, \sigma_W^2\, \text{Var}(z_\ell)$$
-Để giữ $\text{Var}(z_{\ell+1}) = \text{Var}(z_\ell)$, ta buộc phải nhân đôi phương sai khởi tạo để bù cho nửa âm bị ReLU cắt mất:
-$$\text{Var}(W)_{\text{Kaiming}} = \frac{2}{n_{\text{in}}} \quad\Longleftrightarrow\quad \sigma_{\text{Kaiming}} = \sqrt{\frac{2}{n_{\text{in}}}}$$
-(Hoặc $\frac{2}{n_{\text{out}}}$ nếu chọn chế độ `fan_out` để ưu tiên bảo toàn phương sai gradient ngược — trên thực tế với mạng rộng đều, hai chế độ cho kết quả gần như tương đương.)
-</MathFold>
-
----
-
-## 4. Thí nghiệm PyTorch chạy được: Benchmark 30 tầng + Quy tắc Residual GPT-2
-
-Đoạn mã dưới đây cho cùng một batch đầu vào chuẩn tắc $x_0 \sim \mathcal{N}(0, 1)$ kích thước `[B=32, D=512]` đi xuyên qua mạng MLP **30 tầng ReLU** dưới 4 chiến lược khởi tạo, đồng thời kiểm chứng thêm quy tắc khởi tạo nhánh residual $\frac{0{,}02}{\sqrt{2L}}$ của GPT-2/Llama:
-
-```python
-import math
-import torch
-import torch.nn as nn
-
-def run_30_layer_benchmark(init_mode: str, n_layers: int = 30, dim: int = 512):
-    torch.manual_seed(42)
-    layers = nn.ModuleList([nn.Linear(dim, dim, bias=False) for _ in range(n_layers)])
-
-    for layer in layers:
-        if init_mode == "zeros":
-            nn.init.zeros_(layer.weight)
-        elif init_mode == "normal_1.0":
-            nn.init.normal_(layer.weight, mean=0.0, std=1.0)
-        elif init_mode == "xavier":
-            nn.init.xavier_normal_(layer.weight)
-        elif init_mode == "kaiming":
-            nn.init.kaiming_normal_(layer.weight, nonlinearity="relu")
-        else:
-            raise ValueError(init_mode)
-
-    x = torch.randn(32, dim)  # [B=32, D=512], std ≈ 1.0
-    snapshots = {}
-    for idx, layer in enumerate(layers, start=1):
-        x = torch.relu(layer(x))
-        if idx in (1, 10, 20, 30):
-            snapshots[idx] = x.std().item()
-
-    print(
-        f"{init_mode:12s} | L1: {snapshots[1]:.4e} | "
-        f"L10: {snapshots[10]:.4e} | L20: {snapshots[20]:.4e} | L30: {snapshots[30]:.4e}"
-    )
-
-class GPT2ResidualBlock(nn.Module):
-    """Minh họa quy tắc khởi tạo GPT-2: lớp chiếu cuối mỗi nhánh residual nhân 1/sqrt(2L)."""
-    def __init__(self, d_model: int, n_layers: int):
-        super().__init__()
-        self.norm = nn.LayerNorm(d_model)
-        self.fc1 = nn.Linear(d_model, d_model * 4, bias=False)
-        self.fc2 = nn.Linear(d_model * 4, d_model, bias=False)
-
-        # Lớp vào khởi tạo chuẩn 0.02; lớp ra cộng vào residual stream chia cho sqrt(2*L)
-        nn.init.normal_(self.fc1.weight, mean=0.0, std=0.02)
-        nn.init.normal_(self.fc2.weight, mean=0.0, std=0.02 / math.sqrt(2 * n_layers))
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: [B, T, D]
-        return x + self.fc2(torch.nn.functional.gelu(self.fc1(self.norm(x))))
-
-if __name__ == "__main__":
-    print("=== Benchmark std của activation qua mạng MLP 30 tầng ReLU (dim=512) ===")
-    for mode in ["zeros", "normal_1.0", "xavier", "kaiming"]:
-        run_30_layer_benchmark(mode)
-
-    # Kiểm chứng phương sai sau 30 tầng Residual với khởi tạo GPT-2
-    torch.manual_seed(42)
-    blocks = nn.ModuleList([GPT2ResidualBlock(d_model=256, n_layers=30) for _ in range(30)])
-    h = torch.randn(4, 16, 256)  # [B=4, T=16, D=256]
-    for blk in blocks:
-        h = blk(h)
-    print(f"GPT-2 30-layer Pre-LN Residual output std: {h.std().item():.4f} (giữ sát ~1.0!)")
-```
-
-Kết quả thực nghiệm cho thấy bức tranh hoàn toàn khớp với phép tính tay:
-- **`zeros`**: `0.0000` ở mọi tầng (chết tuyệt đối, mất hoàn toàn phá vỡ đối xứng).
-- **`normal_1.0`**: bùng nổ thành `nan`/`inf` trước tầng 20.
-- **`xavier`**: vì thiếu hệ số $2$ bù cho ReLU, mỗi tầng mất một nửa phương sai ($\text{std}$ giảm dần theo $(1/\sqrt{2})^L$), đến tầng 30 rơi xuống cỡ $10^{-5}$!
-- **`kaiming`**: giữ vững `std` quanh `0.7–1.0` suốt từ tầng 1 đến tầng 30!
-
----
-
-## 5. So sánh Xavier, Kaiming và kỷ nguyên µP (Maximal Update Parameterization)
-
-<CompareGrid
-  leftTitle="Xavier / Glorot (2010)"
-  rightTitle="Kaiming / He (2015)"
-  leftItems={[
-    "Phương sai Var(W) = 2 / (n_in + n_out), cân bằng cả chiều xuôi và chiều ngược.",
-    "Thiết kế cho hàm kích hoạt đối xứng quanh 0 như Tanh, Sigmoid, hoặc tầng tuyến tính thuần.",
-    "Nếu dùng cho mạng sâu ReLU (> 20 tầng), phương sai giảm một nửa ở mỗi tầng gây suy giảm tín hiệu.",
-    "Vẫn được dùng phổ biến cho các lớp chiếu không qua ReLU trực tiếp (như Q/K/V hoặc Linear Embedding)."
-  ]}
-  rightItems={[
-    "Phương sai Var(W) = 2 / n_in (chế độ fan_in), bù chính xác phần năng lượng bị ReLU chặt bỏ ở vùng âm.",
-    "Là mặc định tiêu chuẩn cho mọi mạng CNN (ResNet) và MLP dùng ReLU / LeakyReLU.",
-    "Giữ phương sai kích hoạt O(1) qua hàng chục tầng sâu mà chưa cần BatchNorm/LayerNorm.",
-    "Khi mở rộng chiều rộng mạng (width scaling) lên hàng tỷ tham số, vẫn cần phối hợp với quy tắc tỉ lệ learning rate."
-  ]}
-  verdict="Dùng Xavier cho Tanh/Sigmoid/tầng tuyến tính, dùng Kaiming cho ReLU/LeakyReLU — và khi mở rộng LLM từ mô hình nhỏ sang mô hình khổng lồ, hãy chuyển sang µP."
-/>
-
-Trong kỷ nguyên huấn luyện LLM hàng chục tỷ tham số, **µP (Maximal Update Parameterization — Yang et al., 2022)** tiến thêm một bước vượt lên trên cả Xavier lẫn Kaiming: thay vì chỉ giữ phương sai ổn định ở *bước 0*, µP đồng bộ hóa **tỷ lệ khởi tạo + tỷ lệ learning rate theo từng nhóm tầng** (input, hidden, output) sao cho mức thay đổi đặc trưng $\Delta h$ luôn là $\Theta(1)$ ở mọi chiều rộng mô hình. Nhờ đó, bạn có thể dò siêu tham số (learning rate, init std) trên một mô hình proxy nhỏ 40M tham số rồi **chuyển thẳng (zero-shot transfer)** sang mô hình 7B–70B mà không cần dò lại!
-
-| Phương pháp | Công thức $\text{Var}(W)$ | Phạm vi mục tiêu | Điểm mạnh cốt lõi |
-| :--- | :--- | :--- | :--- |
-| **Xavier** | $\frac{2}{n_{\text{in}} + n_{\text{out}}}$ | Tanh, Sigmoid, Linear | Bảo toàn cả forward lẫn backward cho hàm đối xứng |
-| **Kaiming (He)** | $\frac{2}{n_{\text{in}}}$ | ReLU, LeakyReLU | Bù chính xác hệ số $1/2$ của ReLU ở mạng sâu |
-| **µP (Tensor Programs V)** | Tầng ẩn $\propto \frac{1}{n_{\text{in}}}$, tầng ra $\propto \frac{1}{n_{\text{in}}^2}$ (hoặc 0) + LR scale theo $\frac{1}{n_{\text{in}}}$ | LLM quy mô lớn (Cerebras-GPT, MiniCPM) | Truyền siêu tham số trực tiếp từ mô hình nhỏ sang mô hình lớn |
-
----
-
-## 6. Hai mẹo khởi tạo thực chiến đỉnh cao từ chiến trường Production
-
-<Callout type="warstory" title="Khi nào bạn CỐ TÌNH khởi tạo bằng 0? Câu chuyện LoRA và bài toán mất cân bằng lớp">
-<strong>1. Bí mật khởi tạo bất đối xứng của LoRA ($A \sim \mathcal{N}$, $B = 0$):</strong> Trong LoRA (Hu et al., 2021), ta cộng thêm nhánh hạng thấp $\Delta W = B A$ vào ma trận trọng số đóng băng $W_0$ ($A \in \mathbb{R}^{r \times d_{\text{in}}}$, $B \in \mathbb{R}^{d_{\text{out}} \times r}$). Nếu khởi tạo ngẫu nhiên cả $A$ lẫn $B$, tích $BA \ne 0$ sẽ lập tức tiêm nhiễu phá hỏng mô hình gốc đã huấn luyện trước ngay ở bước 0! Ngược lại, nếu đặt cả $A = 0$ và $B = 0$, ta rơi thẳng vào bẫy đối xứng chết (gradient của cả hai đều bằng $0$).
-<br/>
-Giải pháp thiên tài của LoRA: <strong>khởi tạo $A$ ngẫu nhiên theo Kaiming/Normal và đặt $B = 0$!</strong> Hãy kiểm tra toán học ngay ở bước 0:
-<ul>
-  <li>Chiều xuôi: $\Delta W = B A = 0 \cdot A = \mathbf{0}$ → mô hình đầu ra <em>giống hệt 100%</em> mô hình gốc $W_0$.</li>
-  <li>Chiều ngược: $\frac{\partial \mathcal{L}}{\partial B} = \left(\frac{\partial \mathcal{L}}{\partial y}\right) (A x)^\top \ne \mathbf{0}$ (vì $A \ne 0$)! Ngay sau bước 1, $B$ nhận gradient khác 0 và khác nhau ở mọi cột; từ bước 2 trở đi $A$ cũng bắt đầu nhận gradient khác 0 qua $B^\top$. Vừa giữ nguyên mô hình gốc, vừa phá vỡ đối xứng trọn vẹn!</li>
-</ul>
-<strong>2. Khởi tạo Bias cho bài toán phân loại mất cân bằng cực đoan (Andrej Karpathy / RetinaNet):</strong> Giả sử bạn huấn luyện bộ phát hiện gian lận thẻ tín dụng nơi chỉ có $\pi = 1\%$ giao dịch là gian lận ($0{,}01$) và $99\%$ là bình thường. Nếu để bias lớp đầu ra $b = 0$, mô hình khởi đầu dự đoán xác suất $\sigma(0) = 50\%$ cho mọi mẫu — tạo ra cú sốc Cross-Entropy khổng lồ ngay ở epoch đầu chỉ để học lại tỷ lệ nền! Hãy đặt bias khởi tạo theo đúng log-odds tiên nghiệm:
-$$b_0 = \log\!\left(\frac{\pi}{1 - \pi}\right) = \log\!\left(\frac{0{,}01}{0{,}99}\right) \approx \mathbf{-4{,}595}$$
-Ngay từ bước 0, mô hình đã xuất ra đúng xác suất nền $1\%$, giảm tức thì loss ban đầu từ $0{,}693$ xuống $0{,}056$ và giúp quá trình hội tụ mượt hơn nhiều lần.
-</Callout>
-
----
-
-## 7. Kiểm tra nhanh độ hiểu bài
-
-
-## Tài liệu tham khảo gốc
-
-- [Understanding the difficulty of training deep feedforward neural networks](https://proceedings.mlr.press/v9/glorot10a.html)
-- [Delving Deep into Rectifiers](https://arxiv.org/abs/1502.01852)
+<Vocab words={[
+  ['Khởi tạo', 'Chọn những con số đầu tiên trước khi máy bắt đầu học.'],
+  ['Phá đối xứng', 'Làm cho các nơ-ron khác nhau ngay từ đầu để chúng học những việc khác nhau.'],
+  ['Phương sai', 'Con số đo các số trong một nhóm trải rộng cỡ nào.'],
+  ['Xavier, Kaiming', 'Hai công thức cho biết nên bốc số to cỡ nào, tuỳ số nơ-ron ở lớp trước.'],
+]} />
 
 <QuizCheck
-  question="Trong kỹ thuật fine-tune LoRA với nhánh cập nhật hạng thấp ΔW = B · A, chuyện gì sẽ xảy ra nếu ta khởi tạo đồng thời cả hai ma trận A = 0 và B = 0?"
+  question="Một lớp có 100 nơ-ron, tất cả bắt đầu với cùng một bộ số. Sau khi học thật lâu, lớp ấy làm được việc của bao nhiêu nơ-ron?"
   options={[
-    {
-      label: "Mô hình hội tụ nhanh hơn vì không có nhiễu ngẫu nhiên ở bước 0.",
-      correct: false,
-      feedback: "Chưa đúng: tuy ΔW = 0 ở bước 0, nhưng việc cả A và B cùng bằng 0 sẽ làm triệt tiêu hoàn toàn đạo hàm ngược đi vào cả hai ma trận."
-    },
-    {
-      label: "Cả ∂L/∂A lẫn ∂L/∂B đều bằng 0 ở mọi bước, nên nhánh LoRA bị kẹt chết ở 0 mãi mãi và không học được gì.",
-      correct: true,
-      feedback: "Chính xác! Vì ∂L/∂B tỷ lệ với (Ax)ᵀ = 0 và ∂L/∂A tỷ lệ với Bᵀ = 0, cả hai ma trận đều nhận gradient đúng bằng 0 vĩnh viễn. Đó là lý do LoRA bắt buộc phải khởi tạo 1 ma trận ngẫu nhiên (A ~ N) và 1 ma trận bằng 0 (B = 0)."
-    },
-    {
-      label: "Phương sai của tín hiệu sẽ bùng nổ thành Inf sau 10 tầng giống khởi tạo Normal(0, 1).",
-      correct: false,
-      feedback: "Chưa đúng: vì B·A = 0 nên nhánh LoRA không hề cộng thêm phương sai nào vào đường truyền chính W₀x; vấn đề là nhánh LoRA không thể cập nhật trọng số chứ không phải bùng nổ."
-    },
-    {
-      label: "Chỉ ma trận B bị đóng băng còn ma trận A vẫn học bình thường nhờ trọng số gốc W₀.",
-      correct: false,
-      feedback: "Chưa đúng: W₀ đã bị đóng băng và cộng song song (y = W₀x + BAx), nên gradient đi vào A chỉ đi qua Bᵀ; khi B = 0 thì ∂L/∂A = 0."
-    }
+    { label: '100, vì học lâu thì chúng sẽ tự khác nhau.', feedback: 'Chúng nhận lời nhắc sửa giống hệt nhau, nên sửa giống hệt nhau mãi mãi.' },
+    { label: '1.', correct: true, feedback: 'Một trăm bản sao của cùng một câu trả lời.' },
+    { label: '0, vì máy không học được gì.', feedback: 'Vẫn học được chút ít, chỉ là cả lớp hoạt động như một nơ-ron duy nhất. Không học gì là trường hợp toàn số 0.' },
   ]}
 />
+
+</Beginner>
+
+<Engineer>
+
+## Đối xứng hoán vị
+
+Đổi chỗ hai nơ-ron ẩn cùng với trọng số vào và ra của chúng thì hàm số không đổi. Nếu $w_1 = w_2$ và $v_1 = v_2$ thì gradient cũng bằng nhau, nên sau mọi bước gradient descent chúng vẫn bằng nhau. Tập $\{w_1 = w_2\}$ là một mặt bất biến của quá trình học.
+
+Ví dụ: $x = 2$, $w_1 = w_2 = v_1 = v_2 = 0{,}5$, ReLU, nhãn 3. Đầu ra bằng 1, sai lệch −2, cả bốn gradient đều bằng −2; với $\eta = 0{,}1$ cả bốn thành 0,7. Lặp lại mãi vẫn là một nơ-ron nhân đôi.
+
+Khởi tạo bằng 0 ở *cả hai* lớp thì nặng hơn: $\partial L/\partial W \propto V = 0$ và $\partial L/\partial V \propto h = 0$. Mọi gradient bằng 0 với từng mẫu, nên nhiễu mini-batch cũng không cứu được. Bằng 0 ở *một* lớp thì vẫn học được.
+
+## Bảo toàn phương sai
+
+Lớp $z = Wa$, $W_{ij}$ độc lập, trung bình 0, phương sai $\sigma^2$:
+
+$$
+\operatorname{Var}(z_i) = n_\text{in}\,\sigma^2\,\mathbb E[a^2]
+$$
+
+- **tanh, tuyến tính gần 0:** $\mathbb E[a^2] = \operatorname{Var}(z)$, cần $n_\text{in}\sigma^2 = 1$. Lượt ngược cần $n_\text{out}\sigma^2 = 1$. Xavier lấy $\sigma^2 = \dfrac{2}{n_\text{in} + n_\text{out}}$.
+- **ReLU:** nửa âm bị cắt nên $\mathbb E[a^2] = \tfrac12\operatorname{Var}(z)$, cần $\sigma^2 = \dfrac{2}{n_\text{in}}$ (Kaiming, hay He).
+
+Với $n = 512$ và ReLU, mỗi lớp nhân phương sai với $256\,\sigma^2$:
+
+| $\sigma$ | Hệ số mỗi lớp | Độ lệch chuẩn sau 10 lớp |
+| --- | --- | --- |
+| 1 | 256 | $1{,}1\times10^{12}$ |
+| 0,01 | 0,0256 | $1{,}1\times10^{-8}$ |
+| $\sqrt{2/512} = 0{,}0625$ | 1 | 1 |
+
+## Code
+
+```python
+import math, torch
+torch.manual_seed(0)
+
+def depth_probe(init, depth=30, n=512):
+    a = torch.randn(256, n)
+    seen = {}
+    for layer in range(1, depth + 1):
+        W = torch.empty(n, n)
+        init(W)
+        z = a @ W.T
+        a = torch.relu(z)
+        if layer in (1, 10, 30):
+            seen[layer] = f"{z.std().item():.1e}"
+    return seen
+
+print(depth_probe(lambda W: W.normal_(0, 1)))
+# {1: '2.3e+01', 10: '1.5e+12', 30: 'nan'}
+print(depth_probe(lambda W: W.normal_(0, 0.01)))
+# {1: '2.3e-01', 10: '1.7e-08', 30: '1.5e-24'}
+print(depth_probe(lambda W: torch.nn.init.xavier_normal_(W)))
+# {1: '1.0e+00', 10: '4.4e-02', 30: '4.2e-05'}
+print(depth_probe(lambda W: torch.nn.init.kaiming_normal_(W, nonlinearity="relu")))
+# {1: '1.4e+00', 10: '1.3e+00', 30: '1.2e+00'}
+```
+
+Xavier dùng với ReLU mất $\sqrt2$ mỗi lớp: không thấy gì ở mạng 3 lớp, tắt hẳn ở mạng 30 lớp.
+
+## Các trường hợp riêng
+
+| Chỗ | Cách đặt | Lý do |
+| --- | --- | --- |
+| Lớp cuối của mỗi nhánh residual | $\sigma/\sqrt{2L}$ (kiểu GPT-2), hoặc 0 | tổng của $2L$ nhánh không phình theo độ sâu |
+| LoRA $\Delta W = BA$ | $A$ ngẫu nhiên, $B = 0$ | bước 0 giữ nguyên mô hình gốc, mà $\partial L/\partial B \ne 0$ |
+| Độ lệch của lớp ra, lớp dương chiếm 1% | $b = \ln\frac{0{,}01}{0{,}99} = -4{,}6$ | loss ban đầu 0,056 thay vì 0,693 |
+| Hệ số của LayerNorm, RMSNorm | 1 | bước 0 là phép đồng nhất |
+| Embedding | $\mathcal N(0,\ 0{,}02^2)$ | nhỏ so với tín hiệu vị trí và residual |
+
+```python
+p = 0.01
+sigmoid = lambda z: 1 / (1 + math.exp(-z))
+loss = lambda bias: -(p * math.log(sigmoid(bias)) + (1 - p) * math.log(1 - sigmoid(bias)))
+print(round(loss(0.0), 3), round(loss(math.log(p / (1 - p))), 3))   # 0.693 0.056
+```
+
+## Nhìn từ nhiều phía
+
+**Phổ ma trận.** Giữ phương sai là giữ *trung bình* của bình phương các trị kỳ dị bằng 1. Khởi tạo trực giao giữ *mọi* trị kỳ dị bằng 1, tốt hơn cho mạng rất sâu.
+
+**Lớp chuẩn hoá.** LayerNorm và BatchNorm chuẩn lại thang sau mỗi lớp, nên khởi tạo sai một chút vẫn sống. Chúng không phá đối xứng hộ bạn.
+
+**Theo độ rộng.** Kaiming giữ kích hoạt ổn định ở bước 0, nhưng không giữ *cỡ của bước cập nhật* khi mạng rộng ra. Đó là việc của μP.
+
+## Lỗi hay gặp
+
+- **`torch.empty` hoặc `nn.Parameter(torch.zeros(...))` rồi quên khởi tạo.** Nhất là lớp tự viết.
+- **Khởi tạo xong bị ghi đè.** `model.apply(init)` chạy sau khi nạp checkpoint.
+- **Nhầm `fan_in` với `fan_out`** trên ma trận rất lệch như $768 \times 50.257$.
+- **Mọi máy cùng seed cho dropout, khác seed cho trọng số.** Phải ngược lại: trọng số giống nhau trên mọi GPU, dropout thì khác.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['symmetry breaking', 'Phá đối xứng: hai nơ-ron khởi đầu giống hệt nhau thì mãi mãi giống nhau.'],
+  ['fan-in, fan-out', 'Số dây đi vào và đi ra của một nơ-ron; quyết định phương sai nên bốc.'],
+  ['Xavier (Glorot)', 'Phương sai 2/(fan-in + fan-out), hợp với tanh.'],
+  ['Kaiming (He)', 'Phương sai 2/fan-in, bù cho việc ReLU cắt mất nửa tín hiệu.'],
+  ['orthogonal init, LSUV', 'Bắt đầu bằng ma trận trực giao, hoặc chỉnh từng lớp cho đầu ra có phương sai đúng 1.'],
+  ['zero-init residual', 'Đặt lớp cuối của mỗi nhánh bằng 0 để cả khối khởi đầu như một đường tắt.'],
+  ['μP', 'Maximal update parametrization: cách co phương sai và learning rate theo bề rộng, để siêu tham số chỉnh ở mô hình nhỏ dùng lại được cho mô hình lớn.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'ham-kich-hoat', why: 'Vì sao ReLU làm mất đúng một nửa năng lượng.' },
+  { id: 'residual-va-duong-tat', why: 'Đường tắt thay đổi hẳn cách tính phương sai theo độ sâu.' },
+  { id: 'lora-dora-pissa-vera-qlora', why: 'Bốn cách khởi tạo nhánh hạng thấp, và chúng ảnh hưởng tốc độ học ra sao.' },
+  { id: 'layernorm-va-rmsnorm', why: 'Chuẩn hoá che bớt lỗi khởi tạo như thế nào.' },
+]} />
+
+**Nguồn gốc:** [Glorot và Bengio 2010](https://proceedings.mlr.press/v9/glorot10a.html) · [He và cộng sự 2015](https://arxiv.org/abs/1502.01852) · [Saxe và cộng sự, khởi tạo trực giao](https://arxiv.org/abs/1312.6120)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Khởi tạo không phải là chọn điểm xuất phát tốt. Nó chọn **chế độ học** mà mạng sẽ sống trong đó: gần tuyến tính quanh điểm đầu, hay thật sự thay đổi biểu diễn. Hai chế độ có thể cho loss đầu tiên giống nhau và mô hình cuối khác hẳn nhau. Câu hỏi “phương sai có giữ được không” chỉ trả lời phần dễ.
+
+<Verdict
+  good={[
+    'Rẻ nhất trong mọi cải tiến: vài dòng, không tốn thời gian chạy.',
+    'Lý thuyết phương sai dự đoán khá sát: rộng 512 nơ-ron, sau 10 lớp đo thật chỉ lệch chừng 10 tới 25%.',
+    'Cho phép bắt đầu từ một mô hình sẵn có mà không phá nó (LoRA, zero-init).',
+  ]}
+  bad={[
+    'Chỉ nói về bước 0. Sau vài trăm bước các giả định độc lập đều sai.',
+    'Quy tắc cổ điển không cho biết learning rate nên đổi thế nào khi mạng rộng ra.',
+    'Lớp chuẩn hoá che lỗi khởi tạo, nên lỗi thường chỉ lộ ở quy mô lớn, lúc sửa đã đắt.',
+  ]}
+  use="Kaiming cho CNN và MLP; chia 1/√(2L) cho nhánh residual; μP nếu định tăng cỡ mô hình."
+  avoid="chép nguyên hằng số 0,02 từ bài khác khi độ rộng của bạn khác mười lần."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Giữ phương sai chưa phải giữ thông tin.** Với cùng $\sigma$ Kaiming, hai đầu vào khác nhau vẫn dần trở nên giống nhau qua nhiều lớp ReLU: tương quan của chúng tiến về 1. [Phân tích trường trung bình](https://arxiv.org/abs/1806.05393) cho thấy phải giữ *toàn bộ* phổ của Jacobian, không chỉ trung bình. Nhờ đó họ huấn luyện được mạng tích chập 10.000 lớp không cần skip hay chuẩn hoá. Kết quả đẹp, ít ai dùng, vì skip connection rẻ hơn.
+
+**2. Rộng ra thì công thức cũ mất hiệu lực.** Dưới tham số hoá chuẩn, learning rate tối ưu tụt dần khi độ rộng tăng, và ở giới hạn, hoặc mạng nổ hoặc biểu diễn ngừng thay đổi. [μP](https://arxiv.org/abs/2203.03466) sửa cả phương sai lẫn learning rate theo từng loại lớp để siêu tham số chuyển được từ mô hình nhỏ sang mô hình lớn. Ai quét siêu tham số trên mô hình 7 tỉ tham số nên đọc bài này trước khi trả tiền điện.
+
+**3. Đối xứng hoán vị là một món nợ.** Một lớp $n$ nơ-ron có $n!$ bản sao tương đương. Vì vậy trung bình trọng số của hai mô hình huấn luyện riêng cho ra rác, dù cả hai đều tốt. [Git Re-Basin](https://arxiv.org/abs/2209.04836) khớp hoán vị trước khi trộn, và chỉ thành công một phần. Phá đối xứng giúp học, rồi cản trở việc gộp mô hình.
+
+**4. Ngẫu nhiên có thật sự cần không?** [ZerO](https://arxiv.org/abs/2110.12661) khởi tạo hoàn toàn tất định bằng ma trận đồng nhất và Hadamard, vẫn huấn luyện được ResNet. Điều cần là *khác nhau*, không phải *ngẫu nhiên*. Nếu bỏ được ngẫu nhiên, ta bớt đi một nguồn phương sai khi so sánh hai thí nghiệm.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Kiểm tra toạ độ trước khi huấn luyện lớn: ghi độ lệch chuẩn kích hoạt sau vài bước, ở 3 độ rộng | Bắt lỗi μP và lỗi khởi tạo với giá vài phút | Đường ngang theo độ rộng là đúng, dốc là sai |
+| Zero-init nhánh residual cuối | Mạng bắt đầu như mạng nông rồi tự sâu dần | Có bỏ được warmup không |
+| Lưu seed khởi tạo riêng với seed dữ liệu | Tách được hai nguồn nhiễu | Phương sai kết quả khi chỉ đổi một seed |
+
+## Điều đáng làm tiếp
+
+Phần lớn mô hình ngày nay không bắt đầu từ ngẫu nhiên mà từ checkpoint của người khác. Lý thuyết khởi tạo gần như im lặng về trường hợp này: trọng số gốc có thang nào, lớp nào đã bão hoà, thêm nhánh mới với cỡ bao nhiêu thì vừa. LoRA chọn $B = 0$ vì an toàn, rồi phải trả bằng những bước đầu học rất chậm. PiSSA khởi tạo từ các hướng kỳ dị lớn nhất để tránh điều đó. Đây mới là câu hỏi khởi tạo của thời điểm này.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'lora-dora-pissa-vera-qlora', why: 'Khởi tạo từ trọng số có sẵn: PiSSA so với LoRA.' },
+  { id: 'cap-nhat-encoder-giu-classifier', why: 'Khi chỉ một phần mạng được thay mới.' },
+]} />
+
+</Expert>

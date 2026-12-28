@@ -5,7 +5,7 @@ const labels: Record<string, string> = {
   Generate: 'Sinh token', 'Next token': 'Token tiếp theo', 'Input text': 'Văn bản đầu vào',
   Temperature: 'Nhiệt độ', 'Top K': 'Top K', 'Sampling': 'Lấy mẫu',
   Attention: 'Chú ý', 'Self-Attention': 'Tự chú ý', 'Embedding': 'Biểu diễn vector',
-  'Text embedding': 'Biểu diễn văn bản', 'Text Encoder': 'Bộ mã hóa văn bản',
+  'Text embedding': 'Biểu diễn văn bản', 'Text Encoder': 'Bộ mã hoá văn bản',
   'Image Decoder': 'Bộ giải mã ảnh', 'Latent representation': 'Biểu diễn tiềm ẩn',
   'Noise': 'Nhiễu', 'Seed': 'Seed', 'Random seed': 'Seed ngẫu nhiên',
   'Guidance scale': 'Mức định hướng', 'Prompt': 'Mô tả', 'Compare': 'So sánh',
@@ -25,7 +25,7 @@ const labels: Record<string, string> = {
   'Training time': 'Thời gian huấn luyện', 'Hardware': 'Phần cứng',
   'Sentence': 'Câu', 'Layer': 'Lớp', 'Head': 'Đầu chú ý', 'Heads': 'Các đầu chú ý',
   'Attention heads': 'Các đầu chú ý', 'Search': 'Tìm kiếm', 'Filter': 'Lọc',
-  'Close': 'Đóng', 'Cancel': 'Hủy', 'Apply': 'Áp dụng', 'Submit': 'Xác nhận',
+  'Close': 'Đóng', 'Cancel': 'Huỷ', 'Apply': 'Áp dụng', 'Submit': 'Xác nhận',
   'Next': 'Tiếp', 'Previous': 'Trước', 'Loading...': 'Đang tải…',
   'Energy Profiles': 'Hồ sơ năng lượng', 'Import': 'Nhập dữ liệu',
   'Interactive Energy Tracking for ML Models': 'Theo dõi năng lượng của mô hình học máy',
@@ -50,8 +50,8 @@ const labels: Record<string, string> = {
   'Attention Head': 'Đầu chú ý', 'Attention Heads': 'Các đầu chú ý',
   'Examples': 'Ví dụ',
   'Multi-head Self Attention': 'Tự chú ý đa đầu', 'Probabilities': 'Xác suất',
-  'Residual': 'Kết nối dư', 'Key': 'Khóa', 'Query': 'Truy vấn', 'Value': 'Giá trị',
-  '11 more identical': '11 khối tương tự nữa', 'Blocks': 'Các khối',
+  'Residual': 'Kết nối dư', 'Key': 'Khoá', 'Query': 'Truy vấn', 'Value': 'Giá trị',
+  '11 more identical': '11 khối giống hệt', 'Blocks': 'nối tiếp',
   'Test your own input text': 'Nhập văn bản của bạn',
   'Try the examples while GPT-2 model is being downloaded (600MB)': 'Thử các ví dụ trong lúc mô hình GPT-2 đang được tải (600 MB)',
   'Try the examples. Please use a desktop computer to input GPT-2 prompts directly.': 'Thử các ví dụ. Dùng máy tính để nhập mô tả trực tiếp cho GPT-2.',
@@ -77,7 +77,7 @@ const labels: Record<string, string> = {
   'Dependency': 'Quan hệ phụ thuộc', 'Instance': 'Mẫu dữ liệu',
   'Text Representation Generator': 'Bộ tạo vector văn bản',
   'Image Representation Refiner': 'Bộ khử nhiễu ảnh',
-  'Refined': 'Đã tinh chỉnh', 'Representation': 'Biểu diễn', 'Upscale': 'Phóng lớn',
+  'Refined': 'Đã tinh chỉnh', 'Representation': 'Biểu diễn', 'Upscale': 'Phóng',
   'Random noise': 'Nhiễu ngẫu nhiên', 'at timestep 0': 'tại bước 0',
   'Select another prompt': 'Chọn mô tả khác',
   'Ground Truth': 'Nhãn thật', 'Pred': 'Dự đoán',
@@ -122,34 +122,65 @@ const labels: Record<string, string> = {
   'Same random noise': 'Cùng nhiễu ngẫu nhiên', 'Evolution Trajectory': 'Quỹ đạo biến đổi',
   'Image representations projected onto 2D space': 'Biểu diễn ảnh được chiếu lên không gian 2D',
   'Tokenizer': 'Bộ tách token', '77 tokens': '77 token',
-  'Image Encoder': 'Bộ mã hóa ảnh', 'Hybrid Text-Image Space': 'Không gian văn bản–ảnh',
+  'Image Encoder': 'Bộ mã hoá ảnh', 'Hybrid Text-Image Space': 'Không gian văn bản–ảnh',
   'Guide image generation': 'Định hướng sinh ảnh',
   'Click to see how modifying this phrase changes generated image': 'Nhấn để xem thay đổi cụm từ này ảnh hưởng đến ảnh được sinh như thế nào',
-  'Dropout': 'Loại bỏ ngẫu nhiên', 'Layer Normalization': 'Chuẩn hóa lớp',
+  'Dropout': 'Loại bỏ ngẫu nhiên', 'Layer Normalization': 'Chuẩn hoá lớp',
   'Dot product': 'Tích vô hướng', 'Scaling · Mask': 'Điều chỉnh · Mặt nạ',
-  'Out': 'Đầu ra', 'more identical': 'khối tương tự nữa',
+  'Out': 'Ra', 'more identical': 'khối giống hệt',
 };
 
-export function translateToolLabel(value: string): string {
-  if (isTechnicalTerm(value)) return value;
+/** Chữ riêng của từng công cụ, xét trước bảng chung. Khoá viết thường, bỏ dấu hai chấm cuối. */
+const ownLabels: Record<string, Record<string, string>> = {
+  ganlab: {
+    'data distribution': 'Hình mẫu', epoch: 'Vòng học', noise: 'Nhiễu', generator: 'Bộ sinh', discriminator: 'Bộ phân biệt', gradients: 'Gradient',
+    'model overview graph': 'Hai bộ máy thi với nhau', 'layered distributions': 'Nhìn gần hai đám điểm', samples: 'Các điểm', 'prediction of': 'Chấm thật giả',
+    'each dot is a 2d data sample': 'Mỗi chấm là một điểm dữ liệu', 'real samples': 'điểm thật', 'fake samples': 'điểm giả',
+    'background colors of grid cells represent': 'Màu nền là phán đoán của', "'s classifications.": '.',
+    'samples in': 'Điểm nằm trong', 'green regions': 'vùng xanh', 'are likely to be real; those in': 'thì giống thật, trong', 'purple regions': 'vùng tím', 'likely fake.': 'thì giống giả.',
+    manifold: 'Tấm lưới', represents: 'cho thấy', "'s transformation results from noise space.": ' biến đám nhiễu thành hình gì.',
+    'opacity encodes density: darker purple means more samples in smaller area.': 'Tím càng đậm thì càng nhiều điểm dồn vào một chỗ.',
+    'pink lines from fake samples represent': 'Vạch hồng là', 'for generator.': 'của bộ sinh: mỗi điểm giả nên đi về phía nào.',
+    "this sample needs to move upper right to decrease generator's loss.": 'Điểm này nên đi lên bên phải để bộ sinh bớt sai.',
+    'generator derives samples from noise': 'Bộ sinh biến nhiễu thành điểm', 'discriminator classifies samples': 'Bộ phân biệt đoán thật hay giả',
+    'computes discriminator loss': 'Tính sai số của bộ phân biệt', 'computes discriminator gradients': 'Tính gradient của bộ phân biệt', 'updates discriminator based on gradients': 'Sửa bộ phân biệt theo gradient',
+    'discriminator classifies fake samples only': 'Bộ phân biệt chỉ xem điểm giả', 'computes generator loss': 'Tính sai số của bộ sinh', 'computes generator gradients': 'Tính gradient của bộ sinh', 'updates generator based on gradients': 'Sửa bộ sinh theo gradient',
+    'it may take a few tens of seconds.': 'Có thể mất vài chục giây.',
+  },
+  energyvis: {
+    'how your co': 'Khí CO', 'emissions are calculated': 'được tính ra sao', emissions: 'thải ra', 'emissions (co': 'thải ra (CO', 'lbs)': 'tính bằng pound)',
+    "entering 'what-if' mode": 'Thử một phương án khác', "you're trying to explore an alternative! this will change your carbon output and your projections.": 'Đường khí thải và phần ước tính sẽ đổi theo lựa chọn mới.',
+    "no, don't do that": 'Thôi, giữ nguyên', 'yes, explore alternatives': 'Thử xem', "you're currently exploring alternatives! click reset to reset alternatives with default values.": 'Bạn đang xem một phương án khác. Bấm “Đặt lại” để về số ban đầu.',
+    settings: 'Cài đặt', 'measuring unit (y-axis)': 'Đơn vị của trục đứng', 'carbon (co': 'Khí thải (CO', 'cumulative consumption': 'Cộng dồn qua các vòng', off: 'Tắt', on: 'Bật',
+  },
+  viscuit: { accuracy: 'Độ chính xác', 'activation score threshold': 'Ngưỡng kích hoạt', 'confusion matrix': 'Bảng nhầm lẫn', 'biased celeba': 'CelebA đã làm lệch' },
+};
+
+export function translateToolLabel(value: string, tool = ''): string {
   const trimmed = value.trim();
   const normalized = trimmed.replace(/\s+/g, ' ').replace(/:$/, '').toLowerCase();
-  const key = Object.keys(labels).find(label => label.toLowerCase() === normalized);
-  return key ? value.replace(trimmed, labels[key] + (trimmed.endsWith(':') ? ':' : '')) : value;
+  const group = tool === 'viscuit' ? /^(similar )?subgroup #(\d+)$/.exec(normalized) : null;
+  const count = tool === 'energyvis' ? /^(quantity|alternative): (\d+)$/.exec(normalized) : null;
+  const own = group ? `Nhóm ${group[1] ? 'tương tự ' : ''}#${group[2]}` : count ? `${count[1] === 'quantity' ? 'Số lượng' : 'Phương án mới'}: ${count[2]}` : ownLabels[tool]?.[normalized];
+  if (!own && isTechnicalTerm(value)) return value;
+  const key = own ? undefined : Object.keys(labels).find(label => label.toLowerCase() === normalized);
+  const text = own ?? (key && labels[key]);
+  return text ? value.replace(trimmed, () => text + (trimmed.endsWith(':') ? ':' : '')) : value;
 }
 
 export function localizeTool(root: HTMLElement) {
+  const tool = root.dataset.nativeSlug ?? '';
   const translate = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE && !node.parentElement?.closest('script, style, textarea, [contenteditable], .material-icons, .cell .label, .token-id, .editable, .token-string, .softmax .text-box')) {
       const before = node.textContent ?? '';
-      const after = translateToolLabel(before);
+      const after = translateToolLabel(before, tool);
       if (before !== after) node.textContent = after;
     }
     if (node instanceof Element) {
       for (const attribute of ['title', 'aria-label', 'placeholder']) {
         const before = node.getAttribute(attribute);
         if (before !== null) {
-          const after = translateToolLabel(before);
+          const after = translateToolLabel(before, tool);
           if (before !== after) node.setAttribute(attribute, after);
         }
       }
@@ -163,6 +194,12 @@ export function localizeTool(root: HTMLElement) {
       else translate(record.target);
     }
   });
-  observer.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'aria-label', 'placeholder'] });
-  window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
+  const watch = (node: Node) => observer.observe(node, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'aria-label', 'placeholder'] });
+  watch(root);
+  // Hộp thoại và bảng cài đặt của công cụ được gắn thẳng vào body, nằm ngoài khung.
+  const outside = new MutationObserver(records => {
+    for (const record of records) for (const child of record.addedNodes) if (child instanceof HTMLDivElement) { translate(child); watch(child); }
+  });
+  outside.observe(document.body, { childList: true });
+  window.addEventListener('pagehide', () => { observer.disconnect(); outside.disconnect(); }, { once: true });
 }

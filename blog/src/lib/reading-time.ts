@@ -1,8 +1,13 @@
 export const WORDS_PER_MINUTE = 200;
 
+/** Lists written as props, e.g. <Terms items={[['tên', 'nghĩa']]} />, are read like any other text. */
+const LISTS = /<(?:AskMore|Terms|Vocab)\s[\s\S]*?\]\}\s*\/>/g;
+const listText = (list: string) => ` ${[...list.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((match) => match[1]).join(' ')} `;
+
 /** Strip MDX/markdown noise so only prose words are counted. */
 function toPlainText(source: string): string {
   return source
+    .replace(LISTS, listText)
     .replace(/^---[\s\S]*?\n---\s*/, '') // frontmatter
     .replace(/^\s*(import|export)\s.*$/gm, '') // ESM lines
     .replace(/```[\s\S]*?```/g, ' ') // fenced code

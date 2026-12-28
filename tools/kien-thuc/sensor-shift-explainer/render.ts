@@ -1,0 +1,74 @@
+import { explorer, h, num, s, say, vn, type CustomBlock } from '../../_shared/o-ly/kit';
+import { bars } from '../../_shared/o-ly/parts';
+import { BLUR, BY_ANGLE, BY_METHOD, CELL, COLD, EYE, TRICKS, TRUTH, WALL, WARM, angle, degrees, path, read, seen, takes, wind } from './model';
+
+explorer('sensor-shift-explainer', (ex) => {
+  let k = 2, taught = false, real = false;
+  // Hàng 0 là vệ tinh thẳng, hàng 1 là vệ tinh nghiêng.
+  const at = (row: number) => (row ? k : 0), out = (row: number) => read(at(row), taught), toy = () => real;
+  const who = (row: number) => (row ? `vệ tinh nghiêng ${degrees(k)}°` : 'vệ tinh thẳng');
+
+  const sky = s('svg', { class: 'sh-sky ex-plug', viewBox: '0 0 412 226', role: 'img', 'aria-label': 'Mặt cắt cơn bão: hai thành mây cao 16 km, ở giữa là mắt bão rộng 40 km' });
+  const X = (km: number) => 6 + (km + 62) * 2.9, Y = (km: number) => 196 - km * 2.9, points = (...ps: [number, number][]) => ps.map(([x, y]) => `${X(x).toFixed(1)},${Y(y).toFixed(1)}`).join(' ');
+  const satellite = (x: number, y: number, turn: number) => s('g', { class: 'sh-sat', transform: `translate(${X(x)} ${Y(y)}) rotate(${turn})` }, s('rect', { x: -21, y: -4, width: 13, height: 8 }), s('rect', { x: 8, y: -4, width: 13, height: 8 }), s('rect', { x: -8, y: -7, width: 16, height: 14 }));
+  const scene: CustomBlock = {
+    id: 'sky', el: sky as unknown as HTMLElement, hidden: toy, title: { beginner: 'Cơn bão bổ đôi', engineer: 'Mặt cắt qua mắt bão' }, note: { beginner: 'thành mây như thành cốc, mắt bão như đáy cốc', engineer: 'thành cao 16 km, mắt rộng 40 km, vẽ đúng tỉ lệ' },
+    render: () => {
+      const a = angle(k), half = EYE / 2, edge = half - WALL * Math.tan(a), middle = (edge - half) / 2, far = Math.min((62 - middle) / Math.max(0.01, Math.sin(a)), 48 / Math.cos(a)), dx = far * Math.sin(a), dy = far * Math.cos(a);
+      sky.replaceChildren(
+        s('polygon', { class: 'sh-down', points: points([-half, 0], [half, 0], [half, 48], [-half, 48]) }),
+        ...(k ? [s('polygon', { class: 'sh-side', points: points([-half, 0], [edge, 0], [edge + dx, dy], [-half + dx, dy]) }), s('line', { class: 'sh-edge', x1: X(edge), y1: Y(0), x2: X(edge + dx), y2: Y(dy) })] : []),
+        s('path', { class: 'sh-wall', d: `M${X(-58)} ${Y(0)}L${X(-54)} ${Y(10)}Q${X(-50)} ${Y(17)} ${X(-41)} ${Y(WALL)}L${X(-half)} ${Y(WALL)}V${Y(0)}Z` }),
+        s('path', { class: 'sh-wall', d: `M${X(58)} ${Y(0)}L${X(54)} ${Y(10)}Q${X(50)} ${Y(17)} ${X(41)} ${Y(WALL)}L${X(half)} ${Y(WALL)}V${Y(0)}Z` }),
+        ...[0, 1, 2, 3].flatMap((i) => [s('rect', { class: `sh-floor${seen(k)[i] === COLD ? ' is-hid' : ''}`, x: X(-half + i * CELL), y: Y(0) - 5, width: CELL * 2.9, height: 12 }), s('text', { x: X(-half + (i + 0.5) * CELL), y: 220, 'text-anchor': 'middle' }, String(i + 1))]),
+        s('line', { class: 'sh-sea', x1: 0, x2: 412, y1: 203, y2: 203 }),
+        satellite(0, 50, 0), s('text', { x: X(0) - 28, y: Y(50) + 5, 'text-anchor': 'end' }, k ? 'vệ tinh thẳng' : 'cả hai nhìn thẳng'),
+        ...(k ? [satellite(middle + dx, dy + 2, (a * 180) / Math.PI), s('text', { x: Math.min(X(middle + dx), 336), y: Y(dy + 2) - 24, 'text-anchor': 'middle' }, `vệ tinh nghiêng ${degrees(k)}°`)] : []),
+      );
+    },
+  };
+
+  const rows = () => ['thẳng', 'nghiêng'], heads = ['trung<br>bình', 'mờ', 'lạ', 'gộp'], square = (x: number) => vn(x * x, 0);
+  const method = { ERM: ['dạy bình thường', 'ERM, làm mốc'], DANN: ['bắt máy quên tên vệ tinh', 'DANN'], CORAL: ['làm hai xấp ảnh trông giống nhau', 'CORAL theo cặp'], MatchDG: ['kéo từng đôi ảnh lại gần', 'MatchDG'], 'CF-Rel': ['phạt khi một đôi ra hai số', 'CF-Rel'] } as const;
+  const only = (block: CustomBlock): CustomBlock => ({ ...block, hidden: () => !real, from: [] });
+  ex.graph([
+    scene,
+    { id: 'seen', tone: 'k', hidden: toy, title: { beginner: 'Vệ tinh thấy gì?', engineer: 'Nhiệt độ sáng, °C' }, note: { beginner: 'bốn ô mắt bão, độ C', engineer: 'bốn ô của mắt bão' }, rows, cols: () => ['ô 1', 'ô 2', 'ô 3', 'ô 4'], value: (r, c) => seen(at(r))[c], shade: (t) => (t - COLD) / 80, where: (r, c) => `${who(r)}, ô ${c + 1}`,
+      trace: (r, c) => ({ calc: seen(at(r))[c] === COLD ? { beginner: `Đáy mắt bão ở ô này vẫn ấm ${WARM} độ. Nhưng thành mây cao 16 km che mất, vệ tinh chỉ thấy thành mây lạnh <mark>−70</mark> độ.`, engineer: `Phần bị che rộng 16·tan(${degrees(k)}°) = ${vn(WALL * Math.tan(angle(k)), 0)} km, phủ ô này: <mark>−70 °C</mark>`, expert: 'Thông tin về ô này không có trong ảnh. Không kiến trúc nào khôi phục được, chỉ có thể đoán theo kinh nghiệm.' } : { beginner: `Thấy tận đáy mắt bão: ấm <mark>${WARM}</mark> độ.`, engineer: `Đường nhìn không cắt thành mây: <mark>${WARM} °C</mark>` } }) },
+    { id: 'read', tone: 'q', hidden: toy, title: { beginner: 'Ba máy đoán sức gió', engineer: 'μ của ba mô hình' }, note: { beginner: 'hải lý/giờ', engineer: 'knot' }, rows, cols: () => ['máy<br>1', 'máy<br>2', 'máy<br>3'], value: (r, c) => out(r).answers[c], shade: (v) => (v - 75) / 45, where: (r, c) => `${who(r)}, máy ${c + 1}`,
+      trace: (r, c) => { const t = takes(at(r), taught)[c], cut = taught && at(r) > 0 && at(r) < 4; return { uses: [['seen', [0, 1, 2, 3].map((i) => [r, i] as const)]], calc: { beginner: `Mẹo của máy ${c + 1}: nhìn <b>${TRICKS[c]}</b>${cut ? ', bỏ qua ô bị che' : ''}, được ${vn(t)} độ. Ấm hơn thành mây ${vn(t - COLD)} độ. Cứ 4 độ thì thêm 1: <span class="eq">85 + ${vn(t - COLD)} ÷ 4 = <mark>${vn(wind(t))}</mark></span>`, engineer: `T = ${TRICKS[c]}${cut ? ' (đã loại ô bị che)' : ''} = ${vn(t)} °C, <span class="eq">85 + (${vn(t)} + 70)/4 = <mark>${vn(wind(t))}</mark></span>`, expert: `Ba thống kê này trùng nhau trên mọi ảnh chụp thẳng, nên dữ liệu huấn luyện không phân biệt được chúng: <mark>${vn(wind(t))}</mark>` } }; } },
+    { id: 'sum', tone: 'out', hidden: toy, title: { beginner: 'Tin được tới đâu?', engineer: 'Tách bất định' }, note: { beginner: 'cộng trừ bao nhiêu', engineer: 'độ lệch chuẩn, knot' }, rows, cols: () => heads, value: (r, c) => { const o = out(r); return [o.average, o.blur, o.split, o.total][c]; }, digits: 1, toneOf: (_, c) => (['q', 'w', 'k', 'out'] as const)[c], shade: (v) => (v > 30 ? (v - 75) / 45 : v / 16), where: (r, c) => `${who(r)}, ${heads[c].replace('<br>', ' ')}`,
+      trace: (r, c) => {
+        const o = out(r), list = o.answers.map((a) => num('q', a)).join(' + '), off = o.answers.map((a) => vn((a - o.average) ** 2, 0));
+        if (c === 0) return { uses: [['read', [0, 1, 2].map((i) => [r, i] as const)]], calc: { beginner: `<span class="eq">(${list}) ÷ 3 = <mark>${vn(o.average, 1)}</mark></span>. Gió thật của cơn bão này là ${TRUTH}.`, engineer: `μ̄ = <span class="eq">(${list})/3 = <mark>${vn(o.average, 1)}</mark></span>, gió thật ${TRUTH}` } };
+        if (c === 1) return { calc: { beginner: `Nhìn ${r ? 'nghiêng' : 'thẳng'}, tia nhìn đi qua lớp không khí dày gấp ${vn(path(at(r)), 1)} lần. Ảnh mờ thêm chừng ấy lần: <span class="eq">${BLUR} × ${vn(path(at(r)), 1)} = <mark>${vn(o.blur, 1)}</mark></span>. Dạy thêm bao nhiêu cũng không hết mờ.`, engineer: `σ<sub>ale</sub> = ${BLUR}/cos(${degrees(at(r))}°) = <mark>${vn(o.blur, 1)}</mark>, phương sai ${square(o.blur)}. Mỗi mô hình tự báo con số này qua đầu ra thứ hai.`, expert: `Aleatoric: <mark>${vn(o.blur, 1)}</mark>. Gọi là “không giảm được” chỉ đúng khi giữ nguyên cảm biến; thêm kênh vi sóng là giảm được ngay.` } };
+        if (c === 2) return { uses: [['read', [0, 1, 2].map((i) => [r, i] as const)]], calc: { beginner: o.split < 0.01 ? `Ba máy nói y như nhau, nên điểm lạ bằng <mark>0</mark>.${Math.abs(o.average - TRUTH) > 5 ? ' Nhưng cả ba cùng sai: gió thật là 105!' : ''}` : `Mỗi máy cách trung bình bao nhiêu, nhân nó với chính nó: ${off.join(', ')}. Lấy trung bình được ${square(o.split)}, rồi lấy căn: <mark>${vn(o.split, 1)}</mark>.`, engineer: `σ<sub>epi</sub> = √((${off.join(' + ')})/3) = √${square(o.split)} = <mark>${vn(o.split, 1)}</mark>${o.split < 0.01 && Math.abs(o.average - TRUTH) > 5 ? `, trong khi sai lệch chung là ${vn(o.average - TRUTH, 0)}` : ''}`, expert: `Epistemic theo ensemble: <mark>${vn(o.split, 1)}</mark>. Nó đo chỗ các mô hình <i>khác nhau</i>, nên mù với sai lệch mà cả nhóm cùng mắc.` } };
+        return { uses: [['sum', [[r, 1], [r, 2]]]], calc: { beginner: `Không cộng thẳng hai số. Bình phương từng số rồi mới cộng: <span class="eq">${square(o.blur)} + ${square(o.split)} = ${vn(Math.round(o.blur ** 2) + Math.round(o.split ** 2))}</span>, lấy căn được <mark>${vn(o.total, 1)}</mark>.`, engineer: `σ² = ${square(o.blur)} + ${square(o.split)}, <span class="eq">σ = <mark>${vn(o.total, 1)}</mark></span> (định luật phương sai toàn phần)`, expert: `σ = <mark>${vn(o.total, 1)}</mark>. Khoảng này giả định sai số có trung bình 0. Sai do góc nhìn thì không: nó luôn kéo về một phía.` } };
+      } },
+    only(bars('angle', { beginner: 'Hai chỗ nhìn càng khác, hai số càng xa', engineer: 'Độ lệch G theo |ΔVZA|', expert: 'Độ lệch G theo |ΔVZA|' }, () => BY_ANGLE.map((b) => ({ label: b.name, p: b.gap / 14, text: vn(b.gap, 1), tone: 'k' as const })), { beginner: 'độ lệch, hải lý/giờ', engineer: 'RMS của hiệu, knot; 994 cặp cách nhau dưới 3 phút', expert: 'tương quan, chưa chứng minh là do thị sai' })),
+    only(bars('method', { beginner: 'Dạy cách nào thì bớt lệch?', engineer: 'Độ lệch G theo cách huấn luyện', expert: 'Độ lệch G theo cách huấn luyện' }, () => BY_METHOD.map((m) => ({ label: say({ beginner: method[m.key][0], engineer: method[m.key][1] }), p: m.gap / 14, text: say({ beginner: m.gap.toFixed(2).replace('.', ','), engineer: `${m.gap.toFixed(2).replace('.', ',')} (RMSE ${vn(m.rmse, 1)})` }), tone: m.key === 'CF-Rel' ? 'v' as const : 'q' as const })), { beginner: 'độ lệch, hải lý/giờ', engineer: 'knot, 1.044 cặp cách nhau dưới 3 phút', expert: 'CF-Rel bớt 23% độ lệch, RMSE tăng 0,65 knot' })),
+  ], [['sky'], ['seen'], ['read'], ['sum'], ['angle'], ['method']], 'end');
+
+  const line = h('p', { class: 'sh-line' }); ex.stage.after(line);
+  const tellLine = () => {
+    line.hidden = real; if (real) return;
+    const a = out(0).average, b = out(1).average, off = a - b;
+    line.innerHTML = Math.abs(off) < 0.05 ? `Hai ảnh cùng đọc ra <b class="t-q">${vn(a, 1)}</b>. Không lệch.` : `Ảnh thẳng đọc <b class="t-q">${vn(a, 1)}</b>, ảnh nghiêng đọc <b class="t-q">${vn(b, 1)}</b>. Cùng một cơn bão mà lệch <b class="t-k">${vn(off, 1)}</b> hải lý/giờ.`;
+  };
+  ex.onRefresh(tellLine); document.addEventListener('modechange', tellLine);
+  const tilt = ex.slider({ beginner: 'Vệ tinh nghiêng nhìn góc', engineer: 'Góc thiên đỉnh', expert: 'Góc thiên đỉnh' }, { min: 0, max: 4, step: 1, value: k, format: (v) => `${degrees(v)}°` }, (v) => { k = v; }), one = ex.controls.lastElementChild as HTMLElement;
+  const lesson = ex.toggle({ beginner: 'Dạy thêm ảnh chụp nghiêng', engineer: 'Thêm ảnh góc lớn vào tập huấn luyện' }, false, (on) => { taught = on; }), two = ex.controls.lastElementChild as HTMLElement;
+  const use = (step: number, extra = false, measured = false) => { k = step; taught = extra; real = measured; tilt.set(step); lesson.set(extra); one.hidden = two.hidden = measured; ex.refresh(); };
+  ex.setSteps([
+    { title: { beginner: 'Nhìn thẳng thấy đáy, nhìn nghiêng mất một nửa', engineer: 'Góc nhìn đổi, tín hiệu đổi', expert: 'Can thiệp duy nhất là cách chụp' }, focus: ['sky', 'seen'], enter: () => use(2), select: ['seen', 1, 3],
+      text: { beginner: 'Mắt bão giống đáy một cái cốc. Vệ tinh ngay trên đầu thấy cả bốn ô ấm. Vệ tinh nhìn nghiêng thì thành mây che mất hai ô. Kéo góc nhìn để xem che thêm hay bớt.', engineer: 'Thành mây cao 16 km che 16·tan θ km của mắt bão. Ở 51° là 20 km, tức hai trong bốn ô. Đây là thị sai vẽ đúng tỉ lệ.', expert: 'Cùng cơn bão, cùng nhãn, cùng khí quyển, khác mỗi góc chụp: một phép can thiệp gần như thuần khiết mà thiên nhiên cho sẵn.' } },
+    { title: { beginner: 'Ba máy, ba mẹo nhìn', engineer: 'Ba lời giải khớp cùng một tập huấn luyện', expert: 'Bài toán không xác định đủ' }, focus: ['seen', 'read'], enter: () => use(2), select: ['read', 1, 0],
+      text: { beginner: 'Cả ba máy chỉ từng học ảnh chụp thẳng. Ở đó bốn ô ấm bằng nhau, nên mẹo nào cũng ra 105. Gặp ảnh nghiêng, mỗi mẹo ra một số.', engineer: 'Trung bình, lớn nhất và nhỏ nhất trùng nhau khi bốn ô bằng nhau. Ra ngoài miền huấn luyện, chúng tách thành 95, 105 và 85.', expert: 'Điểm kiểm tra trong miền không phân biệt được ba mô hình này. Chỉ khi miền đổi, ta mới biết mỗi cái đã bám vào dấu hiệu gì.' } },
+    { title: { beginner: 'Mờ hay lạ?', engineer: 'Aleatoric cộng epistemic', expert: 'Hai số hạng, hai cách chi tiền' }, focus: ['read', 'sum'], enter: () => use(2), select: ['sum', 1, 3],
+      text: { beginner: 'Sai vì ảnh mờ thì ghi vào cột “mờ”. Sai vì chưa học thì ba máy cãi nhau, ghi vào cột “lạ”. Giờ bật ô “Dạy thêm ảnh chụp nghiêng”: cột lạ về 0, cột mờ vẫn 8.', engineer: 'σ² = E[σ²ₘ] + Var[μₘ] = 64 + 67. Bật thêm dữ liệu góc lớn: số hạng sau về 0, số hạng đầu giữ nguyên. Sàn của sai số là 8 knot.', expert: 'Epistemic cao thì mua nhãn, aleatoric cao thì mua cảm biến. Đó là lý do duy nhất đáng để tách hai con số.' } },
+    { title: { beginner: 'Cả ba cùng gật đầu, và cùng sai', engineer: 'Ensemble không thấy sai lệch chung', expert: 'Đồng thuận không phải bằng chứng' }, focus: ['seen', 'read', 'sum'], enter: () => use(4), select: ['sum', 1, 2],
+      text: { beginner: 'Nghiêng hẳn tới 68°, mắt bão bị che kín. Ba mẹo lại cho cùng một số: 85. Không ai cãi ai, cột lạ bằng 0. Mà gió thật là 105!', engineer: 'Var[μₘ] = 0 trong khi sai lệch là −20 knot. Độ bất đồng chỉ đo phần các mô hình khác nhau, không đo phần chúng cùng sai.', expert: 'Muốn thấy sai lệch chung phải có một phép đo từ bên ngoài mô hình. Cặp ảnh cùng cơn bão là phép đo đó.' } },
+    { title: { beginner: 'Đo thật trên 1.044 đôi ảnh', engineer: 'HURSAT-B1, 1.044 cặp', expert: 'Che dấu vết miền không làm bớt độ nhạy' }, enter: () => { use(2, false, true); ex.clear(); ex.idle({ beginner: 'Lấy hai ảnh của cùng một cơn bão, chụp cách nhau chưa tới 3 phút, từ hai vệ tinh. Máy đọc lệch nhau khoảng <mark>9,7</mark> hải lý/giờ. Bắt nó “phải ra cùng một số cho mỗi đôi” thì còn <mark>7,4</mark>.', engineer: 'G = √E[(f(x) − f(x′))²]. ERM <mark>9,71</mark>, CF-Rel <mark>7,40</mark> (giảm 23%), DANN <mark>9,95</mark> (tăng, p = 0,0017).', expert: 'DANN làm độ lệch tăng 0,24 knot. CF-Rel giảm 23% mà bộ dò tên vệ tinh vẫn đoán tốt như cũ: hai đại lượng này không thay thế cho nhau.' }); },
+      text: { beginner: 'Đây là số của một nhóm nghiên cứu, đo trên ảnh bão thật. Bên trái: hai vệ tinh đứng càng xa nhau thì hai lần đọc càng lệch. Bên phải: thử năm cách dạy máy.', engineer: 'ResNet-18 học trên ảnh 2000–2016, đo trên 1978–1999. Độ lệch là RMS của hiệu hai lần đọc trong từng cặp.', expert: 'Căn chỉnh phân phối (DANN, CORAL) không thay được ràng buộc trên từng cặp. Phạt hiệu trong cặp, chia cho phương sai dự đoán để máy khỏi trả lời một số cho mọi cơn bão.' } },
+  ]);
+});

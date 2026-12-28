@@ -8,7 +8,7 @@ import { COV, DIGITS, EIG, MPG, NAMES, PC1_ANGLE, RAW, STD, cumulative, dot, mse
 
 export const explainerKind = 'educational-simulation';
 
-const DIGIT_COLORS = [C.cyan, C.amber, C.magenta, C.lime, C.violet, C.red, '#ffffff', '#5b8cff', '#ff9e6b', '#c8f06b'];
+const DIGIT_COLORS = [C.cyan, C.amber, C.magenta, C.lime, C.violet, C.red, C.ink, C.cyan, C.red, C.lime];
 const state = { angle: null as number | null, k: null as number | null, sample: 3 };
 let currentT = 0;
 const PAD = { l: 44, r: 16, t: 40, b: 34 };
@@ -17,7 +17,7 @@ function stdPlot(f: Frame, rect: Rect, title: string, accent: string = C.violet,
   f.g.panel(rect.x, rect.y, rect.w, rect.h, title, accent);
   const [x, y] = fitEqual(rect, PAD, [-extent, extent], [-extent * 0.8, extent * 0.8]);
   const plot = new Plot(f.g, rect, x, y, PAD);
-  plot.axes({ xTicks: [-2, -1, 0, 1, 2], yTicks: [-2, -1, 0, 1, 2], xLabel: 'khối lượng (chuẩn hóa)', yLabel: 'mã lực (chuẩn hóa)', fx: v => vn(v, 0), fy: v => vn(v, 0) });
+  plot.axes({ xTicks: [-2, -1, 0, 1, 2], yTicks: [-2, -1, 0, 1, 2], xLabel: 'khối lượng (chuẩn hoá)', yLabel: 'mã lực (chuẩn hoá)', fx: v => vn(v, 0), fy: v => vn(v, 0) });
   return plot;
 }
 function scatter(plot: Plot, points: Vec[], color: string = C.cyan, r = 2.6, a = 0.85) {
@@ -47,7 +47,7 @@ const chapter1: Scene = {
     { at: 0, text: `392 chiếc xe thật (Auto MPG): khối lượng từ ${vn(Math.min(...RAW.map(p => p[0])), 1)} tới ${vn(Math.max(...RAW.map(p => p[0])), 1)} nghìn pound, công suất từ ${Math.min(...RAW.map(p => p[1]))} tới ${Math.max(...RAW.map(p => p[1]))} mã lực.` },
     { at: 2.5, text: 'Hai cột có đơn vị khác nhau. Nếu để nguyên, cột có số lớn (mã lực) sẽ lấn át mọi phương sai.' },
     { at: 4.5, text: 'Trừ trung bình để đám mây về tâm (0, 0), rồi chia độ lệch chuẩn để mỗi trục có phương sai 1.' },
-    { at: 7.5, text: `Ma trận hiệp phương sai sau chuẩn hóa: đường chéo bằng 1, ngoài đường chéo ${vn(COV[0][1], 3)}. Hai biến tương quan rất mạnh.` },
+    { at: 7.5, text: `Ma trận hiệp phương sai sau chuẩn hoá: đường chéo bằng 1, ngoài đường chéo ${vn(COV[0][1], 3)}. Hai biến tương quan rất mạnh.` },
   ],
   formula: `zᵢ = (xᵢ − μ) / σ,  μ = (${vn(MPG.mean[0], 2)}; ${vn(MPG.mean[1], 1)}),  σ = (${vn(MPG.std[0], 2)}; ${vn(MPG.std[1], 1)})\nS = (1/n) Σ zᵢzᵢᵀ = [[${vn(COV[0][0], 3)}; ${vn(COV[0][1], 3)}], [${vn(COV[1][0], 3)}; ${vn(COV[1][1], 3)}]]`,
   render(f) {
@@ -62,7 +62,7 @@ const chapter1: Scene = {
       const a: Vec = [lerp(raw[0], centred[0], c), lerp(raw[1], centred[1], c)];
       return [lerp(a[0], z[0], s), lerp(a[1], z[1], s)];
     });
-    g.panel(left.x, left.y, left.w, left.h, s > 0.98 ? 'Sau chuẩn hóa: tâm (0, 0), phương sai 1 mỗi trục' : c > 0.98 ? 'Đã trừ trung bình' : 'Dữ liệu gốc', C.violet);
+    g.panel(left.x, left.y, left.w, left.h, s > 0.98 ? 'Sau chuẩn hoá: tâm (0, 0), phương sai 1 mỗi trục' : c > 0.98 ? 'Đã trừ trung bình' : 'Dữ liệu gốc', C.violet);
     const [x, y] = fitEqual(left, PAD, [-3.5, 4.5], [-2.8, 4.2]);
     const plot = new Plot(g, left, x, y, PAD);
     plot.axes({ xTicks: [-2, 0, 2, 4], yTicks: [-2, 0, 2, 4], fx: v => vn(v, 0), fy: v => vn(v, 0) });
@@ -95,7 +95,7 @@ const chapter2: Scene = {
   duration: 13,
   beats: () => [
     { at: 0, text: 'Chọn một hướng u (vector đơn vị). Chiếu từng chiếc xe vuông góc lên đường thẳng theo hướng đó.' },
-    { at: 2.5, text: 'Các điểm cam là hình chiếu. Chúng trải rộng hay co cụm tùy hướng: đó là phương sai Var(uᵀz) = uᵀSu.' },
+    { at: 2.5, text: 'Các điểm cam là hình chiếu. Chúng trải rộng hay co cụm tuỳ hướng: đó là phương sai Var(uᵀz) = uᵀSu.' },
     { at: 6, text: 'Biểu đồ bên phải ghi lại phương sai theo mọi góc. Có đúng một đỉnh.' },
     { at: 9.5, text: `Đỉnh nằm ở ${vn(PC1_ANGLE, 0)}°, phương sai ${vn(EIG.values[0], 3)}. Hướng giữ lại nhiều thông tin nhất này là thành phần chính thứ nhất (PC1).` },
   ],
@@ -171,10 +171,10 @@ const chapter4: Scene = {
   title: 'Giảm chiều: chiếu lên PC1',
   duration: 11,
   beats: () => [
-    { at: 0, text: 'Giữ một con số cho mỗi xe thay vì hai: tọa độ của nó trên PC1.' },
+    { at: 0, text: 'Giữ một con số cho mỗi xe thay vì hai: toạ độ của nó trên PC1.' },
     { at: 2, text: 'Mọi điểm trượt vuông góc xuống trục PC1. Đoạn trượt chính là phần thông tin bị bỏ đi.' },
     { at: 6, text: `PC1 giữ ${vn(MPG.explained[0] * 100, 1)}% tổng phương sai; PC2 chỉ ${vn(MPG.explained[1] * 100, 1)}%. Một chiều đã mô tả gần hết hai chiều.` },
-    { at: 8.5, text: 'PC1 ≈ (khối lượng + mã lực)/√2 sau chuẩn hóa: một “chỉ số độ lớn” của xe. Đó là ý nghĩa của thành phần chính.' },
+    { at: 8.5, text: 'PC1 ≈ (khối lượng + mã lực)/√2 sau chuẩn hoá: một “chỉ số độ lớn” của xe. Đó là ý nghĩa của thành phần chính.' },
   ],
   formula: `tᵢ = PC1ᵀ zᵢ,  ẑᵢ = tᵢ · PC1\nphương sai giữ lại = λ₁ / (λ₁ + λ₂) = ${vn(MPG.explained[0] * 100, 1)}%`,
   render(f) {
@@ -195,24 +195,24 @@ const chapter4: Scene = {
 
 // ---------- Chapter 5: digits, 64 dimensions ----------
 const kNow = () => state.k ?? Math.max(1, Math.round(lerp(1, 40, seg(currentT, 5, 13))));
-function image(f: Frame, x: number, y: number, size: number, pixels: number[], signed = false, label?: string) {
+function image(f: Frame, x: number, y: number, size: number, pixels: number[], signed = false, label?: string, room?: number) {
   const { g } = f, c = size / 8;
   const max = signed ? Math.max(...pixels.map(Math.abs)) : 16;
   pixels.forEach((v, i) => {
     const px = x + (i % 8) * c, py = y + Math.floor(i / 8) * c;
-    if (signed) { const k = Math.min(1, Math.abs(v) / max); g.ctx.fillStyle = v >= 0 ? `rgba(255,182,72,${k})` : `rgba(79,214,255,${k})`; }
+    if (signed) { const k = Math.min(1, Math.abs(v) / max); g.ctx.fillStyle = v >= 0 ? alpha(C.amber, k) : alpha(C.cyan, k); }
     else { const k = Math.max(0, Math.min(1, v / max)); g.ctx.fillStyle = `rgb(${Math.round(10 + 235 * k)},${Math.round(14 + 236 * k)},${Math.round(30 + 225 * k)})`; }
     g.ctx.fillRect(px, py, c + 0.5, c + 0.5);
   });
-  g.ctx.strokeStyle = 'rgba(255,255,255,0.15)'; g.ctx.strokeRect(x, y, size, size);
-  if (label) g.text(label, x + size / 2, y + size + 13, { size: 10.5, color: C.muted, align: 'center' });
+  g.ctx.strokeStyle = alpha(C.ink, 0.15); g.ctx.strokeRect(x, y, size, size);
+  if (label) g.text(label, x + size / 2, y + size + (room ? 19 : 13), { size: 10.5, color: C.muted, align: 'center', max: room });
 }
 const chapter5: Scene = {
   title: '64 chiều: ảnh chữ số viết tay',
   duration: 15,
   idle: false,
   beats: () => [
-    { at: 0, text: `1 797 ảnh chữ số 8×8: mỗi ảnh là một điểm trong không gian 64 chiều. Chiếu lên PC1 và PC2 (giữ ${vn((DIGITS.explained[0] + DIGITS.explained[1]) * 100, 1)}% phương sai), các chữ số đã tự tụ thành cụm.` },
+    { at: 0, text: `1.797 ảnh chữ số 8×8: mỗi ảnh là một điểm trong không gian 64 chiều. Chiếu lên PC1 và PC2 (giữ ${vn((DIGITS.explained[0] + DIGITS.explained[1]) * 100, 1)}% phương sai), các chữ số đã tự tụ thành cụm.` },
     { at: 3, text: 'Mỗi thành phần chính cũng là một “ảnh” 64 điểm: vàng là cộng thêm sáng, xanh là trừ bớt. Đó là các eigen-digit.' },
     { at: 5, text: 'Một ảnh = ảnh trung bình + c₁·PC1 + c₂·PC2 + … Thêm dần thành phần, ảnh tái tạo nét dần.' },
     { at: 11, text: `${DIGITS.k95} thành phần giữ 95% phương sai: nén 64 con số xuống ${DIGITS.k95} mà ảnh vẫn đọc được.` },
@@ -238,10 +238,10 @@ const chapter5: Scene = {
     // Right top: mean + eigen-digits; right bottom: reconstruction.
     const [top, bottom] = split(rightAll, [1, 1.25], true, 12);
     g.panel(top.x, top.y, top.w, top.h, 'Ảnh trung bình và 7 eigen-digit đầu', C.amber);
-    const n = 8, size = Math.min((top.w - 24 - (n - 1) * 8) / n, top.h - 70);
-    const ox = top.x + (top.w - (n * size + (n - 1) * 8)) / 2, oy = top.y + 44;
-    image(f, ox, oy, size, DIGITS.mean, false, 'μ');
-    for (let j = 0; j < 7; j++) if (t > 3 + j * 0.2) image(f, ox + (j + 1) * (size + 8), oy, size, DIGITS.components[j], true, `PC${j + 1} · ${vn(DIGITS.explained[j] * 100, 1)}%`);
+    const n = 8, gap = narrow ? 5 : 8, size = Math.min((top.w - (narrow ? 4 : 24) - (n - 1) * gap) / n, top.h - 70), room = narrow ? size + gap - 2 : undefined;
+    const ox = top.x + (top.w - (n * size + (n - 1) * gap)) / 2, oy = top.y + 44;
+    image(f, ox, oy, size, DIGITS.mean, false, 'μ', room);
+    for (let j = 0; j < 7; j++) if (t > 3 + j * 0.2) image(f, ox + (j + 1) * (size + gap), oy, size, DIGITS.components[j], true, `PC${j + 1}${narrow ? '' : ' ·'} ${vn(DIGITS.explained[j] * 100, 1)}%`, room);
     g.panel(bottom.x, bottom.y, bottom.w, bottom.h, `Tái tạo chữ số ${sample.label} từ k = ${kNow()} thành phần`, C.lime);
     const k = kNow(), rec = reconstruct(sample.coef, k);
     const big = Math.min(bottom.h - 70, (bottom.w - 60) / 3.2);
@@ -250,15 +250,16 @@ const chapter5: Scene = {
     image(f, bx + big + 20, by, big, rec, false, `tái tạo (${k} số)`);
     // cumulative explained variance bar
     const cx0 = bx + 2 * big + 50, cw = bottom.x + bottom.w - 20 - cx0, ch = big;
-    g.text('phương sai tích lũy', cx0, by - 6, { size: 11, color: C.muted });
+    g.text('phương sai tích luỹ', cx0, by - 6, { size: 11, color: C.muted });
     g.line([[cx0, by + ch], [cx0 + cw, by + ch]], C.faint);
     g.line(cumulative.map((v, i) => [cx0 + i / 63 * cw, by + ch - v * ch] as Point), C.lime, { width: 2, glow: 8 });
     g.circle(cx0 + (k - 1) / 63 * cw, by + ch - cumulative[k - 1] * ch, 5, C.amber, { glow: 12 });
-    g.text(`${vn(cumulative[k - 1] * 100, 1)}%`, cx0 + (k - 1) / 63 * cw + 8, by + ch - cumulative[k - 1] * ch - 10, { size: 12, color: C.amber, weight: 650 });
+    const at = [cx0 + (k - 1) / 63 * cw, by + ch - cumulative[k - 1] * ch] as const;
+    g.float(`${vn(cumulative[k - 1] * 100, 1)}%`, [[at[0] + 8, at[1] - 10], [at[0] + 8, at[1] + 16], [at[0], at[1] + 20, 'center'], [at[0] - 8, at[1] + 18, 'right']], { size: 12, color: C.amber, weight: 650 });
     g.text(`sai số MSE = ${vn(mse(rec, sample.pixels), 2)}`, cx0, by + ch + 18, { size: 11.5, color: C.ink });
   },
   metrics: () => { const k = kNow(); return [{ label: 'Số chiều gốc', value: '64', tone: 'violet' }, { label: 'Giữ k', value: String(k), tone: 'amber' }, { label: 'Phương sai giữ lại', value: `${vn(cumulative[k - 1] * 100, 1)}%`, tone: 'lime' }]; },
-  table: () => ({ headers: ['Thành phần', 'Tỷ lệ phương sai', 'Tích lũy'], rows: DIGITS.explained.slice(0, 30).map((v, i) => [`PC${i + 1}`, `${vn(v * 100, 2)}%`, `${vn(cumulative[i] * 100, 1)}%`]) }),
+  table: () => ({ headers: ['Thành phần', 'Tỷ lệ phương sai', 'Tích luỹ'], rows: DIGITS.explained.slice(0, 30).map((v, i) => [`PC${i + 1}`, `${vn(v * 100, 2)}%`, `${vn(cumulative[i] * 100, 1)}%`]) }),
 };
 
 export const initPcaLab = () => glassLab('pca', [chapter1, chapter2, chapter3, chapter4, chapter5], lab => {

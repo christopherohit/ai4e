@@ -1,7 +1,7 @@
 // KV-cache memory simulator for the PagedAttention lab. Requests take their prompt/output lengths from a real sample
 // of databricks-dolly-15k (counted with the Qwen2.5 tokenizer, scripts/llm-bake/inference.py); the GPU memory and
 // arrival rate are illustrative. Three allocators share the same request stream and the same decode loop:
-//   reserve  – contiguous region for the maximum sequence length (2 048 tokens), as in pre-vLLM servers;
+//   reserve  – contiguous region for the maximum sequence length (2.048 tokens), as in pre-vLLM servers;
 //   exact    – contiguous region of exactly prompt + output tokens (an oracle that knows the output length);
 //   paged    – fixed 16-token blocks allocated on demand anywhere in memory (PagedAttention / vLLM).
 import data from './data/inference.json';
@@ -15,13 +15,13 @@ export const INFER = data as unknown as {
 export const BLOCK = 16;
 export const COLS = 48;
 export const ROWS = 20;
-export const BLOCKS = COLS * ROWS; // 960 blocks = 15 360 tokens
+export const BLOCKS = COLS * ROWS; // 960 blocks = 15.360 tokens
 export const MAX_LEN = 2048;
 export const STEPS = 480;
 export const ARRIVALS_PER_STEP = 1.2;
 export type Strategy = 'reserve' | 'exact' | 'paged';
 export const STRATEGIES: { key: Strategy; label: string }[] = [
-  { key: 'reserve', label: 'Đặt trước 2 048 token liền mạch' },
+  { key: 'reserve', label: 'Đặt trước 2.048 token liền mạch' },
   { key: 'exact', label: 'Đặt trước đúng độ dài (biết trước)' },
   { key: 'paged', label: 'PagedAttention · khối 16 token' },
 ];

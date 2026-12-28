@@ -135,6 +135,7 @@ test.describe('MedLab 3D Body Atlas — full feature suite', () => {
   });
 
   test('smart labels stay above bottom bar, guided tour completes 10 steps, quiz restores systems, and reset clears state', async ({ page }) => {
+    test.setTimeout(300_000); // đi hết 10 bước 3D; máy không có card đồ hoạ mất gần 2 phút
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });

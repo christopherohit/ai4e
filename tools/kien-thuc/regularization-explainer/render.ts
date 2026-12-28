@@ -2,7 +2,7 @@
 // the famous Lasso path with 10-fold cross-validation, and the bootstrap instability of two correlated cholesterol
 // measures.
 import { glassLab, type Frame, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Plot, alpha, clamp, fitEqual, lerp, seg, split, vn, type Point, type Rect } from '../../_shared/glass-lab/gfx';
+import { C, Plot, alpha, clamp, fitEqual, lerp, seg, split, vn, type Point, type Rect, rampRgb } from '../../_shared/glass-lab/gfx';
 import { ticks } from '../../_shared/glass-lab/views';
 import { FULL, LAMBDAS, SHORT, bootstrap, crossValidate, design, lasso, lassoPath, ols, ridge, ridgePath, softThreshold, ALL } from './model';
 
@@ -10,7 +10,7 @@ export const explainerKind = 'educational-simulation';
 
 const state = { lam2d: null as number | null, shrink: null as number | null, index: null as number | null };
 let currentT = 0;
-const COLORS = [C.muted, C.violet, C.amber, C.lime, C.magenta, C.red, C.cyan, '#8fa3ff', '#ffd27a', '#6fe7d2'];
+const COLORS = [C.muted, C.violet, C.amber, C.lime, C.magenta, C.red, C.cyan, C.violet, C.amber, C.lime];
 
 // ---------- Chapter 1: geometry on BMI and blood pressure ----------
 const PAIR = design(ALL, [2, 3]);
@@ -28,7 +28,7 @@ function geometry(f: Frame, rect: Rect, kind: 'l2' | 'l1') {
   const pad = { l: 44, r: 14, t: 40, b: 34 }, [xr, yr] = fitEqual(rect, pad, [-12, 46], [-12, 34]);
   const plot = new Plot(g, rect, xr, yr, pad);
   const base = loss2(OLS2);
-  plot.heat((a, b) => loss2([a, b]) - base, v => { const k = 1 - clamp(Math.log1p(v / 8) / Math.log1p(900 / 8)); return [14 + 40 * k * k, 18 + 70 * k * k, 44 + 120 * k * k, 255]; }, 70);
+  plot.heat((a, b) => loss2([a, b]) - base, v => rampRgb(0.36 * clamp(Math.log1p(v / 8) / Math.log1p(900 / 8))), 70);
   plot.contours((a, b) => loss2([a, b]) - base, [5, 30, 90, 200, 400, 700], () => alpha(C.violet, 0.45), { width: 1 });
   plot.axes({ xTicks: ticks(xr), yTicks: ticks(yr), xLabel: 'β BMI', yLabel: 'β huyết áp', fx: v => vn(v, 0), fy: v => vn(v, 0) });
   plot.line([[xr[0], 0], [xr[1], 0]], alpha(C.white, 0.35), { width: 1 });
@@ -44,7 +44,7 @@ function geometry(f: Frame, rect: Rect, kind: 'l2' | 'l1') {
   });
   const [ox, oy] = plot.p(OLS2);
   g.circle(ox, oy, 5, null, { stroke: C.white, width: 2 });
-  g.text('OLS', ox + 8, oy - 8, { size: 11, color: C.ink });
+  g.float('OLS', [[ox + 8, oy - 8], [ox - 8, oy - 8, 'right'], [ox + 8, oy + 12], [ox - 8, oy + 12, 'right']], { size: 11, color: C.ink });
   const [bx, by] = plot.p(beta);
   g.circle(bx, by, 7, kind === 'l2' ? C.cyan : C.amber, { glow: 20 });
   g.tag(`(${vn(beta[0], 1)}; ${vn(beta[1], 1)})`, bx + 12, by - 16, kind === 'l2' ? C.cyan : C.amber, 'left');
@@ -70,7 +70,7 @@ const chapter1: Scene = {
     const r = ridge(PAIR, lam2()), l = lasso(PAIR, lam2());
     return [{ label: 'λ', value: vn(lam2(), 1), tone: 'violet' }, { label: 'Ridge β huyết áp', value: vn(r[1], 2), tone: 'cyan' }, { label: 'Lasso β huyết áp', value: vn(l[1], 2), tone: l[1] === 0 ? 'lime' : 'amber' }];
   },
-  table: () => ({ headers: ['λ', 'Ridge β BMI', 'Ridge β HA', 'Lasso β BMI', 'Lasso β HA'], rows: [0, 5, 10, 20, 26.5, 30, 40, 45].map(l => { const r = ridge(PAIR, l), s = lasso(PAIR, l); return [vn(l, 1), vn(r[0], 2), vn(r[1], 2), vn(s[0], 2), vn(s[1], 2)]; }), caption: 'Hệ số trên đặc trưng đã chuẩn hóa (đơn vị: điểm tiến triển bệnh mỗi độ lệch chuẩn).' }),
+  table: () => ({ headers: ['λ', 'Ridge β BMI', 'Ridge β HA', 'Lasso β BMI', 'Lasso β HA'], rows: [0, 5, 10, 20, 26.5, 30, 40, 45].map(l => { const r = ridge(PAIR, l), s = lasso(PAIR, l); return [vn(l, 1), vn(r[0], 2), vn(r[1], 2), vn(s[0], 2), vn(s[1], 2)]; }), caption: 'Hệ số trên đặc trưng đã chuẩn hoá (đơn vị: điểm tiến triển bệnh mỗi độ lệch chuẩn).' }),
 };
 
 // ---------- Chapter 2: shrink vs soft-threshold ----------
@@ -81,7 +81,7 @@ const chapter2: Scene = {
   beats: () => [
     { at: 0, text: 'Khi các đặc trưng trực giao, cả hai có công thức đóng theo hệ số bình phương tối thiểu β̂.' },
     { at: 2.5, text: 'Ridge chia mọi hệ số cho (1 + λ): co theo tỉ lệ, không hệ số nào về đúng 0.' },
-    { at: 5, text: 'Lasso trừ λ rồi cắt ở 0: mọi hệ số có |β̂| ≤ λ bị xóa hẳn (vùng giữa hai vạch đứng).' },
+    { at: 5, text: 'Lasso trừ λ rồi cắt ở 0: mọi hệ số có |β̂| ≤ λ bị xoá hẳn (vùng giữa hai vạch đứng).' },
     { at: 7.5, text: 'Lý do nằm ở đạo hàm của phạt: L2 kéo về 0 với lực λβ, yếu dần gần 0; L1 kéo với lực λ không đổi, đủ để ghim hệ số tại 0.' },
   ],
   formula: () => `λ = ${vn(shrinkNow(), 2)}\nRidge: β = β̂ / (1 + λ)     Lasso: β = sign(β̂) · max(|β̂| − λ, 0)`,
@@ -89,9 +89,9 @@ const chapter2: Scene = {
     const { g, t } = f; currentT = t;
     const lambda = shrinkNow();
     const [left, right] = split(f.safe, [1, 1], f.narrow);
-    g.panel(left.x, left.y, left.w, left.h, 'Hệ số sau khi phạt theo β̂', C.amber);
+    g.panel(left.x, left.y, left.w, left.h, 'Hệ số sau khi phạt, theo hệ số gốc', C.amber);
     const a = new Plot(g, left, [-3, 3], [-3, 3]);
-    a.axes({ xTicks: [-3, -2, -1, 0, 1, 2, 3], yTicks: [-3, -2, -1, 0, 1, 2, 3], xLabel: 'β̂ (bình phương tối thiểu)', yLabel: 'β sau khi phạt', fx: v => vn(v, 0), fy: v => vn(v, 0) });
+    a.axes({ xTicks: [-3, -2, -1, 0, 1, 2, 3], yTicks: [-3, -2, -1, 0, 1, 2, 3], xLabel: 'β gốc (bình phương tối thiểu)', yLabel: 'β sau khi phạt', fx: v => vn(v, 0), fy: v => vn(v, 0) });
     a.clip(() => {
       if (lambda > 0) g.polygon([a.p([-lambda, -3]), a.p([lambda, -3]), a.p([lambda, 3]), a.p([-lambda, 3])], alpha(C.amber, 0.08));
       a.line([[-3, -3], [3, 3]], alpha(C.white, 0.35), { width: 1.2, dash: [5, 5] });
@@ -176,7 +176,7 @@ const chapter3: Scene = {
     cvPanel(f, bottom, index, t);
   },
   metrics() { const i = indexNow(), c = CV(); return [{ label: 'λ', value: vn(LAMBDAS[i], LAMBDAS[i] < 1 ? 3 : 1), tone: 'violet' }, { label: 'Biến giữ lại (Lasso)', value: `${nonZero(LASSO_PATH[i])} / 10`, tone: 'amber' }, { label: 'CV Lasso', value: vn(c.lasso[i], 0), tone: 'amber' }, { label: 'CV Ridge', value: vn(c.ridge[i], 0), tone: 'cyan' }]; },
-  table: () => ({ headers: ['λ', 'Biến Lasso giữ', 'CV Lasso', 'CV Ridge', ...SHORT.map(s => `Lasso ${s}`)], rows: LAMBDAS.map((l, i) => [vn(l, 3), nonZero(LASSO_PATH[i]), vn(CV().lasso[i], 0), vn(CV().ridge[i], 0), ...LASSO_PATH[i].map(v => vn(v, 1))]).filter((_, i) => i % 4 === 0), caption: 'Hệ số trên đặc trưng chuẩn hóa; CV = MSE cross-validation 10 phần.' }),
+  table: () => ({ headers: ['λ', 'Biến Lasso giữ', 'CV Lasso', 'CV Ridge', ...SHORT.map(s => `Lasso ${s}`)], rows: LAMBDAS.map((l, i) => [vn(l, 3), nonZero(LASSO_PATH[i]), vn(CV().lasso[i], 0), vn(CV().ridge[i], 0), ...LASSO_PATH[i].map(v => vn(v, 1))]).filter((_, i) => i % 4 === 0), caption: 'Hệ số trên đặc trưng chuẩn hoá; CV = MSE cross-validation 10 phần.' }),
 };
 
 function cvPanel(f: Frame, rect: Rect, index: number, t: number) {
@@ -213,7 +213,7 @@ const chapter4: Scene = {
       { at: 0, text: `s1 (cholesterol toàn phần) và s2 (LDL) tương quan 0,90. Mỗi chấm là kết quả trên một mẫu bootstrap: chọn lại 442 bệnh nhân có hoàn lại.` },
       { at: 2.5, text: `OLS (hồng): β s1 = ${vn(s('ols', 4).mean, 0)} ± ${vn(s('ols', 4).sd, 0)}, β s2 = ${vn(s('ols', 5).mean, 0)} ± ${vn(s('ols', 5).sd, 0)}. Hai hệ số lớn, trái dấu, nhảy loạn: chúng triệt tiêu nhau.` },
       { at: 5.5, text: `Ridge (λ = 0,1, xanh): cụm thu về sát gốc, độ lệch chỉ còn ±${vn(s('ridge', 4).sd, 1)}. Cùng lỗi dự đoán như OLS nhưng ổn định gấp nhiều lần.` },
-      { at: 8.5, text: `Lasso (λ = 1, cam): chấm nằm trên các trục. ${Math.round(b.filter(r => r.lasso[5] === 0).length / b.length * 100)}% số lần nó bỏ hẳn s2, ${Math.round(b.filter(r => r.lasso[4] === 0).length / b.length * 100)}% bỏ s1: giữ biến nào là khá tùy ý.` },
+      { at: 8.5, text: `Lasso (λ = 1, cam): chấm nằm trên các trục. ${Math.round(b.filter(r => r.lasso[5] === 0).length / b.length * 100)}% số lần nó bỏ hẳn s2, ${Math.round(b.filter(r => r.lasso[4] === 0).length / b.length * 100)}% bỏ s1: giữ biến nào là khá tuỳ ý.` },
     ];
   },
   formula: 'Elastic Net: λ₁‖β‖₁ + λ₂‖β‖² — thưa như Lasso, giữ nhóm biến tương quan như Ridge',

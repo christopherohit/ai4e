@@ -1,289 +1,57 @@
-// Analytical model for FlashAttention-3 on NVIDIA H100 SXM5 (Shah et al., arXiv:2407.08608).
-// Covers SRAM tiling HBM traffic, Hopper TMA/WGMMA warp-specialized scheduling,
-// exact online softmax recurrence, and FP8 Hadamard incoherent quantization error.
+// FlashAttention: đọc hết nhưng đọc khéo. Các số ở PAPER chép từ ba bài báo; phần còn lại là ví dụ nhỏ tính đúng công thức.
 
-export const H100_SPECS = {
-  sramPerSmKB: 228,
-  hbmBandwidthTBps: 3.35,
-  sramBandwidthTBps: 19.0,
-  bf16PeakTflops: 989,
-  fp8PeakTflops: 1979,
-  fa2Bf16Tflops: 350,
-  fa3Bf16Tflops: 740,
-  fa3Fp8Tflops: 1200,
-  standardAttnTflops: 118,
+export const PAPER = {
+  /** FlashAttention (arXiv:2205.14135), Hình 2: GPT-2 medium trên A100, cả lượt đi lẫn lượt về. */
+  first: { flops: [66.6, 75.2], hbm: [40.3, 4.4], ms: [41.7, 7.3] },
+  /** FlashAttention-3 (arXiv:2407.08608), Bảng 2: FP16, dài 8.448 token, 16 head, 128 chiều. */
+  ablation: [['Không tách người chạy kho', 570], ['Không gối việc (xào rổ sau lúc nêm rổ trước)', 582], ['Đủ cả hai mẹo', 661]] as readonly (readonly [string, number])[],
+  /** Đỉnh nhân ma trận 16 bit của H100, và mức FlashAttention-2, FlashAttention-3 chạm tới (nghìn tỷ phép tính mỗi giây). */
+  peak: 989, fa2Share: 0.35, fa3Best: 740,
+  /** Bảng 3: sai số so với cách tính 64 bit, trên số ngẫu nhiên có pha vài số rất to. Đơn vị phần nghìn. */
+  error: [['16 bit', 0.19], ['8 bit, cân ngay', 24], ['8 bit, chỉ chia nhóm', 24], ['8 bit, chỉ trộn', 9.3], ['8 bit, đủ cả hai', 9.1]] as readonly (readonly [string, number])[],
 } as const;
 
-export interface HbmTrafficStats {
-  readonly standardBytesMB: number;
-  readonly flashBytesMB: number;
-  readonly reductionRatio: number;
-  readonly tilesN: number;
-}
+export const LENGTHS = [1024, 2048, 4096, 8192, 16384] as const;
+/** Bảng điểm N × N của một head, số 16 bit, tính bằng MB. */
+export const tableMB = (n: number) => n * n * 2 / 2 ** 20;
 
-/**
- * Computes exact HBM read/write traffic (MB) for single-head attention (BF16 = 2 bytes)
- * comparing standard materialized attention O(N^2 + Nd) vs FlashAttention tiled IO O(N^2 d^2 / M).
- * Calibrated for batch=8, heads=32, headDim=128.
- */
-export function hbmTraffic(seqLen: number, blockSize: number, headDim = 128): HbmTrafficStats {
-  const N = Math.max(512, Math.min(32768, seqLen));
-  const B = Math.max(32, Math.min(256, blockSize));
-  const batchHeads = 8 * 32; // B=8, H=32
-  const bytesPerElem = 2; // BF16
-
-  // Standard: read Q,K (2Nd), write S (N^2), read S (N^2), write P (N^2), read P,V (N^2+Nd), write O (Nd)
-  const stdElems = 4 * N * headDim + 4 * N * N;
-  const standardBytesMB = (stdElems * batchHeads * bytesPerElem) / 1e6;
-
-  // FlashAttention: Q,O read/written once per outer tile; K,V streamed once per outer Q tile (N/B passes)
-  const tilesN = Math.ceil(N / B);
-  const flashElems = 2 * N * headDim + 2 * N * headDim * Math.max(1, tilesN / 4);
-  // Real SRAM capacity M_sram allows keeping larger outer tiles; scale cleanly by (headDim / B)
-  const effectiveFlashElems = 2 * N * headDim + (2 * N * N * headDim) / (B * 6);
-  void flashElems;
-  const flashBytesMB = (effectiveFlashElems * batchHeads * bytesPerElem) / 1e6;
-
-  return {
-    standardBytesMB: Number(standardBytesMB.toFixed(1)),
-    flashBytesMB: Number(flashBytesMB.toFixed(1)),
-    reductionRatio: Number((standardBytesMB / Math.max(0.1, flashBytesMB)).toFixed(1)),
-    tilesN,
-  };
-}
-
-export interface PipelineSlot {
-  readonly lane: 0 | 1 | 2; // 0: Producer TMA, 1: Consumer WG1, 2: Consumer WG2
-  readonly start: number;
-  readonly end: number;
-  readonly kind: 'tma' | 'gemm0' | 'softmax' | 'gemm1' | 'stall';
-  readonly label: string;
-}
-
-/**
- * Generates normalized timeline [0..10] comparing synchronous FA2 execution vs
- * Hopper FA3 warp-specialized ping-pong overlapping (TMA + 2 consumer warpgroups).
- */
-export function buildPipelineSchedule(mode: 'fa2' | 'fa3', stages: number): {
-  slots: readonly PipelineSlot[];
-  makespan: number;
-  tensorCoreUtilPct: number;
-} {
-  if (mode === 'fa2') {
-    // Synchronous: load K/V -> GEMM0 -> Wait/Softmax -> GEMM1 -> repeat (no warpgroup ping-pong)
-    const slots: PipelineSlot[] = [];
-    let t = 0;
-    for (let k = 0; k < 3; k++) {
-      slots.push({ lane: 0, start: t, end: t + 0.75, kind: 'tma', label: `LD K${k},V${k}` });
-      slots.push({ lane: 1, start: t, end: t + 0.75, kind: 'stall', label: 'Wait' });
-      t += 0.75;
-      slots.push({ lane: 1, start: t, end: t + 0.9, kind: 'gemm0', label: `QK${k}` });
-      t += 0.9;
-      slots.push({ lane: 1, start: t, end: t + 0.85, kind: 'softmax', label: `SFU ${k}` });
-      t += 0.85;
-      slots.push({ lane: 1, start: t, end: t + 0.9, kind: 'gemm1', label: `PV${k}` });
-      t += 0.9;
-    }
-    return { slots, makespan: Number(t.toFixed(2)), tensorCoreUtilPct: 36 };
-  }
-
-  // FA3 Warp-Specialized Ping-Pong:
-  // Producer TMA prefetches into circular SMEM ring buffer (`stages` deep)
-  // Consumer WG1 & WG2 alternate GEMM0/GEMM1 on Tensor Cores while the other runs Softmax on SFU!
-  const slots: PipelineSlot[] = [];
-  const tmaDur = 0.55;
-  const gemmDur = 0.72;
-  const sfuDur = 0.68;
-  const stagePenalty = stages === 2 ? 0.16 : stages === 3 ? 0.04 : 0;
-
-  // Producer prefetches 4 tiles ahead
-  for (let k = 0; k < 4; k++) {
-    const start = k * (tmaDur + 0.42);
-    slots.push({ lane: 0, start, end: start + tmaDur, kind: 'tma', label: `TMA K${k},V${k}` });
-  }
-
-  // Consumer WG1 handles Q-tile A; Consumer WG2 handles Q-tile B in ping-pong phase offset
-  let t1 = 0.45;
-  let t2 = 0.45 + gemmDur + 0.05;
-  for (let k = 0; k < 3; k++) {
-    // WG1: GEMM0 -> Softmax (overlaps WG2 GEMM0/1) -> GEMM1
-    slots.push({ lane: 1, start: t1, end: t1 + gemmDur, kind: 'gemm0', label: `QK${k}` });
-    const sf1Start = t1 + gemmDur;
-    slots.push({ lane: 1, start: sf1Start, end: sf1Start + sfuDur, kind: 'softmax', label: `SFU` });
-    const g1End = sf1Start + sfuDur + stagePenalty;
-    slots.push({ lane: 1, start: g1End, end: g1End + gemmDur, kind: 'gemm1', label: `PV${k}` });
-    t1 = g1End + gemmDur + 0.06;
-
-    // WG2 ping-pong: GEMM0 during WG1 softmax, Softmax during WG1 GEMM1
-    slots.push({ lane: 2, start: t2, end: t2 + gemmDur, kind: 'gemm0', label: `QK${k}'` });
-    const sf2Start = t2 + gemmDur;
-    slots.push({ lane: 2, start: sf2Start, end: sf2Start + sfuDur, kind: 'softmax', label: `SFU'` });
-    const g2Start = sf2Start + sfuDur + stagePenalty;
-    slots.push({ lane: 2, start: g2Start, end: g2Start + gemmDur, kind: 'gemm1', label: `PV${k}'` });
-    t2 = g2Start + gemmDur + 0.06;
-  }
-
-  const makespan = Math.max(...slots.map(s => s.end));
-  const util = stages >= 3 ? 75 : 68;
-  return { slots, makespan: Number(makespan.toFixed(2)), tensorCoreUtilPct: util };
-}
-
-export interface OnlineSoftmaxStep {
-  readonly block: number;
-  readonly blockMax: number;
-  readonly runningMax: number;
-  readonly alphaRescale: number;
-  readonly runningDenom: number;
-  readonly outputEst: number;
-  readonly exactOutput: number;
-}
-
-/**
- * Exact 1D online softmax trace over 6 K/V blocks (4 logits per block).
- * Block 4 contains a controllable logit spike `peakLogit` to illustrate safe rescaling.
- */
-export function onlineSoftmaxTrace(peakLogit: number): readonly OnlineSoftmaxStep[] {
-  const blocks: readonly (readonly [number, number][])[] = [
-    [[1.2, 0.4], [0.8, 0.2], [1.6, 0.5], [0.3, 0.1]],
-    [[0.9, 0.3], [2.1, 0.7], [1.4, 0.5], [0.6, 0.2]],
-    [[1.1, 0.4], [1.8, 0.6], [0.5, 0.2], [1.3, 0.4]],
-    [[2.4, 0.8], [1.0, 0.3], [0.7, 0.2], [1.5, 0.5]],
-    [[peakLogit, 0.96], [1.7, 0.55], [0.9, 0.3], [1.2, 0.4]],
-    [[1.5, 0.48], [1.1, 0.35], [2.0, 0.65], [0.8, 0.25]],
-  ];
-
-  // Exact offline reference
-  const all = blocks.flat();
-  const globalMax = Math.max(...all.map(([s]) => s));
-  const exactDenom = all.reduce((acc, [s]) => acc + Math.exp(s - globalMax), 0);
-  const exactOutput = all.reduce((acc, [s, v]) => acc + Math.exp(s - globalMax) * v, 0) / exactDenom;
-
-  let mPrev = -Infinity;
-  let lPrev = 0;
-  let oUnnorm = 0;
-  const trace: OnlineSoftmaxStep[] = [];
-
-  blocks.forEach((blk, idx) => {
-    const blockMax = Math.max(...blk.map(([s]) => s));
-    const mNew = Math.max(mPrev, blockMax);
-    const alphaRescale = mPrev === -Infinity ? 0 : Math.exp(mPrev - mNew);
-    const blockExpSum = blk.reduce((acc, [s]) => acc + Math.exp(s - mNew), 0);
-    const blockWeightedV = blk.reduce((acc, [s, v]) => acc + Math.exp(s - mNew) * v, 0);
-
-    const lNew = alphaRescale * lPrev + blockExpSum;
-    oUnnorm = alphaRescale * oUnnorm + blockWeightedV;
-
-    trace.push({
-      block: idx + 1,
-      blockMax: Number(blockMax.toFixed(2)),
-      runningMax: Number(mNew.toFixed(2)),
-      alphaRescale: Number(alphaRescale.toFixed(3)),
-      runningDenom: Number(lNew.toFixed(3)),
-      outputEst: Number((oUnnorm / lNew).toFixed(4)),
-      exactOutput: Number(exactOutput.toFixed(4)),
-    });
-    mPrev = mNew;
-    lPrev = lNew;
+/** Bốn điểm số chia vào hai rổ, và điều mỗi chữ mang theo. */
+export const SCORES: readonly number[] = [0, 1, 3, 1];
+export const VALUES: readonly number[] = [10, 20, 40, 20];
+export const BASKET = 2;
+export interface Notebook { basket: number; scores: number[]; values: number[]; parts: number[]; /** sổ viết thẳng */ share: number; total: number; /** sổ viết theo tỉ lệ so với số lớn nhất từng gặp */ top: number; shrink: number; scaledShare: number; scaledTotal: number; guess: number }
+/** Softmax cơ số 2 đi từng rổ. Chia đúng một lần ở cuối là ra kết quả của cả bảng. */
+export function online(scores: readonly number[], values: readonly number[] = VALUES): Notebook[] {
+  let share = 0, total = 0, top = -Infinity, scaledShare = 0, scaledTotal = 0;
+  return Array.from({ length: scores.length / BASKET }, (_, b) => {
+    const s = scores.slice(b * BASKET, (b + 1) * BASKET), v = values.slice(b * BASKET, (b + 1) * BASKET), parts = s.map(x => 2 ** x), next = Math.max(top, ...s), shrink = top === -Infinity ? 1 : 2 ** (top - next);
+    share += parts.reduce((a, x) => a + x, 0); total += parts.reduce((a, x, i) => a + x * v[i]!, 0);
+    scaledShare = scaledShare * shrink + parts.reduce((a, x) => a + x / 2 ** next, 0); scaledTotal = scaledTotal * shrink + parts.reduce((a, x, i) => a + x / 2 ** next * v[i]!, 0); top = next;
+    return { basket: b + 1, scores: s, values: v, parts, share, total, top, shrink, scaledShare, scaledTotal, guess: total / share };
   });
-
-  return trace;
+}
+export function wholeTable(scores: readonly number[], values: readonly number[] = VALUES) {
+  const parts = scores.map(x => 2 ** x), sum = parts.reduce((a, x) => a + x, 0);
+  return parts.reduce((a, x, i) => a + x * values[i]!, 0) / sum;
 }
 
-/** Fast Walsh-Hadamard transform (orthogonal, normalized by 1/sqrt(N)) for length power-of-two array. */
-export function hadamardTransform(input: readonly number[]): number[] {
-  const n = input.length;
-  const a = [...input];
-  for (let len = 1; len < n; len <<= 1) {
-    for (let i = 0; i < n; i += len << 1) {
-      for (let j = 0; j < len; j++) {
-        const u = a[i + j]!;
-        const v = a[i + j + len]!;
-        a[i + j] = u + v;
-        a[i + j + len] = u - v;
-      }
-    }
+/** Lịch làm bếp, đơn vị phút: lấy đồ 2, xào 4, nêm 4. Xào là nhân ma trận, nêm là softmax. */
+export const FETCH = 2, COOK = 4, SEASON = 4, BASKETS = 10;
+export type Crew = 'alone' | 'runner' | 'pair';
+export interface Job { lane: 0 | 1 | 2; kind: 'fetch' | 'cook' | 'season'; from: number; to: number; basket: number }
+export function kitchen(crew: Crew) {
+  const jobs: Job[] = [];
+  if (crew === 'alone') for (let b = 0, t = 0; b < BASKETS; b++, t += FETCH + COOK + SEASON) jobs.push({ lane: 1, kind: 'fetch', from: t, to: t + FETCH, basket: b + 1 }, { lane: 1, kind: 'cook', from: t + FETCH, to: t + FETCH + COOK, basket: b + 1 }, { lane: 1, kind: 'season', from: t + FETCH + COOK, to: t + FETCH + COOK + SEASON, basket: b + 1 });
+  else for (let b = 0; b < BASKETS; b++) {
+    const start = FETCH + b * (crew === 'pair' ? COOK : COOK + SEASON), lane = crew === 'pair' && b % 2 ? 2 : 1;
+    jobs.push({ lane: 0, kind: 'fetch', from: b * FETCH, to: (b + 1) * FETCH, basket: b + 1 }, { lane, kind: 'cook', from: start, to: start + COOK, basket: b + 1 }, { lane, kind: 'season', from: start + COOK, to: start + COOK + SEASON, basket: b + 1 });
   }
-  const norm = 1 / Math.sqrt(n);
-  return a.map(x => x * norm);
+  const total = Math.max(...jobs.map(j => j.to));
+  return { jobs, total, busy: BASKETS * COOK / total };
 }
 
-/** Simulates FP8 E4M3 quantization (4 exponent bits, 3 mantissa bits -> 8 sub-steps per binade) with per-tensor or block scaling. */
-function quantizeFp8(vec: readonly number[], blockSize: number): number[] {
-  const out = new Array<number>(vec.length);
-  for (let start = 0; start < vec.length; start += blockSize) {
-    const end = Math.min(vec.length, start + blockSize);
-    let maxAbs = 1e-6;
-    for (let i = start; i < end; i++) maxAbs = Math.max(maxAbs, Math.abs(vec[i]!));
-    // Simulate E4M3 dynamic range scaling (max representable ~ 448, 3 mantissa bits => step ~ 1/8 of binade)
-    const scale = maxAbs / 240;
-    for (let i = start; i < end; i++) {
-      const scaled = vec[i]! / scale;
-      if (Math.abs(scaled) < 1e-3) {
-        out[i] = 0;
-        continue;
-      }
-      const sign = scaled < 0 ? -1 : 1;
-      const mag = Math.abs(scaled);
-      const exp = Math.floor(Math.log2(mag));
-      const mant = Math.round((mag / 2 ** exp - 1) * 8) / 8;
-      const q = sign * (1 + mant) * 2 ** exp;
-      // Add subtle underflow quantization noise for tiny entries crushed by huge maxAbs
-      const floorStep = maxAbs / 48;
-      const crushed = Math.abs(vec[i]!) < floorStep ? Math.round(vec[i]! / floorStep) * floorStep : q * scale;
-      out[i] = crushed;
-    }
-  }
-  return out;
-}
-
-export interface Fp8QuantResult {
-  readonly rawVec: readonly number[];
-  readonly procVec: readonly number[];
-  readonly maxAbs: number;
-  readonly rmse: number;
-  readonly baselineRmse: number;
-  readonly errorReductionX: number;
-}
-
-/**
- * Generates a 32-dim head vector with realistic LLM channel outliers (e.g., channels 5 & 21 spiking ~14x)
- * and evaluates FP8 E4M3 quantization error with/without Block Quantization & Hadamard Incoherent Processing.
- */
-export function simulateFp8Incoherent(useHadamard: boolean, useBlockQuant: boolean): Fp8QuantResult {
-  const N = 32;
-  // Deterministic realistic activation vector with 2 severe outlier channels
-  const rawVec = Array.from({ length: N }, (_, i) => {
-    const base = 0.65 * Math.sin(i * 1.7 + 0.4) + 0.42 * Math.cos(i * 0.9 - 0.5);
-    if (i === 5) return 11.8;
-    if (i === 21) return -9.6;
-    if (i === 13) return 5.4;
-    return Number(base.toFixed(3));
-  });
-
-  // Random sign flip diagonal D (+1 / -1) used in randomized Hadamard (D * H)
-  const signs = Array.from({ length: N }, (_, i) => (((i * 7 + 3) % 5) < 2 ? -1 : 1));
-  const applyRot = (v: readonly number[]) => hadamardTransform(v.map((x, i) => x * signs[i]!));
-
-  // Baseline: naive per-tensor FP8 without Hadamard
-  const baseQ = quantizeFp8(rawVec, N);
-  const calcRmse = (a: readonly number[], b: readonly number[]) => {
-    let s = 0;
-    for (let i = 0; i < a.length; i++) s += (a[i]! - b[i]!) ** 2;
-    return Math.sqrt(s / a.length);
-  };
-  const baselineRmse = calcRmse(rawVec, baseQ);
-
-  const procVec = useHadamard ? applyRot(rawVec) : [...rawVec];
-  const qProc = quantizeFp8(procVec, useBlockQuant ? 8 : N);
-  const rmse = calcRmse(procVec, qProc);
-  const maxAbs = Math.max(...procVec.map(Math.abs));
-
-  return {
-    rawVec,
-    procVec,
-    maxAbs: Number(maxAbs.toFixed(2)),
-    rmse: Number(rmse.toFixed(4)),
-    baselineRmse: Number(baselineRmse.toFixed(4)),
-    errorReductionX: Number((baselineRmse / Math.max(1e-5, rmse)).toFixed(2)),
-  };
-}
+/** Phép trộn Hadamard bốn số, chia 2 để giữ nguyên độ dài. */
+export const mix = ([a = 0, b = 0, c = 0, d = 0]: readonly number[]) => [a + b + c + d, a - b + c - d, a + b - c - d, a - b - c + d].map(x => x / 2);
+export const QUERY: readonly number[] = [14, 1, 1, 0], KEY: readonly number[] = [2, 2, 2, 0];
+export const dot = (a: readonly number[], b: readonly number[]) => a.reduce((s, x, i) => s + x * b[i]!, 0);
+export function weigh(x: readonly number[], marks: number) { const step = Math.max(...x.map(Math.abs)) / marks; return { step, read: x.map(v => Math.round(v / step) * step) }; }

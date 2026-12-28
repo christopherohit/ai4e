@@ -1,162 +1,99 @@
 ---
+/** One page for every article: tabs for the three ways of reading, the visualization, then the text on a ruled sheet. */
 import type { CollectionEntry } from 'astro:content';
 import type { MarkdownHeading } from 'astro';
 import BaseLayout from './BaseLayout.astro';
 import Breadcrumb from '../components/Breadcrumb.astro';
+import ModeSwitch from '../components/ModeSwitch.astro';
+import CodeTools from '../components/CodeTools.astro';
+import PostCard from '../components/PostCard.astro';
 import TagChip from '../components/TagChip.astro';
 import Toc from '../components/Toc.astro';
-import VizEmbed from '../components/VizEmbed.astro';
-import PostCard from '../components/PostCard.astro';
-import ReadingBar from '../components/ReadingBar.astro';
-import ReadingFigure from '../components/ReadingFigure.astro';
 import { CATEGORIES } from '../lib/site';
-import { postReadingTime, formatDateVi } from '../lib/posts';
-import { readingTimeLabel } from '../lib/reading-time';
+import { TOPICS } from '../lib/topics';
+import { articleModes } from '../lib/modes';
+import { formatDateVi, postReadingTime } from '../lib/posts';
 
 interface Props {
   post: CollectionEntry<'posts'>;
   headings: MarkdownHeading[];
+  headingMeta?: { mode: string | null; text: string }[];
   related: CollectionEntry<'posts'>[];
 }
-const { post, headings, related } = Astro.props;
-const { title, description, category, tags, cover, viz, vizHeight, date } = post.data;
+const { post, headings, headingMeta, related } = Astro.props;
+const { title, description, category, topic, tags, cover, date } = post.data;
 const cat = CATEGORIES[category];
-// Articles may place their own embed next to the introduction.
-const hasInlineEmbed = /<VizEmbed\b/.test(post.body ?? '');
+const modes = articleModes(post.body);
+const hasTool = Astro.slots.has('tool');
 ---
 
-<BaseLayout title={title} description={description} ogImage={cover.src}>
-  <ReadingBar />
-  <article class="container section">
-    <Breadcrumb items={[{ label: 'Trang chủ', href: '/' }, { label: cat.label, href: cat.href }, { label: title }]} />
-    <header class="post-header">
-      <p class="post-meta">
-        <a href={cat.href} class="post-kicker">{cat.label}</a>
-        <span aria-hidden="true">·</span>
-        <span>{readingTimeLabel(postReadingTime(post))}</span>
-        <span aria-hidden="true">·</span>
-        <time datetime={date.toISOString()}>{formatDateVi(date)}</time>
-      </p>
+<BaseLayout title={title} description={description} ogImage={cover.src} reading>
+  <article class="lesson">
+    <header class="lesson-head">
+      <Breadcrumb items={[{ label: 'Trang chủ', href: '/' }, { label: cat.label, href: cat.href }, { label: TOPICS[topic].label, href: `${cat.href}#${topic}` }]} />
       <h1>{title}</h1>
-      <p class="post-description">{description}</p>
-      <div class="post-actions">
-        {viz && (
-          <a href="#cong-cu" class="btn btn--primary btn--sm">
-            Thử mô phỏng
-          </a>
-        )}
-        <a href="#noi-dung" class="btn btn--secondary btn--sm">
-          Đọc bài ↓
-        </a>
-      </div>
-      {tags.length > 0 && <details class="post-tags"><summary>Chủ đề của bài ({tags.length})</summary><div class="chips">{tags.map(tag => <TagChip tag={tag} />)}</div></details>}
+      <p class="lesson-lead">{description}</p>
     </header>
-    {viz && !hasInlineEmbed && <div class="post-viz" id="cong-cu"><VizEmbed viz={viz} title={title} height={vizHeight} /></div>}
-    <div class="post-mobile-toc"><Toc headings={headings} variant="inline" /></div>
-    <div class="post-columns" id="noi-dung">
-      <div class="post-body">
-        {!viz && <ReadingFigure slug={post.id} cover={cover} />}
-        <div class="prose"><slot /></div>
+
+    {modes.length > 0
+      ? <ModeSwitch modes={modes} title={title} />
+      : <p class="lesson-single">{postReadingTime(post)} phút đọc. Bài này mới có bản kỹ thuật.</p>}
+
+    <div class="sheet">
+      {hasTool && <div class="sheet-tool"><slot name="tool" /></div>}
+      <div class="sheet-body" id="noi-dung">
+        <aside class="lesson-toc"><Toc headings={headings} meta={headingMeta} /></aside>
+        <div class="sheet-text">
+          <div class="lesson-toc-inline"><Toc headings={headings} meta={headingMeta} variant="inline" /></div>
+          <div class="prose"><slot /></div>
+          <footer class="lesson-foot">
+            <p>Đăng ngày <time datetime={date.toISOString()}>{formatDateVi(date)}</time></p>
+            {tags.length > 0 && <div class="chips">{tags.map((tag) => <TagChip tag={tag} size="sm" />)}</div>}
+          </footer>
+        </div>
       </div>
-      <aside class="post-sidebar"><Toc headings={headings} /></aside>
     </div>
   </article>
-  {related.length > 0 && <section class="container section post-related" aria-labelledby="related-title">
-    <h2 class="section-title" id="related-title">Bài liên quan</h2>
-    <div class="grid related-grid">{related.map(item => <PostCard post={item} />)}</div>
-  </section>}
+  <div data-article-end></div>
+  {related.length > 0 && (
+    <section class="lesson-related" aria-labelledby="related-title">
+      <h2 class="section-title" id="related-title">Bài gần chủ đề</h2>
+      <div class="grid">{related.map((item) => <PostCard post={item} />)}</div>
+    </section>
+  )}
+  <CodeTools />
 </BaseLayout>
 
 <style>
-  .post-header {
-    max-width: 820px;
-    padding-block: var(--space-6) var(--space-8);
-    margin-bottom: var(--space-8);
-    border-bottom: 1px solid var(--color-border);
+  .lesson, .lesson-related { width: 100%; max-width: 1376px; margin-inline: auto; padding-inline: var(--container-pad); }
+  .lesson { padding-top: 1.6rem; }
+  .lesson-head { max-width: 60rem; padding-bottom: 2.2rem; }
+  h1 { margin-top: 1.1rem; font-size: clamp(1.95rem, 4.3vw, 3.3rem); }
+  .lesson-lead { margin-top: 1rem; max-width: 46rem; font-size: clamp(1.06rem, 1.5vw, 1.24rem); line-height: 1.6; color: var(--color-text-2); }
+  .lesson-single { padding: 0 0 0.9rem; color: var(--color-muted); }
+  .sheet { background: var(--color-surface); border: 1px solid var(--color-border); }
+  .sheet-tool { border-bottom: 1px solid var(--color-border); }
+  .sheet-body { scroll-margin-top: calc(var(--header-h) + 52px); padding: 3rem var(--sheet-pad) 3.5rem; --sheet-pad: clamp(1.1rem, 3.2vw, 3.2rem); }
+  .lesson-toc { display: none; }
+  /* Mốc đo cho khối code và bảng rộng: chúng được lấn sang khoảng trống bên phải cột chữ. */
+  .sheet-text { min-width: 0; container: sheet / inline-size; }
+  .lesson-toc-inline { margin-bottom: 1.8rem; }
+  .lesson-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.4rem; max-width: var(--prose-max); margin-top: 3rem; color: var(--color-muted); font-size: 0.92rem; }
+  .lesson-related { padding-block: 3.5rem 1rem; }
+  .lesson-related .grid { margin-top: 1.4rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+
+  /* Từ 1080px trở lên: mục lục nằm trong lề, bên trái đường kẻ đỏ */
+  @media (min-width: 1080px) {
+    .sheet-body { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); padding: 0; }
+    .lesson-toc { display: block; border-right: 2px solid var(--le); padding: 3rem 1.4rem 3rem 1.8rem; }
+    .lesson-toc :global(.toc) { position: sticky; top: calc(var(--header-h) + 76px); max-height: calc(100vh - var(--header-h) - 110px); overflow-y: auto; scrollbar-width: thin; }
+    .sheet-text { padding: 3rem 3.2rem 4rem 4rem; }
+    .lesson-toc-inline { display: none; }
   }
-  .post-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.55rem;
-    margin-bottom: var(--space-4);
-    font-size: 0.8125rem;
-    color: var(--color-muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .post-kicker {
-    color: var(--color-primary);
-    font-weight: 600;
-    font-size: 0.72rem;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-  }
-  .post-kicker:hover {
-    color: var(--color-primary-hover);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-  h1 {
-    font-size: clamp(2.1rem, 4.2vw, 3.15rem);
-    line-height: 1.12;
-    letter-spacing: -0.025em;
-    text-wrap: balance;
-  }
-  .post-description {
-    margin-top: var(--space-4);
-    max-width: 64ch;
-    font-size: clamp(1.0625rem, 1.5vw, 1.22rem);
-    line-height: 1.62;
-    color: var(--color-text-2);
-  }
-  .post-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.65rem;
-    margin-top: var(--space-5);
-  }
-  .post-tags {
-    margin-top: var(--space-4);
-  }
-  .post-tags summary { width: fit-content; padding-block: .5rem; cursor: pointer; color: var(--color-link); }
-  .post-viz {
-    margin-bottom: var(--space-10);
-  }
-  .post-columns {
-    scroll-margin-top: calc(var(--header-h) + 24px);
-    display: grid;
-    gap: var(--space-10);
-  }
-  .post-body {
-    min-width: 0;
-  }
-  .post-body .prose {
-    max-width: var(--prose-max);
-  }
-  .post-sidebar {
-    display: none;
-    min-width: 0;
-  }
-  .post-mobile-toc {
-    margin-bottom: var(--space-6);
-  }
-  .post-related {
-    border-top: 1px solid var(--color-border);
-  }
-  .related-grid {
-    margin-top: var(--space-6);
-  }
-  @media (min-width: 1024px) {
-    .post-columns {
-      grid-template-columns: minmax(0, 1fr) 248px;
-      gap: var(--space-12);
-    }
-    .post-sidebar {
-      display: block;
-    }
-    .post-mobile-toc {
-      display: none;
-    }
+  @media (max-width: 640px) {
+    .lesson { padding-inline: 0; }
+    .lesson-head, .lesson-single { padding-inline: var(--container-pad); }
+    .sheet { border-inline: 0; }
+    .sheet-body { padding-top: 1.6rem; }
   }
 </style>

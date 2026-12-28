@@ -1,145 +1,80 @@
-// SDVX Modeler lab: pick an agent proposal, watch it run down the 13 validation stages, then read the measured data.
-import { $, $$, boot, el, setCard, svg, wireSteps, type Root, type StepText } from '../../_shared/sequence-lab/ui';
-import { DATA, PROPOSALS, STAGES, run, type Outcome, type Proposal } from './model';
+import { explorer, h, num, pct, reduced, say, vn, type Block, type MatrixBlock, type Text, type Tone } from '../../_shared/o-ly/kit';
+import { bars, type Bar } from '../../_shared/o-ly/parts';
+import { CHANGES, DATA, EDITS, JOBS, LINE, OLD_FAULTS, PLAIN, PROPOSALS, QUESTIONS, RULES, STAGES, WANT, allows, patch, poll, rightAnswer, run } from './model';
 
-export const explainerKind = 'educational-simulation';
+type View = 'tram' | 'chu' | 'nut' | 'bay' | 'do' | 'phieu';
+explorer('sdvx-modeler', (ex) => {
+  let view: View = 'tram', pick = 'dest', gate = 3, walked = 13, timer = 0, back = true, wise = false, ask = 0.25;
+  const on = (...v: View[]) => () => !v.includes(view), chosen = () => PROPOSALS.find((p) => p.id === pick)!;
+  const stop = () => { const p = chosen(); return p.stopsAt ? STAGES.findIndex((g) => g.id === p.stopsAt) : 13; };
+  const chart = (id: string, v: View, title: Text, note: Text, items: () => Bar[]): Block => ({ ...bars(id, title, items, note), hidden: on(v), from: [], wide: true });
 
-const texts: StepText[] = [
-  ['Pipeline kiểm tra trước khi ghi', 'Agent không ghi file. Nó đề xuất một transaction; Codeguard dựng thay đổi trong overlay bộ nhớ và cho chạy qua 13 tầng kiểm tra theo thứ tự. Chỉ khi mọi tầng không báo lỗi mới phát sinh, thay đổi mới được ghi đúng một lần qua journal.', 'đề xuất → overlay → 13 tầng → journal → ghi'],
-  ['Project thật không sạch', 'Đo trên một project MICROSAR tham chiếu: 107 file, 14 MB, 37.622 tham chiếu. Vai trò file phải được nhận diện theo nội dung; sáu kiểu serializer khác nhau cùng tồn tại; baseline đã có sẵn 253 tham chiếu treo và 294 UUID trùng.', 'kiểm tra vi sai: chỉ lỗi mới phát sinh mới chặn'],
-  ['Hiệu quả đo được', 'Cùng 40 yêu cầu DID, mỗi câu chạy trên một bản sao baseline riêng. Engine cũ tự viết so với kiến trúc hiện tại (DeepSeek Harness + tool MCP của Codeguard). Bên dưới là thời gian transaction khi số DID trong một ChangeSet tăng.', 'eval40: 25/40 → 32/40 · trung vị 162 s → 67,5 s'],
-  ['Token đi đâu?', 'Snapshot telemetry của engine cũ, 237 lượt trong 3,5 tuần. 94,6% token là prompt: agent chủ yếu trả tiền cho việc đọc context. 87,5% thời gian nằm ở LLM, công cụ chỉ chiếm 0,53%. Đây là lý do mọi tool đọc đều có ngân sách ký tự cứng.', 'p50 55 s · p95 1.582 s · max 3.232 s mỗi lượt'],
-];
-const OUTCOME_TEXT: Record<Outcome, string> = { PASS: 'qua', FAIL: 'chặn', DEGRADED: 'giảm cấp', SKIPPED: 'bỏ qua', NOT_RUN: 'không chạy' };
+  // ---------- Mười ba trạm ----------
+  const list = h('div', { class: 'sd-denghi ex-plug' }), road = h('ol', { class: 'sd-tram ex-plug' });
+  const drawList = () => list.replaceChildren(...PROPOSALS.map((p) => h('button', { type: 'button', 'aria-pressed': String(p.id === pick), onclick: () => { pick = p.id; walk(); } }, say({ beginner: PLAIN[p.id][0], engineer: p.title }))));
+  const drawRoad = () => {
+    const result = run(chosen()), halt = stop();
+    road.replaceChildren(...STAGES.map((g, i) => {
+      const seen = i < walked, state = !seen ? 'cho' : i < halt ? (result[g.id] === 'SKIPPED' ? 'bo' : 'qua') : i === halt ? 'chan' : 'cho';
+      return h('li', {}, h('button', { type: 'button', class: `is-${state}${i === gate && walked >= Math.min(13, halt + 1) ? ' is-on' : ''}`, 'aria-label': `Trạm ${i + 1}: ${{ qua: 'qua', chan: 'chặn', bo: 'bỏ qua, có ghi rõ', cho: 'chưa tới' }[state]}`, onclick: () => { gate = i; ex.refresh(); } }, h('b', {}, String(i + 1)), h('span', {}, say({ beginner: QUESTIONS[i], engineer: g.label })), h('i', { 'aria-hidden': 'true' }, { qua: '✓', chan: '✗', bo: '–', cho: '' }[state])));
+    }));
+  };
+  const walk = () => {
+    clearInterval(timer); const last = Math.min(13, stop() + 1); gate = Math.min(12, stop()); walked = reduced() ? last : 0; ex.refresh(); if (walked) return;
+    timer = window.setInterval(() => { walked++; if (walked >= last) clearInterval(timer); ex.refresh(); }, 110);
+  };
 
-function start(root: Root) {
-  const view = $(root, '[data-stage-view]');
-  const state = { stage: 0, proposal: PROPOSALS[3] as Proposal };
-  const list = $(root, '[data-proposals]');
-  PROPOSALS.forEach(proposal => {
-    const label = el('label', {}, el('input', { type: 'radio', name: 'proposal', value: proposal.id, ...(proposal === state.proposal ? { checked: '' } : {}) }), el('span', {}, proposal.title));
-    label.querySelector('input')!.addEventListener('change', () => { state.proposal = proposal; draw(); });
-    list.append(label);
+  // ---------- Dán chữ theo thứ tự ----------
+  const states = () => patch(LINE, back ? [EDITS[1], EDITS[0]] : EDITS), order = () => (back ? [EDITS[1], EDITS[0]] : [...EDITS]);
+  const fresh = (r: number, c: number) => { if (!r) return EDITS.some((e) => c >= e.from && c < e.to); const e = order()[r - 1]; return c >= e.from && c < e.from + e.text.length; };
+
+  ex.graph([
+    { id: 'denghi', el: list, hidden: on('tram'), from: [], title: { beginner: 'Trợ lý đề nghị', engineer: 'Đề xuất của agent' }, note: { beginner: 'bấm một dòng', engineer: 'ví dụ minh hoạ' }, render: drawList },
+    { id: 'tram', el: road, hidden: on('tram'), from: ['denghi'], title: { beginner: 'Mười ba trạm của bác bảo vệ', engineer: '13 tầng kiểm tra, chạy đúng thứ tự' }, note: { beginner: 'rớt trạm nào dừng ngay trạm ấy', engineer: 'dừng ở tầng đầu tiên thất bại' }, render: drawRoad },
+    { id: 'chu', tone: 'q', hidden: on('chu'), from: [], title: { beginner: 'Sửa hai chỗ trên một dòng', engineer: 'Áp hai lệnh sửa theo vị trí byte' }, note: { beginner: 'ô 2 thành 100, ô 7 thành 9', engineer: '[2, 3) thành "100"; [7, 8) thành "9"' }, rows: () => [say({ beginner: 'dòng gốc', engineer: 'gốc' }), 'sửa lần 1', 'sửa lần 2'], cols: () => Array.from({ length: 10 }, (_, i) => String(i)), value: (r, c) => (c < states()[r].length ? +fresh(r, c) : NaN), text: (r, c) => states()[r][c]?.replace(' ', '␣') ?? '', shade: (v) => (v ? 0.8 : 0.1), toneOf: (r, c) => (r && fresh(r, c) ? (states()[2] === WANT ? 'v' : 'k') : 'q'), where: (r, c) => `ô ${c}`,
+      trace: (r) => { const e = order()[r - 1], before = states()[r - 1]; return { calc: r ? { beginner: `Ô ${e.from} đang là “${before[e.from]}”, thay bằng “${e.text}”. ${e.text.length > 1 ? `Chữ mới dài hơn, nên mọi ô phía sau bị đẩy đi ${e.text.length - 1} ô.` : before[e.from] === 'B' ? '<mark>Sai chỗ rồi!</mark> Ô 7 lúc này là chữ B, vì mọi chữ đã bị đẩy đi.' : 'Độ dài không đổi, không ai bị đẩy.'}`, engineer: `[${e.from}, ${e.to}) = “${before.slice(e.from, e.to)}” thành “${e.text}”, dài thêm ${e.text.length - (e.to - e.from)}.` } : { beginner: 'Dòng gốc. Hai ô đậm là hai chỗ cần sửa, đánh số trên dòng này.', engineer: 'Mọi vị trí đều tính trên dòng gốc.' } }; } },
+    { id: 'nut', tone: 'div', pixel: true, hidden: on('nut'), from: [], title: { beginner: '253 vết nứt có sẵn', engineer: '253 tham chiếu treo có sẵn' }, note: { beginner: 'nhà cũ, chưa ai kịp vá', engineer: 'đo trên bản gốc trước khi sửa' }, rows: () => 11, cols: () => 23, value: () => 1, shade: () => 0.5, trace: () => ({ calc: { beginner: 'Một mũi tên cũ chỉ vào chỗ trống. Nó đã ở đây từ trước, không phải lỗi của trợ lý.', engineer: 'Lỗi thuộc E trước: không chặn thay đổi không liên quan.' } }) },
+    { id: 'luat', tone: 'v', hidden: on('nut'), from: ['nut'], title: { beginner: 'Bốn cách ra luật', engineer: 'Bốn chính sách trên nền bẩn' }, note: { beginner: 'xanh: xử đúng. đỏ cam: xử sai', engineer: 'xanh: quyết định đúng; đỏ cam: sai' }, rows: () => [say({ beginner: 'đòi sạch hết', engineer: 'phải bằng 0' }), say({ beginner: 'mặc kệ', engineer: 'không kiểm tra' }), say({ beginner: 'đếm tổng', engineer: 'tổng không tăng' }), say({ beginner: 'so trước, sau', engineer: 'so từng lỗi' })], cols: () => say({ beginner: 'không<br>gãy gì|gãy<br>thêm 1|vá 3,<br>gãy 1', engineer: 'sạch|+1 lỗi|−3, +1' }).split('|'), value: (r, c) => +allows(RULES[r], CHANGES[c]), text: (_, __, v) => (v ? 'cho qua' : 'chặn'), shade: () => 0.55, toneOf: (r, c) => (allows(RULES[r], CHANGES[c]) === rightAnswer(CHANGES[c]) ? 'v' : 'k'),
+      trace: (r, c) => { const x = CHANGES[c], after = OLD_FAULTS - x.fixed + x.broke, fine = allows(RULES[r], x) === rightAnswer(x); return { calc: { beginner: `Trước có ${OLD_FAULTS} vết, sau còn ${after} vết, trong đó <mark>${x.broke} vết mới</mark>. Luật này ${allows(RULES[r], x) ? 'cho qua' : 'chặn'}: ${fine ? 'đúng' : 'sai'}${!fine && r === 0 ? ', vì bắt người thay bóng đèn phải sơn lại cả nhà' : !fine && r === 2 ? ', vì tổng giảm mà vết mới vẫn lọt' : !fine ? ', vì vết mới lọt qua' : ''}.`, engineer: `|E trước| = ${OLD_FAULTS}, |E sau| = ${after}, |E sau ∖ E trước| = <mark>${x.broke}</mark>. ${fine ? 'Quyết định đúng.' : 'Quyết định sai.'}` } }; } },
+    { id: 'tu', tone: 'w', pixel: true, hidden: on('bay'), from: [], title: { beginner: 'Tủ có 107 cuốn sổ', engineer: '107 tệp ARXML, 37.622 tham chiếu' }, note: { beginner: 'ô đậm: cuốn phải sửa khi thêm một mã', engineer: 'ô đậm: tệp phải chạm khi thêm một DID; vị trí chỉ tượng trưng' }, rows: () => 6, cols: () => 18, value: (r, c) => { const i = r * 18 + c; return i >= 107 ? NaN : [40, 13, 29, 58, 71, 86, 99].slice(0, wise ? 7 : 1).includes(i) ? 1 : 0.12; }, shade: (v) => v, trace: (r, c) => { const hot = [40, 13, 29, 58, 71, 86, 99].indexOf(r * 18 + c); return { calc: hot === 0 ? { beginner: 'Cuốn này có mũi tên chỉ tới: sáu chỗ phải viết, ai cũng thấy.', engineer: 'Theo thẻ REF: 6 nút trong 1 tệp.' } : hot > 0 && wise ? { beginner: 'Không có mũi tên nào chỉ tới cuốn này. Phải biết nếp đặt tên của hãng mới tìm ra.', engineer: 'Nối bằng quy ước đặt tên và cấu trúc của nhà cung cấp, không có REF tường minh.' } : { beginner: 'Cuốn này không liên quan.', engineer: 'Ngoài closure của thay đổi.' } }; } },
+    { id: 'thay', tone: 'out', hidden: on('bay'), from: ['tu'], title: { beginner: 'Tìm ra mấy cuốn?', engineer: 'Số tệp tìm thấy' }, note: { beginner: 'cần đủ 7', engineer: 'cần 7' }, rows: () => 1, cols: () => 1, value: () => (wise ? 7 : 1), shade: (v) => v / 8, trace: () => ({ calc: wise ? { beginner: 'Đủ <mark>7 cuốn</mark>. Bác bảo vệ có danh sách các cuốn bắt buộc, nên thiếu một cuốn là biết.', engineer: 'Đủ closure: mọi vai trò bắt buộc đều có mặt.' } : { beginner: 'Mới được <mark>1 cuốn</mark>. Còn 6 cuốn bị bỏ quên, mà không có gì báo là đang thiếu.', engineer: 'Đi theo REF thì bỏ sót 6 tệp, và không có tham chiếu hỏng nào để báo.' } }) } as MatrixBlock,
+    chart('dung', 'do', { beginner: '40 việc, làm đúng mấy việc?', engineer: '40 yêu cầu DID, mỗi câu một bản gốc riêng' }, { beginner: 'cách cũ và cách mới', engineer: 'số câu đạt' }, () => [{ label: say({ beginner: 'cách cũ', engineer: 'vòng lặp ReAct tự viết' }), p: DATA.eval40.legacy.pass / 40, text: '25', tone: 'k' }, { label: say({ beginner: 'cách mới', engineer: 'harness + công cụ MCP của Codeguard' }), p: DATA.eval40.dsh.pass / 40, text: '32', tone: 'v', hit: true }]),
+    chart('cho', 'do', { beginner: 'Mỗi việc chờ bao lâu?', engineer: 'Thời gian trung vị' }, 'giây', () => [{ label: say({ beginner: 'cách cũ', engineer: 'vòng lặp ReAct tự viết' }), p: 1, text: '162', tone: 'k' }, { label: say({ beginner: 'cách mới', engineer: 'harness + công cụ MCP của Codeguard' }), p: 67.5 / 162, text: '67,5', tone: 'v', hit: true }]),
+    chart('doc', 'do', { beginner: 'Trợ lý tốn chữ vào việc gì?', engineer: 'Token của engine cũ: 70,9 triệu' }, { beginner: 'trong mỗi 100 chữ', engineer: '2.049 lời gọi, 237 lượt' }, () => { const all = DATA.tokens.prompt + DATA.tokens.completion; return [{ label: say({ beginner: 'đọc vào', engineer: 'prompt' }), p: DATA.tokens.prompt / all, text: pct(DATA.tokens.prompt / all, 1), tone: 'q', hit: true }, { label: say({ beginner: 'viết ra', engineer: 'completion' }), p: DATA.tokens.completion / all, text: pct(DATA.tokens.completion / all, 1), tone: 'w' }]; }),
+    { id: 'phieu', tone: 'q', hidden: on('phieu'), from: [], title: { beginner: 'Thùng phiếu', engineer: 'Phiếu thu được (kỳ vọng)' }, note: { beginner: 'việc nhỏ ít khi được hỏi', engineer: 'thay đổi nhỏ hỏi với xác suất p' }, rows: () => [say({ beginner: 'việc nhỏ', engineer: 'nhỏ' }), say({ beginner: 'việc lớn', engineer: 'lớn' })], cols: () => say({ beginner: 'số<br>việc|khen<br>thật|được<br>hỏi|phiếu<br>khen|phiếu<br>chê|nặng', engineer: 'lượt|tốt<br>thật|p|phiếu<br>tốt|phiếu<br>xấu|1/p' }).split('|'),
+      value: (r, c) => { const v = poll(ask); return [JOBS[r].n, JOBS[r].good, v.ask[r], v.good[r], v.votes[r] - v.good[r], v.weight[r]][c]; }, text: (_, c, v) => (c === 1 || c === 2 ? pct(v) : vn(v, 1)), shade: () => 0.3, toneOf: (_, c) => (['q', 'q', 'w', 'v', 'k', 'out'] as Tone[])[c],
+      trace: (r, c) => ({ calc: { beginner: [`Có ${JOBS[r].n} việc ${r ? 'lớn' : 'nhỏ'}.`, `Thật ra ${pct(JOBS[r].good)} số người thấy hài lòng.`, `Chỉ hỏi ${pct(poll(ask).ask[r])} số việc loại này.`, `${JOBS[r].n} × ${pct(JOBS[r].good)} × ${pct(poll(ask).ask[r])} = ${vn(poll(ask).good[r], 1)} phiếu khen.`, `${vn(poll(ask).votes[r] - poll(ask).good[r], 1)} phiếu chê.`, `Mỗi phiếu loại này đại diện cho <mark>${vn(poll(ask).weight[r], 1)}</mark> việc thật.`][c], engineer: c === 5 ? `w = 1 ÷ ${pct(poll(ask).ask[r])} = <mark>${vn(poll(ask).weight[r], 2)}</mark>` : `${vn(poll(ask).good[r], 1)} tốt trên ${vn(poll(ask).votes[r], 1)} phiếu.` } }) },
+    { id: 'chot', tone: 'out', hidden: on('phieu'), from: ['phieu'], title: { beginner: 'Bao nhiêu phần khen?', engineer: 'Tỉ lệ tốt ước lượng' }, note: { beginner: 'cộng thẳng hay cộng có cân', engineer: 'trung bình thô và nghịch xác suất' }, rows: () => [say({ beginner: 'cộng thẳng', engineer: 'thô' }), say({ beginner: 'có cân', engineer: 'IPW' }), say({ beginner: 'sự thật', engineer: 'thật' })], cols: () => 1, value: (r) => [poll(ask).naive, poll(ask).fair, poll(ask).truth][r], text: (_, __, v) => pct(v, 1), shade: (v) => v * 0.7, toneOf: (r) => (['k', 'v', 'out'] as Tone[])[r],
+      trace: (r) => { const v = poll(ask), g = v.good, n = v.votes, w = v.weight; return { uses: [['phieu', [[0, 3], [1, 3], [0, 4], [1, 4], ...(r === 1 ? ([[0, 5], [1, 5]] as const) : [])]]], calc: r === 0 ? `<span class="eq">(${num('v', g[0], 1)} + ${num('v', g[1], 1)}) ÷ (${vn(n[0], 1)} + ${vn(n[1], 1)}) = <mark>${pct(v.naive, 1)}</mark></span>` : r === 1 ? `<span class="eq">(${num('v', g[0], 1)} × ${num('out', w[0], 1)} + ${num('v', g[1], 1)} × ${num('out', w[1], 1)}) ÷ (${vn(n[0], 1)} × ${num('out', w[0], 1)} + ${vn(n[1], 1)} × ${num('out', w[1], 1)}) = <mark>${pct(v.fair, 1)}</mark></span>` : '<span class="eq">(80 × 75% + 20 × 50%) ÷ 100 = <mark>70%</mark></span>' }; } },
+  ], [['dung', 'cho', 'doc'], ['denghi', 'chu', 'nut', 'tu', 'phieu'], ['tram', 'luat', 'thay', 'chot']]);
+
+  const way = ex.choice<'cuoi' | 'dau'>({ beginner: 'Sửa theo thứ tự', engineer: 'Thứ tự áp' }, [['dau', 'từ đầu tới cuối'], ['cuoi', 'từ cuối lên đầu']], 'cuoi', (v) => { back = v === 'cuoi'; });
+  const guide = ex.choice<'ten' | 'mui'>({ beginner: 'Đi tìm bằng', engineer: 'Cách tìm' }, [['mui', 'chỉ theo mũi tên'], ['ten', 'biết cả nếp đặt tên']], 'mui', (v) => { wise = v === 'ten'; });
+  const rate = ex.slider({ beginner: 'Việc nhỏ được hỏi', engineer: 'p của nhóm nhỏ' }, { min: 0.1, max: 1, step: 0.05, value: ask, format: (v) => pct(v) }, (v) => { ask = v; });
+  const tools = [...ex.controls.children] as HTMLElement[], shown: Partial<Record<View, number>> = { chu: 0, bay: 1, phieu: 2 };
+  ex.onRefresh(() => {
+    tools.forEach((el, i) => { el.hidden = shown[view] !== i; }); ex.controls.hidden = shown[view] === undefined;
+    const p = chosen(), halt = stop(), done = walked >= Math.min(13, halt + 1), g = STAGES[gate], final = states()[2];
+    const story: Text = { beginner: done ? PLAIN[p.id][1] : 'Tờ nháp đang đi qua từng trạm…', engineer: done ? `<b class="t-${halt < 13 ? 'k' : 'v'}">${p.code}</b>. ${p.detail}${p.repair ? ` ${p.repair}` : ''}` : 'Đang chạy…' };
+    const about: Text = { beginner: `Trạm ${gate + 1}: ${QUESTIONS[gate]} ${gate < halt ? 'Đã qua.' : 'Chưa tới lượt trạm này, vì tờ nháp đã dừng trước đó.'}`, engineer: `<b>${gate + 1}. ${g.label}</b> (${g.id}). ${g.what}` };
+    const says: Record<View, Text> = { tram: gate === Math.min(12, halt) ? story : about, nut: '', bay: '', phieu: '',
+      chu: { beginner: final === WANT ? `Kết quả <mark>${final}</mark>, đúng như mong muốn. Sửa ở cuối trước thì phần đầu đứng yên.` : `Kết quả <mark>${final}</mark>. Hỏng rồi: đáng lẽ phải là ${WANT}.`, engineer: `Kết quả “${final}”, mong muốn “${WANT}”.` },
+      do: { beginner: 'Tám việc vẫn chưa đạt, nên kỹ sư vẫn phải xem lại. Còn phần tốn kém nhất là <mark>đọc đi đọc lại</mark>.', engineer: 'Số token tương quan 0,96 với số lời gọi: chi phí tăng theo <mark>độ dài vòng lặp</mark>, không theo độ khó.' } };
+    ex.idle(says[view]);
   });
-  const setStage = wireSteps(root, stage => { state.stage = stage; draw(); });
-  $(root, '[data-reset]').addEventListener('click', () => { state.proposal = PROPOSALS[3]; $$<HTMLInputElement>(list, 'input')[3].checked = true; state.stage = 0; setStage(0); draw(); });
-
-  function draw() {
-    setCard(root, state.stage, 4, texts[state.stage]);
-    $(root, '[data-proposal-field]').hidden = state.stage !== 0;
-    view.replaceChildren();
-    if (state.stage === 0) drawPipeline();
-    if (state.stage === 1) drawCorpus();
-    if (state.stage === 2) drawEval();
-    if (state.stage === 3) drawTelemetry();
-  }
-
-  function drawPipeline() {
-    const proposal = state.proposal;
-    const outcome = run(proposal);
-    const committed = !proposal.stopsAt;
-    view.append(el('div', { class: 'proposal' }, el('span', { class: 'kicker' }, 'Agent đề xuất'), el('code', {}, proposal.call)));
-    const pipe = el('ol', { class: 'pipe', 'aria-label': 'Các tầng kiểm tra' });
-    let group = '';
-    STAGES.forEach((stage, index) => {
-      const result = outcome[stage.id];
-      const item = el('li', { class: `st ${result.toLowerCase()}`, title: stage.what },
-        el('span', { class: 'st-n' }, String(index + 1)),
-        el('span', { class: 'st-body' }, el('b', {}, stage.label), el('small', {}, stage.id)),
-        el('span', { class: 'st-r' }, OUTCOME_TEXT[result]));
-      if (stage.group !== group) { group = stage.group; item.dataset.group = group; }
-      pipe.append(item);
-    });
-    view.append(pipe);
-    const stopped = STAGES.find(stage => stage.id === proposal.stopsAt);
-    view.append(el('div', { class: `verdict ${committed ? 'ok' : 'bad'}` },
-      el('div', { class: 'verdict-head' }, el('code', {}, proposal.code), el('span', {}, committed ? 'Ghi một lần qua journal' : `Dừng ở tầng ${STAGES.indexOf(stopped!) + 1}: ${stopped!.label}. Không byte nào được ghi.`)),
-      el('p', {}, proposal.detail),
-      proposal.repair ? el('p', { class: 'repair' }, proposal.repair) : null,
-      el('p', { class: 'lesson' }, proposal.lesson)));
-  }
-
-  function drawCorpus() {
-    const roleTotal = DATA.fileRoles.reduce((sum, [, count]) => sum + count, 0);
-    view.append(el('div', { class: 'facts' },
-      fact('107', 'file .arxml, 14 MB'), fact('37.622', 'tham chiếu'), fact('788', 'AR path định nghĩa hai lần'), fact('253 / 294', 'tham chiếu treo / UUID trùng có sẵn')));
-    view.append(el('div', { class: 'duo' },
-      el('figure', { class: 'mini' }, el('figcaption', {}, el('b', {}, 'Vai trò file'), ` · ${roleTotal} file, nhận diện theo nội dung`), hbars(DATA.fileRoles, ([label]) => label === 'ECUC_ACTIVE' ? 'w' : 'r')),
-      el('figure', { class: 'mini' }, el('figcaption', {}, el('b', {}, 'Sáu dialect serializer'), ' · số file mỗi kiểu'), dialectStrip(DATA.dialects),
-        el('p', { class: 'note' }, 'Khác nhau ở BOM, khai báo XML, indent, CRLF/LF, thứ tự thuộc tính gốc, chữ hoa UUID. Serializer chuẩn hóa về một kiểu sẽ tạo diff hàng nghìn dòng trên file không ai sửa, nên hệ thống sửa theo byte offset và giữ nguyên dialect của từng file (ADR-024).'))));
-    view.append(el('figure', { class: 'mini' }, el('figcaption', {}, el('b', {}, 'Ba gốc định nghĩa, không cái nào đi kèm project'), ' · số tham chiếu DEFINITION-REF'), hbars(DATA.definitionRoots, () => 'r', true)));
-  }
-
-  function drawEval() {
-    const { legacy, dsh, total } = DATA.eval40;
-    view.append(el('div', { class: 'duo' },
-      el('figure', { class: 'mini' }, el('figcaption', {}, el('b', {}, 'Số câu đạt'), ` · trên ${total} yêu cầu DID`), versus([['Engine cũ', legacy.pass, `${legacy.pass}/${total}`], ['Hiện tại', dsh.pass, `${dsh.pass}/${total}`]], total)),
-      el('figure', { class: 'mini' }, el('figcaption', {}, el('b', {}, 'Thời gian trung vị mỗi câu'), ' · giây'), versus([['Engine cũ', legacy.median, `${legacy.median} s`], ['Hiện tại', dsh.median, `${String(dsh.median).replace('.', ',')} s`]], 180))));
-    view.append(el('figure', { class: 'mini' }, el('figcaption', {}, el('b', {}, 'ChangeSet nhiều DID'), ' · thời gian transaction, kiểm tra sau mỗi nút, ghi một lần'), scaleChart(DATA.scale)));
-    view.append(el('p', { class: 'note' }, 'Replay lại ChangeSet 52 DID cho kết quả NO_OP, giống từng byte. Tiêm lỗi ở checkpoint 51 thì không file nào được ghi. Các câu engine cũ trượt chủ yếu là thiếu ánh xạ Rte hoặc còn sót tên ở file khác: đúng những lỗi closure mà tầng 11 bắt.'));
-  }
-
-  function drawTelemetry() {
-    const { prompt, completion } = DATA.tokens;
-    const share = prompt / (prompt + completion);
-    view.append(el('div', { class: 'facts' }, fact('237', 'lượt'), fact('2.049', 'lời gọi LLM'), fact('70,9 M', 'token'), fact(`${(share * 100).toFixed(1).replace('.', ',')}%`, 'là prompt')));
-    view.append(el('div', { class: 'duo' },
-      el('figure', { class: 'mini' }, el('figcaption', {}, el('b', {}, 'Thời gian một lượt'), ' · giây, đuôi rất dài'), hbars(DATA.latency.map(([label, value]) => [label, value]), () => 'r', false, value => `${Math.round(value).toLocaleString('vi-VN')} s`)),
-      el('figure', { class: 'mini' }, el('figcaption', {}, el('b', {}, 'Thời gian rơi vào đâu')), split([['LLM', DATA.time.llm], ['Tool', DATA.time.tools], ['Khác', 100 - DATA.time.llm - DATA.time.tools]]))));
-    view.append(el('p', { class: 'note' }, 'Token theo lượt có trung vị 35.368 nhưng p95 là 1,64 triệu. Số token tương quan 0,96 với số lời gọi và số bước: chi phí tăng theo độ dài vòng lặp, không theo độ khó. Vì vậy loop guard, ngân sách ký tự của tool đọc và hint cấu trúc khi tìm kiếm có tác dụng trực tiếp lên chi phí.'));
-  }
-
-  draw();
-}
-
-const fact = (value: string, label: string) => el('div', { class: 'fact' }, el('b', {}, value), el('span', {}, label));
-
-function hbars(rows: [string, number][], tone: (row: [string, number]) => 'w' | 'r', log = false, format = (value: number) => value.toLocaleString('vi-VN')) {
-  const max = Math.max(...rows.map(([, value]) => value));
-  const scale = (value: number) => (log ? Math.log10(value + 1) / Math.log10(max + 1) : value / max);
-  const list = el('ul', { class: 'hb' });
-  for (const row of rows) {
-    const fill = el('span', { class: `fill ${tone(row)}` }); fill.style.width = `${Math.max(1.5, scale(row[1]) * 100)}%`;
-    list.append(el('li', {}, el('span', { class: 'lbl' }, row[0]), el('span', { class: 'track' }, fill), el('span', { class: 'val' }, format(row[1]))));
-  }
-  if (log) list.append(el('li', { class: 'hint-row' }, el('span', {}, 'Thang log để thấy cả nhóm nhỏ.')));
-  return list;
-}
-
-function dialectStrip(counts: number[]) {
-  const total = counts.reduce((sum, value) => sum + value, 0);
-  const strip = el('div', { class: 'strip-bar', role: 'img', 'aria-label': `Sáu dialect: ${counts.join(', ')} file` });
-  counts.forEach((count, index) => { const seg = el('span', { class: `seg s${index}`, title: `Dialect ${index + 1}: ${count} file` }, count > 4 ? String(count) : ''); seg.style.flexGrow = String(Math.max(count, 2.2)); strip.append(seg); });
-  return el('div', {}, strip, el('p', { class: 'legend-row' }, `${total} file · dialect 4–6 chỉ 1 file mỗi kiểu nhưng vẫn phải giữ nguyên`));
-}
-
-function versus(rows: [string, number, string][], max: number) {
-  const list = el('ul', { class: 'vs' });
-  rows.forEach(([label, value, text], index) => { const fill = el('span', { class: `fill ${index ? 'w' : 'r'}` }); fill.style.width = `${(value / max) * 100}%`; list.append(el('li', {}, el('span', { class: 'lbl' }, label), el('span', { class: 'track' }, fill), el('b', { class: 'val' }, text))); });
-  return list;
-}
-
-function split(parts: [string, number][]) {
-  const bar = el('div', { class: 'strip-bar split', role: 'img', 'aria-label': parts.map(([label, value]) => `${label} ${value}%`).join(', ') });
-  parts.forEach(([label, value], index) => { const seg = el('span', { class: `seg p${index}` }, value > 8 ? `${label} ${String(value).replace('.', ',')}%` : ''); seg.style.flexGrow = String(Math.max(value, 1.2)); bar.append(seg); });
-  return el('div', {}, bar, el('p', { class: 'legend-row' }, parts.map(([label, value]) => `${label}: ${value.toFixed(2).replace('.', ',')}%`).join(' · ')));
-}
-
-function scaleChart(points: [number, number][]) {
-  const W = 560, H = 190, m = { l: 44, r: 16, t: 14, b: 30 };
-  const x = (n: number) => m.l + (n / 52) * (W - m.l - m.r);
-  const y = (s: number) => H - m.b - (s / 18) * (H - m.t - m.b);
-  const chart = svg('svg', { viewBox: `0 0 ${W + 24} ${H}`, class: 'scale', role: 'img', 'aria-label': points.map(([n, s]) => `${n} DID: ${s} giây`).join('; ') });
-  for (const tick of [0, 6, 12, 18]) { chart.append(svg('line', { x1: m.l, x2: W - m.r, y1: y(tick), y2: y(tick), class: 'grid' })); chart.append(svg('text', { x: m.l - 8, y: y(tick) + 4, class: 'tick', 'text-anchor': 'end' }, `${tick}s`)); }
-  chart.append(svg('polyline', { points: points.map(([n, s]) => `${x(n)},${y(s)}`).join(' '), class: 'line' }));
-  for (const [n, s] of points) {
-    chart.append(svg('circle', { cx: x(n), cy: y(s), r: 4.5, class: 'pt' }));
-    chart.append(svg('text', { x: x(n), y: H - 10, class: 'tick', 'text-anchor': 'middle' }, `${n} DID`));
-    // 1 and 10 DID sit almost on top of each other at this scale: one label above-left, the other below-right.
-    const place = n === 1 ? { x: x(n) - 4, y: y(s) - 30, a: 'start' } : n === 10 ? { x: x(n) + 6, y: y(s) - 14, a: 'start' } : { x: x(n) - 8, y: y(s) - 10, a: 'end' };
-    chart.append(svg('text', { x: place.x, y: place.y, class: 'pt-label', 'text-anchor': place.a }, `${String(s).replace('.', ',')} s`));
-  }
-  return chart as unknown as Node;
-}
-
-export const initSdvxModelerLab = () => boot('sdvx-modeler', start);
+  const show = (next: View) => () => { clearInterval(timer); view = next; pick = 'dest'; gate = 3; walked = 13; back = false; wise = false; ask = 0.25; way.set('dau'); guide.set('mui'); rate.set(ask); ex.clear(); ex.refresh(); };
+  ex.setSteps([
+    { title: { beginner: 'Tờ nháp đi qua mười ba trạm', engineer: '13 tầng kiểm tra trước khi ghi', expert: 'Ranh giới giữa đoán và chắc' }, enter: show('tram'),
+      text: { beginner: 'Trợ lý chỉ được viết bút chì. Bác bảo vệ kiểm từng trạm rồi mới chép bút mực. Thử “Quên một cuốn” và “Viết số 65”.', engineer: 'Chọn một đề xuất. Mỗi đề xuất hỏng ở một tầng khác nhau; bấm vào tầng để xem nó kiểm gì.', expert: 'Bên trái là phần xác suất, bên phải là phần tất định. Mọi thứ không chắc chắn phải nằm bên trái.' } },
+    { title: { beginner: 'Dán từ cuối lên đầu', engineer: 'Lệnh sửa theo vị trí byte, áp từ phải sang trái', expert: 'Sửa tối thiểu thay vì ghi lại cả tệp' }, enter: show('chu'), select: ['chu', 2, 7],
+      text: { beginner: 'Phải sửa ô 2 và ô 7. Sửa từ đầu thì mọi chữ phía sau bị đẩy đi. Đổi thứ tự xem khác gì.', engineer: 'Vị trí tính trên dòng gốc. Sửa bên phải trước thì các vị trí bên trái không đổi.', expert: 'Giữ nguyên từng byte ngoài chỗ sửa là điều kiện để con người còn soát được thay đổi.' } },
+    { title: { beginner: 'Nhà cũ có sẵn vết nứt', engineer: 'Kiểm tra vi sai trên nền bẩn', expert: 'Đếm tổng là chưa đủ' }, enter: show('nut'), select: ['luat', 2, 2],
+      text: { beginner: 'Tủ sổ thật không bao giờ sạch. Ra luật thế nào để vết cũ không cản việc, mà vết mới không lọt?', engineer: 'Chỉ chặn lỗi nằm trong E sau mà không nằm trong E trước.', expert: 'Cột cuối là cái bẫy: tổng số lỗi giảm, mà vẫn có lỗi mới.' } },
+    { title: { beginner: 'Những cuốn không ai chỉ', engineer: 'Closure của một DID', expert: 'Tri thức ngầm phải thành mã' }, enter: show('bay'), select: ['thay', 0, 0],
+      text: { beginner: 'Thêm một mã mới. Đi theo mũi tên thì thấy một cuốn. Đổi sang “biết cả nếp đặt tên”.', engineer: 'Theo REF thì gọn trong một tệp. Theo quy ước của nhà cung cấp thì là bảy tệp.', expert: 'Phần khó nhất không nằm trong tài liệu nào. Nó nằm trong thói quen của nhà cung cấp.' } },
+    { title: { beginner: 'Đo xem có đáng không', engineer: 'Kết quả và chi phí', expert: 'Bằng chứng còn mỏng' }, enter: show('do'),
+      text: { beginner: 'Cho làm cùng 40 việc, mỗi việc một tủ sổ mới tinh.', engineer: 'Cùng bộ câu hỏi, cùng bản gốc. Hai engine khác cả vòng lặp lẫn bộ công cụ.', expert: '40 câu, một loại yêu cầu, một dự án gốc. Khoảng tin cậy còn rộng.' } },
+    { title: { beginner: 'Hỏi ý kiến cho công bằng', engineer: 'Khử thiên lệch bằng nghịch xác suất', expert: 'Đúng về trung bình, đổi lấy phương sai' }, enter: show('phieu'), select: ['chot', 0, 0],
+      text: { beginner: 'Việc lớn lần nào cũng được hỏi, việc nhỏ lâu lâu mới hỏi. Cộng thẳng thì thiệt cho việc nhỏ. Kéo thanh lên 100% xem hai cách có còn khác nhau.', engineer: 'Hệ thống hỏi dày hơn ở thay đổi lớn, nên mỗi phiếu phải nhân với 1/p.', expert: 'p càng nhỏ, mỗi phiếu càng nặng, và kết quả càng dao động khi ít phiếu.' } },
+  ]);
+});

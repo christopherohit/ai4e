@@ -1,6 +1,7 @@
 ---
-title: 'LoopBit, TranscribePsy2 & Auto-KForge: Nén cực thấp bit nhưng vẫn giữ sức mạnh suy luận'
-description: 'Từ lõi ternary 1,42 GB + 16-bit loop correction (LoopBit) đến ASR 17.000× real-time (TranscribePsy2) và thước đo kernel % speed-of-light (Auto-KForge).'
+title: "LoopBit: quyển sổ chỉ có ba dấu, đọc lại ba lượt"
+short: "LoopBit: ít bit, đọc nhiều lượt"
+description: "Ép mỗi con số của mô hình thành −1, 0 hoặc 1 thì tệp nhẹ đi gần sáu lần, nhưng máy giải toán kém hẳn. Dán giấy nhớ rồi đọc lại ba lượt gỡ được một phần, và phần còn mất cũng nên nói cho rõ."
 category: kien-thuc
 topic: toi-uu-llm
 tags: ['Quantization', 'LoopBit', 'Ternary LLM', 'Edge AI', 'Kernel']
@@ -10,329 +11,253 @@ order: 7
 date: 2026-12-12
 ---
 
-import Callout from '../../../../components/Callout.astro';
-import KeyTerm from '../../../../components/KeyTerm.astro';
-import StoryHook from '../../../../components/StoryHook.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
-import Figure from '../../../../components/Figure.astro';
-import ToyExample from '../../../../components/ToyExample.astro';
-import figHero from '../../../../assets/figures/editorial/loopbit-ternary-loop.jpg';
+<Beginner>
 
-<StoryHook
-  level="Chuyên sâu"
-  question="Ép một LLM 4 tỷ tham số xuống còn 1,42 GB (chỉ 3 giá trị -1, 0, +1) mà điểm toán AIME lại tăng vọt — làm sao chuyện ngược đời này xảy ra được?"
-  takeaways={[
-    '<strong>LoopBit</strong> lật ngược định kiến nén cực thấp bit: thay vì nén nhỏ rồi chấp nhận suy giảm, mô hình dùng chung một lõi ternary <strong>1,42 GB</strong> và chạy lặp nhiều vòng để tự sửa sai.',
-    'Mỗi vòng lặp gắn thêm một <strong>adapter 16-bit hạng thấp</strong> khởi tạo từ chính sai số lượng tử hóa vòng trước — mở đường cho <strong>Loop-Only RL</strong> tăng mạnh điểm suy luận mà dung lượng file không tăng thêm một byte.',
-    'Khi triển khai xuống chip thật, kỹ sư cần kết hợp đóng gói on-device tốc độ cao (<strong>TranscribePsy2</strong>) và bộ thước đo kernel trung thực (<strong>Auto-KForge</strong>) để tránh bẫy "speedup giả".',
-  ]}
-  analogy="Giống như bạn chỉ được mang một cuốn từ điển bỏ túi siêu mỏng vào phòng thi: liếc một lượt duy nhất sẽ sai chi chít, nhưng nếu đọc lặp lại 3 vòng và mỗi vòng kẹp thêm một mảnh giấy nhớ sửa đúng chỗ vòng trước hay nhầm, kết quả lại sắc bén đến bất ngờ."
-/>
+## Quyển sổ mỏng dính
 
-## 1. Bức tường 4-bit và cú bẻ lái "đổi vòng lặp lấy dung lượng"
+Minh đi thi toán. Giám thị không cho mang bộ sách dày cộp, chỉ cho mang một quyển sổ tay mỏng dính.
 
-Nếu từng thử nén một mô hình ngôn ngữ xuống dưới 4-bit bằng cách làm tròn thông thường (như ta đã mổ xẻ ở [bài Quantization](/kien-thuc/quantization/)), bạn sẽ nhớ ngay cảm giác nhìn màn hình in ra toàn chuỗi vô nghĩa. Khi mỗi **trọng số** (những con số điều chỉnh tri thức của mạng nơ-ron) bị ép vào đúng **3 nấc tam phân (`ternary`) `{-1, 0, +1}`**, sai số làm tròn (gọi là **sai số lượng tử hóa**) cộng dồn qua hàng chục tầng biến đổi khiến **perplexity** (độ bối rối của mô hình — càng thấp càng thông minh) nổ tung.
+Để chép cả bộ sách vào đó, Minh đặt ra một luật: mỗi con số chỉ được viết thành một trong **ba dấu**, là −1, 0 hoặc 1. Cứ chọn dấu gần nhất.
 
-Suốt nhiều năm, giới kỹ sư gần như mặc định một sự đánh đổi nghiệt ngã: muốn mô hình vừa gọn trên điện thoại hay laptop thì phải chấp nhận trí thông minh rơi tự do. Nhưng làn sóng cuối 2026 — dẫn đầu bởi [LoopBit (arXiv:2612.15928)](https://arxiv.org/abs/2612.15928) — đang bẻ lái hoàn toàn từ **"nén cho nhỏ rồi chịu ngu đi"** sang **"giữ lõi cực nhẹ nhưng bù lại bằng suy luận lặp tự sửa lỗi"**.
+| | a | b | c |
+| --- | --- | --- | --- |
+| Sách, dòng 1 | 1,4 | −0,6 | 0 |
+| *Sổ, dòng 1* | *1* | *−1* | *0* |
+| Sách, dòng 2 | 1,2 | −0,2 | −1 |
+| *Sổ, dòng 2* | *1* | *0* | *−1* |
+| Sách, dòng 3 | 0 | 1 | 1,1 |
+| *Sổ, dòng 3* | *0* | *1* | *1* |
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+<Try step={1}>Bấm hai lần vào một số trong sách để đổi, rồi xem dấu của nó.</Try>
 
-Hãy tưởng tượng em đi thi giải toán khó, nhưng giám thị chỉ cho mang đúng **một cuốn sổ tay bỏ túi siêu mỏng** thay vì bộ sách giáo khoa dày cộp nặng 8 cân! Vì sổ quá mỏng, mỗi công thức trong đó bị viết tắt cộc lốc chỉ còn ba ký hiệu "giảm / giữ nguyên / tăng".
+Máy viết chữ cũng được nén như vậy. Mô hình Qwen3.5 cỡ 4 tỉ con số nặng 8,41 GB. Viết bằng ba dấu thì còn **1,3 GB**, vừa một chiếc điện thoại. Kiểu viết ấy tên là **tam phân**.
 
-- **Cách cũ (đọc 1 lượt rồi nộp bài):** Em liếc qua cuốn sổ viết tắt đúng 1 lần rồi chép thẳng đáp án. Vì viết tắt quá thô, bước nào cũng sai lệch một chút — bài toán chắc chắn bị điểm kém!
-- **Cách mới (LoopBit — đọc lặp 3 vòng kèm giấy nhớ sửa sai):** Em vẫn chỉ mang đúng cuốn sổ siêu mỏng đó, nhưng đọc lặp lại **3 vòng** cẩn thận. Sau vòng 1, em kẹp thêm **một mảnh giấy nhớ tí hon** ghi rõ *"chỗ này sổ viết tắt bị thiếu một chút, hãy cộng bù lại!"*. Sang vòng 2, em lại kẹp thêm mảnh giấy nhớ thứ hai vá nốt chỗ còn lệch. Cứ thế qua 3 vòng, dù chiếc ba-lô vẫn nhẹ tênh, câu trả lời cuối cùng lại sắc bén đến bất ngờ!
+## Sai ở đâu?
 
-</Callout>
+Lấy sách trừ sổ. Dòng 1 lệch 0,4 và 0,4. Dòng 2 lệch 0,2 và 0,2. Dòng 3 lệch 0,1. Cộng hết lại: **1,3**.
 
-Thay vì nhét thêm bit vào trọng số (làm phình **VRAM** — bộ nhớ thẻ đồ họa — và nghẽn băng thông đọc dữ liệu), LoopBit co bản lưu (**checkpoint** — tệp chứa toàn bộ trọng số đã huấn luyện xong) của mô hình **Qwen3.5-4B** từ khoảng **8,4 GB** (định dạng 16-bit **BF16**) xuống đúng **1,42 GB**. Rồi khi suy luận, mô hình đi lặp lại nhiều lượt qua *chính cái lõi 1,42 GB dùng chung đó*, kẹp thêm một miếng vá **16-bit** siêu mảnh (**adapter hạng thấp** — cặp bảng mỏng giống LoRA) ở mỗi vòng để gọt sạch sai số lượng tử hóa còn sót lại.
+Có chút xíu thôi mà? Nhưng máy có hàng chục tầng, tầng trên dùng kết quả của tầng dưới. Giống trò truyền tin: mỗi bạn nghe nhầm một tí, tới bạn cuối hàng thì thành câu chuyện khác.
 
-<Callout type="try">
+## Dán giấy nhớ
 
-Kéo thanh **Số vòng lặp** và **Rank adapter 16-bit** ở lab phía trên để quan sát sai số lượng tử hóa co lại theo từng pass ra sao, và xem bước nhảy điểm AIME khi bật thêm **Loop-Only RL**!
+Minh để ý: dòng 1 lệch *đều* ở hai cột đầu. Một tờ giấy nhớ là đủ: “Dòng 1, cột a và b: cộng 0,4.” Chỗ sai còn **0,5**.
 
-</Callout>
+Tờ thứ hai ghi: “Dòng 2, cột a cộng 0,2, cột b trừ 0,2.” Còn **0,1**.
 
-<CompareGrid
-  leftBadge="Cách cũ · Nén 1 lượt (PTQ / Ternary Unlooped)"
-  leftTitle="Ép bit gắt, chạy thẳng 1 lần rồi chấp nhận sai số"
-  leftItems={[
-    'Biểu diễn trọng số ở 3 mức <code>{-1, 0, +1}</code> và chỉ đi qua mạng <strong>1 lượt duy nhất</strong> — sai số đầu ra không có cơ hội hiệu chỉnh.',
-    'Trôi activation tích lũy qua 24–36 lớp làm <strong>perplexity bùng nổ</strong> và năng lực giải toán suy sụp.',
-    'Muốn giữ chất lượng ở cực thấp bit thường phải <strong>pretrain lại từ đầu</strong> cực kỳ tốn kém hoặc nới lên 4–8 bit.',
-  ]}
-  rightBadge="Cách mới · LoopBit (Lõi Ternary + Lặp sửa sai)"
-  rightTitle="Lõi 1,42 GB dùng chung, lặp nhiều pass tự vá lỗi"
-  rightItems={[
-    'Chưng cất trực tiếp từ checkpoint dense BF16 sẵn có, thu gọn Qwen3.5-4B nhỏ hơn <strong>5,9×</strong> mà không cần pretrain lại.',
-    'Mỗi vòng lặp cộng thêm <strong>low-rank correction 16-bit</strong> khởi tạo từ chính phần dư lượng tử hóa của vòng trước.',
-    'Tối ưu <strong>Loop-Only RL</strong> riêng trên tham số 16-bit của vòng lặp — cộng mạnh điểm AIME &amp; Agentic mà <strong>file vẫn giữ nguyên 1,42 GB</strong>.',
-  ]}
-  verdict="Thay vì trả giá bằng dung lượng bộ nhớ, LoopBit biến phép tính lặp thành thấu kính hiệu chỉnh sai số — đúng điểm ngọt cho thiết bị biên và GPU băng thông hẹp."
-/>
+Mỗi tờ không chép lại từng ô. Nó chỉ ghi *dòng nào* và *cột nào*, nên rất mỏng mà sửa được cả mảng.
 
-## 2. Cơ chế 3 bước của LoopBit — không cần pretrain từ đầu!
+<Try step={3}>Kéo để dán thêm từng tờ.</Try>
 
-Điểm khiến LoopBit gây chú ý mạnh trong giới làm hệ thống là tính thực dụng: bạn không cần đốt hàng nghìn GPU để huấn luyện lại (**pretrain**) một mô hình tam phân từ con số 0. Kiến trúc này chuyển đổi thẳng một checkpoint đầy đủ (*dense BF16*) có sẵn thành <KeyTerm vi="mô hình lặp cực thấp bit" en="low-bit looped LLM" /> qua ba bước ăn khớp chặt chẽ.
+## Đọc lại ba lượt
 
-<Figure
-  src={figHero}
-  alt="Sơ đồ quang học mô tả cơ chế LoopBit: biểu diễn mờ nhiễu bên trái đi lặp 3 vòng Pass 1, Pass 2, Pass 3 quanh lõi tam giác Ternary Core 1.42 GB, qua 3 thấu kính mảnh 16-bit Delta ở mỗi vòng để hội tụ thành khối đa diện sắc nét bên phải."
-  label="HÌNH 01 · CƠ CHẾ LẶP TỰ SỬA SAI CỦA LOOPBIT"
-  caption="Biểu diễn bị nhiễu vì lượng tử hóa gắt (trái) đi lặp lại qua cùng một lõi tam giác Ternary Core 1,42 GB ({-1, 0, +1}) theo 3 quỹ đạo Pass 1 → Pass 2 → Pass 3. Trên mỗi vòng lặp, một thấu kính hiệu chỉnh 16-bit Delta mảnh gọn khử dần phần sai số mà vòng trước để lại, giúp đầu ra hội tụ thành biểu diễn suy luận sắc nét (phải)."
-/>
+Đây mới là mẹo chính. Minh không đọc một lượt rồi nộp bài. Em đọc **ba lượt**:
 
-### Bước 1: Chưng cất lõi ternary chia sẻ từ checkpoint dense
+1. Đọc sổ trần.
+2. Đọc lại, có dán tờ một.
+3. Đọc lại nữa, dán thêm tờ hai.
 
-Thay vì học lại từ đầu, LoopBit dùng kỹ thuật **chưng cất tri thức** (*distillation* — lấy mô hình lớn sắc nét làm "thầy giáo" **teacher**, dạy mô hình nhỏ làm "học trò" bắt chước theo). Dùng chính checkpoint dense BF16 làm teacher, LoopBit chưng cất ra một **lõi ternary dùng chung**. Trên Qwen3.5-4B, lõi chia sẻ này ép tổng dung lượng xuống còn đúng **1,42 GB** — nhẹ hơn **5,9×** so với bản BF16 gốc.
+Thử câu hỏi (2, 1, 1) với dòng 1. Sổ trần trả lời 1 × 2 − 1 × 1 = **1**. Bộ sách trả lời 1,4 × 2 − 0,6 × 1 = **2,2**. Dán tờ một vào thì đúng ngay.
 
-### Bước 2: Miếng vá hạng thấp khởi tạo thẳng từ sai số lượng tử hóa
+<Try step={4}>Xem câu trả lời sau từng lượt.</Try>
 
-Nếu chỉ lặp lại cùng một khối lượng tử hóa một cách mù quáng, mô hình rất dễ nhai đi nhai lại đúng vết lỗi cũ. LoopBit chặn kịch bản đó bằng cách khởi tạo miếng vá 16-bit hạng thấp (*low-rank correction*) của vòng kế tiếp trực tiếp từ **phần dư lượng tử hóa** $W - \hat{W}_{\text{vòng trước}}$ (phần lệch giữa bảng số đẹp gốc với bảng số nén vòng trước).
+Cách này tên là **LoopBit**. Vẫn quyển sổ ấy, thêm vài tờ giấy nhớ, tệp chỉ nặng 1,42 GB. Đổi lại phải chờ: máy đọc lại 20 tầng ở giữa, nên mỗi chữ viết ra lâu hơn **2,3 lần**.
 
-Nhờ mồi khởi tạo mang sẵn dấu vết sai số, mỗi vòng lặp bị ép thực hiện đúng sứ mệnh *sửa sai cho vòng trước* thay vì tự học mò mẫm từ trạng thái ngẫu nhiên.
+## Chỉ dán thôi thì chưa đủ
 
-### Bước 3: Loop-Only RL và giải mã siêu nhẹ LoopCD
+Chúng tôi thử thật trên một mô hình nhỏ: dán giấy nhớ mà không học lại. Chỗ sai bớt được một phần năm, nhưng máy vẫn nói năng vô nghĩa. Bảng của Minh dễ vá. Bảng thật có hàng triệu ô, mỗi ô sai một kiểu.
 
-Đây mới là cú chốt ngoạn mục nhất: toàn bộ tham số riêng biệt giữa các vòng lặp đều nằm ở độ chính xác **16-bit**, trong khi lõi ternary nằm yên bất động. Nhờ đó, nhóm nghiên cứu có thể chạy **học tăng cường** (*Reinforcement Learning — RL*, cơ chế thưởng điểm khi giải đúng bài toán) **chỉ riêng trên các vòng lặp (`Loop-Only RL`)** mà **không làm xê dịch lõi ternary và không tăng thêm một byte nào khỏi mốc 1,42 GB**.
+Vì thế quyển sổ phải **ngồi học với thầy**. Thầy chính là bộ sách gốc. Trò đọc chừng 7 tỉ mảnh chữ, nói khác thầy ở đâu thì sửa ở đó.
 
-Khi mang ra chạy thực tế, thuật toán giải mã **LoopCD** ngoại suy trước mức thay đổi của **trạng thái ẩn** (*hidden state* — bản tóm tắt tư duy bên trong mô hình) cho một vòng lặp với chi phí tính toán gần như bằng 0, giúp kéo tốc độ sinh chữ lên mượt hơn hẳn.
+Rồi tới **luyện thi**: giải bài, đúng thì được thưởng. Lúc này chỉ giấy nhớ được viết lại, sổ giữ nguyên.
 
-Trước khi mở công thức tổng quát, hãy tự tay cầm giấy bút chạy thử cơ chế **"ép về `{-1, 0, +1}` rồi vá phần dư qua 2 vòng lặp"** trên một bảng trọng số $2 \times 2$ tí hon!
+Khi làm bài còn một mẹo nhỏ, tên là LoopCD: nhìn xem từ lượt đầu tới lượt cuối câu trả lời đã nhích về phía nào, rồi bước thêm một bước theo phía ấy.
 
-<ToyExample
-  title="Tự tay nén một bảng 2×2 xuống {-1, 0, +1} và sửa sai qua 2 vòng lặp"
-  subtitle="Xem tận mắt phần dư R_t được cắt gọn từng vòng bằng miếng vá hạng thấp A_t B_t làm sai số RMSE tụt thẳng từ 0,316 xuống 0,141 rồi về 0"
->
+## Được mấy điểm?
 
-Giả sử bảng trọng số gốc BF16 sắc nét của mô hình là:
+| | Bộ sách | Sổ, đọc một lượt | Đọc ba lượt | Thêm luyện thi |
+| --- | --- | --- | --- | --- |
+| Bài thường | 90,5 | 77,9 | 80,0 | 82,1 |
+| Toán khó | 77,1 | 22,7 | 27,1 | **33,5** |
 
-$$
-W = \begin{pmatrix} 1{,}4 & -0{,}6 \\ 0{,}8 & 0{,}2 \end{pmatrix}
-$$
+Đọc lại và luyện thi có giúp thật. Nhưng nhìn dòng dưới mà xem: ở bài toán khó, quyển sổ vẫn **chưa được một nửa** bộ sách. Phải nghĩ càng nhiều bước, chỗ sai nhỏ càng cộng dồn.
 
-**Vòng 0 — Ép gắt xuống lõi tam phân `{-1, 0, +1}` (chọn mức gần nhất trong 3 giá trị `-1`, `0`, `+1`):**
+<Try step={5}>So điểm, cân nặng và thời gian chờ.</Try>
 
-- `1,4` gần **`+1`** nhất; `−0,6` gần **`−1`** nhất; `0,8` gần **`+1`** nhất; `0,2` gần **`0`** nhất.
-- Ta thu được lõi tam phân dùng chung: $\hat{W}_0 = \begin{pmatrix} 1 & -1 \\ 1 & 0 \end{pmatrix}$.
-- **Tính phần dư sai số vòng 0** ($R_1 = W - \hat{W}_0$):
-  - Hàng 1: $1{,}4 - 1 = \mathbf{0{,}4}$ và $-0{,}6 - (-1) = \mathbf{0{,}4}$.
-  - Hàng 2: $0{,}8 - 1 = \mathbf{-0{,}2}$ và $0{,}2 - 0 = \mathbf{0{,}2}$.
+Không phải việc nào cũng khó nén như thế. TranscribePsy2, một máy chép lời nói thành chữ, từ 8 bit xuống 4 bit nhẹ đi gần một nửa, mà cứ 100 từ chỉ sai thêm 0,17 từ.
 
-$$
-R_1 = \begin{pmatrix} 0{,}4 & 0{,}4 \\ -0{,}2 & 0{,}2 \end{pmatrix}
-$$
+<mark>Sổ mỏng thì đọc nhiều lượt. Đỡ phải mang nặng, đổi lại phải chờ lâu hơn.</mark>
 
-- Đo độ lớn sai số trung bình bình phương căn bậc hai (**RMSE**):
-  - Tổng bình phương 4 ô sai số: $0{,}4^2 + 0{,}4^2 + (-0{,}2)^2 + 0{,}2^2 = 0{,}16 + 0{,}16 + 0{,}04 + 0{,}04 = \mathbf{0{,}40}$.
-  - Chia cho 4 ô rồi lấy căn: $\text{RMSE}_0 = \sqrt{0{,}40 / 4} = \sqrt{0{,}10} \approx \mathbf{0{,}316}$.
+## Hỏi thêm một chút
 
-**Vòng 1 — Bù miếng vá hạng 1 (16-bit) khởi tạo từ hướng sai lớn nhất của $R_1$:**
+<AskMore items={[
+  ['Tờ giấy nhớ ở mỗi lượt có giống nhau không?', 'Không. Mỗi lượt có tờ riêng, sửa đúng phần sai mà lượt trước để lại.'],
+  ['Sai số nhỏ đi thì chắc chắn viết hay hơn?', 'Không. Khi thử ép mà không dạy lại, sai số giảm đều, còn bài viết vẫn loạn. Phải chấm cả bài, đừng chỉ đo từng con số.'],
+  ['Quyển sổ mỏng có chỗ nào vẫn dày?', 'Có: phần từ điển. Riêng nó chiếm hơn một phần ba cả quyển, dù đã được nén một lần.'],
+  ['Vậy nên dùng nó vào việc gì?', 'Việc vừa sức trên máy nhỏ. Toán thật khó thì để bản dày làm.'],
+  ['Chữ dễ chữ khó đều phải đọc ba lượt à?', 'Hiện giờ thì đúng thế. Hay hơn là chữ dễ đọc một lượt, chữ khó mới đọc lại.'],
+]} />
 
-Ta thấy hàng 1 bị sai nặng nhất (`0,4` và `0,4`). Ta tách đúng một cặp thanh mỏng hạng 1 (chính là thành phần SVD lớn nhất của $R_1$):
-
-$$
-A_1 = \begin{pmatrix} 0{,}4 \\ 0 \end{pmatrix}, \quad B_1 = \begin{pmatrix} 1 & 1 \end{pmatrix} \implies A_1 B_1 = \begin{pmatrix} 0{,}4 & 0{,}4 \\ 0 & 0 \end{pmatrix}
-$$
-
-Cộng miếng vá vào lõi: $\hat{W}_1 = \hat{W}_0 + A_1 B_1 = \begin{pmatrix} 1{,}4 & -0{,}6 \\ 1{,}0 & 0{,}0 \end{pmatrix}$.
-
-- **Phần dư mới sau Vòng 1:** $R_2 = W - \hat{W}_1 = \begin{pmatrix} 0 & 0 \\ -0{,}2 & 0{,}2 \end{pmatrix}$ (hàng 1 đã sạch bóng lỗi!).
-- **RMSE sau Vòng 1:** $\sqrt{(0 + 0 + 0{,}04 + 0{,}04) / 4} = \sqrt{0{,}02} \approx \mathbf{0{,}141}$ — sai số đã tụt hơn một nửa chỉ sau 1 vòng lặp!
-
-**Vòng 2 — Bù tiếp miếng vá hạng 1 thứ hai từ phần dư $R_2$:**
-
-Ta lấy $A_2 = \begin{pmatrix} 0 \\ 0{,}2 \end{pmatrix},\; B_2 = \begin{pmatrix} -1 & 1 \end{pmatrix} \implies A_2 B_2 = \begin{pmatrix} 0 & 0 \\ -0{,}2 & 0{,}2 \end{pmatrix}$.
-
-Cộng tiếp vào: $\hat{W}_2 = \hat{W}_1 + A_2 B_2 = \begin{pmatrix} 1{,}4 & -0{,}6 \\ 0{,}8 & 0{,}2 \end{pmatrix} = W \implies \text{RMSE}_2 = \mathbf{0{,}000}$!
-
-Nhờ khởi tạo mỗi miếng vá trực tiếp từ phần dư $R_t$ của vòng trước, từng vòng lặp cứ thế "gọt" sai số giảm đều đặn!
-
-</ToyExample>
-
-Giờ ta đọc công thức toán học chuẩn mực của LoopBit trong khung dưới đây — mỗi ký hiệu đều khớp 100% với phép tính tay vừa làm:
-
-<MathFold
-  title="Mở công thức phần dư lượng tử hóa và bù sai số hạng thấp"
-  hint="Xem cách LoopBit khai thác phần dư W − Ŵ để khởi tạo thấu kính 16-bit cho từng vòng"
-  open
->
-
-Gọi $W$ là ma trận trọng số BF16 của checkpoint dense gốc và $\hat{W}_0$ là xấp xỉ lõi ternary chia sẻ (chỉ mang 3 giá trị tỉ lệ từ `{-1, 0, +1}`). Phần sai số lượng tử hóa mà vòng trước để lại là:
-
-$$
-R_t = W - \hat{W}_{t-1}
-$$
-
-Tại vòng lặp $t$, thay vì khởi tạo ngẫu nhiên, LoopBit trích một thành phần bù hạng thấp 16-bit ($\operatorname{rank} = r$) từ chính phần dư $R_t$ (chẳng hạn qua phép phân tích **SVD cắt cụt** $A_t B_t \approx \operatorname{SVD}_r(R_t)$ — tìm đúng $r$ nét sai số lớn nhất để vá trước) để cập nhật biểu diễn hiệu dụng:
-
-$$
-\hat{W}_t = \hat{W}_{t-1} + A_t B_t
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- **$W$** ("bảng số gốc sắc nét BF16"): ma trận trọng số của cuốn sách gốc chưa nén (trong ví dụ trên là $\begin{pmatrix} 1{,}4 & -0{,}6 \\ 0{,}8 & 0{,}2 \end{pmatrix}$).
-- **$\hat{W}_{t-1}$** (đọc là *$W$-mũ ở vòng $t-1$*): bản xấp xỉ sau vòng lặp trước đó (với $t = 1$, $\hat{W}_0$ chính là lõi tam phân $\begin{pmatrix} 1 & -1 \\ 1 & 0 \end{pmatrix}$).
-- **$R_t$** ("danh sách lỗi còn sót lại" — *Residual*): phép trừ thẳng giữa bản gốc và bản xấp xỉ vòng trước ($R_1 = W - \hat{W}_0 = \begin{pmatrix} 0{,}4 & 0{,}4 \\ -0{,}2 & 0{,}2 \end{pmatrix}$).
-- **$A_t B_t \approx \operatorname{SVD}_r(R_t)$** ("miếng giấy nhớ 16-bit hạng $r$ của vòng $t$"): hai thanh ma trận siêu mỏng $A_t, B_t$ nhân lại với nhau để tóm gọn $r$ hướng sai số lớn nhất trong $R_t$ (như $A_1 B_1 = \begin{pmatrix} 0{,}4 & 0{,}4 \\ 0 & 0 \end{pmatrix}$ vừa gọt sạch toàn bộ hàng 1!).
-
-Khi kết hợp cùng quá trình chưng cất từ teacher dense và **Loop-Only RL** trên các nhánh 16-bit, mô hình học được cách điều phối từng vòng lặp để bù đắp cả sai số trọng số lẫn độ trôi activation qua nhiều tầng.
-
-</MathFold>
-
-<Callout type="analogy" title="Hình dung đời thường: Ghép màng hiệu chỉnh thay vì đúc ống kính nặng chình ịch">
-
-Nếu mô hình BF16 8,4 GB giống một thấu kính thủy tinh nguyên khối nặng tay nhưng trong vắt, thì lõi ternary 1,42 GB là một thấu kính nhựa siêu nhẹ bị quang sai ở viền. LoopBit không bỏ thấu kính nhẹ ấy để đúc lại khối thủy tinh cũ — nó chỉ đặt thêm 2–3 màng phim hiệu chỉnh 16-bit mỏng tang đúng chỗ bị méo ảnh sau mỗi lượt ánh sáng đi qua.
-
-</Callout>
-
-## 3. Bằng chứng thực nghiệm: từ bảng điểm AIME đến phép thử phũ phàng trên GPU L4
-
-Nhìn vào bảng số liệu trên **Qwen3.5-4B**, điều đáng kinh ngạc không chỉ là việc LoopBit giữ được chất lượng ở mức **1,42 GB** — mà là khả năng **bứt điểm suy luận toán học (AIME — kỳ thi toán trung học danh giá của Mỹ) và tác nhân tự chủ (Agentic)** vượt xa mốc ternary không lặp **1,30 GB**.
-
-<MetricStrip
-  title="Hiệu năng LoopBit trên Qwen3.5-4B (so với Ternary Unlooped 1,30 GB)"
-  items={[
-    {
-      value: '1,42 GB',
-      label: 'Dung lượng giữ nguyên',
-      detail: 'Nhỏ hơn 5,9× so với BF16 (~8,4 GB) — không phình thêm sau Loop-Only RL.',
-      accent: 'primary',
-    },
-    {
-      value: '+10,3',
-      label: 'Tổng mức tăng AIME',
-      detail: '+3,8 từ LoopBit Distillation và cộng thêm +6,5 AIME 2025/26 từ Loop-Only RL.',
-      accent: 'sage',
-    },
-    {
-      value: '+4,0',
-      label: 'Tổng mức tăng Core',
-      detail: '+1,9 từ bước Distillation cộng thêm +2,1 sau bước Loop-Only RL.',
-      accent: 'slate',
-    },
-    {
-      value: '+7,0',
-      label: 'Bứt phá Agentic',
-      detail: 'Tăng thêm trực tiếp ở pha Loop-Only RL chỉ nhờ tinh chỉnh nhánh vòng lặp 16-bit.',
-      accent: 'primary',
-    },
-  ]}
-  source="LoopBit: Turning Dense Checkpoints into Low-Bit Looped LLMs (arXiv:2612.15928)"
-/>
-
-| Bước trên Qwen3.5-4B | Dung lượng | So sánh với Ternary Unlooped 1,30 GB |
-| --- | --- | --- |
-| Ternary Unlooped | 1,30 GB | Mốc chuẩn không lặp |
-| **LoopBit Distillation** | **1,42 GB** | **+1,9** Core · **+3,8** AIME |
-| **+ Loop-Only RL** | **1,42 GB** (không đổi!) | Cộng thêm **+2,1** Core · **+6,5** AIME 2025/26 · **+7,0** Agentic |
-
-Nhưng một kỹ sư cẩn trọng sẽ lập tức hỏi: *"Liệu ta có thể bỏ qua bước chưng cất (Distillation), chỉ cần lấy mô hình về, nén xuống ternary rồi cắt SVD bù phần dư y hệt ví dụ 2×2 ở trên là chạy ngon ngay không?"*
-
-Trước khi xem số đo phũ phàng trên phần cứng thật GPU L4, hãy nghe câu chuyện trò chơi "truyền tin" để hiểu tại sao câu trả lời lại là **KHÔNG**!
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
-
-Hãy tưởng tượng trò chơi **truyền tin thì thầm** qua một hàng **24 bạn học sinh** (tượng trưng cho 24 lớp bên trong mô hình AI):
-
-- Bạn số 1 nghe câu *"Con mèo ăn cá"* nhưng nói hơi ngọng một xíu (sai 1 chút nhỏ).
-- Bạn số 2 nghe câu hơi ngọng đó rồi lại nói ngọng thêm một xíu nữa!
-- Cứ thế chồng sai số qua 24 bạn liên tiếp: dù từng bạn một chỉ sai rất ít, đến bạn số 24 ở cuối hàng thì câu chuyện đã biến dạng hoàn toàn thành một câu vô nghĩa!
-
-Chính vì vậy, chỉ sửa riêng lẻ từng bảng số cho đẹp mắt là chưa đủ — cần có "cô giáo" (bước chưng cất **Distillation**) đứng nghe từ đầu hàng tới cuối hàng để chỉnh lại cho cả 24 lớp khớp nhịp với nhau!
-
-</Callout>
-
-<Callout type="warstory" title="Chuyện thực chiến: Tự chạy SVD trên GPU NVIDIA L4 và lý do không thể bỏ Distillation">
-
-Khi chạy script kiểm chứng `scripts/llm-bake/loopbit_quant_bench.py` trên **GPU NVIDIA L4** với `Qwen2.5-0.5B-Instruct`, lõi lượng tử hóa ternary `{-1, 0, +1}` cho sai số trọng số đo thật là `weightRmse = 0,01127`. Sau mỗi lượt bù low-rank `rank = 32` trích thẳng từ phần dư lượng tử hóa, `weightRmse` giảm đơn điệu rất đẹp mắt: **0,01127 (0 loop) → 0,01018 (1 loop) → 0,00961 (2 loop) → 0,00912 (3 loop)**.
-
-Thế nhưng khi đánh giá ngôn ngữ thật, nếu **chỉ cắt SVD mà không huấn luyện lại**, độ trôi **activation** (tín hiệu truyền giữa các lớp) tích lũy qua **24 lớp** vẫn khiến perplexity vọt lên **hơn 96.000** (so với mốc gốc `22,43`)! Phép đo này chứng minh rõ ràng: phần dư SVD là mồi khởi tạo tuyệt vời, nhưng **bước chưng cất từ teacher dense + Loop-Only RL** mới là chất keo bắt buộc giúp các tầng mạng đồng bộ lại với nhau.
-
-</Callout>
-
-<ToyExample
-  title="Vì sao sai số nhỏ 10% mỗi lớp lại nổ tung sau 24 lớp — và bóc trần 'speedup giả' của Auto-KForge"
-  subtitle="Hai phép tính nhẩm ngắn gọn giải thích cả hiện tượng nổ Perplexity trên GPU L4 lẫn cái bẫy benchmark kernel"
->
-
-**1. Hiệu ứng "lãi kép sai số" qua 24 lớp mạng nơ-ron:**
-
-Giả sử tín hiệu chuẩn ban đầu là `1,0`, và dù ta đã cắt SVD, mỗi lớp mạng vẫn còn dư một sai số nhỏ khiến tín hiệu bị lệch phình thêm chỉ **`+10%`** (tức nhân thêm `1,1` sau mỗi lớp):
-
-- Sau **1 lớp:** $1{,}0 \times 1{,}1^1 = \mathbf{1{,}10}$ (lệch chỉ 10% — nhìn riêng lẻ cực kỳ vô hại!).
-- Sau **6 lớp:** $1{,}1^6 \approx \mathbf{1{,}77}$ (lệch gần gấp đôi!).
-- Sau **12 lớp:** $1{,}1^{12} \approx \mathbf{3{,}14}$ (lệch hơn 3 lần!).
-- Sau **24 lớp:** $1{,}1^{24} \approx \mathbf{9{,}85}$ (phình gần **gấp 10 lần** tín hiệu gốc!).
-
-Đó chính là lý do dù `weightRmse` của từng ma trận giảm đều từ `0,01127` xuống `0,00912`, thiếu bước **Distillation** đồng bộ cả 24 lớp vẫn làm Perplexity nổ tung vượt **96.000**!
-
-**2. Bóc trần "speedup giả" bằng thước đo `% Speed-of-Light` của Auto-KForge:**
-
-Giả sử theo giới hạn vật lý của chip GPU, thời gian nhanh nhất không thể phá vỡ (trần ánh sáng `100% SOL`) để chạy một phép toán là **`1,0 ms`**:
-
-- Bản gốc (*baseline*) viết chậm chạp mất **`6,0 ms`** (tức mới khai thác $1{,}0 / 6{,}0 \approx \mathbf{16{,}7\%}$ sức mạnh chip).
-- Một **kernel** (đoạn mã chạy sát phần cứng GPU) do AI viết chạy mất **`2,0 ms`**:
-  - Khoe theo **speedup tương đối**: $6{,}0 / 2{,}0 = \mathbf{3{,}0\times}$ (*"Nhanh gấp 3 lần bản gốc!"*).
-  - Soi bằng thước đo thật **`% Speed-of-Light`**: $1{,}0 / 2{,}0 = \mathbf{50\%\ \text{SOL}}$ — lập tức phơi bày rằng đoạn mã này vẫn đang bỏ phí đúng **50%** sức mạnh con chip!
-
-</ToyExample>
+<Vocab words={[
+  ['Tam phân', 'Viết mỗi con số bằng một trong ba dấu −1, 0, 1. Tiếng Anh là ternary.'],
+  ['Phần dư', 'Chỗ sai còn lại: số gốc trừ số đã viết.'],
+  ['Hạng thấp', 'Kiểu giấy nhớ chỉ ghi dòng nào, cột nào, thay vì chép lại từng ô.'],
+  ['Chưng cất', 'Trò học theo câu trả lời của thầy. Ở đây thầy là bản gốc chưa nén.'],
+  ['Mô hình lặp', 'Mô hình cho dữ liệu đi qua cùng một nhóm tầng nhiều lượt.'],
+]} />
 
 <QuizCheck
-  question="Trong thực nghiệm trên GPU NVIDIA L4 với Qwen2.5-0.5B-Instruct, khi nén lõi về ternary rồi cộng 3 vòng bù SVD (rank = 32) mà KHÔNG chạy distillation hay training lại, điều gì xảy ra?"
+  question="Vì sao đọc ba lượt mà tệp không nặng gấp ba?"
   options={[
-    {
-      label: 'Perplexity lập tức hồi phục sát mốc gốc 22,43 vì sai số trọng số weightRmse đã giảm đều qua 3 vòng.',
-      feedback: 'Giảm sai số trọng số riêng lẻ từng ma trận vẫn chưa đủ: sai số nhỏ còn sót sẽ khuếch đại qua 24 tầng activation liên tiếp nếu không có distillation cân chỉnh lại.',
-    },
-    {
-      label: 'Sai số trọng số weightRmse giảm đơn điệu (0,01127 → 0,00912), nhưng perplexity vẫn nổ tung vượt 96.000 vì độ trôi activation tích lũy qua 24 lớp.',
-      correct: true,
-      feedback: 'Chính xác! Đây là bằng chứng thực nghiệm sắc nét nhất giải thích tại sao LoopBit phải kết hợp khởi tạo phần dư với chưng cất từ teacher dense và Loop-Only RL thay vì dùng PTQ + SVD thuần túy.',
-    },
-    {
-      label: 'Dung lượng file tăng gấp 3 lần do phải lưu 3 bản sao riêng biệt của lõi ternary.',
-      feedback: 'Ngược lại, cốt lõi của LoopBit là tái sử dụng chung đúng một lõi ternary duy nhất và chỉ gắn thêm adapter 16-bit hạng thấp siêu gọn cho mỗi vòng.',
-    },
+    { label: 'Vì lượt hai và lượt ba chỉ đọc lướt.', feedback: 'Lượt nào cũng đọc đủ 20 tầng ở giữa. Vì vậy mới phải chờ lâu hơn.' },
+    { label: 'Vì cả ba lượt dùng chung một quyển sổ, chỉ thêm vài tờ giấy nhớ mỏng.', correct: true, feedback: 'Đúng. Từ 1,3 GB lên 1,42 GB. Cái tăng gấp là thời gian chứ không phải cân nặng.' },
+    { label: 'Vì đọc xong lượt nào thì xoá sổ lượt ấy.', feedback: 'Xoá đi thì lượt sau lấy gì mà đọc? Quyển sổ vẫn nằm nguyên trong máy.' },
   ]}
 />
 
-## 4. Từ model nén ra chip thật: TranscribePsy2 và thước đo chống "speedup giả"
+</Beginner>
 
-Thu gọn trọng số đẹp trên giấy mới đi được nửa quãng đường. Khi đem mô hình 4-bit hay ternary xuống chạy thực tế (**production**) trên điện thoại, máy tính cá nhân (*on-device*) và máy chủ GPU, hai công trình song hành cùng nhịp tối ưu cuối 2026 rất đáng ghim vào sổ tay kỹ sư.
+<Engineer>
 
-### TranscribePsy2: Speech On-Device từ 16-bit đến GGUF 4-bit
+## Kiến trúc
 
-Trong mảng nhận dạng giọng nói thành văn bản (**ASR** — *Automatic Speech Recognition*), [TranscribePsy2](https://huggingface.co/blog/qvac/transcribepsy2) tung ra hai mô hình mở `0.6B` (600 triệu tham số, hỗ trợ 25 ngôn ngữ châu Âu) và `250M` (250 triệu tham số) dưới giấy phép mở Apache 2.0 cho nghiên cứu & giáo dục, đi kèm đầy đủ bản đóng gói **GGUF** (định dạng file nén chuyên chạy cục bộ trên CPU/GPU cá nhân) từ **16-bit xuống 4-bit**.
+Gốc là Qwen3.5-4B, 32 tầng. 12 tầng đầu cuối chạy một lần, 20 tầng giữa (8 tới 27) chạy $R$ lượt trên cùng một lõi, nên có $12 + 20R$ lần qua tầng: 72 khi $R = 3$. Lượt đầu dùng lõi tam phân $\hat W^{(0)}$, các lượt sau cộng dồn hiệu chỉnh:
 
-Về độ chính xác, cả hai giảm **19–27%** lỗi nhận diện tiếng Anh so với thế hệ trước và `Parakeet-TDT-0.6B-v3`. Về tốc độ thực thi khi ghép với bộ chạy siêu tốc `fast-gpu-asr`, bản `0.6B` chạy nhanh hơn NeMo **2,5–3,3×**, còn bản `250M` đạt hơn **17.000× real-time trên đúng 1 GPU H100** (tức chỉ mất 1 giây để chép lời hơn 4,7 giờ âm thanh!) — minh chứng cho thấy kiến trúc gọn cộng phần mềm thực thi (*runtime*) chuẩn có thể đẩy thông lượng đi xa đến đâu.
+$$
+\hat W^{(r)} = \hat W^{(r-1)} + B_r A_r,\qquad B_r \in \mathbb{R}^{d_{out} \times 16},\ A_r \in \mathbb{R}^{16 \times d_{in}}
+$$
 
-### Auto-KForge: Bóc trần "speedup giả" khi tối ưu Kernel AI
+$B_r A_r$ khởi tạo bằng xấp xỉ hạng 16 tốt nhất của sai số mà lượt trước để lại, đo trong không gian đã làm trắng theo dữ liệu mẫu. Ba bộ chỉ đưa sai số trung bình từ 0,297 xuống **0,263**. Phần còn lại phải học.
 
-Ở tầng sát phần cứng hơn, kỹ sư trẻ (hoặc các trợ lý lập trình tự động sinh **kernel** Triton/CUDA) rất hay ăn mừng sớm khi công cụ đo hiện dòng *"nhanh hơn baseline 3×!"*. Như phép tính tay ở trên đã bóc trần, con số đó trong thực chiến thường ẩn chứa một trong ba cái bẫy: bản gốc ban đầu vốn chậm sẵn, kernel nhanh nhờ ăn gian độ chính xác ở các đầu vào khó, hoặc chỉ nhanh ở đúng một kích thước quen thuộc như `batch=16, seq=512` rồi khựng lại khi gặp kích thước dữ liệu (**shape**) thực tế.
+Lúc giải mã, LoopCD ngoại suy trạng thái: $\tilde s_R = s_R + \omega\,(s_R - s_0)$, với $s_0$ là trạng thái sau lượt đầu.
 
-Bài báo [Beyond Speedups / Auto-KForge (arXiv:2612.15895)](https://arxiv.org/abs/2612.15895) dẹp bỏ thói quen đo "speedup tương đối" bằng **3 thước đo bắt buộc**:
+| Qwen3.5-4B | GB | Cốt lõi (6 bài) | AIME 25/26 | Công cụ và suy luận |
+| --- | --- | --- | --- | --- |
+| bf16 | 8,41 | 90,5 | 77,1 | 64,9 |
+| Tam phân, một lượt | 1,30 | 77,9 | 22,7 | 42,8 |
+| LoopBit, ba lượt | 1,42 | 80,0 | 27,1 | 43,7 |
+| Thêm RL và LoopCD | 1,42 | 82,1 | 33,5 | 50,7 |
 
-1. **Capability (Năng lực sát trần vật lý):** Đo theo **`% speed-of-light`** của chính phần cứng đích — xem kernel đã chạm gần tới giới hạn vật lý (băng thông/năng lực tính toán) của chip hay chưa, thay vì so hơn thua với một baseline yếu.
-2. **Correctness (Độ đúng chuẩn hợp đồng):** Phải vượt qua **production contract** (hợp đồng chính xác sản xuất) nghiêm ngặt trên toàn bộ dải đầu vào thực tế và ngưỡng sai số (*tolerance*) cho phép.
-3. **Coverage (Độ phủ đa hình dạng):** Giữ tốc độ tốt đồng đều trên đa dạng kích thước bảng dữ liệu (**tensor**) thay vì học vẹt (*overfit*) vào một shape benchmark duy nhất.
+Chưng cất dùng 7 tỉ token với thầy là bản bf16. RL chạy 150 bước trên 8 GPU, mỗi bước 6,2 phút, chỉ sửa hiệu chỉnh, chuẩn hoá theo lượt và cổng, nên bản một lượt không đổi.
 
-## Tóm tắt nhanh
+## Code
 
-<Callout type="key">
+```python
+import numpy as np
 
-- **LoopBit** thu gọn Qwen3.5-4B xuống lõi ternary dùng chung **1,42 GB** (nhỏ hơn 5,9× BF16), bù sai số bằng adapter 16-bit khởi tạo từ phần dư lượng tử hóa qua nhiều vòng lặp.
-- Nhờ toàn bộ tham số riêng của vòng lặp nằm ở 16-bit, **Loop-Only RL** đẩy mạnh điểm AIME (+6,5) và Agentic (+7,0) mà không làm file model phình thêm một byte.
-- Phép thử GPU L4 xác nhận cắt SVD không train lại dù giảm `weightRmse` vẫn gây nổ perplexity — khẳng định vai trò không thể thiếu của chưng cất từ teacher dense.
-- Triển khai thực chiến cần song hành giữa đóng gói tối ưu (như **TranscribePsy2** GGUF 4-bit và 17.000× real-time trên H100) với kỷ luật đánh giá kernel 3 trục (**Capability, Correctness, Coverage** của **Auto-KForge**).
+W = np.array([[1.4, -.6, 0], [1.2, -.2, -1], [0, 1, 1.1]])
+x = np.array([2, 1, 1])
+T = np.clip(np.rint(W), -1, 1)                    # lõi ba dấu
+U, s, Vt = np.linalg.svd(W - T)                   # phần dư
+for r in range(4):
+    What = T + (U[:, :r] * s[:r]) @ Vt[:r]        # cộng r hiệu chỉnh hạng 1
+    print(r, round(abs(W - What).sum(), 2), (What @ x).round(2).tolist())
+# 0 1.3 [1.0, 1.0, 2.0]
+# 1 0.5 [2.2, 1.0, 2.0]
+# 2 0.1 [2.2, 1.2, 2.0]
+# 3 0.0 [2.2, 1.2, 2.1]
 
-</Callout>
+# bảng lớn, sai số gần như nhiễu: hạng thấp bắt được rất ít
+W = np.random.default_rng(0).normal(size=(1024, 1024))
+scale = abs(W).mean()
+s = np.linalg.svd(W - scale * np.clip(np.rint(W / scale), -1, 1), compute_uv=False)
+print([round(float(((s[k:] ** 2).sum() / (s ** 2).sum()) ** .5), 3) for k in (0, 16, 32, 48)])
+# [1.0, 0.97, 0.942, 0.915]
+```
 
-## Nguồn tham khảo
+## Số đo của trang
 
-- [LoopBit: Turning Dense Checkpoints into Low-Bit Looped LLMs](https://arxiv.org/abs/2612.15928) (arXiv:2612.15928).
-- [Beyond Speedups: Three Objectives for Agentic Kernel Generation (Auto-KForge)](https://arxiv.org/abs/2612.15895) (arXiv:2612.15895).
-- [TranscribePsy2 Open-Weights ASR](https://huggingface.co/blog/qvac/transcribepsy2) (Hugging Face).
+Qwen2.5-0.5B-Instruct trên NVIDIA L4: ép tam phân một thang đo mỗi bảng, vá bằng SVD hạng 32, **không** huấn luyện lại.
+
+| Số bộ hiệu chỉnh | 0 | 1 | 2 | 3 |
+| --- | --- | --- | --- | --- |
+| Sai số trọng số | 0,01127 | 0,01018 | 0,00961 | 0,00912 |
+| Perplexity (gốc 22,4) | 231.298 | 96.608 | 1.805.731 | 176.949 |
+
+Sai số giảm đều, perplexity thì nhảy loạn. Sai số từng bảng không báo trước được chất lượng cả mạng.
+
+## Nhìn từ nhiều phía
+
+- **LoRA:** cùng khuôn hạng thấp, nhưng mỗi lượt lặp có một bộ riêng.
+- **Mạng hồi quy theo chiều sâu:** dùng chung trọng số giữa các tầng để đổi thời gian lấy tham số.
+- **Triển khai:** nhiệm vụ quyết định nén được tới đâu. [TranscribePsy2](https://huggingface.co/blog/qvac/transcribepsy2) 627 triệu tham số xuống GGUF 4 bit còn 411 MiB, WER tiếng Anh chỉ tăng 0,17 điểm; bản 254 triệu chạy nhanh hơn thời gian thực 17.068 lần trên một H100.
+
+## Lỗi hay gặp
+
+- **Đọc mức tăng mà quên mốc.** “+6,5 điểm AIME” là từ 27,1 lên 33,5, trong khi bản gốc 77,1.
+- **Bật LoopCD khi chưa có RL.** Bài báo đo $\omega = 1$ làm điểm cốt lõi giảm 1,2.
+- **Chỉ lo nén lõi.** Bảng embedding 6 bit chiếm 0,517 trong 1,42 GB.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['ternary weights, 1.58-bit', 'Trọng số chỉ nhận −1, 0 hoặc +1. Lô-ga cơ số 2 của 3 là 1,58 bit.'],
+  ['looped transformer', 'Chạy cùng một cụm tầng nhiều lượt với chung trọng số.'],
+  ['low-rank correction', 'Vá sai số lượng tử bằng tích của hai ma trận hẹp.'],
+  ['quantization-aware training (QAT)', 'Huấn luyện trong lúc đã ép bit, để mạng quen với sai số làm tròn.'],
+  ['straight-through estimator (STE)', 'Khi tính gradient thì coi phép làm tròn như phép giữ nguyên.'],
+  ['contrastive decoding', 'Khuếch đại chênh lệch giữa một trạng thái tốt và một trạng thái kém. LoopCD thuộc họ này.'],
+  ['KL distillation', 'Dùng bản đủ bit làm thầy cho bản ép bit.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'quantization', why: 'Làm tròn, thang đo, và vì sao 4 bit thường là điểm dừng.' },
+  { id: 'lora-dora-pissa-vera-qlora', why: 'Dải đứng nhân dải nằm, kỹ hơn.' },
+  { id: 'distillation-hoc-phan-phoi', why: 'Trò học theo phân phối của thầy ra sao.' },
+  { id: 'agentic-kernel-generation-auto-kforge', why: 'Đo tốc độ một kernel sao cho khỏi tự lừa mình.' },
+]} />
+
+**Nguồn gốc:** [LoopBit](https://arxiv.org/abs/2612.15928) · [TranscribePsy2](https://huggingface.co/blog/qvac/transcribepsy2) · số đo của trang: `scripts/llm-bake/loopbit_quant_bench.py`
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+LoopBit không phải là một cách nén tốt hơn. Nó là cách **mua thêm độ sâu bằng thời gian**, đặt trên một lõi đã nén. Lặp và RL kéo điểm lên thật. Nhưng cái mất khi xuống dưới hai bit, là năng lực suy luận dài, thì phần lớn vẫn mất.
+
+<Verdict
+  good={[
+    'Tệp nhỏ hơn 5,9 lần mà giữ 91% điểm sáu bài cốt lõi.',
+    'Đi từ mô hình có sẵn, không phải huấn luyện tam phân từ đầu.',
+    'RL chỉ động vào phần 16 bit, bản một lượt giữ nguyên để dùng khi cần nhanh.',
+  ]}
+  bad={[
+    'AIME chỉ còn 43% so với bản gốc.',
+    'Viết mỗi token chậm hơn 2,3 lần khi đọc ba lượt.',
+    'Chưng cất vẫn cần chừng 7 tỉ token.',
+  ]}
+  use="thiết bị thiếu bộ nhớ nhưng còn dư thời gian: trợ lý ngoại tuyến, hỏi đáp thường ngày."
+  avoid="bài cần suy luận dài, hoặc máy đủ chỗ cho một bản 4 bit."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Trung bình cốt lõi che phần mất lớn nhất.** 82,1 so với 90,5 nghe gần. 33,5 so với 77,1 thì không ([Bảng 2](https://arxiv.org/abs/2612.15928)). Ai chọn mô hình theo điểm trung bình sẽ bất ngờ khi giao cho nó việc nhiều bước.
+
+**2. Thiếu hai đối chứng.** Bài báo tự nhận chưa thử cùng lượng RL trên bản *không lặp*, nên chưa biết bao nhiêu phần trong +6,5 điểm là nhờ lặp. Tôi cũng không thấy so với một mô hình nhỏ hơn ở 4 bit có cùng dung lượng, mà đó mới là lựa chọn thật của người làm sản phẩm.
+
+**3. Mức tăng không đều.** So với bản mới chưng cất, RL và LoopCD thêm 11,2 điểm trên AIME 2025 nhưng chỉ 1,7 điểm trên AIME 2026. Mọi thứ đo trên một mô hình 4B và một hạt giống RL. Tôi chưa coi đây là quy luật.
+
+**4. Tốc độ đo trên trọng số đã bung ra.** Con số 2,3 lần lấy từ bản chạy với trọng số bf16, chưa phải nhân tam phân. 1,42 GB là kích thước *tệp*; muốn bộ nhớ lúc chạy cũng nhỏ và nhanh thì còn phải viết kernel.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Số lượt đổi theo độ khó | Bài thường chỉ hơn 4,8 điểm nhờ lặp, bài toán hơn 11,5 | Điểm theo số lần qua tầng trung bình |
+| Đối chứng cùng dung lượng, cùng RL | Biết lặp có thắng mô hình nhỏ 4 bit không | AIME và MMLU ở 1,4 GB |
+| Nhân tam phân trên điện thoại | Lợi ích thật nằm ở byte phải đọc | Token mỗi giây, jun mỗi token |
+| Nén bảng embedding | Chiếm hơn một phần ba tệp | Điểm lập trình: bản 4 bit mất 5,7 điểm LiveCodeBench |
+
+## Góc nhìn dài hạn
+
+[Ouro](https://arxiv.org/abs/2510.25741) lập luận rằng lặp giúp mô hình *dùng* kiến thức khéo hơn chứ không *chứa* được nhiều hơn. Số của LoopBit khớp với ý ấy: trên MMLU-Redux, bài hỏi kiến thức, ba lượt chỉ hơn bản một lượt chừng một điểm, trong khi toán hơn nhiều. Vậy nén và lặp không bù cho nhau hoàn toàn: một bên làm mất kiến thức, bên kia tăng khả năng xử lý. Hướng tôi thấy đáng đi là lõi nhỏ biết suy luận, nhiều lượt khi cần, còn kiến thức thì tra ở kho bên ngoài. [LoopCD](https://arxiv.org/abs/2610.02185) cho thấy ngay cả các lượt trung gian cũng mang thông tin dùng được, và ta mới bắt đầu biết đọc chúng.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'test-time-compute-va-grpo', why: 'Một cách khác để đổi thời gian lấy điểm: nghĩ dài hơn.' },
+  { id: 'suy-luan-tiem-an-va-activation-contexts', why: 'Suy luận trong trạng thái ẩn thay vì viết ra chữ.' },
+  { id: 'llm-asr-speech-va-ctc-grpo', why: 'Nhận dạng tiếng nói, nơi 4 bit gần như không mất gì.' },
+]} />
+
+</Expert>

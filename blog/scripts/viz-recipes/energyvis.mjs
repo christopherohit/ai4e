@@ -4,10 +4,9 @@ export default {
   slug: "energyvis",
   src: "tools/du-an/EnergyVis/frontend",
   exclude: ["debug.log"],
-  install: "npm install --legacy-peer-deps --no-audit --no-fund",
-  build: "mkdir -p public/vendor && curl -fsSL --retry 2 --max-time 60 https://d3js.org/d3.v4.min.js -o public/vendor/d3.v4.min.js && npm run build",
+  install: "npm install --legacy-peer-deps --no-audit --no-fund && npm install --no-save --legacy-peer-deps --no-audit --no-fund d3-v4@npm:d3@4.13.0",
+  build: "mkdir -p public/vendor && cp node_modules/d3-v4/build/d3.min.js public/vendor/d3.v4.min.js && npm run build",
   env: {
-    NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt",
     NODE_OPTIONS: "--openssl-legacy-provider",
     PUBLIC_URL: "/viz/energyvis",
     GENERATE_SOURCEMAP: "false"

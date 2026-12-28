@@ -1,7 +1,7 @@
 import { withBase } from '../lib/base';
 import { createSearchEngine, searchDocs, type SearchDoc, type SearchEngine, type SearchHit, type SearchOptions } from '../lib/search';
 
-export { highlight, snippet } from '../lib/search';
+export { highlight, matchedNames, snippet } from '../lib/search';
 export type { SearchHit } from '../lib/search';
 
 let enginePromise: Promise<SearchEngine> | undefined;

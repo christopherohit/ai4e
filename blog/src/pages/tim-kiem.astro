@@ -13,7 +13,7 @@ import { CATEGORY_LIST } from '../lib/site';
     </header>
 
     <form class="search-form" action="/tim-kiem/" method="get" role="search" data-search-page-form>
-      <label class="sr-only" for="search-page-input">Từ khóa tìm kiếm</label>
+      <label class="sr-only" for="search-page-input">Từ khoá tìm kiếm</label>
       <div class="search-form__field">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
         <input id="search-page-input" class="input" type="search" name="q" placeholder="Tìm chủ đề…" autocomplete="off" spellcheck="false" />
@@ -27,14 +27,14 @@ import { CATEGORY_LIST } from '../lib/site';
       </fieldset>
     </form>
 
-    <p class="muted search-status" aria-live="polite" data-search-status>Nhập từ khóa để bắt đầu.</p>
+    <p class="muted search-status" aria-live="polite" data-search-status>Nhập từ khoá để bắt đầu.</p>
     <ol class="search-results" data-search-page-results></ol>
     <noscript><p class="muted">Tìm kiếm cần JavaScript. Bạn có thể duyệt theo <a href="/chu-de/">chủ đề</a>.</p></noscript>
   </section>
 </BaseLayout>
 
 <script>
-  import { highlight, search, snippet } from '../scripts/search';
+  import { highlight, matchedNames, search, snippet } from '../scripts/search';
   import { CATEGORIES, isCategorySlug } from '../lib/site';
 
   const form = document.querySelector<HTMLFormElement>('[data-search-page-form]')!;
@@ -62,24 +62,25 @@ import { CATEGORY_LIST } from '../lib/site';
     syncUrl(query, category);
     if (!query) {
       list.replaceChildren();
-      status.textContent = 'Nhập từ khóa để bắt đầu.';
+      status.textContent = 'Nhập từ khoá để bắt đầu.';
       return;
     }
     status.textContent = 'Đang tìm…';
     try {
       const hits = await search(query, { category: isCategorySlug(category) ? category : '' });
       if (id !== runId) return;
-      status.textContent = hits.length ? `${hits.length} kết quả cho “${query}”` : `Không tìm thấy kết quả cho “${query}”. Thử từ khóa khác hoặc xem danh sách chủ đề.`;
+      status.textContent = hits.length ? `${hits.length} kết quả cho “${query}”` : `Không tìm thấy kết quả cho “${query}”. Thử từ khoá khác hoặc xem danh sách chủ đề.`;
       list.innerHTML = hits
         .map(({ doc, terms }) => {
           const label = isCategorySlug(doc.category) ? CATEGORIES[doc.category].label : doc.category;
+          const names = matchedNames(doc, query, 4);
           const tags = doc.tags.map((tag) => `<span class="chip chip--sm">#${highlight(tag, terms)}</span>`).join('');
           return `<li class="card search-result">
             <a class="search-result__link" href="${doc.url}">
               <span class="badge">${label}</span>
               <h2 class="search-result__title">${highlight(doc.title, terms)}</h2>
               <p class="search-result__desc">${highlight(doc.description, terms)}</p>
-              <p class="search-result__snippet">${highlight(snippet(doc.body, terms), terms)}</p>
+              <p class="search-result__snippet">${names.length ? `Có giải thích: ${names.map((name) => highlight(name, terms)).join('; ')}` : highlight(snippet(doc.body, terms), terms)}</p>
               <span class="search-result__tags">${tags}</span>
             </a>
           </li>`;

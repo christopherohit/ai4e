@@ -30,16 +30,16 @@ const state = {
 const currentBase = () => Math.round(10 ** state.baseExp);
 
 const chapter1: Scene = {
-  title: 'Đồng hồ Vector Xoay 2D (RoPE): Tích vô hướng chỉ phụ thuộc khoảng cách Δ = m − n',
+  title: 'Góc giữa hai kim chỉ phụ thuộc khoảng cách giữa hai chữ',
   duration: 10,
   idle: false,
   beats: () => {
     const delta = state.posM - state.posN;
     const base = currentBase();
     return [
-      { at: 0, text: 'RoPE ghép từng cặp tọa độ (x₂ᵢ, x₂ᵢ₊₁) thành một số phức trên mặt phẳng 2D rồi xoay Query ở vị trí m một góc m·θᵢ và Key ở vị trí n một góc n·θᵢ — giống 64 chiếc kim đồng hồ chạy ở các tốc độ khác nhau.' },
-      { at: 3.4, text: `Tại m = ${state.posM}, n = ${state.posN} (khoảng cách Δ = ${delta}), phép xoay bảo toàn độ dài và góc kẹp giữa qₘ với kₙ chỉ phụ thuộc đúng vào Δ·θᵢ = (${delta})·θᵢ — bất biến hoàn toàn nếu dịch đồng thời cả hai token!` },
-      { at: 6.8, text: `Thử kéo thanh RoPE Base b = 10^${vn(state.baseExp, 1)} (${vn(base, 0)}): nâng base (ABF) làm chậm các kim tần số thấp để chứa chuỗi dài tới 1M token mà không quay vòng đè pha (aliasing).` },
+      { at: 0, text: 'Mỗi chữ đeo 64 chiếc đồng hồ, đây là ba chiếc trong đó. Đứng ở chỗ thứ mấy thì kim quay bấy nhiêu nấc. Kim giây quay nhanh, kim giờ quay rất chậm.' },
+      { at: 3.4, text: `Chữ hỏi đứng ở ${state.posM}, chữ được nhìn đứng ở ${state.posN}, cách nhau ${delta}. Góc giữa hai kim chỉ phụ thuộc số ${delta} này. Dời cả hai chữ đi cùng một đoạn, góc vẫn y nguyên.` },
+      { at: 6.8, text: `Cơ số b đang là ${vn(base, 0)}. Tăng b thì những kim chậm càng chậm hơn, nên văn bản dài mấy chúng cũng chưa quay hết một vòng. Llama 3 dùng 500.000, bản đọc 1 triệu chữ của Qwen dùng 10 triệu.` },
     ];
   },
   formula: () => `⟨R_m q, R_n k⟩ = Σ Re(qᵢ kᵢ* · e^{i(m−n)θᵢ})   |   Δ = m − n = ${state.posM - state.posN}   |   θᵢ = ${vn(currentBase(), 0)}^(−2i/128)`,
@@ -47,14 +47,14 @@ const chapter1: Scene = {
     const { g, t, narrow } = f;
     const base = currentBase();
     const delta = state.posM - state.posN;
-    const [topArea, botArea] = split(f.safe, narrow ? [1.35, 1] : [1.45, 0.82], true, 12);
-    const clocks = split(topArea, [1, 1, 1], narrow, 12);
+    const [topArea, botArea] = split(f.safe, narrow ? [1, 1.25] : [1.45, 0.82], true, 12);
+    const clocks = split(topArea, [1, 1, 1], false, narrow ? 6 : 12);
     const rev = fast(t, 0.85);
 
     const dialSpecs = [
-      { idx: 0, title: 'Cặp i = 0 (Tần số cao · Kim giây)', role: 'Cú pháp cục bộ', col: C.cyan },
-      { idx: 16, title: 'Cặp i = 16 (Tần số trung · Kim phút)', role: 'Câu & đoạn văn', col: C.amber },
-      { idx: 40, title: 'Cặp i = 40 (Tần số thấp · Kim giờ)', role: 'Ngữ cảnh toàn cục', col: C.lime },
+      { idx: 0, title: 'Kim giây (cặp 0)', role: 'Cú pháp cục bộ', col: C.cyan },
+      { idx: 16, title: 'Kim phút (cặp 16)', role: 'Câu & đoạn văn', col: C.amber },
+      { idx: 40, title: 'Kim giờ (cặp 40)', role: 'Ngữ cảnh toàn cục', col: C.lime },
     ];
 
     dialSpecs.forEach((spec, k) => {
@@ -67,11 +67,11 @@ const chapter1: Scene = {
       const angM = state.posM * theta;
       const angN = state.posN * theta;
       const cx = box.x + box.w / 2;
-      const cy = box.y + box.h * 0.54;
-      const rad = Math.max(28, Math.min(box.w * 0.3, box.h * 0.34));
+      const cy = box.y + box.h * (narrow ? 0.5 : 0.54);
+      const rad = Math.max(28, Math.min(box.w * (narrow ? 0.34 : 0.3), box.h * 0.34));
 
       // Polar dial circle & crosshair
-      g.circle(cx, cy, rad, 'rgba(255,255,255,0.03)', { stroke: alpha(spec.col, 0.35), width: 1.2 });
+      g.circle(cx, cy, rad, alpha(C.ink, 0.03), { stroke: alpha(spec.col, 0.35), width: 1.2 });
       g.line([[cx - rad - 6, cy], [cx + rad + 6, cy]], C.faint, { width: 1 });
       g.line([[cx, cy - rad - 6], [cx, cy + rad + 6]], C.faint, { width: 1 });
 
@@ -97,16 +97,17 @@ const chapter1: Scene = {
       g.arrow(cx, cy, qx, qy, C.cyan, { width: 2.6, head: 8, glow: 8 });
       g.circle(cx, cy, 3.5, C.white);
 
-      g.text(`kₙ`, kx + Math.cos(angN) * 11, ky - Math.sin(angN) * 11, { size: 10.5, color: C.amber, align: 'center', weight: 700, mono: true });
-      g.text(`qₘ`, qx + Math.cos(angM) * 12, qy - Math.sin(angM) * 12, { size: 10.5, color: C.cyan, align: 'center', weight: 700, mono: true });
+      const beside = (x: number, y: number, turn: number) => [0, 0.42, -0.42, 0.8, -0.8].map((d) => [x + Math.cos(turn + d) * 13, y - Math.sin(turn + d) * 13] as const);
+      g.float('kₙ', beside(kx, ky, angN), { size: 10.5, color: C.amber, align: 'center', weight: 700 });
+      g.float('qₘ', beside(qx, qy, angM), { size: 10.5, color: C.cyan, align: 'center', weight: 700 });
 
       const cosVal = Math.cos(delta * theta);
       const waveTxt = wave >= 1e6 ? `${vn(wave / 1e6, 1)}M` : wave >= 1000 ? `${vn(wave / 1000, 1)}K` : vn(wave, 1);
-      g.text(`λ = ${waveTxt} tok · cos(Δθ) = ${vn(cosVal, 2)}`, box.x + box.w / 2, box.y + box.h - 14, { size: 9.8, color: spec.col, align: 'center', mono: true, weight: 650 });
+      g.text(`một vòng: ${waveTxt} chữ, cos = ${vn(cosVal, 2)}`, box.x + box.w / 2, box.y + box.h - (narrow ? 26 : 14), { size: 9.8, color: spec.col, align: 'center', weight: 650, max: box.w });
     });
 
     // Bottom panel: Dot-product kernel K(Δ) = (1/64) Σ cos(Δ · θ_i) across relative distance Δ
-    g.panel(botArea.x, botArea.y, botArea.w, botArea.h, `Tương quan RoPE theo khoảng cách tương đối Δ = m − n (Base b = ${vn(base, 0)})`, C.violet);
+    g.panel(botArea.x, botArea.y, botArea.w, botArea.h, `Cộng cả 64 kim: hai chữ càng xa thì điểm càng thấp (b = ${vn(base, 0)})`, C.violet);
     const plot = new Plot(g, botArea, [-40, 40], [-0.35, 1.08], { l: 46, r: 16, t: 38, b: 30 });
     plot.axes({
       xTicks: [-40, -20, 0, 20, 40],
@@ -134,15 +135,15 @@ const chapter1: Scene = {
     const base = currentBase();
     const wMax = ropeWavelength(63, base, 128);
     return [
-      { label: 'Khoảng cách Δ', value: `${delta} tokens`, tone: 'lime' },
-      { label: 'RoPE Base b', value: vn(base, 0), tone: 'cyan' },
-      { label: 'Bước sóng dài nhất λ₆₃', value: wMax >= 1e6 ? `${vn(wMax / 1e6, 1)}M` : `${vn(wMax / 1000, 1)}K`, tone: 'amber' },
+      { label: 'Cách nhau', value: `${delta} chữ`, tone: 'lime' },
+      { label: 'Cơ số b', value: vn(base, 0), tone: 'cyan' },
+      { label: 'Kim chậm nhất quay một vòng', value: wMax >= 1e6 ? `${vn(wMax / 1e6, 1)}M` : `${vn(wMax / 1000, 1)}K`, tone: 'amber' },
     ];
   },
 };
 
 const chapter2: Scene = {
-  title: 'Phổ Bước sóng & YaRN NTK-by-Parts: Bảo vệ Tần số cao, Nội suy Tần số thấp',
+  title: 'Kim nào để yên, kim nào phải chậm lại?',
   duration: 10,
   idle: false,
   beats: () => {
@@ -150,9 +151,9 @@ const chapter2: Scene = {
     const nExt = spec.filter(p => p.gamma === 1).length;
     const nInt = spec.filter(p => p.gamma === 0).length;
     return [
-      { at: 0, text: `Nội suy tuyến tính (Linear PI) chia đều MỌI tần số cho s = ${state.scale} — vô tình nén luôn các chiều tần số cao (kim giây), khiến mô hình mất khả năng phân biệt thứ tự từ sát nhau!` },
-      { at: 3.4, text: `YaRN (arXiv:2309.00071) đo số vòng quay rᵢ = L/λᵢ trong cửa sổ gốc L=4.096 rồi chia 3 vùng bằng hai ngưỡng α = ${state.alpha} và β = ${state.beta}: ${nExt} cặp tần số cao giữ nguyên (γ=1), ${nInt} cặp tần số thấp nội suy tuyến tính (γ=0).` },
-      { at: 6.8, text: `Các cặp chuyển tiếp ở giữa (${64 - nExt - nInt} cặp) được pha trộn mượt theo hàm dốc γ(rᵢ) = (rᵢ − α)/(β − α), vừa mở rộng ngữ cảnh lên ${4 * state.scale}K vừa bảo toàn hoàn toàn độ sắc nét cục bộ.` },
+      { at: 0, text: `Mỗi chấm là một cây kim, xếp từ nhanh tới chậm. Cách đơn giản nhất là cho mọi kim chậm lại ${state.scale} lần. Kim chậm hết đi lạc, nhưng kim nhanh cũng chậm theo, nên hai chữ cạnh nhau khó phân biệt.` },
+      { at: 3.4, text: `YaRN hỏi: trong 4.096 chữ đã học, kim này quay được mấy vòng? Trên ${state.beta} vòng thì để yên: ${nExt} kim. Dưới ${state.alpha} vòng thì chậm lại hết mức: ${nInt} kim.` },
+      { at: 6.8, text: `${64 - nExt - nInt} kim ở giữa được chậm lại vừa vừa, theo một con dốc. Máy đọc được tới ${4 * state.scale}K chữ mà vẫn phân biệt tốt các chữ đứng sát nhau.` },
     ];
   },
   formula: () => `h(θᵢ) = (1 − γ(rᵢ))·(θᵢ / ${state.scale}) + γ(rᵢ)·θᵢ   |   rᵢ = 4096 / λᵢ   |   α = ${state.alpha}, β = ${state.beta}  (Mục tiêu ${4 * state.scale}K)`,
@@ -163,25 +164,25 @@ const chapter2: Scene = {
     const rev = fast(t, 0.9);
 
     // Left: Log10 effective wavelength across 64 rotary pairs
-    g.panel(left.x, left.y, left.w, left.h, `Bước sóng hiệu dụng log₁₀(λᵢ') qua 64 cặp chiều (s = ${state.scale}× → ${4 * state.scale}K)`, C.cyan);
+    g.panel(left.x, left.y, left.w, left.h, `Mỗi kim cần đọc bao nhiêu chữ mới quay hết một vòng (kéo ${state.scale} lần)`, C.cyan);
     const yMax = Math.max(6.4, spec[63]!.logWavePI + 0.4);
     const plotL = new Plot(g, left, [0, 63], [0.5, yMax], { l: 48, r: 16, t: 46, b: 36 });
     plotL.axes({
       xTicks: [0, 16, 32, 48, 63],
       yTicks: [1, 2, 3, 4, 5, 6],
-      fx: v => `i=${v}`,
-      fy: v => `10^${v}`,
-      xLabel: 'Chỉ số cặp chiều RoPE i (0: cục bộ → 63: toàn cục)',
+      fx: v => String(v),
+      fy: v => ['', '10', '100', '1K', '10K', '100K', '1M'][v] ?? '',
+      xLabel: 'Kim số mấy, từ nhanh nhất tới chậm nhất',
     });
 
     // Horizontal reference lines for L = 4096 and L' = s * 4096
     const logL = Math.log10(4096);
     const logLp = Math.log10(4096 * state.scale);
     plotL.line([[0, logL], [63, logL]], alpha(C.white, 0.35), { width: 1.2, dash: [4, 3] });
-    g.text('L = 4K', plotL.px(2), plotL.py(logL) - 9, { size: 9.5, color: C.muted });
+    g.text('đã học: 4K chữ', plotL.px(2), plotL.py(logL) - 9, { size: 9.5, color: C.muted });
     if (logLp <= yMax) {
       plotL.line([[0, logLp], [63, logLp]], alpha(C.amber, 0.45), { width: 1.2, dash: [4, 3] });
-      g.text(`L' = ${4 * state.scale}K`, plotL.px(2), plotL.py(logLp) - 9, { size: 9.5, color: C.amber });
+      g.text(`muốn đọc: ${4 * state.scale}K chữ`, plotL.px(2), plotL.py(logLp) - 9, { size: 9.5, color: C.amber });
     }
 
     plotL.line(spec.map(p => [p.pairIdx, p.logWaveVanilla] as const), alpha(C.muted, 0.7), { width: 1.6, dash: [3, 3], alpha: rev });
@@ -189,19 +190,19 @@ const chapter2: Scene = {
     plotL.line(spec.map(p => [p.pairIdx, p.logWaveNTK] as const), C.amber, { width: 2.0, alpha: rev });
     plotL.line(spec.map(p => [p.pairIdx, p.logWaveYaRN] as const), C.lime, { width: 3.0, glow: 10, alpha: rev });
 
-    g.text('── YaRN (NTK-by-parts)', plotL.px(35), plotL.py(2.05), { size: 10.5, color: C.lime, weight: 700 });
-    g.text('── NTK-aware', plotL.px(35), plotL.py(1.55), { size: 10, color: C.amber });
-    g.text('- - Linear PI (hỏng cục bộ!)', plotL.px(35), plotL.py(1.05), { size: 10, color: C.red });
+    g.text('YaRN', plotL.px(35), plotL.py(2.05), { size: 10.5, color: C.lime, weight: 700 });
+    g.text('Đổi cơ số', plotL.px(35), plotL.py(1.55), { size: 10, color: C.amber });
+    g.text('Chậm lại đều', plotL.px(35), plotL.py(1.05), { size: 10, color: C.red });
 
     // Right: YaRN Ramp function gamma(i) showing the 3 regimes
-    g.panel(right.x, right.y, right.w, right.h, `Hàm dốc pha trộn YaRN γ(rᵢ) theo ngưỡng α=${state.alpha}, β=${state.beta}`, C.lime);
+    g.panel(right.x, right.y, right.w, right.h, 'YaRN giữ lại bao nhiêu tốc độ cũ của từng kim', C.lime);
     const plotR = new Plot(g, right, [0, 63], [-0.08, 1.15], { l: 44, r: 16, t: 46, b: 36 });
     plotR.axes({
       xTicks: [0, 16, 32, 48, 63],
       yTicks: [0, 0.5, 1.0],
-      fx: v => `i=${v}`,
+      fx: v => String(v),
       fy: v => vn(v, 1),
-      xLabel: 'Cặp chiều RoPE i',
+      xLabel: 'Kim số mấy',
     });
 
     // Find zone boundaries
@@ -219,31 +220,31 @@ const chapter2: Scene = {
     g.ctx.fillRect(plotR.px(iIdx), plotR.box.y, plotR.px(63) - plotR.px(iIdx), plotR.box.h);
 
     plotR.line(spec.map(p => [p.pairIdx, p.gamma] as const), C.lime, { width: 3.0, glow: 9, alpha: rev });
-    g.text('Giữ nguyên (γ=1)', plotR.px(Math.max(2, tIdx * 0.45)), plotR.py(1.07), { size: 9.5, color: C.cyan, align: 'center', weight: 650 });
-    g.text('Nội suy 1/s (γ=0)', plotR.px(Math.min(60, (iIdx + 63) / 2)), plotR.py(0.14), { size: 9.5, color: C.magenta, align: 'center', weight: 650 });
+    g.text('để yên', plotR.px(Math.max(2, tIdx * 0.45)), plotR.py(1.07), { size: 9.5, color: C.cyan, align: 'center', weight: 650 });
+    g.text('chậm hết mức', plotR.px(Math.min(60, (iIdx + 63) / 2)), plotR.py(0.14), { size: 9.5, color: C.magenta, align: 'center', weight: 650 });
   },
   metrics: () => {
     const spec = computeFrequencySpectrum(state.scale, state.alpha, state.beta);
     const keep = spec.filter(p => p.gamma === 1).length;
     const interp = spec.filter(p => p.gamma === 0).length;
     return [
-      { label: 'Ngữ cảnh mục tiêu', value: `${4 * state.scale}K (s=${state.scale}×)`, tone: 'cyan' },
-      { label: 'Giữ / Pha / Nội suy', value: `${keep} / ${64 - keep - interp} / ${interp}`, tone: 'lime' },
-      { label: 'Hệ số √(1/t)', value: vn(yarnSqrtInvTemp(state.scale), 3), tone: 'amber' },
+      { label: 'Muốn đọc', value: `${4 * state.scale}K chữ`, tone: 'cyan' },
+      { label: 'Để yên / vừa / chậm', value: `${keep} / ${64 - keep - interp} / ${interp}`, tone: 'lime' },
+      { label: 'Vặn to (nhân điểm)', value: vn(yarnSqrtInvTemp(state.scale) ** 2, 2), tone: 'amber' },
     ];
   },
 };
 
 const chapter3: Scene = {
-  title: 'Ổn định Entropy Attention bằng Nhiệt độ √(1/t) = 0,1·ln(s) + 1',
+  title: 'Văn bản dài ra thì chữ quan trọng bị chìm',
   duration: 10,
   idle: false,
   beats: () => {
     const sim = simulateAttentionEntropy(state.entropyScale);
     return [
-      { at: 0, text: `Ngay cả khi tần số RoPE đã được nội suy mượt, kéo dài chuỗi gấp ${state.entropyScale}× (tới ${4 * state.entropyScale}K tokens) vẫn khiến hàng chục nghìn token nhiễu chia bớt xác suất softmax — làm phân bố bị san phẳng và entropy phình từ ${vn(sim.targetEntropy, 2)} lên ${vn(sim.unscaledEntropy, 2)}.` },
-      { at: 3.4, text: `YaRN nhân logit attention với nhiệt độ nghịch 1/t = (0,1·ln(s) + 1)² = ${vn(sim.invT, 3)} trước softmax — giúp sắc nét lại đỉnh chú ý (từ ${vn(sim.unscaledPeakProb, 1)}% khôi phục về ${vn(sim.scaledPeakProb, 1)}%) mà KHÔNG cần sửa kernel FlashAttention!` },
-      { at: 6.8, text: `Bí quyết thực thi 0 ms phụ trội: vì qₘᵀkₙ / t = (√(1/t)·qₘ)ᵀ(√(1/t)·kₙ), chỉ cần nhân trực tiếp bảng hằng số cos/sin của RoPE với √(1/t) = ${vn(sim.sqrtInvT, 3)} lúc khởi tạo cache.` },
+      { at: 0, text: `Văn bản dài gấp ${state.entropyScale} lần thì có thêm hàng chục nghìn chữ cùng đòi một phần chú ý. Mỗi chữ lấy một tí, và chữ quan trọng bị chìm.` },
+      { at: 3.4, text: `YaRN nhân mọi điểm chú ý với ${vn(sim.invT, 2)} trước khi chia phần trăm. Điểm cao tách khỏi điểm thấp, và chữ quan trọng nổi lại từ ${vn(sim.unscaledPeakProb, 0)}% lên ${vn(sim.scaledPeakProb, 0)}%.` },
+      { at: 6.8, text: `Mẹo để không tốn thêm phép tính nào: nhân sẵn ${vn(sim.sqrtInvT, 3)} vào bảng cos, sin của cả chữ hỏi và chữ được nhìn. Nhân hai lần thì ra đúng ${vn(sim.invT, 2)}.` },
     ];
   },
   formula: () => {
@@ -257,14 +258,14 @@ const chapter3: Scene = {
     const rev = fast(t, 0.85);
 
     // Left: Softmax probability focus across 16 key buckets (with/without temperature scaling)
-    g.panel(left.x, left.y, left.w, left.h, state.tempScaleOn ? `Phân bố Softmax tại s=${state.entropyScale}× CÓ nhiệt độ YaRN (1/t = ${vn(sim.invT, 2)})` : `Phân bố Softmax tại s=${state.entropyScale}× KHÔNG scale nhiệt độ (bị san phẳng)`, state.tempScaleOn ? C.lime : C.amber);
+    g.panel(left.x, left.y, left.w, left.h, state.tempScaleOn ? `Đã vặn to ${vn(sim.invT, 2)} lần: chữ quan trọng nổi lên` : 'Chưa vặn to: chữ quan trọng bị chìm', state.tempScaleOn ? C.lime : C.amber);
     const plotL = new Plot(g, left, [-0.5, 15.5], [0, 82], { l: 44, r: 14, t: 46, b: 36 });
     plotL.axes({
       xTicks: [0, 3, 7, 10, 15],
       yTicks: [0, 20, 40, 60, 80],
-      fx: v => v === 3 ? 'Key*' : `k${v}`,
+      fx: v => v === 3 ? 'chữ cần tìm' : '',
       fy: v => `${v}%`,
-      xLabel: 'Nhóm khóa đại diện trong ngữ cảnh mở rộng',
+      xLabel: '16 nhóm chữ trong văn bản',
     });
 
     const probs = state.tempScaleOn ? sim.scaledProbs : sim.unscaledProbs;
@@ -283,14 +284,14 @@ const chapter3: Scene = {
     });
 
     // Right: Entropy drift curve from s=1x (4K) to s=256x (1M)
-    g.panel(right.x, right.y, right.w, right.h, 'Trôi dạt Entropy Attention theo hệ số mở rộng s (1× → 256×)', C.cyan);
+    g.panel(right.x, right.y, right.w, right.h, 'Chú ý bị dàn mỏng tới mức nào (entropy)', C.cyan);
     const plotR = new Plot(g, right, [0, 8], [0.6, 2.7], { l: 46, r: 16, t: 46, b: 36 });
     plotR.axes({
       xTicks: [0, 2, 4, 5, 8],
       yTicks: [0.8, 1.4, 2.0, 2.6],
       fx: v => v === 0 ? '4K' : v === 5 ? '128K' : v === 8 ? '1M' : `${4 * 2 ** v}K`,
       fy: v => vn(v, 1),
-      xLabel: 'Độ dài ngữ cảnh (thang log₂ s)',
+      xLabel: 'Độ dài văn bản',
     });
     const logScales = Array.from({ length: 33 }, (_, i) => i * 0.25);
     plotR.line([[0, sim.targetEntropy], [8, sim.targetEntropy]], alpha(C.white, 0.35), { width: 1.2, dash: [4, 3] });
@@ -300,67 +301,57 @@ const chapter3: Scene = {
     const curLogS = Math.log2(state.entropyScale);
     g.circle(plotR.px(curLogS), plotR.py(sim.unscaledEntropy), 5, C.red);
     g.circle(plotR.px(curLogS), plotR.py(sim.scaledEntropy), 6, C.lime, { glow: 12 });
-    g.text('- - Không scale nhiệt độ (entropy phình)', plotR.px(0.3), plotR.py(2.55), { size: 9.8, color: C.red });
-    g.text('── Có YaRN √(1/t) (entropy ổn định)', plotR.px(0.3), plotR.py(2.34), { size: 9.8, color: C.lime, weight: 650 });
+    g.text('Không vặn to', plotR.px(0.3), plotR.py(2.55), { size: 9.8, color: C.red });
+    g.text('Có vặn to', plotR.px(0.3), plotR.py(2.34), { size: 9.8, color: C.lime, weight: 650 });
   },
   metrics: () => {
     const sim = simulateAttentionEntropy(state.entropyScale);
     return [
-      { label: 'Hệ số √(1/t)', value: vn(sim.sqrtInvT, 3), tone: 'amber' },
-      { label: 'Đỉnh Key* (Tắt→Bật)', value: `${vn(sim.unscaledPeakProb, 0)}% → ${vn(sim.scaledPeakProb, 0)}%`, tone: 'lime' },
-      { label: 'Entropy (Tắt→Bật)', value: `${vn(sim.unscaledEntropy, 2)} → ${vn(sim.scaledEntropy, 2)}`, tone: 'cyan' },
+      { label: 'Nhân điểm với', value: vn(sim.invT, 2), tone: 'amber' },
+      { label: 'Chữ cần tìm', value: `${vn(sim.unscaledPeakProb, 0)}% → ${vn(sim.scaledPeakProb, 0)}%`, tone: 'lime' },
+      { label: 'Độ dàn mỏng', value: `${vn(sim.unscaledEntropy, 2)} → ${vn(sim.scaledEntropy, 2)}`, tone: 'cyan' },
     ];
   },
 };
 
 const chapter4: Scene = {
-  title: 'Perplexity 4K → 128K (Proof-pile) & Công thức mở rộng lên 1M+ Tokens',
+  title: 'Đọc dài tới đâu thì vỡ? Số đo trong bài báo YaRN',
   duration: 10,
   idle: false,
   beats: () => [
-    { at: 0, text: 'Trên tập Proof-pile đánh giá LLaMA-2-7B (arXiv:2309.00071), RoPE nguyên bản sụp đổ ngay lập tức sau mốc huấn luyện 4K (perplexity nhảy vọt lên hàng trăm).' },
-    { at: 3.4, text: 'Linear PI chỉ giữ ổn trong cửa sổ tinh chỉnh rồi tụt mạnh về cuối; NTK-aware tốt hơn nhưng bắt đầu trôi sau 64K. YaRN (s=32) giữ đường perplexity giảm đều và đạt đúng 2,37 tại 128K (LLaMA-2-13B đạt 2,24) chỉ với 10× ít token fine-tune hơn!' },
-    { at: 6.8, text: 'Để vượt mốc 128K tiến tới 1M+ tokens như Qwen2.5-1M, các hệ thống hiện đại kết hợp 3 lớp: nâng RoPE Base tiến bộ lên 10.000.000 (ABF) + hiệu chỉnh YaRN + Dual Chunk Attention (DCA) giới hạn khoảng cách cục bộ.' },
+    { at: 0, text: 'Perplexity càng thấp thì đoán chữ càng tốt. Đây là Bảng 7 của bài báo YaRN: các bản kéo dài của Llama 2 7B đọc mười tài liệu dài 128K.' },
+    { at: 3.4, text: 'Bản nội suy đều được học tới 32K. Trong khoảng ấy nó tốt nhất, ra khỏi là vỡ: trên 100 ở 64K. Bản đổi cơ số đi tới 128K nhưng nhích lên ở cuối. YaRN kéo 32 lần giữ 2,37.' },
+    { at: 6.8, text: 'Ở 8K, YaRN kéo 32 lần lại kém hơn một chút: 3,56 so với 3,50. Kéo càng dài thì văn bản ngắn càng chịu thiệt. Muốn tới 1 triệu token, người ta ghép thêm hai kỹ thuật nữa ở khung bên phải.' },
   ],
-  formula: () => 'Proof-pile 128K (LLaMA-2-7B):  YaRN = 2,37  |  NTK-aware = 3,62  |  Linear PI = 7,40  |  Vanilla RoPE = sụp đổ (>100)',
+  formula: () => 'Llama 2 7B ở 128K:  YaRN 32 lần 2,37  |  đổi cơ số 2,71  |  YaRN 16 lần trên 10  |  nội suy đều trên 10.000',
   render(f) {
     const { g, t, narrow } = f;
     const [left, right] = split(f.safe, narrow ? [1, 1] : [1.28, 1], narrow);
     const rev = fast(t, 0.9);
 
-    // Left: Proof-pile Sliding Window Perplexity (4K -> 128K)
-    g.panel(left.x, left.y, left.w, left.h, 'Sliding-Window Perplexity trên Proof-pile (LLaMA-2-7B, 4K → 128K)', C.lime);
-    const plot = new Plot(g, left, [4, 128], [2.0, 9.5], { l: 46, r: 16, t: 46, b: 36 });
-    plot.axes({
-      xTicks: [4, 32, 64, 96, 128],
-      yTicks: [2, 4, 6, 8],
-      fx: v => `${v}K`,
-      fy: v => vn(v, 0),
-      xLabel: 'Độ dài ngữ cảnh đánh giá (Proof-pile, S=256)',
-    });
-
-    // Mark original 4K training boundary
-    g.line([[plot.px(4), plot.box.y], [plot.px(4), plot.box.y + plot.box.h]], alpha(C.white, 0.35), { width: 1.2, dash: [3, 3] });
-
-    const clipY = (v: number) => Math.min(9.4, v);
+    g.panel(left.x, left.y, left.w, left.h, 'Perplexity theo độ dài đọc (Proof-pile, Llama 2 7B)', C.lime);
+    const plot = new Plot(g, left, [0, 136], [2.2, 4.4], { l: 46, r: 16, t: 46, b: 36 });
+    plot.axes({ xTicks: [8, 32, 64, 96, 128], yTicks: [2.5, 3, 3.5, 4], fx: v => `${v}K`, fy: v => vn(v, 1), xLabel: 'Số chữ phải đọc' });
+    const series = [
+      { key: 'pi', name: 'Nội suy đều, học tới 32K', color: C.magenta, dash: [5, 3] },
+      { key: 'ntk', name: 'Đổi cơ số (Code Llama)', color: C.amber, dash: [] },
+      { key: 'yarn16', name: 'YaRN kéo 16 lần', color: C.cyan, dash: [2, 3] },
+      { key: 'yarn32', name: 'YaRN kéo 32 lần', color: C.lime, dash: [] },
+    ] as const;
+    // Bài báo chỉ cho chặn dưới ở những điểm đã vỡ, nên đường chỉ vọt khỏi khung, không có chấm.
     plot.clip(() => {
-      plot.line(PROOF_PILE_PPL.map(p => [p.ctxK, clipY(p.vanilla)] as const), C.red, { width: 2.0, dash: [3, 3], alpha: rev });
-      plot.line(PROOF_PILE_PPL.map(p => [p.ctxK, clipY(p.linearPI)] as const), C.magenta, { width: 2.2, dash: [5, 3], alpha: rev });
-      plot.line(PROOF_PILE_PPL.map(p => [p.ctxK, clipY(p.ntkAware)] as const), C.amber, { width: 2.3, alpha: rev });
-      plot.line(PROOF_PILE_PPL.map(p => [p.ctxK, clipY(p.yarn)] as const), C.lime, { width: 3.2, glow: 10, alpha: rev });
+      for (const line of series) plot.line(PROOF_PILE_PPL.map(p => [p.ctxK, Math.min(9, p[line.key])] as const), line.color, { width: line.key === 'yarn32' ? 3.2 : 2.2, dash: [...line.dash], alpha: rev });
     });
-
-    PROOF_PILE_PPL.forEach(p => {
-      g.circle(plot.px(p.ctxK), plot.py(p.yarn), 4, C.lime, { glow: 6 });
+    for (const line of series) for (const p of PROOF_PILE_PPL) if (p[line.key] < 5) g.circle(plot.px(p.ctxK), plot.py(p[line.key]), line.key === 'yarn32' ? 4 : 3, line.color, { alpha: rev });
+    series.forEach((line, i) => {
+      const y = plot.box.y + 12 + i * 17, x = plot.box.x + plot.box.w - 8;
+      g.text(line.name, x, y, { size: 11, color: line.color, align: 'right', weight: line.key === 'yarn32' ? 700 : 500 });
     });
-    g.tag('YaRN 128K: 2,37', plot.px(108), plot.py(2.37) - 18, C.lime);
-    g.text('·· Vanilla RoPE (sụp sau 4K)', plot.px(16), plot.py(8.9), { size: 9.8, color: C.red });
-    g.text('- - Linear PI (7,40 @ 128K)', plot.px(16), plot.py(8.1), { size: 9.8, color: C.magenta });
-    g.text('── NTK-aware (3,62 @ 128K)', plot.px(16), plot.py(7.3), { size: 9.8, color: C.amber });
-    g.text('── YaRN s=32 (2,37 @ 128K)', plot.px(16), plot.py(6.5), { size: 10.2, color: C.lime, weight: 700 });
+    g.text('vỡ', plot.px(45), plot.box.y + 12, { size: 11, color: C.magenta });
+    g.tag('2,37', plot.px(128) - 2, plot.py(2.37) - 16, C.lime);
 
     // Right: Evolution to 1M+ Tokens (ABF + YaRN + Dual Chunk Attention)
-    g.panel(right.x, right.y, right.w, right.h, state.view1M ? 'Cơ chế Dual Chunk Attention (DCA) tiến tới 1M Tokens' : 'Lộ trình mở rộng RoPE: 4K → 128K → 1M+ Tokens', C.cyan);
+    g.panel(right.x, right.y, right.w, right.h, state.view1M ? 'Ba tầng để đọc 1 triệu chữ' : 'Các mốc đã qua', C.cyan);
     const pad = 14;
     if (!state.view1M) {
       const ch = Math.max(44, (right.h - 76) / 4);
@@ -379,9 +370,9 @@ const chapter4: Scene = {
     } else {
       // Visual schematic of Qwen2.5-1M 3-layer stack: ABF b=10M -> YaRN -> Dual Chunk Attention
       const blocks = [
-        { title: '1. Progressive ABF (b = 10.000.000)', desc: 'Nâng base tần số từng nấc 10K → 1M → 10M trong continued pretraining', col: C.cyan },
-        { title: '2. YaRN Frequency + √(1/t) Scaling', desc: 'Ổn định entropy softmax khi mở rộng thêm 4× lúc suy luận không cần train lại', col: C.lime },
-        { title: '3. Dual Chunk Attention (DCA)', desc: 'Ánh xạ lại vị trí nội khối (Intra-Chunk) & liên khối (Inter-Chunk) không vượt ngưỡng', col: C.amber },
+        { title: 'Nâng cơ số b lên 10 triệu', desc: 'Kim chậm càng chậm hơn, phải học thêm từng nấc', col: C.cyan },
+        { title: 'YaRN', desc: 'Chỉnh từng kim và vặn to tiếng, không phải học lại', col: C.lime },
+        { title: 'Chia khúc (Dual Chunk Attention)', desc: 'Đánh số lại trong từng khúc, để không số nào vượt mức đã học', col: C.amber },
       ];
       const ch = Math.max(54, (right.h - 74) / 3);
       blocks.forEach((b, i) => {
@@ -395,21 +386,18 @@ const chapter4: Scene = {
     }
   },
   metrics: () => [
-    { label: 'YaRN 7B @ 128K', value: '2,37 PPL', tone: 'lime' },
-    { label: 'YaRN 13B @ 128K', value: '2,24 PPL', tone: 'cyan' },
-    { label: 'Tiết kiệm train', value: '10× ít tokens', tone: 'amber' },
+    { label: 'YaRN 7B ở 128K', value: '2,37', tone: 'lime' },
+    { label: 'YaRN 13B ở 128K', value: '2,24', tone: 'cyan' },
+    { label: 'Học thêm', value: '600 bước', tone: 'amber' },
   ],
-  table: () => ({
-    caption: 'Sliding-window Perplexity trên Proof-pile (LLaMA-2-7B, S=256, arXiv:2309.00071)',
-    headers: ['Ngữ cảnh', 'Vanilla RoPE', 'Linear PI', 'NTK-aware', 'YaRN (s=32)'],
-    rows: PROOF_PILE_PPL.map(p => [
-      `${p.ctxK}K`,
-      p.ctxK > 4 ? '>100 (sụp)' : vn(p.vanilla, 2),
-      vn(p.linearPI, 2),
-      vn(p.ntkAware, 2),
-      vn(p.yarn, 2),
-    ]),
-  }),
+  table: () => {
+    const show = (v: number) => (v < 5 ? vn(v, 2) : `trên ${vn(v, 0)}`);
+    return {
+      caption: 'Perplexity cửa sổ trượt trên Proof-pile, Llama 2 7B. Nguồn: Bảng 7, arXiv:2309.00071.',
+      headers: ['Độ dài', 'Nội suy đều (học tới 32K)', 'Đổi cơ số', 'YaRN 16 lần', 'YaRN 32 lần'],
+      rows: PROOF_PILE_PPL.map(p => [`${p.ctxK}K`, show(p.pi), show(p.ntk), show(p.yarn16), show(p.yarn32)]),
+    };
+  },
 };
 
 export const initRopeYarnLab = () => glassLab('rope-yarn', [chapter1, chapter2, chapter3, chapter4], lab => {

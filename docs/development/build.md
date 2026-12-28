@@ -22,6 +22,13 @@ Transformer requires its dependencies in the patched build copy.
 Browser tests: `cd blog && npm run test:e2e` after a completed build. Do not run
 tests against the deployment directory while a build is replacing its files.
 
+Figure text: with a built site served on port 4322 (`npx astro preview --port 4322`), `npm run check:figures` walks every
+step of every figure at phone and desktop width and lists words that are clipped, overlap or fall below 8.8px. Add a width
+or post ids to narrow it: `npm run check:figures -- 390 pca svm`.
+
+`katex` in `blog/package.json` must stay on the version `rehype-katex` uses. The stylesheet comes from the first and the
+markup from the second; when they drift apart every subscript is drawn at full size (`tests/unit/formulas.test.ts` guards this).
+
 ## Browser tests behind the office proxy
 
 With HTTP_PROXY/HTTPS_PROXY set, Playwright's webServer check reports http://127.0.0.1:4322/ as "already used" even

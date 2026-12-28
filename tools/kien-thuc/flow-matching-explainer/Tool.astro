@@ -1,25 +1,29 @@
 ---
 import GlassLab from '../../_shared/glass-lab/GlassLab.astro';
-import { DIT_PATCH_SPECS } from './model';
+import { PATCHES } from './model';
 ---
-<GlassLab id="flow-matching" title="Diffusion Transformers (DiT) & Rectified Flow Matching · Quỹ đạo thẳng & adaLN-Zero"
-  label="Mô phỏng tương tác Diffusion Transformers và Rectified Flow Matching: so sánh quỹ đạo cong DDPM với đường thẳng ODE 2D, trường vector vận tốc v_θ(x_t, t), khối DiT Patchify + adaLN-Zero và đường cong FID theo NFE kèm Logit-Normal sampling của SD3"
-  chapters={['DDPM Cong vs Flow Thẳng', 'Trường vận tốc v(x,t)', 'DiT & adaLN-Zero', 'FID vs NFE & SD3']}
-  data="Số liệu và cơ chế hiệu chỉnh từ Peebles & Xie (DiT, arXiv:2212.09748: DiT-XL/2 đạt 118,6 Gflops, FID 2,27 trên ImageNet 256×256 và 3,04 trên 512×512 với adaLN-Zero), Lipman et al. (Flow Matching, arXiv:2210.02747), Liu et al. (Rectified Flow, arXiv:2209.03003) và Esser et al. (Stable Diffusion 3 MM-DiT 800M–8B & Logit-Normal sampling, arXiv:2403.03206)."
-  scope="Quỹ đạo 2D Gaussian→Bimodal, trường vận tốc giải tích đóng, sơ đồ điều biến adaLN-Zero và đường cong FID theo số bước NFE là mô hình mô phỏng phân tích giúp trực quan hóa sự khác biệt giữa SDE cong và ODE vận chuyển tối ưu.">
+<GlassLab id="flow-matching" title="Hô mấy tiếng thì cả lớp vào đúng chỗ?"
+  label="Hình tương tác: một bạn đi theo đường cong và đường thẳng, cả lớp đi theo hướng trung bình, cách cắt tranh thành mảnh của DiT, và số đo thật khi vẽ bằng một bước"
+  chapters={['Cong hay thẳng', 'Cả lớp cùng đi', 'Cắt tranh thành mảnh', 'Số đo thật']}
+  data="Phần 3 lấy từ Bảng 4 của DiT (arXiv:2212.09748). Phần 4 lấy từ Bảng 1 của Rectified Flow (arXiv:2209.03003), Bảng 1 và Bảng 6 của Stable Diffusion 3 (arXiv:2403.03206)."
+  scope="Phần 1 là ví dụ tự đặt. Phần 2 tính thật trong trình duyệt trên bài toán một chiều: đầu giờ đứng theo phân phối chuẩn, cuối giờ là hai hàng quanh 2 và −2; hướng đi là lời giải chính xác, không phải mạng nơ-ron. Tranh con thuyền và hai số 10, 20 ở phần 3 tự đặt để thấy cách cắt mảnh và cách cái núm làm việc.">
   <Fragment slot="controls">
-    <label class="field" data-chapters="0 3"><span class="field-row"><span>Số bước suy luận NFE</span><output data-value="nfe"></output></span><input type="range" name="nfe" min="4" max="50" step="1" value="12" /></label>
-    <label class="field" data-chapters="1"><span class="field-row"><span>Thời điểm vận chuyển t ∈ [0, 1]</span><output data-value="timet"></output></span><input type="range" name="timet" min="0.02" max="0.98" step="0.02" value="0.45" /></label>
-    <div class="field" data-chapters="2">Kích thước mảnh Patchify (p × p)<div class="chips">
-      {DIT_PATCH_SPECS.map(d => <button type="button" data-patch={d.patchSize} aria-pressed={d.patchSize === 2 ? 'true' : 'false'}>{d.name}</button>)}
+    <label class="field" data-chapters="0 1"><span class="field-row"><span>Hô mấy tiếng (số lần chạy máy)</span><output data-value="calls"></output></span><input type="range" name="calls" min="1" max="50" step="1" value="4" /></label>
+    <div class="field" data-chapters="1">Cách kẻ đường lúc dạy<div class="chips">
+      <button type="button" data-way="thang" aria-pressed="true">Kẻ thẳng</button>
+      <button type="button" data-way="lai" aria-pressed="false">Nối lại rồi kẻ thẳng</button>
+      <button type="button" data-way="cong" aria-pressed="false">Cong kiểu cũ</button>
     </div></div>
-    <div class="field" data-chapters="2">Trạng thái cổng adaLN-Zero (α₁, α₂)<div class="chips">
-      <button type="button" data-adaln="zero" aria-pressed="true">Bước 0 (α = 0 · Identity)</button>
-      <button type="button" data-adaln="trained" aria-pressed="false">Đã hội tụ (Trained)</button>
+    <div class="field" data-chapters="2">Cắt mảnh to hay nhỏ<div class="chips">
+      {PATCHES.map(d => <button type="button" data-patch={d.p} aria-pressed={d.p === 2 ? 'true' : 'false'}>{d.p} × {d.p}</button>)}
     </div></div>
-    <div class="field" data-chapters="3">Phân phối lấy mẫu thời gian p(t)<div class="chips">
-      <button type="button" data-tsamp="logit-normal" aria-pressed="true">Logit-Normal (SD3)</button>
-      <button type="button" data-tsamp="uniform" aria-pressed="false">Uniform U[0, 1]</button>
+    <div class="field" data-chapters="2">Cái núm của mỗi tầng<div class="chips">
+      <button type="button" data-knob="dau" aria-pressed="true">Ngày đầu, núm ở 0</button>
+      <button type="button" data-knob="sau" aria-pressed="false">Sau khi học</button>
+    </div></div>
+    <div class="field" data-chapters="3">Khung thứ hai<div class="chips">
+      <button type="button" data-view="doan" aria-pressed="true">Dạy đoạn nào nhiều</button>
+      <button type="button" data-view="to" aria-pressed="false">Máy to, máy nhỏ</button>
     </div></div>
   </Fragment>
 </GlassLab>

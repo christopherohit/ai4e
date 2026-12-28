@@ -82,11 +82,11 @@ const chapter2: Scene = {
     { at: 0, text: 'Lặp lại: mỗi lần lấy 30 xe khác nhau rồi khớp lại cùng bậc đa thức. Mỗi đường mờ là một lần.' },
     { at: 3.5, text: 'Đường đen là trung bình các mô hình. Nét đứt xanh lá là đường làm mượt trên cả 392 xe, ta coi như “sự thật”.' },
     { at: 6.5, text: `Bảng bắn bia bên phải: mỗi chấm là sai số của một mô hình tại ${PROBES[0]} và ${PROBES[1]} mã lực. Tâm cụm lệch khỏi hồng tâm là bias, độ tản của cụm là variance.` },
-    { at: 9.5, text: 'Bậc thấp: cụm chụm nhưng lệch tâm. Bậc cao: cụm quanh tâm nhưng tản tung tóe. Kéo thanh bậc đa thức để so sánh.' },
+    { at: 9.5, text: 'Bậc thấp: cụm chụm nhưng lệch tâm. Bậc cao: cụm quanh tâm nhưng tản tung toé. Kéo thanh bậc đa thức để so sánh.' },
   ],
   formula: 'bias(x) = E[ŷ(x)] − f(x)    variance(x) = E[(ŷ(x) − E[ŷ(x)])²]\nE lấy trên các tập huấn luyện 30 xe có thể có',
   render(f) {
-    const { g, t, narrow } = f; currentT = t;
+    const { t, narrow } = f; currentT = t;
     const [left, right] = split(f.safe, narrow ? [1.2, 1] : [1.4, 1], narrow);
     const d = state.degree ?? 2;
     const plot = carsPlot(f, left, `25 mô hình bậc ${d}, mỗi mô hình từ 30 xe khác nhau`);

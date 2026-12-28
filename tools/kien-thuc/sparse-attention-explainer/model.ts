@@ -75,7 +75,7 @@ export function coverage(pattern: Pattern, i: number, budget: number) {
 
 export const strongest = (row: number[]) => row.indexOf(Math.max(...row));
 
-// ---- Real measurements: Qwen2.5-0.5B-Instruct on 1 024 WikiText-2 tokens (scripts/llm-bake/sparse_attention.py) ----
+// ---- Real measurements: Qwen2.5-0.5B-Instruct on 1.024 WikiText-2 tokens (scripts/llm-bake/sparse_attention.py) ----
 export interface Picture { layer: number; head: number; map: number[][]; row: number[] }
 export const REAL = real as unknown as {
   model: string; seq: number; block: number; sink: number; windows: number[]; budgets: number[]; layers: number; heads: number; kvHeads: number;

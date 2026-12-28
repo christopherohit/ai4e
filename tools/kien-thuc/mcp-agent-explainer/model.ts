@@ -1,178 +1,63 @@
-// Analytical model for Model Context Protocol (MCP, JSON-RPC 2.0), tool-schema context bloat,
-// progressive tool discovery, and multi-agent system topologies.
+// Mô hình số cho bài mcp-va-kien-truc-multi-agent.
+// Thứ tự thông điệp theo đặc tả MCP bản 2026-07-28 (modelcontextprotocol.io). Số công cụ và token của năm máy chủ, tỉ lệ chọn đúng công cụ:
+// Anthropic, “Advanced tool use”, 24/11/2025. Bữa tiệc 12 giờ công, 25 token mỗi dòng sổ là ví dụ tự đặt.
 
-export type McpPrimitiveId = 'tools' | 'resources' | 'prompts';
-export type DiscoveryMode = 'eager' | 'deferred';
-export type AgentTopologyId = 'orchestrator' | 'handoff' | 'isolated';
+export const APPS = ['Soạn mã', 'Trò chuyện', 'Trực sự cố', 'Chăm khách', 'Báo cáo', 'Dòng lệnh', 'Điện thoại', 'Trang web'] as const;
+export const TOOLS = ['Lịch', 'Thư', 'Kho mã', 'Cơ sở dữ liệu', 'Nhắn tin', 'Tệp chung', 'Báo lỗi', 'Thanh toán', 'Bản đồ', 'Ghi chú', 'Nhật ký', 'Thời tiết'] as const;
+/** Công cụ đổi cách đăng nhập trong ví dụ “một chỗ đổi, mấy chỗ sửa”. */
+export const CHANGED = 2;
+export const adapters = (apps: number, tools: number) => ({ pairs: apps * tools, shared: apps + tools });
 
-export interface IntegrationMath {
-  readonly hosts: number;
-  readonly servers: number;
-  readonly legacyEdges: number;
-  readonly mcpEdges: number;
-  readonly savedEdges: number;
-  readonly reductionPct: number;
-}
-
-export function computeIntegrationMath(hosts: number, servers: number): IntegrationMath {
-  const n = Math.max(1, Math.min(8, Math.round(hosts)));
-  const m = Math.max(2, Math.min(12, Math.round(servers)));
-  const legacyEdges = n * m;
-  const mcpEdges = n + m;
-  const savedEdges = legacyEdges - mcpEdges;
-  const reductionPct = legacyEdges > 0 ? Number(((savedEdges / legacyEdges) * 100).toFixed(1)) : 0;
-  return { hosts: n, servers: m, legacyEdges, mcpEdges, savedEdges, reductionPct };
-}
-
-export interface PrimitiveSpec {
-  readonly id: McpPrimitiveId;
-  readonly title: string;
-  readonly controller: string;
-  readonly listMethod: string;
-  readonly execMethod: string;
-  readonly sampleRequest: string;
-  readonly sampleResponse: string;
-  readonly securityNote: string;
-}
-
-export const MCP_PRIMITIVES: Record<McpPrimitiveId, PrimitiveSpec> = {
-  tools: {
-    id: 'tools',
-    title: 'Tools · Model-controlled (Hành động có tác dụng phụ)',
-    controller: 'LLM chủ động đề xuất gọi, Host duyệt quyền & thực thi',
-    listMethod: 'tools/list',
-    execMethod: 'tools/call',
-    sampleRequest: '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"pg_query","arguments":{"sql":"SELECT ..."}}}',
-    sampleResponse: '{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"rows: 14"}],"isError":false}}',
-    securityNote: 'Rủi ro Tool Poisoning: mô tả tool từ server lạ có thể nhúng prompt injection ẩn — cần hash schema & duyệt tay thao tác ghi.',
-  },
-  resources: {
-    id: 'resources',
-    title: 'Resources · Application-controlled (Ngữ cảnh chỉ đọc)',
-    controller: 'Ứng dụng Host chọn gắn vào ngữ cảnh theo URI / chính sách',
-    listMethod: 'resources/list',
-    execMethod: 'resources/read',
-    sampleRequest: '{"jsonrpc":"2.0","id":8,"method":"resources/read","params":{"uri":"postgres://prod/schema/orders"}}',
-    sampleResponse: '{"jsonrpc":"2.0","id":8,"result":{"contents":[{"uri":"...","mimeType":"text/plain","text":"CREATE TABLE..."}]}}',
-    securityNote: 'Dữ liệu trả về từ resource vẫn là untrusted data: tách rõ vùng ngữ cảnh đọc với công cụ ghi có đặc quyền (Confused Deputy).',
-  },
-  prompts: {
-    id: 'prompts',
-    title: 'Prompts · User-controlled (Mẫu quy trình / Slash command)',
-    controller: 'Người dùng chọn trực tiếp qua menu hoặc lệnh tắt trong Host UI',
-    listMethod: 'prompts/list',
-    execMethod: 'prompts/get',
-    sampleRequest: '{"jsonrpc":"2.0","id":9,"method":"prompts/get","params":{"name":"incident_postmortem","arguments":{"id":"INC-42"}}}',
-    sampleResponse: '{"jsonrpc":"2.0","id":9,"result":{"messages":[{"role":"user","content":{"type":"text","text":"Phân tích sự cố..."}}]}}',
-    securityNote: 'Prompt template giúp chuẩn hóa quy trình lặp lại mà không cần hardcode trong mã nguồn của từng ứng dụng Host.',
-  },
+export type Actor = 'user' | 'model' | 'app' | 'server';
+export const ACTORS: Record<Actor, string> = { user: 'Người dùng', model: 'Mô hình', app: 'Ứng dụng', server: 'Máy chủ MCP' };
+export interface Step { readonly from: Actor; readonly to: Actor; readonly say: string; readonly wire?: string; readonly key?: boolean }
+export type FeatureId = 'tools' | 'resources' | 'prompts';
+export interface Feature { readonly name: string; readonly decider: Actor; readonly why: string; readonly steps: readonly Step[] }
+export const FEATURES: Record<FeatureId, Feature> = {
+  tools: { name: 'Công cụ', decider: 'model', why: 'Mô hình tự chọn lúc dùng, nên phải có người gật đầu trước những việc không sửa lại được.', steps: [
+    { from: 'app', to: 'server', say: '“Có những công cụ gì?”', wire: 'tools/list' },
+    { from: 'server', to: 'app', say: 'Danh sách kèm tờ hướng dẫn' },
+    { from: 'app', to: 'model', say: 'Câu hỏi và danh sách' },
+    { from: 'model', to: 'app', say: '“Xem thời tiết ở Huế”', key: true },
+    { from: 'app', to: 'user', say: '“Cho phép không?”' },
+    { from: 'app', to: 'server', say: 'Chạy thật', wire: 'tools/call' },
+    { from: 'server', to: 'app', say: '“31 độ, có mây”' },
+  ] },
+  resources: { name: 'Tài liệu', decider: 'app', why: 'Tài liệu chỉ để đọc. Ứng dụng quyết định lấy tờ nào, mô hình không phải tốn một lượt nghĩ.', steps: [
+    { from: 'app', to: 'server', say: '“Có những tài liệu gì?”', wire: 'resources/list' },
+    { from: 'server', to: 'app', say: 'Danh sách, mỗi tờ một địa chỉ' },
+    { from: 'app', to: 'app', say: 'Ứng dụng chọn tờ cần', key: true },
+    { from: 'app', to: 'server', say: 'Lấy tờ ấy', wire: 'resources/read' },
+    { from: 'server', to: 'app', say: 'Nội dung' },
+    { from: 'app', to: 'model', say: 'Câu hỏi và tài liệu' },
+  ] },
+  prompts: { name: 'Mẫu câu', decider: 'user', why: 'Mẫu câu là việc làm đi làm lại. Người dùng bấm thì mới chạy.', steps: [
+    { from: 'app', to: 'server', say: '“Có những mẫu nào?”', wire: 'prompts/list' },
+    { from: 'server', to: 'app', say: 'Danh sách mẫu' },
+    { from: 'app', to: 'user', say: 'Hiện thành lệnh tắt' },
+    { from: 'user', to: 'app', say: 'Bấm “báo cáo sự cố”', key: true },
+    { from: 'app', to: 'server', say: 'Xin mẫu ấy', wire: 'prompts/get' },
+    { from: 'server', to: 'app', say: 'Mẫu đã điền sẵn' },
+    { from: 'app', to: 'model', say: 'Đưa mẫu cho mô hình' },
+  ] },
 };
 
-export interface ContextBudgetEval {
-  readonly toolCount: number;
-  readonly mode: DiscoveryMode;
-  readonly windowTokens: number;
-  readonly systemTokens: number;
-  readonly schemaTokens: number;
-  readonly intermediateTokens: number;
-  readonly freeTokens: number;
-  readonly schemaSharePct: number;
-  readonly selectionAccPct: number;
-  readonly ttftOverheadMs: number;
+export interface Server { readonly name: string; readonly tools: number; readonly tokens: number }
+export const SERVERS: readonly Server[] = [
+  { name: 'GitHub', tools: 35, tokens: 26000 }, { name: 'Slack', tools: 11, tokens: 21000 }, { name: 'Sentry', tools: 5, tokens: 3000 },
+  { name: 'Grafana', tools: 5, tokens: 3000 }, { name: 'Splunk', tools: 2, tokens: 2000 },
+];
+export const WINDOW = 200000, SEARCH_TOOL = 500, FOUND_TOOLS = 3000, ROW_TOKENS = 25, KEEP = 0.02;
+export interface Budget { readonly tools: number; readonly guides: number; readonly rows: number; readonly all: number; readonly leanGuides: number; readonly leanRows: number; readonly lean: number }
+/** Bày hết hướng dẫn và dữ liệu thô ra bàn, so với tra mục lục (một công cụ tìm và vài công cụ tìm được) và lọc dữ liệu ở ngoài. */
+export function budget(on: readonly boolean[], rowCount: number): Budget {
+  const used = SERVERS.filter((_, i) => on[i]), guides = used.reduce((sum, server) => sum + server.tokens, 0), rows = rowCount * ROW_TOKENS;
+  const leanGuides = Math.min(guides, SEARCH_TOOL + FOUND_TOOLS), leanRows = Math.round(rows * KEEP);
+  return { tools: used.reduce((sum, server) => sum + server.tools, 0), guides, rows, all: guides + rows, leanGuides, leanRows, lean: leanGuides + leanRows };
 }
+export const PICK_RATE = [{ name: 'Claude Opus 4', before: 49, after: 74 }, { name: 'Claude Opus 4.5', before: 79.5, after: 88.1 }] as const;
 
-/**
- * Evaluate 128k context window consumption & tool-selection accuracy for `toolCount` MCP tools (5..120).
- * Average real-world MCP tool JSON schema + parameter descriptions ≈ 560 tokens/tool.
- */
-export function evaluateToolContextBudget(toolCount: number, mode: DiscoveryMode): ContextBudgetEval {
-  const k = Math.max(5, Math.min(120, Math.round(toolCount)));
-  const windowTokens = 128000;
-  const systemTokens = 3200;
-  const tokensPerTool = 560;
-
-  // Eager loads all k schemas upfront + carries larger raw tool payloads in conversation turns
-  // Deferred (Tool Search / Code Execution with MCP) loads 1 meta-search tool + ~4 retrieved active schemas on demand
-  const schemaTokens = mode === 'eager' ? k * tokensPerTool : 780 + Math.min(k, 5) * tokensPerTool;
-  const intermediateTokens = mode === 'eager' ? 14000 + k * 140 : 4200 + Math.min(k, 20) * 65;
-  const used = systemTokens + schemaTokens + intermediateTokens;
-  const freeTokens = Math.max(0, windowTokens - used);
-  const schemaSharePct = Number(((schemaTokens / windowTokens) * 100).toFixed(1));
-
-  // Selection accuracy drops sharply past ~30 overlapping eager schemas; stays stable with progressive discovery
-  const selectionAccPct =
-    mode === 'eager'
-      ? Number(Math.max(41, 95.5 - Math.max(0, k - 12) * 0.44 - Math.max(0, k - 50) * 0.14).toFixed(1))
-      : Number(Math.max(84, 94.5 - Math.log2(k / 5 + 1) * 1.9).toFixed(1));
-
-  // Approximate prefill TTFT overhead in ms
-  const ttftOverheadMs = Math.round((schemaTokens / 1000) * 26);
-
-  return {
-    toolCount: k,
-    mode,
-    windowTokens,
-    systemTokens,
-    schemaTokens,
-    intermediateTokens,
-    freeTokens,
-    schemaSharePct,
-    selectionAccPct,
-    ttftOverheadMs,
-  };
-}
-
-export interface AgentTopologyProfile {
-  readonly id: AgentTopologyId;
-  readonly name: string;
-  readonly shortName: string;
-  readonly summary: string;
-  readonly contextIsolation: number; // 0..100
-  readonly parallelism: number; // 0..100
-  readonly debuggability: number; // 0..100
-  readonly tokenAmplification: string;
-  readonly bestFor: string;
-  readonly failureMode: string;
-}
-
-export const AGENT_TOPOLOGIES: Record<AgentTopologyId, AgentTopologyProfile> = {
-  orchestrator: {
-    id: 'orchestrator',
-    name: 'Orchestrator–Worker (Điều phối trung tâm)',
-    shortName: 'Orchestrator-Worker',
-    summary: 'Planner trung tâm phân rã nhiệm vụ thành các gói độc lập, chạy worker song song rồi hợp nhất kết quả.',
-    contextIsolation: 84,
-    parallelism: 95,
-    debuggability: 86,
-    tokenAmplification: '2,8–4,5×',
-    bestFor: 'Nghiên cứu đa nguồn, kiểm toán mã nguồn song song, tổng hợp dữ liệu lớn.',
-    failureMode: 'Bottleneck ở Orchestrator nếu bài toán đòi hỏi phản hồi liên tục giữa các worker.',
-  },
-  handoff: {
-    id: 'handoff',
-    name: 'Handoff Swarm (Chuyển giao ngang hàng)',
-    shortName: 'Handoff Swarm',
-    summary: 'Các agent chuyên biệt chuyển giao trực tiếp phiên làm việc cho nhau tùy theo trạng thái hội thoại.',
-    contextIsolation: 38,
-    parallelism: 28,
-    debuggability: 44,
-    tokenAmplification: '3,5–6,0×',
-    bestFor: 'Chăm sóc khách hàng nhiều bộ phận (Billing ↔ Technical ↔ Refund).',
-    failureMode: 'Vòng lặp ping-pong giữa hai agent và lịch sử hội thoại phình to khó truy vết.',
-  },
-  isolated: {
-    id: 'isolated',
-    name: 'Isolated Subagent Context (Cách ly ngữ cảnh)',
-    shortName: 'Isolated Subagent',
-    summary: 'Dùng subagent làm ranh giới nén ngữ cảnh: mọi log đọc file & tool nặng ở lại trong subagent, chỉ trả bản tóm tắt gọn về Parent.',
-    contextIsolation: 96,
-    parallelism: 82,
-    debuggability: 90,
-    tokenAmplification: '2,2–3,4×',
-    bestFor: 'Coding agent đọc hàng trăm file, điều tra sự cố hệ thống, quy trình dài nhiều giờ.',
-    failureMode: 'Mất chi tiết tinh nếu subagent nén bản báo cáo trả về quá tay.',
-  },
-};
-
-export const HOST_LABELS = ['IDE Agent', 'Desktop App', 'CI Bot', 'Slack Bot', 'Support UI', 'BI Portal', 'CLI Dev', 'Mobile App'] as const;
-export const SERVER_LABELS = ['Postgres', 'GitHub', 'Slack', 'Jira', 'GDrive', 'Sentry', 'Stripe', 'Linear', 'Notion', 'S3 Logs', 'K8s API', 'Snowflake'] as const;
+export const WORK = 12, BRIEFING = 0.5, MAX_HELPERS = 9;
+/** Bữa tiệc 12 giờ công: phần nối đuôi làm trước, dặn từng người nửa giờ, rồi chia đều phần còn lại. */
+export const finishTime = (helpers: number, share: number) => (1 - share) * WORK + BRIEFING * helpers + share * WORK / helpers;
+export const bestCrew = (share: number) => Array.from({ length: MAX_HELPERS }, (_, i) => i + 1).reduce((best, k) => (finishTime(k, share) < finishTime(best, share) - 1e-9 ? k : best), 1);

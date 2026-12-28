@@ -1,7 +1,10 @@
-# FlashAttention-3 (Hopper Async, TMA/WGMMA & FP8 Incoherent Processing) Explainer
+# FlashAttention: đọc hết, nhưng đọc khéo
 
-Interactive GlassLab visualizing the hardware-software co-design of FlashAttention-3 (Shah et al., arXiv:2407.08608) on NVIDIA H100 Hopper GPUs:
-1. SRAM tiling vs HBM I/O hierarchy avoiding $O(N^2)$ attention matrix materialization.
-2. Warp-specialized asynchronous producer (TMA) / consumer (WGMMA) ping-pong pipeline overlapping GEMM and softmax.
-3. Online softmax running maximum and rescaling recurrence across $K, V$ tiles.
-4. FP8 block quantization + randomized Hadamard incoherent processing reducing quantization RMSE by ~2.6× and reaching ~740 TFLOP/s (BF16, ~75% H100 utilization) and ~1.2 PFLOP/s (FP8).
+Hình tương tác cho bài `flash-attention-3-hopper`.
+
+1. Kho xa, bàn nhỏ: bảng điểm N × N so với một viên gạch, cạnh số đo GPT-2 trên A100 (arXiv:2205.14135, Hình 2).
+2. Sổ nhỏ hai ô: softmax cơ số 2 đi từng rổ, chia một lần ở cuối, so với cách bày cả bảng.
+3. Đổi ca bên bếp: lịch mười rổ với một đầu bếp, thêm người chạy kho (TMA), thêm đầu bếp thứ hai (ping-pong). Đo thật: arXiv:2407.08608, Bảng 2.
+4. Trộn rồi cân: phép trộn Hadamard bốn số trước khi làm tròn. Đo thật: Bảng 3 của cùng bài.
+
+Bản trước ước lượng lượng dữ liệu ra vào bộ nhớ bằng một công thức tự hiệu chỉnh và gắn mức tận dụng cho lịch vẽ tay; đã thay bằng số đo của bài báo.

@@ -1,3 +1,9 @@
-# Agentic GPU Kernel Evaluation (Auto-KForge) Explainer
+# Đo kernel do AI viết
 
-Interactive GlassLab explaining why naive baseline speedups mislead LLM kernel generation benchmarks and how Capability (% Speed-of-Light), Correctness (Production Contract), and Shape Coverage fix production acceptance (arXiv:2612.15895).
+Hình tương tác cho bài `agentic-kernel-generation-auto-kforge`.
+
+Hình ô ly (`steps.ts`): tăng tốc là một tỉ số; so với trần phần cứng; kernel HardTanh chép lại đầu vào; phủ mọi cỡ dữ liệu;
+số thật trong bài báo. Quán nước cam và bốn hồ sơ `CANDIDATES` là tự đặt.
+
+Phần "Soi một lời khoe" (`render.ts`, glass-lab): đường mái nhà của H100, và đổi số lần tăng tốc thành phần của trần.
+Số trong bài báo nằm ở `PAPER` trong `model.ts` (arXiv:2612.15895).

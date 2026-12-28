@@ -2,10 +2,18 @@ import { decodeTraces, nearestRay, type TraceGrid } from '../../_shared/radiance
 import { asset, drawImageCover, loadImage, pad, rayInspector, traceSamples, type Explanations, type LabView, type Root, type ViewContext } from '../../_shared/radiance/lab-core';
 
 export const explanations: Explanations = [
-    ['Ảnh & camera', 'Model học từ 175 ảnh drone đã biết pose. Mỗi pixel là một ray r(t) = o + t·d xuất phát từ tâm camera.', 'r(t) = o + t·d'],
-    ['Ray sampling', 'Proposal network chọn 48 điểm trên ray, dồn vào vùng có vật thể thay vì chia đều.', 't₁ < t₂ < … < t₄₈'],
-    ['Density σ', 'MLP đã train trả về mật độ σ và màu c tại từng điểm. σ lớn nghĩa là điểm đó nằm trên bề mặt.', 'F(x, d) → (σ, c)'],
-    ['Volume rendering', 'Màu pixel là tổng màu các sample, trọng số w = T·α. T (transmittance) giảm dần khi ray đi qua vật thể.', 'C = Σ Tᵢ·αᵢ·cᵢ, αᵢ = 1 − e^(−σᵢδᵢ)'],
+  { level: 1, formula: 'r(t) = o + t·d',
+    name: { beginner: 'Kéo sợi chỉ', engineer: 'Tia nhìn' }, title: { beginner: 'Từ máy ảnh, kéo một sợi chỉ', engineer: 'Mỗi điểm ảnh là một tia', expert: 'Tư thế máy ảnh là giả định ngầm' },
+    text: { beginner: 'Máy đã xem 175 bức ảnh chụp khu phố này từ trên cao. Bấm vào một điểm trên ảnh: từ máy ảnh, một sợi chỉ được kéo thẳng qua điểm ấy.', engineer: 'Biết vị trí o và hướng d của máy ảnh, mỗi điểm ảnh cho một tia đi vào cảnh.', expert: 'Mọi thứ phía sau tin rằng tư thế máy ảnh là đúng. Sai lệch nhỏ biến thành bề mặt nhoè, và loss không cho biết lỗi nằm ở đâu.' } },
+  { level: 2, formula: 't₁ < t₂ < … < t₄₈',
+    name: { beginner: 'Chọn chỗ dừng', engineer: 'Lấy mẫu' }, title: { beginner: 'Dừng ở những chỗ đáng xem', engineer: 'Lấy mẫu có chọn lọc', expert: 'Số lần hỏi mạng là chi phí chính' },
+    text: { beginner: 'Đi dọc sợi chỉ, thỉnh thoảng dừng lại hỏi. Chỗ trống thì lướt qua, gần vật thì dừng thật dày.', engineer: 'Một mạng đề xuất nhỏ đoán nơi có vật, rồi dồn 48 mẫu vào đó thay vì chia đều.', expert: 'Phần lớn không gian là không khí. Mọi bản tăng tốc của NeRF đều bắt đầu từ việc hỏi ít đi.' } },
+  { level: 3, formula: 'F(x, d) → (σ, c), α = 1 − e<sup>−σδ</sup>',
+    name: { beginner: 'Đặc hay trống?', engineer: 'Mật độ và màu' }, title: { beginner: 'Hỏi: chỗ này đặc hay trống?', engineer: 'Mạng trả về mật độ và màu', expert: 'Mật độ không phải là bề mặt' },
+    text: { beginner: 'Ở mỗi chỗ dừng, máy trả lời hai câu: hạt ở đây chắn bao nhiêu ánh sáng, và nó màu gì. Cột cao là chắn nhiều.', engineer: 'σ chỉ phụ thuộc vị trí, c phụ thuộc cả hướng nhìn. Đoạn dài δ với mật độ σ chắn một phần α ánh sáng.', expert: 'σ chỉ cần làm ảnh huấn luyện khớp. Không có gì ép nó thành một mặt mỏng, nên muốn lấy lưới tam giác từ NeRF phải thêm ràng buộc.' } },
+  { level: 4, formula: 'C = Σ Tᵢ·αᵢ·cᵢ',
+    name: { beginner: 'Gom màu', engineer: 'Dựng màu' }, title: { beginner: 'Gom màu dọc đường', engineer: 'Kết xuất thể tích', expert: 'Phép cộng khiến việc dựng hình học được' },
+    text: { beginner: 'Mỗi hạt lấy bớt ánh sáng, nên hạt phía trước che hạt phía sau. Gom hết lại là màu của điểm ảnh. Bấm “Đi dọc tia” để xem màu hiện dần.', engineer: 'w = T·α. Phép này khả vi, nên sai số màu ở một điểm ảnh sửa được cả mật độ lẫn màu dọc tia.', expert: 'Nhiều cách xếp mật độ cho cùng một màu, nên sương có thể sống sót. Thử bấm vào vệt mờ thẳng đứng giữa ảnh: ngoài đời đó là một cột ăng-ten khung sắt mảnh, mô hình dựng thành sương.' } },
 ];
 
 // ---------- NeRF: baked orbit + real per-sample traces ----------
@@ -30,7 +38,7 @@ export async function createView(root: Root, context: ViewContext): Promise<LabV
       if (!traces.has(current)) traces.set(current, decodeTraces(await context.fetchBytes(`nerf/traces-${pad(current, 2)}.bin`), meta.grid[0], meta.grid[1]));
       const grid = traces.get(current)!; const ray = nearestRay(grid, state.selected); state.selected = ray.centre;
       const samples = traceSamples(grid.rays[ray.index]);
-      rayInspector(root, samples, { densityLabel: 'Density σ', selection: `Ray ${ray.index + 1} / ${grid.rays.length} · góc ${meta.frames[current].azimuth.toFixed(0)}°`, caption: 'Các sample proposal network giữ lại trên ray, xếp từ gần đến xa. σ và w chuẩn hóa theo đỉnh để thấy hình dạng; T giữ thang 0–1. Bảng bên dưới có giá trị gốc.' });
+      rayInspector(root, context.walk!, samples, { level: explanations[state.stage].level, densityLabel: 'mật độ σ', selection: `Tia ${ray.index + 1} trong ${grid.rays.length}, góc ${meta.frames[current].azimuth.toFixed(0)}°`, caption: 'σ và w chia cho đỉnh của chính nó để so hình dạng, T giữ thang 0 tới 1. Bảng có giá trị gốc.' });
     },
     onInput(name, value) { if (name === 'position') frame = value; },
     drag(dx) { frame = (frame + (dx > 0 ? 1 : -1) + meta.frames.length) % meta.frames.length; const input = root.element.querySelector<HTMLInputElement>('input[name=position]')!; input.value = String(frame); root.element.querySelector('[data-value="position"]')!.textContent = `${frame} × 10°`; },

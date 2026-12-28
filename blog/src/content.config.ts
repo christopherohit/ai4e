@@ -16,6 +16,8 @@ const posts = defineCollection({
     z.object({
       /** Vietnamese title. */
       title: nonEmpty(),
+      /** Tên ngắn dùng trong mục lục và "Kiến thức liên quan"; mặc định là phần trước dấu hai chấm của title. */
+      short: nonEmpty().max(60).optional(),
       /** Short Vietnamese summary used on cards, meta description and search. */
       description: nonEmpty().max(200),
       category: z.enum(CATEGORY_SLUGS),

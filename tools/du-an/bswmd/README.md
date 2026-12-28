@@ -1,5 +1,11 @@
-# BSWMD explainer
+# BSWMD: số áo và cuốn sách luật
 
-Native educational simulation for the BSWMD article. It shows how one candidate ECUC value is classified as `PASS`, `FAIL`, or `DEGRADED` depending on the available definition authority.
+Hình ô ly cho bài `blog/src/content/posts/du-an/agent-ky-thuat/bswmd.mdx`, năm bước:
 
-The tool is deterministic and does not parse, read, or write a real ARXML workspace. The production pipeline is explained in `blog/src/content/posts/du-an/agent-ky-thuat/bswmd.mdx` and the end-to-end transaction flow is covered by the SDVX Modeler article.
+1. Tách một định nghĩa XML thành từng câu luật (facet).
+2. Soát từng giá trị qua bốn câu luật, kể cả giá trị của người đọc.
+3. Bốn nguồn luật cho bốn lời phán: PASS, FAIL, DEGRADED, CONFLICT.
+4. Nhà cung cấp chỉ được thu hẹp luật chung.
+5. Đạt chưa có nghĩa là được ghi: tệp do công cụ sinh ra luôn chỉ đọc.
+
+Test của `model.ts` nằm ở `blog/tests/unit/sequence-labs.test.ts`.

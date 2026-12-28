@@ -1,6 +1,7 @@
 ---
-title: 'Speculative Decoding, Medusa và EAGLE-2: Tăng tốc suy luận LLM gấp 3–5 lần mà không đổi một bit phân phối'
-description: 'Cách Speculative Decoding khai thác sức tính toán dư thừa khi decode memory-bound, chứng minh rejection sampling không mất chất lượng và cơ chế cây động EAGLE-2.'
+title: "Speculative decoding: trò viết nháp cả dòng, thầy chấm một lượt"
+short: "Speculative decoding"
+description: "Mô hình lớn viết từng chữ nên chậm. Cho một mô hình nhỏ viết nháp trước vài chữ, mô hình lớn chỉ việc kiểm tra cùng lúc. Nhanh gấp hai tới bốn lần, mà kết quả vẫn đúng ý mô hình lớn."
 category: kien-thuc
 topic: toi-uu-llm
 tags: ['AI News', 'Inference', 'Speculative Decoding', 'EAGLE', 'LLM']
@@ -10,414 +11,242 @@ order: 28
 date: 2026-12-13
 ---
 
-import Callout from '../../../../components/Callout.astro';
-import StoryHook from '../../../../components/StoryHook.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
-import Figure from '../../../../components/Figure.astro';
-import ToyExample from '../../../../components/ToyExample.astro';
-import figHero from '../../../../assets/figures/editorial/speculative-draft-verify.jpg';
+<Beginner>
 
-<StoryHook
-  level="Chuyên sâu"
-  question="Làm sao tăng tốc một mô hình 70B lên gấp 3–5 lần mà phân phối đầu ra khớp bản gốc 100% — không cắt tỉa, không lượng tử hóa, không đánh đổi dù chỉ một chút chất lượng?"
-  takeaways={[
-    '<strong>Nút thắt thật của pha decode là băng thông bộ nhớ:</strong> Ở batch = 1 trên H100, hơn 99% lõi Tensor Core ngồi nhàn rỗi chờ HBM kéo 140 GB trọng số về chỉ để sinh đúng 1 token.',
-    '<strong>Kiểm chứng song song miễn phí & bảo toàn lossless:</strong> Xác minh 6–32 token ứng viên cùng lúc tốn thời gian xấp xỉ 1 token, còn Rejection Sampling đảm bảo phân phối đích chuẩn xác tuyệt đối.',
-    '<strong>Đột phá kiến trúc EAGLE-2:</strong> Bỏ mô hình Draft rời, tự hồi quy trên tầng đặc trưng áp chót và dựng cây động theo ngữ cảnh để chạm tốc độ 3,05×–5,0×.'
-  ]}
-  analogy="Giống một thực tập sinh nhanh tay gõ nháp vèo 5 dòng code, rồi tech lead liếc một phát duyệt cả 5 dòng cùng lúc thay vì đứng sau lưng chờ từng ký tự hiện ra."
-/>
+## Thầy viết hay nhưng chậm
 
-## 1. 99% sức mạnh trên chiếc GPU đắt tiền của bạn đang ngồi chơi
+Có một thầy viết văn rất hay. Nhưng thầy viết **từng chữ một**, và trước mỗi chữ thầy phải giở lại cả tủ sách. Mỗi chữ mất 10 nhịp.
 
-Hãy tưởng tượng bạn vừa chi cả gia tài thuê một dàn thẻ đồ họa đầu bảng **NVIDIA H100 SXM** để chạy một mô hình ngôn ngữ lớn **70 tỷ tham số (70B)** ở định dạng 16-bit (**BF16**). Bạn mở công cụ giám sát lên khi phục vụ một phiên chat tương tác (`batch = 1` — một người đang hỏi đáp) và choáng váng: tốc độ nhả chữ vẫn ì ạch dù chiếc GPU đó có sức mạnh tính toán gần một triệu tỷ phép tính mỗi giây (**petaFLOP**).
+Có một trò nhỏ viết nhanh gấp mười: mỗi chữ mất 1 nhịp. Nhưng trò hay viết sai.
 
-Thủ phạm nằm ở vật lý vận chuyển bộ nhớ chứ không phải năng lực tính toán. Toàn bộ **trọng số** (bộ não chứa tri thức) của mô hình 70B nặng **140 GB**. Khi sinh văn bản theo kiểu cũ — gọi là **giải mã tự hồi quy** (*autoregressive decoding*: phải viết xong từ số 1 mới được nghĩ tiếp từ số 2) — mỗi lần sinh đúng **1 từ (token) mới**, GPU buộc phải kéo trọn **140 GB** đó từ bộ nhớ lớn **HBM** (*High Bandwidth Memory*) vào bộ nhớ siêu nhanh trên chip (**SRAM**) chỉ để thực hiện $2P \approx 140 \times 10^9$ phép nhân-cộng với duy nhất một vector kích hoạt (*activation*).
+Làm sao để được chữ của thầy mà nhanh như trò?
 
-Trên H100 SXM (tốc độ đường ống bộ nhớ HBM **3,35 TB/s**, sức tính toán **989 TFLOP/s** BF16), **cường độ số học** (số phép toán làm được trên mỗi byte dữ liệu kéo về) lúc này rơi thảm xuống quanh **1 FLOP/byte** — thấp hơn điểm cân bằng **Roofline** (~295 FLOP/byte, mức mà chip tính toán và đường ống bộ nhớ bận rộn ngang nhau) gần **300 lần**. Nói thẳng ra: hơn **99% lõi tính toán Tensor Core đang ngồi chơi xơi nước** chờ bộ nhớ khuân xong trọng số.
+## Kiểm tra dễ hơn viết
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+Đưa cho thầy một dòng đã viết sẵn, thầy **liếc một cái** là biết chữ nào ổn, chữ nào không. Cả dòng cũng chỉ mất một lần giở sách.
 
-Hãy tưởng tượng hai hình ảnh siêu dễ hiểu sau:
+Vì sao viết thì phải từng chữ, mà kiểm tra lại được cả dòng? Vì khi viết, chưa có chữ trước thì chưa nghĩ được chữ sau. Khi kiểm tra, **mọi chữ đã nằm sẵn đó**.
 
-1. **Chiếc xe tải 10 tấn chở đúng 1 lá thư:** Mỗi lần in ra 1 chữ mới, chiếc máy tính mạnh mẽ phải nổ máy chiếc xe tải khổng lồ chạy từ kho ra đường lớn chỉ để giao đúng **1 phong bì thư**! Đường đi mất 10 phút, còn nhân viên giao hàng đọc thư mất chưa tới 1 giây. Nếu em bỏ lên thùng xe **5 lá thư** cùng một chuyến, xe chạy ngoài đường vẫn mất đúng 10 phút — vậy là **4 lá thư thêm vào gần như miễn phí thời gian**!
-2. **Em bé viết nháp + Thầy giáo duyệt 1 lần:** Thay vì bắt thầy giáo giỏi nhất (mô hình lớn) ngồi viết chậm rãi từng chữ một, ta nhờ một **em bé nhanh tay** (mô hình nhỏ gọn nhẹ hơn nhiều lần) đoán trước vèo 4 chữ tiếp theo. Xong xuôi, bỏ cả 4 chữ lên cùng một chuyến xe tải đưa thầy giáo **liếc đúng 1 lần duy nhất chấm luôn cả 4 chữ**! Chữ nào đúng ý thầy thì đóng dấu xanh giữ lại, chữ nào sai thì gạch bỏ và thầy điền chữ chuẩn vào ngay chỗ đó!
+Vậy thì:
 
-</Callout>
+1. Trò viết nháp trước năm chữ.
+2. Thầy nhìn cả dòng một lượt.
+3. Giữ phần đúng, sửa chữ sai đầu tiên, rồi làm lại từ đó.
 
-<Callout type="analogy" title="Hình dung đời thường · Xe tải 10 tấn chở đúng một phong bì">
+<Try step={1}>Trò viết nháp: “Hà Nội, một thành”.</Try>
 
-Đọc trọn 140 GB trọng số từ HBM để tính 1 token giống hệt việc nổ máy chiếc xe tải 10 tấn chạy xuyên thành phố chỉ để giao **một lá thư**. Bạn chất lên thùng xe **6 hay 32 lá thư** cùng chuyến thì thời gian chạy ngoài đường vẫn gần như y hệt — bởi nút thắt là con đường (băng thông HBM), không phải sức bê thư (Tensor Core)!
+## Sai ở đâu, dừng ở đó
 
-</Callout>
+Giả sử trò viết “Hà Nội, **một** thành”. Thầy thấy ba chữ đầu ổn (dấu phẩy cũng tính là một chữ). Tới chữ “một”, thầy muốn viết “**nơi**” hơn. Thầy gạch “một”, viết “nơi”.
 
-Nghịch lý vật lý đó lại là món quà trời cho: trong cùng một lượt đọc trọng số, GPU xác minh song song **6 đến 32 token cùng lúc** tốn thời gian thực gần ngang ngửa chạy **1 token duy nhất**. **Speculative Decoding** (giải mã suy đoán) khai thác triệt để khoảng trống tính toán "miễn phí" này để phá vỡ xiềng xích tuần tự mà **không mất dù chỉ một bit chất lượng (lossless)**.
+Còn chữ “thành” phía sau? **Bỏ luôn**. Nó được viết ra vì trò tưởng chữ trước là “một”. Chữ trước đổi rồi thì chữ sau hết nghĩa.
 
-## 2. Draft-Then-Verify: viết nháp nhanh, đóng dấu cả loạt trong một lượt
+Vòng này được 3 chữ của trò, thêm 1 chữ của thầy: **4 chữ**. Tốn 5 nhịp viết nháp và 10 nhịp chấm: **15 nhịp**. Nếu thầy viết một mình thì mất 40 nhịp.
 
-Được đề xuất độc lập bởi Yaniv Leviathan và cộng sự trong [*Fast Inference from Transformers via Speculative Decoding*](https://arxiv.org/abs/2211.17192) cùng Charlie Chen và cộng sự (DeepMind), thuật toán gốc quay theo vòng lặp hai nhịp cực gọn:
+<Try step={3}>Bấm “Bốc thăm lại” vài lần. Vòng nào may thì giữ được cả dòng, vòng nào xui thì chỉ được một chữ.</Try>
 
-1. **Pha Draft (đoán nhanh):** Một mô hình nhỏ gọn $M_q$ nhẹ hơn $10\times$–$50\times$ chạy tuần tự $\gamma$ bước (đọc là *gam-ma*, nhiều tài liệu ký hiệu là $K$ — gọi là độ sâu đoán trước **lookahead**) để phác thảo nhanh $\gamma$ token ứng viên $\tilde{x}_1, \tilde{x}_2, \dots, \tilde{x}_\gamma$.
-2. **Pha Verify (xác minh song song):** Toàn bộ $\gamma$ token nháp được ghép vào đuôi ngữ cảnh và đưa qua mô hình đích khổng lồ $M_p$ trong **đúng một lượt chạy xuôi song song** (*forward pass*, giống hệt một pha đọc đầu vào siêu ngắn), trả về đồng thời cả $\gamma + 1$ phân phối xác suất chuẩn $p$.
+Xui nhất thì sao? Chữ đầu tiên đã sai. Khi đó vẫn được một chữ của thầy. Không vòng nào về tay không.
 
-<Figure
-  src={figHero}
-  label="HÌNH 01 · CHU KỲ DRAFT-THEN-VERIFY TRONG SPECULATIVE DECODING"
-  alt="Minh họa cơ chế Speculative Decoding: bên trái là cây bút máy Draft phác thảo nhánh ứng viên và xếp thành hàng 5 token; bên phải là chiếc máy dập đa đầu Target LLM kiểm định đồng thời cả 5 token trong một nhịp, đóng dấu xanh giữ 4 token khớp, gạch đỏ token thứ 5 và thả ngay một token xanh sửa lỗi xuống thay thế."
-  caption="Bên trái, mô hình Draft gọn nhẹ như cây bút máy chạy trước phác thảo chuỗi ứng viên (hoặc cây ứng viên trong EAGLE-2). Bên phải, Target LLM như chiếc máy dập công nghiệp kiểm chứng đồng loạt mọi ứng viên trong đúng một lần đọc HBM: 4 token đầu trùng khớp nhận dấu xanh giữ lại, token thứ 5 lệch bị gạch đỏ và lập tức được thay bằng 1 token sửa lỗi chuẩn phân phối đích."
-/>
+## Trò phải đủ giỏi
 
-Điểm tinh tế là ở mỗi chu kỳ, hệ thống **luôn chắc chắn thu được ít nhất 1 token chuẩn** từ mô hình đích — hoặc là token sửa lỗi ngay tại vị trí bị từ chối đầu tiên, hoặc là **1 token thưởng** $\tilde{x}_{\gamma+1}$ nếu cả $\gamma$ ứng viên đều qua ải. Ngay ở thực nghiệm đầu tay trên **T5-XXL (11B)** ghép với **T5-small (77M)** cho tác vụ dịch Anh–Đức và tóm tắt, nhóm tác giả đã ghi nhận mức tăng tốc **2×–3×** hoàn toàn lossless.
+Nếu trò viết đâu sai đó, công viết nháp thành công cốc. Trong hình, trò vừa thì nhanh gấp **2,9** lần, trò kém thì chỉ **1,4** lần.
 
-Trước khi mở công thức Định lý 3.8, hãy tự tay bấm tính một ví dụ tí hon xem hệ thống thu được trung bình bao nhiêu chữ và nhanh hơn bao nhiêu lần!
+Bắt trò viết nháp thật dài cũng không lợi hơn. Chữ thứ sáu chỉ dùng được khi **cả năm chữ trước đều đúng**.
 
-<ToyExample
-  title="Cầm giấy bút tính thử tốc độ Speculative Decoding với 4 từ nháp"
-  subtitle="Kiểm chứng Định lý 3.8 bằng phép cộng tiểu học: Draft nhanh gấp 20 lần Target, tỷ lệ đoán trúng mỗi chữ là 80%"
->
+<Try step={4}>Đổi trò giỏi, trò kém, và kéo số chữ viết nháp.</Try>
 
-Giả sử:
-- Mô hình lớn (Target) tốn **$10\ \text{ms}$** cho mỗi lượt đọc HBM.
-- Mô hình nhỏ (Draft) nhanh gấp 20 lần, chỉ tốn **$0{,}5\ \text{ms}$** mỗi bước (tức tỷ số chi phí $c = \dfrac{0{,}5}{10} = \mathbf{0{,}05}$).
-- Ta cho Draft đoán trước **$\gamma = 4$** chữ, và xác suất trung bình mỗi chữ được thầy giáo chấp nhận là **$\alpha = 0{,}8$** (80%).
+## Có bị kém đi không?
 
-**1. Trung bình 1 chu kỳ thu được bao nhiêu chữ chuẩn?**
+Đây là chỗ hay nhất. Người ta chứng minh được: bài viết ra **đúng y như thể thầy tự viết**, dù trò có dở tới đâu.
 
-- Luôn chắc chắn được ít nhất **1 chữ** (kể cả chữ nháp đầu tiên bị gạch, thầy vẫn viết lại 1 chữ chuẩn): **$+1$**
-- Chữ nháp 1 được duyệt (xác suất $0{,}8$): **$+0{,}8$**
-- Cả 2 chữ đầu đều được duyệt ($0{,}8 \times 0{,}8 = 0{,}64$): **$+0{,}64$**
-- Cả 3 chữ đầu đều được duyệt ($0{,}8^3 = 0{,}512$): **$+0{,}512$**
-- Cả 4 chữ đều được duyệt để lĩnh thêm chữ thưởng thứ 5 ($0{,}8^4 = 0{,}4096$): **$+0{,}4096$**
+Mẹo nằm ở cách giữ và gạch. Lấy ví dụ chữ thứ tư:
 
-Cộng cả 5 số lại:
+- Thầy muốn viết “một” 30 lần trong 100 lần. Trò lại viết “một” tới 50 lần. Trò viết **thừa**, nên cứ 5 lần thầy chỉ giữ 3.
+- Thầy muốn viết “nơi” 40 lần, trò chỉ viết 20 lần. Trò viết **thiếu**, nên mỗi khi gạch một chữ thừa, thầy viết “nơi” vào.
 
-$$
-1 + 0{,}8 + 0{,}64 + 0{,}512 + 0{,}4096 = \mathbf{3{,}3616\ \text{tokens / chu kỳ}}
-$$
+Thừa thì bớt, thiếu thì bù. Cộng lại vừa khít.
 
-**2. Thời gian thực tế và hệ số tăng tốc theo đồng hồ tường:**
+<Try step={5}>Nhìn cột cuối: đúng bằng cột của thầy.</Try>
 
-- Thời gian 4 bước Draft: $4 \times 0{,}5\ \text{ms} = \mathbf{2{,}0\ \text{ms}}$.
-- Thời gian 1 lượt Target duyệt cả 4 chữ cùng lúc: **$\mathbf{10{,}0\ \text{ms}}$**.
-- Tổng thời gian 1 chu kỳ: $2{,}0 + 10{,}0 = \mathbf{12{,}0\ \text{ms}}$.
-- Nếu chạy kiểu cũ (không có Draft), để sinh trung bình $3{,}3616$ chữ, Target phải chạy mất $3{,}3616 \times 10\ \text{ms} = \mathbf{33{,}616\ \text{ms}}$.
-- **Tốc độ tăng gấp:**
+## Ai viết nháp?
 
-$$
-\text{Speedup} = \frac{33{,}616\ \text{ms}}{12{,}0\ \text{ms}} \approx \mathbf{2{,}80\times}
-$$
+- Một **mô hình nhỏ** riêng, học cùng bộ chữ với mô hình lớn.
+- Hoặc gắn thêm vài **cái đầu nhỏ** vào chính mô hình lớn, mỗi đầu đoán một chữ phía trước. Cách này tên là **Medusa**, theo tên vị thần tóc rắn nhiều đầu.
+- Hoặc để trò viết cả một **cây nháp**: chỗ nào chắc thì viết dài ra, chỗ nào phân vân thì ghi hai ba khả năng cạnh nhau. Cách này là **EAGLE-2**, và nó giỏi nhất trong ba cách.
 
-</ToyExample>
+<mark>Viết thì phải từng chữ, kiểm tra thì được cả dòng. Để trò viết, thầy kiểm tra.</mark>
 
-Giờ hãy mở **Định lý 3.8** để thấy công thức giải tích gọn lỏn cho ra **khớp từng chữ số thập phân** với kết quả vừa cộng tay!
+## Hỏi thêm một chút
 
-<MathFold
-  title="Mở Định lý 3.8: kỳ vọng số token và hệ số tăng tốc theo đồng hồ tường"
-  hint="Biểu thức giải tích theo xác suất chấp nhận α, độ sâu nháp γ và tỷ số chi phí c"
-  open
->
+<AskMore items={[
+  ['Nên nháp mấy chữ một lần?', 'Tuỳ trò giỏi cỡ nào. Trò hay sai thì nháp hai chữ thôi. Trò gần bằng thầy thì nháp cả chục chữ.'],
+  ['Hai thầy trò cắt chữ khác nhau có được không?', 'Không. Phải cắt chữ y như nhau thì mới so được từng chữ.'],
+  ['Lúc đông khách có còn nhanh hơn không?', 'Lợi ít đi. Đông thì thầy đã bận liên tục, chấm bản nháp hỏng là phí công thật.'],
+  ['Có lúc nào khỏi cần trò không?', 'Có. Khi câu trả lời phải chép lại nhiều đoạn của đề, như sửa một bài văn, máy lấy luôn đoạn cũ làm nháp.'],
+  ['Có cách nào nhận bản nháp dễ tính hơn không?', 'Có: chữ nào “cũng được” thì nhận, không đòi đúng ý thầy. Nhanh hơn nữa, nhưng bài không còn đúng giọng thầy.'],
+]} />
 
-Gọi $\alpha \in [0, 1]$ là xác suất trung bình một token nháp được mô hình đích chấp nhận (giả định độc lập giữa các bước). Số token được nhận tuân theo tổng cấp số nhân từ $0$ đến $\gamma$:
-
-$$
-\mathbb{E}[\#\text{tokens}] = \frac{1 - \alpha^{\gamma + 1}}{1 - \alpha}
-$$
-
-Đặt $c = T_{\text{draft}} / T_{\text{target}}$ là tỷ số thời gian chạy một bước Draft so với một bước Target. Một chu kỳ tiêu tốn $\gamma c + 1$ đơn vị $T_{\text{target}}$, nên hệ số tăng tốc thực theo đồng hồ tường (*wall-time speedup*) bằng:
-
-$$
-\text{Speedup}(\alpha, \gamma, c) = \frac{1 - \alpha^{\gamma + 1}}{(1 - \alpha)(\gamma c + 1)}
-$$
-
-**Đọc từng ký hiệu ra tiếng người & kiểm chứng số vừa tính tay:**
-
-- **$\mathbb{E}[\#\text{tokens}]$** ("số chữ trung bình thu hoạch được mỗi chuyến xe"): chữ $\mathbb{E}$ viết tắt của *Expectation* (kỳ vọng trung bình).
-- **$\alpha$** (đọc là *an-pha*): độ ăn ý giữa em bé viết nháp và thầy giáo (tỷ lệ đoán trúng mỗi chữ, ở ví dụ là $0{,}8$).
-- **$\gamma$** (đọc là *gam-ma*, hay $K$): số chữ em bé viết nháp trước mỗi chu kỳ (ở ví dụ là $4$).
-- **$c$**: tốc độ tương đối của em bé so với thầy giáo (ở ví dụ $c = 0{,}5 / 10 = 0{,}05$).
-- **Thay đúng bộ số $(\alpha = 0{,}8,\; \gamma = 4,\; c = 0{,}05)$ vào công thức:**
-  - Tử số (kỳ vọng số chữ): $\dfrac{1 - 0{,}8^5}{1 - 0{,}8} = \dfrac{1 - 0{,}32768}{0{,}2} = \dfrac{0{,}67232}{0{,}2} = \mathbf{3{,}3616}$ — khớp y hệt phép cộng tay!
-  - Chi phí chu kỳ: $\gamma c + 1 = 4 \times 0{,}05 + 1 = \mathbf{1{,}2}$.
-  - $\text{Speedup} = \dfrac{3{,}3616}{1{,}2} \approx \mathbf{2{,}80\times}$ — chuẩn xác tuyệt đối!
-
-</MathFold>
-
-<Callout type="try">
-
-Ở chương **Draft-Then-Verify**, kéo thanh **Lookahead (K)** và **Tỷ lệ chấp nhận (α)** để so sánh trực tiếp dòng thời gian giữa Autoregressive (mỗi token một lần đọc HBM) và Speculative Decoding (`K` bước Draft nhẹ + 1 lượt Target Verify song song), đồng thời theo dõi từng token được giữ lại, sửa bằng phần dư hay nhận thêm token thưởng.
-
-</Callout>
-
-## 3. Phép màu Lossless: vì sao mô hình nháp yếu vẫn không làm méo đầu ra
-
-Bất kỳ kỹ sư dày dạn nào lần đầu nghe cơ chế này cũng sẽ nhíu mày hỏi: khi mô hình sinh chữ có độ sáng tạo ngẫu nhiên (ở **nhiệt độ $T > 0$**, tức chọn từ theo xác suất chứ không phải lúc nào cũng chọn từ cao điểm nhất *greedy argmax*), để một mô hình nhỏ yếu hơn $M_q$ đứng ra đề xuất trước liệu có âm thầm làm lệch câu trả lời khỏi mô hình lớn $M_p$ hay không?
-
-Câu trả lời là **tuyệt đối không**, nhờ quy tắc **Speculative Rejection Sampling** (lấy mẫu bác bỏ suy đoán) cân bằng xác suất theo hai chiều cực kỳ sắc bén. Trước khi xem chứng minh toán học, hãy chơi thử trò chơi "bốc kẹo từ hai chiếc lọ" để thấy phép màu này dễ hiểu tới mức nào!
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
-
-Hãy tưởng tượng **cô giáo** (mô hình lớn) muốn phát kẹo theo đúng tỷ lệ chuẩn của cô: **50% kẹo Dâu, 30% kẹo Cam, 20% kẹo Nho**.
-
-Nhưng hôm nay cô nhờ **em bé** (mô hình nhỏ) bốc nháp trước, mà lọ kẹo của em bé lại bị lệch hẳn: chỉ có **20% Dâu, 20% Cam**, nhưng tới **60% kẹo Nho** (em bé quá mê kẹo Nho!). Làm sao để em bé bốc trước mà cuối cùng học sinh vẫn nhận được đúng **50% Dâu – 30% Cam – 20% Nho**?
-
-Cô giáo đặt ra luật siêu thông minh:
-
-- Nếu em bé bốc ra **Dâu** hoặc **Cam** (những vị em có ít hơn cô): **nhận luôn 100%**, không cần suy nghĩ!
-- Nếu em bé bốc ra **Nho** (em có tới 60%, gấp 3 lần mức 20% của cô): cô chỉ giữ lại **1 trên 3 lần**, còn **2 trên 3 lần thì trả lại**!
-- Mỗi lần trả lại viên kẹo Nho bị thừa đó, cô giáo **đền ngay bằng đúng hai vị kẹo bị thiếu** (Dâu đang thiếu 30%, Cam đang thiếu 10% — chia tỷ lệ 3 phần Dâu, 1 phần Cam)!
-
-Thật kỳ diệu: cộng số lần nhận thẳng từ em bé với số lần cô giáo đền kẹo lại, tỷ lệ nhận được của cả 3 vị kẹo khớp **50% – 30% – 20%** chính xác tuyệt đối tới từng phần triệu!
-
-</Callout>
-
-Hãy cầm giấy bút kiểm chứng ngay bằng đúng những con số trong câu chuyện 3 vị kẹo trên!
-
-<ToyExample
-  title="Kiểm chứng bằng tay phép màu Lossless trên từ điển 3 chữ (Dâu, Cam, Nho)"
-  subtitle="Cho thấy dù mô hình nháp lệch cực mạnh (đoán Nho gấp 3 lần chuẩn), phân phối đầu ra cuối cùng vẫn khớp Target 100,00%"
->
-
-Xét 3 token ứng viên: **"Dâu"**, **"Cam"**, **"Nho"**:
-- Phân phối chuẩn của mô hình đích $p$: $p(\text{Dâu}) = 0{,}50,\; p(\text{Cam}) = 0{,}30,\; p(\text{Nho}) = 0{,}20$.
-- Phân phối bị lệch của mô hình nháp $q$: $q(\text{Dâu}) = 0{,}20,\; q(\text{Cam}) = 0{,}20,\; q(\text{Nho}) = 0{,}60$.
-
-**Bước 1 — Tính nhánh được chấp nhận ngay ($\min(p, q)$):**
-- `"Dâu"`: vì $q = 0{,}20 \le p = 0{,}50 \implies$ nhận 100%, xác suất xuất hiện là $0{,}20 \times 1 = \mathbf{0{,}20}$.
-- `"Cam"`: vì $q = 0{,}20 \le p = 0{,}30 \implies$ nhận 100%, xác suất xuất hiện là $0{,}20 \times 1 = \mathbf{0{,}20}$.
-- `"Nho"`: vì $q = 0{,}60 > p = 0{,}20 \implies$ chỉ giữ với xác suất $\dfrac{0{,}20}{0{,}60} = \dfrac{1}{3}$, xác suất xuất hiện là $0{,}60 \times \dfrac{1}{3} = \mathbf{0{,}20}$.
-- **Tổng xác suất được chấp nhận:** $\beta = 0{,}20 + 0{,}20 + 0{,}20 = \mathbf{0{,}60}$ (60%).
-- **Tổng xác suất bị bác bỏ:** $1 - \beta = 1 - 0{,}60 = \mathbf{0{,}40}$ (40%).
-
-**Bước 2 — Tính phân phối phần dư $p'(x)$ để bù mỗi khi bị bác bỏ:**
-- Phần thiếu $\max(0,\; p(x) - q(x))$ của từng chữ:
-  - `"Dâu"`: $0{,}50 - 0{,}20 = \mathbf{0{,}30}$
-  - `"Cam"`: $0{,}30 - 0{,}20 = \mathbf{0{,}10}$
-  - `"Nho"`: $\max(0,\; 0{,}20 - 0{,}60) = \mathbf{0{,}00}$ (đã thừa nên không bao giờ bù thêm!)
-- Tổng phần thiếu $= 0{,}30 + 0{,}10 + 0 = \mathbf{0{,}40}$ (bằng chính xác $1 - \beta$!).
-- Chuẩn hóa chia cho $0{,}40$:
-
-$$
-p'(\text{Dâu}) = \frac{0{,}30}{0{,}40} = \mathbf{0{,}75}, \qquad p'(\text{Cam}) = \frac{0{,}10}{0{,}40} = \mathbf{0{,}25}, \qquad p'(\text{Nho}) = \mathbf{0}
-$$
-
-**Bước 3 — Cộng cả hai nhánh (chấp nhận thẳng + bù phần dư):**
-- $P_{\text{spec}}(\text{Dâu}) = 0{,}20 + 0{,}40 \times 0{,}75 = 0{,}20 + 0{,}30 = \mathbf{0{,}50} = p(\text{Dâu})$!
-- $P_{\text{spec}}(\text{Cam}) = 0{,}20 + 0{,}40 \times 0{,}25 = 0{,}20 + 0{,}10 = \mathbf{0{,}30} = p(\text{Cam})$!
-- $P_{\text{spec}}(\text{Nho}) = 0{,}20 + 0{,}40 \times 0{,}00 = \mathbf{0{,}20} = p(\text{Nho})$!
-
-**Khớp tuyệt đối 100% ở mọi token!**
-
-</ToyExample>
-
-Tóm gọn quy tắc **Speculative Rejection Sampling** bằng ba gạch đầu dòng:
-
-- Nếu Draft *đánh giá thấp* token đó so với Target ($q(\tilde{x}_i) \le p(\tilde{x}_i)$): chấp nhận ngay lập tức, không chần chừ!
-- Nếu Draft *quá tự tin* ($q(\tilde{x}_i) > p(\tilde{x}_i)$): chỉ chấp nhận với xác suất cắt giảm $\frac{p(\tilde{x}_i)}{q(\tilde{x}_i)}$ (rút một số ngẫu nhiên đều $u \sim U[0, 1]$ và nhận khi $u \le \min(1, p/q)$).
-- Ngay tại vị trí đầu tiên bị bác bỏ: hủy sạch mọi token nháp đứng sau nó, rồi rút lại token thay thế từ **phân phối phần dư** $p'(x) \propto \max(0,\, p(x) - q(x))$ — dồn trọn khối xác suất vừa bị từ chối về đúng những token mà Draft đã bỏ sót.
-
-Kết quả thật ngoạn mục: đẳng thức $P_{\text{spec}}(x) \equiv p(x)$ đúng với **mọi** cặp phân phối $p, q$. Kể cả khi mô hình Draft tệ đến mức chỉ trùng 20% với Target, nó chỉ khiến tốc độ chậm lại (vì $\alpha$ thấp) chứ không bao giờ làm hỏng chất lượng mô hình dù chỉ một chút.
-
-<MathFold
-  title="Chứng minh đại số 3 dòng: P_spec(x) ≡ p(x) với mọi mô hình Draft"
-  hint="Cộng nhánh chấp nhận min(p, q) với nhánh bù phần dư (p − q)_+ để khôi phục chính xác p(x)"
-  open
->
-
-Phân phối phần dư chuẩn hóa dùng để rút lại token ngay tại vị trí bị từ chối đầu tiên được định nghĩa là:
-
-$$
-p'(x) = \operatorname{norm}\!\big(\max(0,\, p(x) - q(x))\big) = \frac{\max(0,\, p(x) - q(x))}{\sum_{x'} \max(0,\, p(x') - q(x'))}
-$$
-
-Tổng xác suất chấp nhận một token bất kỳ từ Draft là $\beta = \sum_{x'} q(x') \min\!\big(1, \frac{p(x')}{q(x')}\big) = \sum_{x'} \min(p(x'), q(x'))$. Do đó tổng xác suất từ chối bằng đúng phần diện tích mà $p$ trồi lên trên $q$:
-
-$$
-1 - \beta = \sum_{x'} \big(p(x') - \min(p(x'), q(x'))\big) = \sum_{x'} \max(0,\, p(x') - q(x'))
-$$
-
-Cộng hai biến cố không giao nhau (được Draft chọn rồi chấp nhận, cộng với bị từ chối rồi rút lại từ $p'$), xác suất cuối cùng để thuật toán xuất ra token $x$ bằng:
-
-$$
-P_{\text{spec}}(x) = q(x)\min\!\left(1, \frac{p(x)}{q(x)}\right) + (1 - \beta)\,p'(x) = \min(p(x), q(x)) + \max(0,\, p(x) - q(x)) \equiv p(x)
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- **$\sum_{x'}$** ("cộng hết tất cả các từ trong từ điển"): trong ví dụ 3 vị kẹo, $x'$ chạy qua 3 giá trị `Dâu, Cam, Nho`.
-- **$\beta$** (đọc là *bê-ta*, tổng xác suất nhận thẳng): ở ví dụ là $0{,}20 + 0{,}20 + 0{,}20 = 0{,}60$.
-- **$1 - \beta$** (tổng xác suất bị từ chối): vừa đúng bằng mẫu số của $p'(x)$ (ở ví dụ cả hai cùng bằng $0{,}40$) nên khi nhân $(1-\beta)\cdot p'(x)$, mẫu số tự triệt tiêu sạch sẽ, chỉ còn đúng $\max(0,\, p(x) - q(x))$!
-- **$\equiv$** ("đồng nhất tuyệt đối với mọi $x$"): vì với hai số thực bất kỳ $p, q$, ta luôn có $\min(p, q) + \max(0, p - q) = p$! Nếu $q \le p$ thì $q + (p - q) = p$; còn nếu $q > p$ thì $p + 0 = p$!
-
-</MathFold>
-
-<Callout type="try">
-
-Ở chương **Lossless Rejection Math**, chuyển qua lại giữa ba mức độ lệch phân phối (`Khớp tốt`, `Lệch vừa`, `Lệch mạnh`). Dù khối chấp nhận $\beta$ tụt từ `88%` xuống `48%`, phân phối phần dư màu hồng tự động bù đúng phần thiếu $(p - q)_+$ cho các token mà Draft đánh giá thấp, giữ tổng sai số biến thiên $TV(P_{\text{spec}}, p) = 0,0000$.
-
-</Callout>
-
-## 4. Cuộc tiến hóa kiến trúc: từ Draft rời sang Medusa, EAGLE-1 và cây động EAGLE-2
-
-Thuật toán gốc đẹp như mơ trên giấy, nhưng mang cặp Target + Draft rời vào hệ thống thực tế lại đẻ ra hàng tá phiền toái vận hành. Bạn phải săn đúng một mô hình nhỏ dùng chung bộ tách từ (**tokenizer**), nuôi hai bộ nhớ ngữ cảnh (**KV cache**) độc lập và đồng bộ định tuyến rắc rối trên nhiều GPU. Ba thế hệ kiến trúc liên tiếp đã tháo gỡ sạch các nút thắt này.
-
-### Medusa: cấy thêm nhiều đầu giải mã ngay trên thân mô hình
-
-Trong [*Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads*](https://arxiv.org/abs/2401.10774), Tianle Cai và cộng sự xóa sổ mô hình Draft rời. Họ gắn trực tiếp $k$ **đầu mạng nơ-ron nhỏ** (*MLP heads*) siêu nhẹ lên **trạng thái ẩn cuối** (*hidden state* $h_t$ — vector tóm tắt ý nghĩ hiện tại của mô hình đích) để đoán song song các token $t+2, t+3, \dots, t+k+1$.
-
-Điểm yếu của cách đoán song song là các đầu **không biết nhau**: đầu đoán từ $t+3$ phải đoán mù mà chưa thấy đầu $t+2$ vừa chốt từ gì. Medusa bù lại bằng cách ghép tích Đề-các top-$m$ ứng viên thành một **cây ứng viên tĩnh** và dùng **mặt nạ chú ý hình cây** (*Tree Attention Mask* — tấm màn chắn giúp mỗi nhánh chỉ nhìn thấy tổ tiên của mình chứ không bị lẫn với nhánh anh em) xác minh cả cây trong 1 lượt forward — đạt **2,2×** khi đóng băng thân chính (**Medusa-1**) và **2,3×–3,6×** khi tinh chỉnh chung (**Medusa-2**).
-
-### EAGLE-1: tự hồi quy ngay ở không gian đặc trưng áp chót
-
-Yuhui Li và cộng sự đặt câu hỏi sâu hơn trong [*EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty*](https://arxiv.org/abs/2401.15077): tại sao đoán ở tầng từ rời rạc lại khó? Hóa ra vector đặc trưng ở lớp áp chót (**second-to-top-layer feature** $f_t$, ngay trước lớp chiếu ra từ vựng `lm_head`) tiến hóa mượt mà và dễ đoán hơn hẳn chuỗi từ rời rạc.
-
-Chỉ có một rào cản gọi là *feature uncertainty* (độ bất định đặc trưng): từ cùng một $f_t$, mô hình có thể lấy mẫu ra nhiều token khác nhau khiến trạng thái kế tiếp phân nhánh mạnh. **EAGLE** giải quyết gọn ghẽ bằng cách đưa **cả đặc trưng $f_t$ lẫn vector biểu diễn (*embedding*) của token vừa rút ở bước dịch trước $e_{t+1}$** qua duy nhất **1 lớp decoder Transformer siêu nhẹ** để đoán $\hat{f}_{t+1}$, rồi dùng lại chính `lm_head` đóng băng của Target. Nhờ đó EAGLE-1 khôi phục tính tự hồi quy mà Medusa thiếu, vọt lên **2,7×–3,5×** lossless trên LLaMA2-Chat 70B.
-
-### EAGLE-2: uốn hình cây ứng viên theo độ khó của từng câu chữ
-
-Cả Medusa lẫn EAGLE-1 vẫn mắc một sự lãng phí lớn: chúng dùng **cây xác minh tĩnh** (*static draft tree*) — cứng nhắc cấp cùng một khung nhánh cho mọi ngữ cảnh. Thực tế, khi gõ mã Python (`def fib(n): if n <= 1:`), xác suất token kế tiếp có thể vọt trên 0,95 (**entropy thấp** — ngữ cảnh cực kỳ dễ đoán) và cây nên đâm thật sâu theo một mũi; ngược lại, lúc viết văn sáng tạo (**entropy cao** — nhiều lựa chọn ngang nhau), xác suất trải đều trên 4–5 từ đồng nghĩa và cây cần xòe rộng theo chiều ngang.
-
-Trong [*EAGLE-2: Faster Inference of Language Models with Dynamic Draft Trees*](https://arxiv.org/abs/2406.16858), nhóm tác giả phát hiện điểm tin cậy từ lớp Draft của EAGLE đã **được hiệu chỉnh cực tốt** — bám sát xác suất chấp nhận thật của Target mà không cần thêm tham số nào. Từ đó EAGLE-2 xây cây động qua hai pha sắc nét:
-
-1. **Mở rộng động (Expansion):** Ở từng tầng, chỉ mở tiếp top-$k$ nút có **xác suất tích lũy** $V_i = \prod_{j \in \text{path}(i)} q(x_j)$ (ký hiệu $\prod$ nghĩa là nhân dồn xác suất các từ dọc theo con đường từ gốc tới nút $i$) cao nhất thay vì rải đều theo khuôn cứng.
-2. **Xếp hạng lại toàn cục (Reranking):** Khi đạt độ sâu đích, toàn bộ nút trên cây được sắp lại theo $V_i$ và giữ đúng top-$m$ nút sáng giá nhất (một nút nông xác suất `0,30` sẵn sàng đánh bật một nút sâu xác suất `0,05`).
-
-<ToyExample
-  title="Tính thử xếp hạng cây động EAGLE-2: Vì sao 1 nút nông đánh bại 1 nút sâu?"
-  subtitle="Nhân dồn xác suất tích lũy V_i dọc từng nhánh để chọn đúng những từ xứng đáng đưa vào ngân sách xác minh"
->
-
-Giả sử sau câu `def f(n):`, lớp Draft của EAGLE-2 mở ra hai nhánh ứng viên:
-
-- **Nhánh A (chắc chắn ở đầu nhưng tụt dốc ở tầng 3):**
-  - Tầng 1 `"return"`: $q = 0{,}60 \implies V = \mathbf{0{,}60}$
-  - Tầng 2 `"n"`: $q = 0{,}80 \implies V = 0{,}60 \times 0{,}80 = \mathbf{0{,}48}$
-  - Tầng 3 `"+"`: $q = 0{,}10 \implies V = 0{,}48 \times 0{,}10 = \mathbf{0{,}048}$
-- **Nhánh B (phương án dự phòng nông ở tầng 1):**
-  - Tầng 1 `"if"`: $q = 0{,}30 \implies V = \mathbf{0{,}30}$
-
-Nếu ngân sách xác minh chỉ cho phép giữ **top-3 nút sáng giá nhất**, pha **Reranking toàn cục** xếp thứ tự:
-1. `"return"` ($0{,}60$) — giữ!
-2. `"n"` ($0{,}48$) — giữ!
-3. `"if"` ($0{,}30$) — giữ! (đánh bật hoàn toàn nút sâu `"+"` chỉ có $0{,}048$!)
-
-Nhờ đó mỗi chỗ trống trên "chuyến xe tải Verify" đều được lấp đầy bởi những ứng viên có xác suất trúng cao nhất theo đúng độ khó của từng câu chữ!
-
-</ToyExample>
-
-Nhóm $m$ nút thắng cuộc được trải phẳng thành chuỗi 1D kèm **Tree-Masked Causal Attention** (ô $(i, j) = 1$ khi và chỉ khi nút $j$ là tổ tiên của $i$, chặn tuyệt đối nhiễu giữa các nhánh anh em) để Target kiểm tra tất cả trong đúng 1 forward pass. Nhờ tái phân bổ nút thông minh, EAGLE-2 đạt **3,05×–4,26×** trên 6 bộ chuẩn (chạm đỉnh **5,0×** trên HumanEval), nhanh hơn EAGLE-1 thêm 20%–40% và kéo độ dài chấp nhận trung bình lên $\tau = 4,98$ trên Vicuna-7B MT-Bench (so với $3,94$ của EAGLE-1).
-
-<CompareGrid
-  leftBadge="Thế hệ đầu · Draft rời"
-  leftTitle="Speculative Decoding gốc"
-  leftItems={[
-    '<strong>Đòi hỏi mô hình nhỏ riêng:</strong> Phải khớp chính xác bộ tokenizer với Target LLM và quản lý 2 KV cache độc lập.',
-    '<strong>Cấu trúc chuỗi tuyến tính:</strong> Luôn đoán cố định γ bước nối đuôi bất kể ngữ cảnh đang chắc chắn hay mập mờ.',
-    '<strong>Hiệu năng nền:</strong> Đạt 2,0×–3,0× lossless nhưng chi phí đồng bộ hệ thống phức tạp.'
-  ]}
-  rightBadge="Thế hệ hiện đại · Cây động"
-  rightTitle="EAGLE-2 (Feature AR + Dynamic Tree)"
-  rightItems={[
-    '<strong>Không cần mô hình rời:</strong> Chỉ dùng 1 lớp decoder siêu nhẹ dự đoán trên đặc trưng áp chót và tái sử dụng <code>lm_head</code> gốc.',
-    '<strong>Tự uốn cây theo entropy:</strong> Đâm sâu tới 5 tầng khi viết code dễ đoán và xòe rộng khi viết văn sáng tạo, kèm reranking toàn cục.',
-    '<strong>Tăng tốc bứt phá:</strong> Đạt 3,05×–4,26× trên 6 benchmark (tới 5,0× trên HumanEval), τ ≈ 4,0–5,5.'
-  ]}
-  verdict="EAGLE-2 loại bỏ hoàn toàn gánh nặng vận hành hai mô hình và thích ứng ngân sách xác minh theo từng token trong thời gian thực."
-/>
-
-<MetricStrip
-  title="Các mốc tốc độ thực nghiệm (hoàn toàn Lossless)"
-  items={[
-    {
-      value: '~1 FLOP/B',
-      label: 'Cường độ số học decode batch = 1',
-      detail: 'Thấp hơn điểm gãy Roofline H100 (~295 FLOP/byte) gần 300×',
-      accent: 'slate'
-    },
-    {
-      value: '3,05–4,26×',
-      label: 'Tăng tốc tổng hợp EAGLE-2',
-      detail: 'Đo trên 6 bộ chuẩn, vượt EAGLE-1 thêm 20%–40%',
-      accent: 'primary'
-    },
-    {
-      value: '5,0×',
-      label: 'Đỉnh tốc độ trên tác vụ code',
-      detail: 'HumanEval (entropy thấp giúp cây động kéo dài nhánh)',
-      accent: 'sage'
-    },
-    {
-      value: '4,98',
-      label: 'Độ dài chấp nhận trung bình τ',
-      detail: 'Vicuna-7B MT-Bench (nhảy vọt từ 3,94 ở EAGLE-1)',
-      accent: 'primary'
-    }
-  ]}
-  source="Leviathan et al. (2023), Cai et al. (2024) và Li et al. (2024a, 2024b)"
-/>
-
-| Phương pháp | Nguồn Draft | Cấu trúc xác minh | Tăng tốc điển hình (Lossless) | Đặc điểm vận hành |
-| --- | --- | --- | --- | --- |
-| **Speculative gốc** ([2211.17192](https://arxiv.org/abs/2211.17192)) | Mô hình nhỏ rời | Chuỗi tuyến tính $\gamma$ bước | 2,0×–3,0× | Cần cùng tokenizer; quản lý 2 KV cache |
-| **Medusa-1 / 2** ([2401.10774](https://arxiv.org/abs/2401.10774)) | $k$ MLP heads song song | Cây tĩnh (Static Tree) | 2,2×–3,6× | Không cần Draft rời; các head đoán độc lập |
-| **EAGLE-1** ([2401.15077](https://arxiv.org/abs/2401.15077)) | 1 lớp tự hồi quy trên feature | Cây tĩnh | 2,7×–3,5× | Tái sử dụng `lm_head`; độ chính xác đoán cao |
-| **EAGLE-2** ([2406.16858](https://arxiv.org/abs/2406.16858)) | 1 lớp tự hồi quy + Rerank | Cây động theo ngữ cảnh | 3,05×–4,26× *(tới 5,0× code)* | Nhanh hơn EAGLE-1 20%–40%, $\tau \approx 4,0\text{–}5,5$ |
-
-<Callout type="try">
-
-Mở chương **EAGLE-2 Tree Mask** để chuyển giữa **EAGLE-2 Dynamic Tree** và **Static Tree**, đồng thời đổi ngữ cảnh giữa **Code (Entropy thấp)** và **Sáng tạo (Entropy cao)**. Quan sát cách hình dạng cây tự kéo sâu tới 5 tầng trên code và đối chiếu trực tiếp với ma trận **Tree-Masked Attention** $9\times 9$ ở khung phải.
-
-</Callout>
-
-## 5. Giới hạn sản xuất: khi nào Speculative Decoding bị phản tác dụng?
-
-Không có viên đạn bạc nào trong tối ưu hạ tầng. Chiếu thẳng Định lý 3.8 lên đường cong Roofline sẽ lộ ra ngay ba ranh giới mà bật Speculative Decoding có thể làm hệ thống **chậm đi rõ rệt**.
-
-<Callout type="warstory" title="Chuyện thực chiến · Tại sao độ trễ bỗng vọt cao vào giờ cao điểm?">
-
-Một kịch bản rất hay gặp khi mới triển khai: bạn test Speculative Decoding ở môi trường staging với `batch = 1`, thấy tốc độ tăng 3,5× liền đẩy thẳng lên production. Đến 10 giờ sáng giờ cao điểm (`batch = 128` — 128 người đang chat cùng lúc), độ trễ p99 bất ngờ vọt ngược lên!
-
-Lý do nằm ở phép nhân đơn giản: lợi thế "xác minh miễn phí" chỉ tồn tại khi GPU đang dư sức tính toán ở batch nhỏ ($B = 1\text{–}16$). Khi batch chạm $B = 64\text{–}256$, tổng số token xác minh $B \cdot (K + 1)$ (ví dụ $128 \times 7 = 896$ token!) đẩy GPU vượt phăng qua điểm gãy Roofline (~295 FLOP/byte) sang vùng **compute-bound** (nghẽn năng lực tính toán) — lúc này thùng xe tải đã chật cứng và mỗi token ứng viên đều phải trả giá tính toán sòng phẳng! Đó là lý do vLLM và SGLang chỉ bật mạnh speculation cho lưu lượng độ trễ thấp (chat tương tác, viết code, chuỗi reasoning dài) rồi tự động thu nhỏ $K$ hoặc tắt hẳn khi hàng đợi phình to.
-
-</Callout>
-
-Ngoài trần batch size, kỹ sư triển khai còn cần canh chừng hai cái bẫy tinh vi khác:
-
-- **Draft quá nặng hoặc lệch miền:** Nếu chi phí một bước Draft vượt quá cao ($c > 0,15$) trên bài toán toán học khó hay dịch thuật sáng tạo (tỷ lệ chấp nhận $\alpha$ tụt xuống dưới $0,55$), tốc độ thực sẽ rơi xuống dưới đường hòa vốn $1,0\times$.
-- **Chọn Lookahead $K$ quá tham lam:** Khi đẩy $K$ lên cao, mẫu số $(Kc + 1)$ phình tuyến tính trong khi tử số $(1 - \alpha^{K+1})$ sớm bão hòa về 1 theo hàm mũ. Luôn tồn tại một đỉnh tối ưu $K^*$ khiêm tốn (thường quanh $3\text{–}7$); cố đoán dài thêm chỉ làm phình thời gian chờ của pha Draft.
+<Vocab words={[
+  ['Mô hình nháp (draft)', 'Trò nhỏ: viết nhanh, hay sai.'],
+  ['Mô hình đích (target)', 'Thầy: mô hình lớn mà ta thật sự muốn dùng.'],
+  ['Tỉ lệ chấp nhận', 'Trung bình bao nhiêu phần chữ nháp được giữ.'],
+  ['Phần dư', 'Những chữ trò viết ít hơn ý thầy, dùng để bù khi gạch.'],
+  ['Cây nháp', 'Viết nháp nhiều khả năng cùng lúc, như cành cây.'],
+]} />
 
 <QuizCheck
-  question="Hệ thống phục vụ chatbot của bạn vào giờ cao điểm đang có batch size B = 128 trên H100. Nếu giữ nguyên Speculative Decoding với K = 6 lúc này, điều gì dễ xảy ra nhất?"
+  question="Trò viết nháp năm chữ, chữ thứ hai bị thầy gạch. Chuyện gì xảy ra với chữ thứ ba, tư, năm?"
   options={[
-    {
-      label: 'Tăng tốc mạnh gấp 4× như lúc test batch = 1 vì GPU càng có nhiều việc song song càng hiệu quả.',
-      correct: false,
-      feedback: 'Với B = 128 và K + 1 = 7 vị trí, mỗi lượt Verify phải tính tới 896 token cùng lúc — vượt xa điểm gãy Roofline (~295 FLOP/byte) sang vùng compute-bound nên không còn lợi thế xác minh "miễn phí" nữa.'
-    },
-    {
-      label: 'Hệ thống có thể chậm đi vì GPU đã chạm vùng compute-bound và pha Verify phải trả chi phí tỷ lệ thuận với K + 1.',
-      correct: true,
-      feedback: 'Speculative Decoding mượn sức tính toán nhàn rỗi ở vùng memory-bound (batch nhỏ). Khi hàng đợi batch tăng cao, các engine như vLLM và SGLang phải tự thu hẹp K hoặc tắt speculation để giữ thông lượng.'
-    },
-    {
-      label: 'Chất lượng câu trả lời giảm nhẹ do nhiều yêu cầu dùng chung một mô hình Draft nhỏ.',
-      correct: false,
-      feedback: 'Speculative Rejection Sampling luôn bảo toàn phân phối đích tuyệt đối (lossless) bất kể batch size — vấn đề ở batch lớn thuần túy là nghẽn tài nguyên tính toán.'
-    }
+    { label: 'Thầy vẫn xét tiếp, chữ nào đúng thì giữ.', feedback: 'Các chữ ấy được viết ra dựa vào chữ thứ hai cũ. Chữ thứ hai đổi rồi thì chúng không còn khớp nữa.' },
+    { label: 'Bỏ hết, trò viết nháp lại từ sau chữ thầy vừa sửa.', correct: true, feedback: 'Vì vậy viết nháp thật dài không lợi: càng xa, càng dễ bị bỏ.' },
+    { label: 'Giữ hết, vì thầy đã sửa chỗ sai rồi.', feedback: 'Sửa một chữ là câu rẽ sang hướng khác. Giữ phần sau thì câu dễ thành vô nghĩa.' },
   ]}
 />
 
-<Callout type="try">
+</Beginner>
 
-Ở chương **Bề mặt Speedup (α, c)**, kéo đồng thời ba thanh trượt **K**, **α** và **c** để xem điểm vận hành trượt qua các đường đồng mức trên bản đồ nhiệt bên trái (chú ý đường hòa vốn đỏ `1,0×`), và đọc điểm đỉnh tối ưu **K\*** trên đồ thị lồi bên phải.
+<Engineer>
 
-</Callout>
+## Thuật toán một vòng
 
-## Tài liệu tham khảo
+1. Mô hình nháp sinh $K$ token, mỗi token $x_i$ kèm xác suất $q(x_i)$.
+2. Mô hình đích chạy *một lượt* trên cả $K$ token, cho $p$ ở mọi vị trí.
+3. Từ trái sang, chấp nhận $x_i$ với xác suất $\min(1,\, p(x_i)/q(x_i))$.
+4. Tại chỗ bị từ chối đầu tiên, lấy mẫu từ $\text{norm}\big((p-q)^+\big)$ rồi dừng. Nếu nhận hết, lấy thêm một token từ $p$.
 
-- Leviathan, Y., Kalman, M., & Matias, Y. (2023). [*Fast Inference from Transformers via Speculative Decoding*](https://arxiv.org/abs/2211.17192). ICML 2023 / arXiv:2211.17192.
-- Cai, T. và cộng sự (2024). [*Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads*](https://arxiv.org/abs/2401.10774). ICML 2024 / arXiv:2401.10774.
-- Li, Y., Wei, F., Zhang, C., & Zhang, H. (2024). [*EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty*](https://arxiv.org/abs/2401.15077). ICML 2024 / arXiv:2401.15077.
-- Li, Y., Wei, F., Zhang, C., & Zhang, H. (2024). [*EAGLE-2: Faster Inference of Language Models with Dynamic Draft Trees*](https://arxiv.org/abs/2406.16858). EMNLP 2024 / arXiv:2406.16858.
+**Vì sao đúng phân phối.** Xác suất ra token $x$ là $\min(p,q) + (p-q)^+ = p$. Phần bị từ chối có tổng khối lượng đúng bằng $\sum (p-q)^+$.
+
+## Tăng tốc bao nhiêu
+
+Với tỉ lệ chấp nhận trung bình $\alpha$ và $c = T_{\text{nháp}}/T_{\text{đích}}$:
+
+$$
+\mathbb{E}[\text{token}] = \frac{1-\alpha^{K+1}}{1-\alpha},\qquad \text{tăng tốc} = \frac{\mathbb{E}[\text{token}]}{Kc + 1}
+$$
+
+```python
+import torch
+
+torch.manual_seed(0)
+p = torch.tensor([.3, .4, .2, .1])                     # mô hình đích
+q = torch.tensor([.5, .2, .2, .1])                     # mô hình nháp
+
+def one_token(n):
+    draft = torch.multinomial(q, n, replacement=True)
+    keep = torch.rand(n) < (p[draft] / q[draft]).clamp(max=1)
+    rest = (p - q).clamp(min=0)
+    fixed = torch.multinomial(rest / rest.sum(), n, replacement=True)
+    return torch.where(keep, draft, fixed), keep.float().mean().item()
+
+token, accepted = one_token(1_000_000)
+print([round(x, 3) for x in (torch.bincount(token, minlength=4) / 1e6).tolist()], round(accepted, 2))
+# [0.3, 0.401, 0.2, 0.1] 0.8        đúng bằng p, dù q lệch
+
+def speedup(accept, k, cost):
+    tokens = sum(accept ** i for i in range(k + 1))
+    return round(tokens, 2), round(tokens / (k * cost + 1), 2)
+
+print(speedup(.8, 4, .05))                             # (3.36, 2.8)
+for a in (.5, .8, .95):
+    print(a, max((speedup(a, k, .1)[1], k) for k in range(1, 17)))
+    # 0.5 (1.46, 2) / 0.8 (2.47, 6) / 0.95 (4.48, 16)
+```
+
+Ba dòng cuối cho thấy $K$ tốt nhất đi theo tỉ lệ chấp nhận: 2, rồi 6, rồi 16.
+
+## Các họ phương pháp
+
+| Phương pháp | Ai viết nháp | Dạng nháp | Tăng tốc theo bài báo |
+| --- | --- | --- | --- |
+| [Bản gốc](https://arxiv.org/abs/2211.17192) | mô hình nhỏ riêng | một dòng | 2 tới 3 lần |
+| [Medusa](https://arxiv.org/abs/2401.10774) | nhiều đầu MLP trên thân mô hình | cây cố định | 2,2 tới 3,6 lần |
+| [EAGLE](https://arxiv.org/abs/2401.15077) | một lớp decoder trên đặc trưng áp chót | cây cố định | khoảng 3 lần |
+| [EAGLE-2](https://arxiv.org/abs/2406.16858) | như EAGLE | cây đổi theo ngữ cảnh | 3 tới 4,3 lần |
+
+Medusa thường chạy với *typical acceptance*: nhận token “đủ hợp lý” thay vì theo đúng quy tắc trên. Nhanh hơn, nhưng không còn đúng phân phối của mô hình đích.
+
+**Cây động của EAGLE-2.** Mỗi nút có điểm bằng tích xác suất từ gốc tới nó. Giữ lại $m$ nút điểm cao nhất, nông hay sâu đều được. Rồi trải cây thành một hàng, kèm mặt nạ để mỗi nút chỉ thấy tổ tiên của mình, và chấm trong một lượt.
+
+## Lỗi hay gặp
+
+- **Hai mô hình khác tokenizer.** Không so được $p$ với $q$.
+- **Quên cắt KV cache** về đúng vị trí bị từ chối, ở cả hai mô hình.
+- **So kết quả từng chữ một** với bản không dùng nháp. Ở nhiệt độ lớn hơn 0, chỉ *phân phối* giống nhau. Ở chế độ tham lam vẫn có thể lệch vì sai số làm tròn khi gom batch khác nhau.
+- **Áp nhiệt độ, top-p cho $p$ mà quên $q$.** Quy tắc chấp nhận cần hai phân phối *sau khi* đã lọc.
+- **Đo ở batch 1 rồi bật cho giờ cao điểm.**
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['acceptance rate α', 'Tỉ lệ token nháp được nhận, quyết định gần hết phần tăng tốc.'],
+  ['rejection sampling', 'Quy tắc nhận hay bỏ sao cho kết quả vẫn theo đúng phân phối của mô hình đích.'],
+  ['lossless', 'Nhanh hơn mà phân phối đầu ra không đổi.'],
+  ['tree attention', 'Kiểm nhiều nhánh nháp trong một lượt nhờ mặt nạ hình cây.'],
+  ['typical acceptance', 'Nhận token “đủ hợp lý”. Nhanh hơn, nhưng không còn đúng phân phối.'],
+  ['prompt lookup, n-gram drafting', 'Chép đoạn đã có trong đề làm bản nháp, khỏi cần mô hình nhỏ.'],
+  ['multi-token prediction (MTP)', 'Huấn luyện sẵn vài đầu đoán nhiều token kế tiếp, dùng luôn để nháp.'],
+  ['early exit, self-speculation', 'Dùng vài tầng đầu của chính mô hình để viết nháp.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'inference-engineering', why: 'Vì sao một lượt chấm nhiều token gần như không tốn thêm.' },
+  { id: 'temperature-va-lay-mau', why: 'p và q từ đâu ra, và việc lọc chúng.' },
+  { id: 'causal-mask-khong-nhin-tuong-lai', why: 'Mặt nạ cho phép chấm mọi vị trí cùng lúc.' },
+  { id: 'distillation-hoc-phan-phoi', why: 'Cách dạy mô hình nháp giống mô hình đích hơn.' },
+]} />
+
+**Nguồn gốc:** [Leviathan và cộng sự](https://arxiv.org/abs/2211.17192) · [Chen và cộng sự, DeepMind](https://arxiv.org/abs/2302.01318) · [Medusa](https://arxiv.org/abs/2401.10774) · [EAGLE-2](https://arxiv.org/abs/2406.16858)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Đây là một trong số ít kỹ thuật tăng tốc có **bảo đảm toán học**: không đổi phân phối đầu ra, dù mô hình nháp tệ tới đâu. Nhưng nó không làm giảm công việc. Nó *đổi phép tính thừa lấy thời gian chờ*. Hết phép tính thừa thì hết phép màu.
+
+<Verdict
+  good={[
+    'Giữ đúng phân phối của mô hình lớn, chứng minh được.',
+    'Giảm hẳn độ trễ khi ít người dùng.',
+    'Càng dễ đoán càng nhanh: mã nguồn, văn bản theo mẫu, trích lại tài liệu.',
+  ]}
+  bad={[
+    'Lợi ích co lại khi batch lớn, có lúc âm.',
+    'Phải nuôi thêm một mô hình hoặc một đầu nháp cho mỗi mô hình.',
+    'Độ trễ mỗi người dao động theo nội dung, khó cam kết.',
+  ]}
+  use="phục vụ tương tác, batch nhỏ, văn bản dễ đoán, chạy trên máy cá nhân."
+  avoid="xử lý theo lô ban đêm, máy chủ luôn đầy tải."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Người ta tối ưu nhầm chỉ số.** Các bài báo khoe *số token chấp nhận mỗi vòng*. [Yan và cộng sự](https://arxiv.org/abs/2402.01528) thử nhiều mô hình nháp và thấy độ trễ của bản nháp quyết định nhiều hơn độ giỏi ngôn ngữ của nó. Con số duy nhất đáng tin là token mỗi giây, đo ở đúng tải thật.
+
+**2. Phụ thuộc batch là vấn đề gốc, không phải chi tiết.** [Su và cộng sự](https://arxiv.org/abs/2310.18813) cho thấy độ dài nháp tối ưu giảm khi batch tăng. Vậy mọi cấu hình $K$ cố định đều sai ở phần lớn thời gian trong ngày. Máy chủ nên tự hạ $K$ xuống 0 khi đông.
+
+**3. Bảo đảm “không đổi” hay bị nới lỏng trong im lặng.** Nhiều hệ thống dùng điều kiện chấp nhận mềm hơn để có con số đẹp, rồi vẫn gọi là lossless. Người dùng cần được biết mình đang nhận phân phối nào.
+
+**4. Tốc độ rò rỉ thông tin.** Phần dễ đoán chảy nhanh, phần khó khựng lại. [Wei và cộng sự](https://arxiv.org/abs/2411.01076) chỉ nhìn kích thước gói tin đã mã hoá mà đoán được người dùng hỏi câu nào trong một bộ 50 câu. Hãy gom token rồi gửi theo nhịp đều.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Chọn K theo tải và theo độ tự tin của bản nháp | Tải và nội dung đổi liên tục | Token/giây ở p50, p95 theo giờ |
+| Nháp bằng cách chép lại n-gram đã có trong ngữ cảnh | Không cần mô hình nào, rất mạnh khi sửa bài hoặc tóm tắt | Tỉ lệ chấp nhận theo loại việc |
+| Huấn luyện đầu dự đoán nhiều token cùng với mô hình | Bản nháp dùng chung đặc trưng, rẻ hơn | Tăng tốc và chất lượng mô hình chính |
+| Báo cáo cả điện năng mỗi token | Token bị bỏ vẫn tốn điện | Joule trên token giữ lại |
+
+## Góc nhìn dài hạn
+
+Kỹ thuật này là lời thú nhận rằng phần lớn chữ viết ra *không cần* tới mô hình lớn. Từ nối, dấu câu, phần đuôi của một cụm quen thuộc: mô hình nhỏ đoán đúng tám chín phần mười. Thay vì sinh rồi kiểm tra ở mức từng chữ, tôi muốn thấy hệ thống quyết định ở mức *ý*: mô hình lớn chọn hướng đi, mô hình nhỏ viết thành câu. Kiểm tra thì rẻ hơn sinh ra ở rất nhiều bài toán, từ chứng minh toán tới viết mã. Nguyên tắc ấy lớn hơn nhiều so với một mẹo tăng tốc.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'test-time-compute-va-grpo', why: 'Sinh nhiều, kiểm tra kỹ: cùng nguyên tắc, dùng cho chất lượng.' },
+  { id: 'suy-luan-tiem-an-va-activation-contexts', why: 'Suy nghĩ mà không cần viết ra từng chữ.' },
+  { id: 'paged-attention', why: 'Quản lý bộ nhớ khi có thêm một mô hình nháp.' },
+]} />
+
+</Expert>

@@ -1,452 +1,291 @@
 ---
-title: 'Transformer Explainer: Theo dấu cách GPT-2 dự đoán token tiếp theo'
-description: 'Khám phá token, attention và cách lấy mẫu của GPT-2 bằng Transformer Explainer: đi từ câu đầu vào đến xác suất của token tiếp theo.'
+title: "Transformer: theo một câu đi qua toà nhà mười hai tầng"
+short: "Transformer"
+description: "Mở GPT-2 ra xem nó đoán chữ tiếp theo như thế nào: cắt mảnh, tra bảng, mười hai tầng nói chuyện và suy nghĩ, rồi chấm điểm 50.257 ứng viên."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
 order: 2
-tags: ['Transformer', 'Học sâu', 'Xử lý ngôn ngữ tự nhiên', 'Mô hình sinh', 'Trực quan hóa']
+tags: ['Transformer', 'Học sâu', 'Xử lý ngôn ngữ tự nhiên', 'Mô hình sinh', 'Trực quan hoá']
 viz: transformer-explainer
 vizHeight: 900
 cover: ../../../../assets/covers/transformer-explainer.webp
 date: 2026-10-03
 ---
 
-import Callout from '../../../../components/Callout.astro';
-import KeyTerm from '../../../../components/KeyTerm.astro';
-import StoryHook from '../../../../components/StoryHook.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
-import Figure from '../../../../components/Figure.astro';
-import ToyExample from '../../../../components/ToyExample.astro';
-import figHero from '../../../../assets/figures/editorial/transformer-anatomy.jpg';
-
-<StoryHook
-  level="Cơ bản"
-  question="ChatGPT viết code, tóm tắt báo cáo, làm thơ — nhưng bên trong lõi, toàn bộ phép màu đó có thật sự chỉ là trò đoán chữ tiếp theo?"
-  takeaways={[
-    'GPT-2 đi từ câu văn đến chữ tiếp theo qua <strong>4 trạm liên tiếp</strong>: tách token &amp; nhúng vị trí, trộn ngữ cảnh bằng Self-Attention, biến đổi tri thức qua MLP, rồi lấy mẫu trên bảng xác suất.',
-    '<strong>Mặt nạ nhân quả (causal mask)</strong> ép mỗi token chỉ được ngoái nhìn quá khứ — tuyệt đối không bao giờ lén đọc chữ đứng sau.',
-    '<strong>Temperature, Top-k và Top-p</strong> không giúp mô hình thông minh hay chính xác hơn; chúng chỉ chỉnh cách tung xúc xắc trên bảng điểm logit đã tính sẵn.',
-  ]}
-  analogy="Hãy hình dung một dây chuyền 12 tầng: mỗi token là một tập hồ sơ đi qua phòng họp <strong>Attention</strong> để hỏi thăm các từ đi trước, giữ lại bản gốc nhờ cầu vượt <strong>Residual</strong>, rồi ghé kho thư viện <strong>FFN</strong> tra cứu trước khi bầu chọn chữ kế tiếp."
-/>
-
-## 1. Mở nắp capo cỗ máy "đoán chữ khéo đến đáng sợ"
-
-Hai giờ sáng, bạn gõ dở một câu trong bản báo cáo: `Data visualization empowers users to` rồi khựng lại một nhịp. Trong tích tắc, não bạn tự bật ra vài ứng viên hợp lý nhất: `understand`, `explore`, `see`.
-
-Nghe khó tin, nhưng toàn bộ khả năng viết code, dịch thuật hay giải thích khái niệm của họ mô hình GPT đều sinh ra từ đúng một bài toán ấy: **nhìn những chữ đã viết và đoán chữ tiếp theo**. Chỉ khác là GPT-2 làm việc đó ở quy mô công nghiệp: cân nhắc cùng lúc **50.257 ứng viên** trong từ điển qua **12 tầng** biến đổi toán học.
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
-
-Hãy tưởng tượng trò chơi "điền một chữ vào chỗ trống" diễn ra bên trong một **tòa nhà 12 tầng** chứa đầy các cô chú thủ thư siêu thông thái! Bạn viết dở câu *"Con mèo nhỏ đang rình bắt con..."* rồi gửi vào cửa tầng 1:
+<Beginner>
 
-1. **Quầy đổi thẻ số (cửa tầng 1):** Mỗi mẩu chữ được đổi thành một tấm thẻ ghi dãy số mô tả nghĩa của chữ đó, cộng thêm số thứ tự ghế ngồi (để phân biệt *"mèo bắt chuột"* với *"chuột bắt mèo"*).
-2. **Phòng họp ngoái đầu (lặp qua cả 12 tầng):** Ở mỗi tầng, các chữ ngồi vào bàn tròn nói chuyện với nhau. Chữ *"bắt"* quay sang nhìn chữ *"mèo"* để hiểu ai đang hành động — nhưng bên phải mỗi người có một **tấm màn che kín**, nên không ai được lén xem chữ đứng sau mình!
-3. **Thư viện suy ngẫm (sau mỗi phòng họp):** Hiểu xong câu chuyện chung, từng chữ tự mở sách tra cứu kiến thức riêng rồi giữ lại bản ghi gốc để không quên mất mình là ai, xong đi thang máy lên tầng tiếp theo.
-4. **Hòm bỏ phiếu (nóc tầng 12):** Sau 12 vòng họp ngày càng sâu sắc, chữ đứng cuối cùng đứng ra chấm điểm toàn bộ kho từ điển xem chữ kế tiếp hợp lý nhất là *"chuột"*, *"cá"* hay *"chim"*, rồi quay vòng quay may mắn chọn ra một chữ!
+## Máy viết văn chỉ biết một trò
 
-</Callout>
+Bạn gõ một câu còn dở. Máy đoán **một** mảnh chữ tiếp theo. Nó gắn mảnh ấy vào cuối câu, rồi đoán mảnh sau nữa. Cứ thế tới khi xong bài.
 
-Công cụ **Transformer Explainer** ngay phía trên cho bạn mở nắp capo một mô hình GPT-2 thật chạy thẳng trong trình duyệt. Bạn có thể lần theo từng dòng số liệu chảy từ trái sang phải qua 4 trạm kiểm soát: **Embedding** (đổi chữ thành số), **Multi-head Self-Attention** (phòng họp ngoái đầu nhiều góc nhìn), **MLP** (thư viện xử lý tri thức) và **Probabilities** (bảng xác suất chọn chữ).
+Cả ChatGPT cũng chơi đúng trò này. Cái máy nằm trong hình phía trên là **GPT-2**, một người anh nhỏ hơn. Nó là máy thật, và bạn được mở nắp ra xem.
 
-<Callout type="note">
+Hãy tưởng tượng nó là một toà nhà **mười hai tầng**. Câu của bạn đi vào ở tầng trệt, đi lên từng tầng, rồi ra ở mái nhà với một dự đoán.
 
-Trên máy tính, ứng dụng tải mô hình GPT-2 về trình duyệt (khoảng 600 MB). Trong lúc chờ tải xong, mục **Examples** dùng dữ liệu tính sẵn; ngay khi nút **Generate** sáng lên, bạn có thể gõ bất kỳ câu ngắn nào của riêng mình để mô hình chạy thật.
+## Tầng trệt: phát thẻ
 
-</Callout>
+Câu mẫu trong hình là tiếng Anh: *Data visualization empowers users to*. Máy cắt câu ra thành sáu **mảnh**:
 
-<MetricStrip
-  title="Thông số thực tế của bộ máy GPT-2 small trong công cụ"
-  items={[
-    {
-      value: '50.257',
-      label: 'Kích thước từ vựng',
-      detail: 'Mỗi lượt dự đoán đều chấm điểm và xếp hạng toàn bộ 50.257 token.',
-      accent: 'primary',
-    },
-    {
-      value: '768 chiều',
-      label: 'Vector nhúng ẩn',
-      detail: 'Mỗi token được mã hóa thành một vector 768 số đi xuyên suốt mạng.',
-      accent: 'slate',
-    },
-    {
-      value: '12 × 12',
-      label: '12 khối · 12 đầu Attention',
-      detail: 'Mỗi khối tách thành 12 đầu song song, mỗi đầu nhìn lát cắt d_k = 64 chiều.',
-      accent: 'sage',
-    },
-    {
-      value: '3.072',
-      label: 'Chiều mở rộng của MLP',
-      detail: 'Phóng to gấp 4× (768 → 3.072) qua hàm GELU rồi nén ngược về 768.',
-      accent: 'primary',
-    },
-  ]}
-  source="Cấu hình GPT-2 small chạy trực tiếp trong Transformer Explainer (CHI 2026)"
-/>
+*Data* · *visualization* · *em* · *powers* · *users* · *to*
 
-## 2. Hành trình của một token bên trong khối Transformer
+Thấy chưa, một từ có thể bị cắt đôi. Mỗi mảnh nhận hai thứ:
 
-### Từ mặt chữ thành tọa độ số và vị trí đứng
+- một **hàng 768 con số** nói về nghĩa của mảnh;
+- một hàng số nữa cho biết **chỗ ngồi**: thứ nhất, thứ nhì, thứ ba…
 
-Cú bất ngờ đầu tiên cho người mới: **một token (mảnh văn bản cơ sở mà mô hình đọc) không đồng nhất với một từ**. Câu mặc định trong công cụ có 5 từ tiếng Anh nhưng lại tách thành 6 token: `Data`, ` visualization`, ` em`, `powers`, ` users`, ` to`.
+Sao cần chỗ ngồi? Vì “chó cắn người” với “người cắn chó” dùng đúng ba chữ như nhau. Không có số ghế thì máy không phân biệt được.
 
-Khoảng trắng đứng đầu cũng nằm trong mã token, còn từ `empowers` bị chẻ đôi thành ` em` và `powers`. Nhờ cơ chế tách mảnh nhỏ này, mô hình không cần nhớ hàng triệu biến thể từ vựng mà vẫn xử lý được cả từ hiếm lẫn từ mới tinh.
+## Mỗi tầng có hai phòng
 
-Sau khi tách mã, <KeyTerm vi="biểu diễn nhúng" en="embedding" /> (bảng tra cứu biến mỗi mã chữ thành một **vector** — tức một danh sách gồm 768 con số thực) gán cho từng token một tọa độ đã học sẵn. Những thanh chữ nhật ở cột **Embedding** chỉ minh họa hình dáng vector, không phải ô lưu nghĩa từng từ như mục lục từ điển — một tọa độ đơn lẻ hiếm khi mang nghĩa dễ gọi tên.
+**Phòng nói chuyện.** Các mảnh ngồi quanh bàn, mỗi mảnh ngoái lại hỏi những mảnh đứng trước: *ai giúp được mình?* Hợp ai thì nghe người đó nhiều hơn. Không ai được nhìn những mảnh đứng **sau** mình. Phòng này tên là **attention**, và ở mỗi tầng có **12 nhóm** cùng nói chuyện, mỗi nhóm để ý một điều.
 
-Để phân biệt *"chó cắn người"* với *"người cắn chó"*, GPT-2 cộng thêm <KeyTerm vi="biểu diễn vị trí" en="positional embedding" /> (vector đánh dấu số thứ tự ghế ngồi) vào từng vector từ. Điểm kỹ thuật dễ nhầm: trong GPT-2, các vector vị trí này **được học trực tiếp như tham số**, không phải công thức lượng giác `sin`/`cos` cố định của bài báo Transformer gốc năm 2017.
+**Phòng suy nghĩ.** Nói chuyện xong, mỗi mảnh ngồi một mình ngẫm lại những gì vừa nghe. Ở đây hàng 768 số được trải rộng ra thành 3.072 số cho dễ xoay xở, rồi gấp lại thành 768. Phòng này tên là **MLP**. Những điều máy nhớ được, như *Paris ở nước Pháp*, phần lớn cất ở đây.
 
-<MathFold
-  open
-  title="Công thức đầu vào: cộng nhúng token và nhúng vị trí"
-  hint="Xem cách biểu diễn vector x_i tại vị trí thứ i trước khi vào khối đầu tiên"
->
+## Thang máy đi thẳng
 
-Với token thứ $i$ có mã từ vựng là $t_i$, biểu diễn đầu vào của chuỗi được tạo bằng phép cộng hai bảng tra cứu đã học:
+Có một chi tiết hay lắm. Ra khỏi mỗi phòng, mảnh chữ không vứt tấm thẻ cũ đi. Nó giữ thẻ cũ và **cộng thêm** điều mới biết.
 
-$$
-x_i = E[t_i] + P[i]
-$$
+Vậy nên dù qua mười hai tầng, chữ vẫn nhớ mình là ai. Đường đi thẳng ấy tên là **đường tắt** (*residual*). Trước mỗi phòng còn có một bước đưa các con số về cỡ vừa phải, để không số nào phình to quá.
 
-**Đọc từng ký hiệu ra tiếng người:**
+Lên tầng cao, một chữ đã nghe rất nhiều chuyện. Chữ *to* ở cuối câu giờ biết rằng cả câu đang nói về việc hình vẽ giúp người dùng làm được điều gì đó.
 
-- $t_i$: **mã số trong từ điển** của mảnh chữ đứng ở ghế số $i$ (một số nguyên từ `0` đến `50.256`).
-- $E[t_i] \in \mathbb{R}^{768}$: **vector nghĩa gốc** gồm 768 con số thực lấy từ bảng từ điển $E$ (ký hiệu $\in \mathbb{R}^{768}$ nghĩa là "một danh sách gồm 768 số thực").
-- $P[i] \in \mathbb{R}^{768}$: **vector đánh dấu ghế số $i$** lấy từ bảng vị trí $P$.
-- $x_i$: **thẻ hồ sơ hoàn chỉnh** của token tại ghế số $i$ trước khi bước vào tầng 1.
+## Mái nhà: chấm điểm
 
-**Kiểm tra nhanh với số tí hon (2 chiều):** Giả sử chữ `"cá"` có $E[\text{"cá"}] = [5,\; 1]$. Nếu `"cá"` ngồi ở ghế 1 (với $P[1] = [1,\; 0]$), nó trở thành $x_1 = [5+1,\; 1+0] = [6,\; 1]$. Nếu cùng chữ `"cá"` đó ngồi ở ghế 3 (với $P[3] = [0,\; 3]$), nó lại thành $x_3 = [5+0,\; 1+3] = [5,\; 4]$ — hai tọa độ khác hẳn nhau!
+Tới mái nhà, máy chỉ nhìn tấm thẻ của **mảnh cuối cùng**. Từ đó nó chấm điểm cho tất cả **50.257** mảnh trong từ điển: mảnh nào đứng tiếp thì hợp?
 
-</MathFold>
+Điểm được đổi thành phần trăm. Rồi máy bốc thăm theo phần trăm ấy.
 
-### Bức tranh toàn cảnh một khối GPT-2
+Có hai cái nút để chỉnh:
 
-Trước khi chẻ nhỏ từng phép nhân ma trận, hãy dừng 10 giây nhìn toàn bộ dây chuyền của một khối Transformer. Đây chính là mô-đun cốt lõi được xếp chồng 12 tầng liên tiếp bên trong GPT-2.
+- **Nhiệt độ:** vặn thấp thì gần như lúc nào cũng chọn mảnh điểm cao nhất, viết chắc mà nhàm. Vặn cao thì các mảnh điểm thấp cũng có cơ hội, viết bay bổng mà dễ nói nhảm.
+- **Chỉ giữ vài mảnh đầu bảng:** gạch bỏ hết những mảnh quá vô lý trước khi bốc.
 
-<Figure
-  src={figHero}
-  alt="Sơ đồ giải phẫu đẳng cự một khối Transformer gồm phòng họp Attention màu xanh lam có các cung liên kết ngữ cảnh, cầu vượt Residual chạy phía trên, tòa nhà thư viện FFN màu xanh lá và biểu đồ cột xác suất token đầu ra."
-  label="HÌNH 01 · GIẢI PHẪU MỘT KHỐI TRANSFORMER"
-  caption="Từng thẻ token chạy trên băng chuyền vào phòng xanh Attention — nơi các cung đỏ cho phép token sau ngoái lại trao đổi ngữ cảnh với token trước. Phía trên là cầu vượt Residual giữ nguyên tín hiệu gốc cộng nhập lại vào dòng chính, trước khi token đi vào tòa nhà xanh lá FFN (MLP) để xử lý tri thức theo từng vị trí và cuối cùng hội tụ ra bảng xếp hạng xác suất chọn chữ kế tiếp."
-/>
+## Tự khám phá trong hình
 
-### Self-Attention: mỗi vị trí ngoái lại hỏi ai?
+1. Bấm vào khối *Attention* để mở ra. Các đường nối cho biết mảnh nào đang nghe mảnh nào.
+2. Tìm phần tam giác bị che: đó là chỗ các mảnh không được nhìn về sau.
+3. Kéo nhiệt độ lên cao rồi xem bảng phần trăm bên phải bẹt ra.
+4. Muốn gõ câu của chính mình thì bấm nút tải GPT-2. Nó nặng khoảng 600 MB, nên hãy dùng wifi.
 
-Sau khi có tọa độ số, bài toán khó nhất bắt đầu: chữ `to` ở cuối câu cần biết nó đang đi sau động từ `empowers` và chủ ngữ `Data visualization`. Nhiệm vụ nối mạch ngữ cảnh đó thuộc về <KeyTerm vi="cơ chế tự chú ý" en="self-attention" /> (cơ chế để mỗi chữ tự quyết định nên trích bao nhiêu thông tin từ từng chữ đứng trước nó).
+GPT-2 học toàn sách báo tiếng Anh. Gõ tiếng Việt nó vẫn chạy, nhưng đoán dở lắm.
 
-Tại mỗi khối, biểu diễn đầu vào được chuẩn hóa lớp trước (**Pre-LN** — điều chỉnh các con số trong vector về cùng thang đo đều đặn trước khi tính toán để mạng học ổn định), rồi nhân với ba ma trận trọng số để tạo bộ ba:
+## Nó có hiểu không?
 
-- **Query ($Q$ — tờ phiếu câu hỏi):** *"Tôi đang cần tìm thông tin gì?"*
-- **Key ($K$ — tấm bảng tên):** *"Tôi đang giữ loại thông tin gì?"*
-- **Value ($V$ — cuốn sổ ghi chú):** *"Nội dung thật tôi sẽ chia sẻ nếu bạn chọn tôi!"*
+GPT-2 có hơn **124 triệu** con số bên trong, tất cả đều học được từ việc đoán chữ. Chẳng ai dạy nó ngữ pháp. Vậy mà để đoán cho trúng, nó phải tự học ra ngữ pháp, tên nước, tên người.
 
-Bạn hãy nhớ đây là một phép ví von giúp hình dung phép chiếu tuyến tính (nhân vector với ma trận số), chứ không có ba câu hỏi tiếng Việt hay tiếng Anh nào nằm bên trong mạng.
+Nhưng nhớ rằng nó được khen vì đoán **giống người viết**, không phải vì nói **đúng sự thật**. Khi không biết, nó vẫn cứ đoán, giọng vẫn rất tự tin.
 
-<Callout type="analogy" title="Hình dung đời thường: Phòng họp có rèm che bên phải">
+<mark>Mỗi tầng: nói chuyện với nhau, rồi suy nghĩ một mình. Mười hai tầng như thế, rồi chấm điểm chữ tiếp theo.</mark>
 
-Hãy tưởng tượng 6 token ngồi quanh một bàn tròn theo đúng thứ tự xuất hiện. Token `to` vừa đến giơ tờ yêu cầu (**Query**) xem ai trong phòng có liên quan đến mình, so khớp với bảng tên chuyên môn (**Key**) của những người đến trước, rồi chép lại ghi chú (**Value**) của người ăn khớp nhất.
+## Hỏi thêm một chút
 
-Điểm đặc biệt của GPT-2 là tấm rèm <KeyTerm vi="mặt nạ nhân quả" en="causal mask" />: mỗi người chỉ được quay sang trái hỏi người đến trước và chính mình, tuyệt đối không nhìn sang phải để "chép bài" tương lai.
+<AskMore items={[
+  ['Kiến thức nằm ở phòng nào?', 'Phần lớn ở phòng suy nghĩ. Trong mỗi tầng, cứ ba con số thì hai con nằm ở đó.'],
+  ['Nhìn trộm ở giữa toà nhà được không?', 'Được. Lấy hàng số ở tầng 6 mang thẳng lên mái mà chấm điểm, ta sẽ thấy máy đang nghiêng về chữ nào, dù chưa đi hết.'],
+  ['Sao máy viết từng chữ lại lâu?', 'Mỗi chữ mới, máy phải lấy lại cả 124 triệu con số từ kho ra. Tính thì nhanh, chờ lấy số mới lâu.'],
+  ['Câu dài quá thì sao?', 'GPT-2 chỉ có 1.024 chỗ ngồi. Chữ thứ 1.025 không còn ghế, phải bỏ bớt chữ cũ.'],
+  ['Máy bây giờ có khác không?', 'Khung nhà vẫn thế. Người ta đổi cách ghi chỗ ngồi, đổi kiểu nếp gấp, và cho các nhóm dùng chung sổ để đỡ chật.'],
+]} />
 
-</Callout>
-
-Một góc nhìn duy nhất là chưa đủ — đôi khi ta cần một đầu theo dõi quan hệ động từ–tân ngữ, đầu khác lại bám sát cụm danh từ ghép. Vì thế <KeyTerm vi="tự chú ý nhiều đầu" en="multi-head self-attention" /> chạy song song **12 đầu độc lập** (mỗi đầu nhìn một lát cắt $d_k = 768 / 12 = 64$ chiều), nối tất cả kết quả lại rồi chiếu về 768 chiều. Khi bạn bấm chuyển đầu trong công cụ, 11 đầu còn lại không hề bị tắt — bạn chỉ đang đổi ống kính quan sát.
-
-Hãy cầm giấy bút tự chạy tay **đúng 1 lượt Self-Attention có mặt nạ nhân quả** trên câu 3 từ `"Mèo"`, `"ăn"`, `"cá"` để thấy công thức softmax và mặt nạ $-\infty$ vận hành êm ru ra sao!
-
-<ToyExample
-  title="Tính tay một lượt Self-Attention cho câu 3 từ 'Mèo ăn cá'"
-  subtitle="Đứng tại vị trí số 2 ('ăn') với chiều d_k = 4 để kiểm chứng cách tích vô hướng chọn đúng chủ ngữ và mặt nạ nhân quả chặn tương lai."
->
-
-Giả sử 3 từ ngồi theo thứ tự `1: "Mèo"`, `2: "ăn"`, `3: "cá"`. Mỗi bảng tên **Key** có $d_k = 4$ số (nên $\sqrt{d_k} = \sqrt{4} = \mathbf{2}$ chia cực đẹp!), còn cuốn sổ **Value** có 2 số `[động vật, hành động]`:
-
-- Vị trí 1 (`"Mèo"`): $K_1 = [2, 0, 0, 0]$, $V_1 = [10,\; 0]$
-- Vị trí 2 (`"ăn"`): $K_2 = [0, 2, 0, 0]$, $V_2 = [0,\; 10]$
-- Vị trí 3 (`"cá"`): $K_3 = [0, 0, 2, 0]$, $V_3 = [8,\; 2]$
-
-Ta đứng ở vị trí 2 (`"ăn"`) với tờ câu hỏi $Q_2 = [2, 0, 2, 0]$ (đang muốn tìm cả `"Mèo"` lẫn `"cá"`):
-
-**Bước 1 — Chấm điểm khớp (nhân từng cặp rồi cộng lại — gọi là tích vô hướng $Q_2 \cdot K_j$, xong chia cho $\sqrt{d_k} = 2$):**
-
-- Với `"Mèo"` ($j = 1$): `(2×2 + 0×0 + 0×0 + 0×0) / 2 = 4 / 2 = 2`
-- Với `"ăn"` ($j = 2$): `(2×0 + 0×2 + 2×0 + 0×0) / 2 = 0 / 2 = 0`
-- Với `"cá"` ($j = 3$): `(2×0 + 0×0 + 2×2 + 0×0) / 2 = 4 / 2 = 2`
-
-**Bước 2 — Kéo tấm rèm mặt nạ nhân quả $M$:**
-
-Vì `"cá"` ($j = 3$) đứng **sau** `"ăn"` ($i = 2$), mặt nạ cộng thêm **`−∞`** vào ô của `"cá"`! Bảng điểm thành: `[2,\; 0,\; −∞]`.
-
-**Bước 3 — Biến điểm thành tỷ lệ phần trăm cộng lại bằng 100% (hàm Softmax — lấy $e^{\text{điểm}}$ rồi chia tổng):**
-
-Ta có $e^2 \approx 7{,}39$, $e^0 = 1{,}00$, và $e^{-\infty} = \mathbf{0}$. Tổng mẫu số $= 7{,}39 + 1{,}00 + 0 = 8{,}39$:
-
-- Trọng số nhìn `"Mèo"`: `7,39 / 8,39 ≈ 0,88` (**88,1%**)
-- Trọng số nhìn `"ăn"`: `1,00 / 8,39 ≈ 0,12` (**11,9%**)
-- Trọng số nhìn `"cá"`: `0 / 8,39 = 0` (**0%** — bị rèm che kín mít dù ban đầu hợp điểm tận `2`!)
-
-**Bước 4 — Pha trộn cuốn sổ Value theo đúng tỷ lệ phần trăm:**
-
-`0,881 × [10, 0] + 0,119 × [0, 10] + 0 × [8, 2] = [8,81 ; 1,19]`
-
-Chữ `"ăn"` giờ đã mang 88% ngữ cảnh chủ ngữ `"Mèo"` trộn cùng 12% nghĩa gốc của mình — và tuyệt đối không gian lận nhìn trộm chữ `"cá"` ở tương lai!
-
-</ToyExample>
-
-<MathFold
-  open
-  title="Phương trình Scaled Dot-Product Self-Attention trong GPT-2"
-  hint="Xem Pre-LN, phép chiếu Q/K/V, chia tỷ lệ căn d_k và mặt nạ nhân quả M kèm từ điển ký hiệu"
->
-
-GPT-2 áp dụng <KeyTerm vi="chuẩn hóa lớp" en="layer normalization" /> trước nhánh attention, đặt $H = \operatorname{LN}(X)$. Từ đó ba phép chiếu tuyến tính tạo ra $Q$, $K$, $V$:
-
-$$
-Q = HW_Q + b_Q,\qquad K = HW_K + b_K,\qquad V = HW_V + b_V
-$$
-
-Độ tương hợp giữa Query và Key được chia cho $\sqrt{d_k}$ (với $d_k = 768/12 = 64$) để tránh tích vô hướng phình quá lớn, cộng mặt nạ nhân quả $M$, đưa qua softmax theo từng hàng rồi nhân với $V$:
-
-$$
-\operatorname{Attention}(Q,K,V)
-= \operatorname{softmax}\left(\frac{QK^\top}{\sqrt{d_k}} + M\right)V
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- $W_Q, W_K, W_V$ và $b_Q, b_K, b_V$: **ba ma trận trọng số và vector độ lệch (bias)** học được trong quá trình huấn luyện để đổi mỗi token thành bộ ba $Q, K, V$.
-- $QK^\top$ (dấu $^\top$ là **chuyển vị** — xoay hàng thành cột): nhân mọi hàng $Q$ với mọi cột $K^\top$ để tính cùng lúc toàn bộ bảng điểm tích vô hướng giữa mọi cặp token.
-- $\sqrt{d_k}$: **hệ số hãm độ lớn** (với GPT-2 là $\sqrt{64} = 8$; trong ví dụ tí hon là $\sqrt{4} = 2$). Không chia cho nó, tổng nhiều tích số sẽ rất to khiến softmax dồn cực đoan về 0 và 1, làm tắt tín hiệu học.
-- $M$: **ma trận mặt nạ nhân quả** — các ô hợp lệ (hiện tại và quá khứ) điền `0`, các ô tương lai điền $-\infty$.
-- $\operatorname{softmax}(\dots)$: **hàm chuyển điểm số thô thành tỷ lệ phần trăm dương cộng lại bằng 1** trên từng hàng — và nhờ $e^{-\infty} = 0$, mọi ô tương lai rơi đúng về trọng số `0`!
-
-Thay đúng hàng thứ 2 từ Ví dụ số tí hon (`"ăn"`) vào phương trình: $\operatorname{softmax}([2, 0, 2] + [0, 0, -\infty]) \cdot V = [0{,}881,\; 0{,}119,\; 0] \cdot V = [8{,}81,\; 1{,}19]$ — khớp 100%!
-
-</MathFold>
-
-### MLP và cầu vượt Residual: xử lý tri thức qua 12 tầng
-
-Nếu phòng họp Attention làm nhiệm vụ **trộn thông tin giữa các token**, thì tòa nhà xanh lá <KeyTerm vi="mạng perceptron nhiều lớp" en="multilayer perceptron" /> (**MLP** / FFN — mạng nơ-ron truyền thẳng hai lớp) lại đứng xử lý riêng từng vị trí bằng chung một bộ trọng số. Vì đầu ra sau Attention đã thấm đẫm ngữ cảnh từ cả câu, việc MLP biến đổi từng token độc lập hoàn toàn không có nghĩa là nó bỏ qua ngữ cảnh.
-
-Bên trong MLP, vector 768 chiều được phóng to gấp 4 lần lên **3.072 chiều**, đi qua hàm kích hoạt phi tuyến **GELU** (hàm uốn cong mượt giúp giữ tín hiệu dương và làm dịu nhẹ tín hiệu âm, nhờ đó mạng học được các quy luật phức tạp thay vì chỉ cộng trừ thẳng tuột), rồi chiếu ngược về 768 chiều. Xung quanh cả nhánh Attention lẫn MLP là hai đường cao tốc <KeyTerm vi="kết nối tắt" en="residual connection" /> — cộng thẳng đầu vào với phần vừa tính được để thông tin gốc không bị thất lạc khi đi sâu qua 12 khối Transformer có bộ trọng số riêng biệt.
-
-<MathFold
-  open
-  title="Công thức nhánh MLP và một khối GPT-2 hoàn chỉnh (Pre-LN Residual)"
-  hint="Xem cách hai phép chuẩn hóa lớp và hai kết nối tắt bọc quanh MHA và MLP"
->
-
-Nhánh MLP biến đổi biểu diễn đã chuẩn hóa $h$ qua hai lớp tuyến tính có độ lệch và hàm GELU ở giữa:
-
-$$
-\operatorname{MLP}(h) = \operatorname{GELU}(hW_1 + b_1)W_2 + b_2
-$$
-
-Gọi $\operatorname{MHA}$ là toàn bộ khối tự chú ý nhiều đầu (đã bao gồm phép chiếu đầu ra cuối cùng), một khối GPT-2 khi suy luận có cấu trúc Pre-LN gọn gàng như sau:
-
-$$
-U = X + \operatorname{MHA}(\operatorname{LN}_1(X)),\qquad
-Y = U + \operatorname{MLP}(\operatorname{LN}_2(U))
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- $W_1$ (kích thước $768 \times 3.072$) và $W_2$ (kích thước $3.072 \times 768$): **hai ma trận mở rộng và thu gọn** trong phòng thư viện MLP; $b_1, b_2$ là độ lệch đi kèm.
-- $X$: **đầu vào của khối** (tập hồ sơ của các token lúc bước vào tầng này).
-- Phép cộng **`X + ...`** và **`U + ...`**: chính là **hai chiếc cầu vượt Residual** giữ nguyên hồ sơ gốc và chỉ cộng thêm phần "ghi chú mới" mà MHA và MLP vừa khám phá ra!
-- $\operatorname{LN}_1, \operatorname{LN}_2$: **hai bước chuẩn hóa lớp** chỉ đặt ngay trước nhánh biến đổi, không cắt ngang dòng cầu vượt chính. Đầu ra $Y$ của khối này trở thành đầu vào $X$ của khối kế tiếp xuyên suốt 12 tầng.
-
-</MathFold>
-
-## 3. Từ điểm số đến nghệ thuật tung xúc xắc (Temperature, Top-k, Top-p)
-
-Đi hết khối thứ 12 và một bước chuẩn hóa lớp cuối cùng, mô hình lấy duy nhất vector của **token cuối cùng** rồi chiếu lên 50.257 chiều. Kết quả là 50.257 con số thô (có thể âm hoặc dương tùy ý) gọi là <KeyTerm vi="điểm số chưa chuẩn hóa" en="logit" /> — ứng viên nào điểm càng cao thì càng được mô hình ưu ái.
-
-Để biến bảng điểm thành xác suất chọn từ, hàm softmax đi kèm tham số <KeyTerm vi="nhiệt độ lấy mẫu" en="temperature" /> $T$ dương. Hạ $T$ xuống gần 0 sẽ làm chênh lệch phóng đại, dồn gần hết xác suất vào vài từ đứng đầu; tăng $T$ lên cao lại kéo phẳng bảng xác suất để các từ lạ có cơ hội lên tiếng.
-
-Điều quan trọng nhiều người hay hiểu nhầm: chia mọi logit cho cùng một số dương $T$ **không bao giờ đảo ngược thứ hạng**. Temperature không thêm kiến thức mới hay sửa một câu trả lời sai — nó chỉ chỉnh độ "liều lĩnh" khi tung xúc xắc.
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Chiếc vòng quay may mắn và hai cách cắt phiếu">
-
-Hãy tưởng tượng sau khi họp xong 12 tầng, cả tòa nhà vẽ ra một **vòng quay may mắn** chia miếng cho từng chữ ứng viên — chữ hợp lý nhất được miếng bánh to nhất, chữ vô lý chỉ có một khe bé xíu.
-
-- **Chỉnh nhiệt độ (nóng hay lạnh):** Giống như phóng to hoặc thu nhỏ độ chênh giữa các miếng bánh. Hạ thật **lạnh** thì miếng bánh to nhất nở phình ra chiếm gần hết đĩa (quay 10 lần trúng cả 10 lần chữ an toàn nhất). Vặn thật **nóng** thì miếng bánh to bị gọt bớt nhường diện tích cho các miếng nhỏ (câu văn sáng tạo hơn, nhưng nóng quá có khi quay trúng chữ linh tinh!).
-- **Cắt giữ cố định số miếng:** Bạn lấy kéo chỉ giữ đúng **vài miếng to nhất** (ví dụ đúng 5 miếng), vứt sạch 50.252 miếng còn lại rồi dàn đều 5 miếng đó kín lại mặt đĩa.
-- **Cắt giữ đủ tổng diện tích:** Khôn khéo hơn! Bạn gom dần từng miếng từ to nhất xuống nhỏ nhất, hễ tổng diện tích vừa chạm mức quy định (chẳng hạn **85%** mặt đĩa) là dừng ngay! Khi câu trả lời quá rõ ràng, bạn chỉ cần giữ 1–2 miếng; khi câu văn mở rộng nhiều ý hay, chiếc túi tự nới rộng giữ 5–10 miếng!
-
-</Callout>
-
-Hãy cầm máy tính bấm thử bảng điểm của 4 ứng viên chữ tiếp theo ở **3 mức nhiệt độ** và thử cắt **Top-p / Top-k** để thấy quy luật hoạt động rõ mồn một!
-
-<ToyExample
-  title="Đổi nhiệt độ T (0,5 · 1,0 · 2,0) và lọc Top-p / Top-k cho câu 'Con mèo đang ăn ...'"
-  subtitle="Bấm trực tiếp công thức Softmax trên 4 điểm logit [4,0; 3,0; 2,0; 0,0] để kiểm chứng thứ hạng không bao giờ đổi."
->
-
-Giả sử sau câu `"Con mèo đang ăn ..."`, tầng cuối cùng xuất ra 4 điểm logit cho 4 ứng viên: **`"cá": 4,0`**, **`"cơm": 3,0`**, **`"thịt": 2,0`**, **`"bàn": 0,0`**.
-
-Ta chia từng điểm cho nhiệt độ $T$, lấy hàm mũ $e^{z/T}$, rồi chia cho tổng để ra phần trăm xác suất:
-
-| Ứng viên (Logit $z$) | **Lạnh `T = 0,5`** ($z/T = 8, 6, 4, 0$) | **Chuẩn `T = 1,0`** ($z/T = 4, 3, 2, 0$) | **Nóng `T = 2,0`** ($z/T = 2;\; 1,5;\; 1;\; 0$) |
-| --- | --- | --- | --- |
-| **`"cá"` (`4,0`)** | **86,66%** | **65,72%** | **47,40%** |
-| **`"cơm"` (`3,0`)** | 11,73% | 24,18% | 28,75% |
-| **`"thịt"` (`2,0`)** | 1,59% | 8,89% | 17,44% |
-| **`"bàn"` (`0,0`)** | 0,03% *(gần như 0)* | 1,20% | **6,41%** *(dễ nói nhảm!)* |
-
-*(Kiểm nhanh ở $T = 1{,}0$: $e^4 \approx 54{,}60$, $e^3 \approx 20{,}09$, $e^2 \approx 7{,}39$, $e^0 = 1{,}00$, tổng $= 83{,}07$; nên $54{,}60 / 83{,}07 = 65{,}72\%$!)*
-
-**Ba phát hiện cực rõ từ bảng tính:**
-
-1. **Thứ hạng `"cá" > "cơm" > "thịt" > "bàn"` bất biến 100%** ở mọi nhiệt độ dương!
-2. **Thử lọc Top-p (`p = 0,85`) tại `T = 1,0`:** Lấy `"cá"` (`65,72%`) chưa đủ `85%`; lấy thêm `"cơm"` $\Rightarrow$ `65,72% + 24,18% = 89,90%` (vừa vượt `85%`) $\Rightarrow$ dừng ngay, cắt bỏ `"thịt"` và `"bàn"`! Chuẩn hóa lại hai chữ còn sống: `"cá"` $= 65{,}72 / 89{,}90 = \mathbf{73{,}1\%}$, `"cơm"` $= 24{,}18 / 89{,}90 = \mathbf{26{,}9\%}$.
-3. **Thử lọc Top-k (`k = 1`) kể cả khi nóng `T = 2,0`:** Túi bốc thăm chỉ giữ đúng 1 ứng viên số 1 (`"cá"`), chuẩn hóa lại thành **`100%`** — nhiệt độ kéo đi đâu cũng vô tác dụng!
-
-</ToyExample>
-
-<MathFold
-  open
-  title="Công thức Softmax điều chỉnh theo nhiệt độ T"
-  hint="Đọc từng ký hiệu và xem lý do Temperature chỉ thay đổi độ nhọn của phân phối xác suất"
->
-
-Từ các điểm số logit $z_j$ trên toàn bộ từ vựng và nhiệt độ $T > 0$, xác suất của token thứ $j$ là:
-
-$$
-p_j = \frac{\exp(z_j / T)}{\sum_r \exp(z_r / T)}
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- $z_j$: **điểm số thô (logit)** của ứng viên thứ $j$ (như `4,0` cho chữ `"cá"`).
-- $T$: **nhiệt độ lấy mẫu** ($T > 0$) — con số chia đều cho mọi điểm trước khi đưa lên mũ.
-- $\exp(\cdot)$: **hàm mũ $e^{(\cdot)}$** (với $e \approx 2{,}718$) — biến mọi số thực (kể cả số âm) thành số dương và khuếch đại khoảng cách giữa số lớn với số nhỏ.
-- $\sum_r$ (ký hiệu chữ Sigma hoa): **cộng dồn** toàn bộ các giá trị $\exp(z_r / T)$ của tất cả ứng viên $r$ trong tập xét để làm mẫu số chia.
-- $p_j$: **xác suất cuối cùng** (từ `0` đến `1`, cộng tất cả $p_j$ lại đúng bằng `1`).
-
-Khi $T \to 0^+$, phân phối hội tụ về token có logit lớn nhất; khi $T$ tăng lớn, tỷ số $z_j / T$ co lại gần nhau nên các xác suất tiến dần về phân phối đều (như bảng ví dụ trên khi `"cá"` giảm từ `86,66%` xuống `47,40%`).
-
-</MathFold>
-
-Sau bước chia nhiệt độ là bước <KeyTerm vi="lấy mẫu" en="sampling" />: cắt bớt cái đuôi hàng chục nghìn từ vô nghĩa trước khi gieo xúc xắc. Hai chiến lược phổ biến nhất — **Top-k** và **Top-p** — xử lý chiếc đuôi này theo hai triết lý rất khác nhau:
-
-<CompareGrid
-  leftBadge="Top-k · Cắt theo số lượng cứng"
-  leftTitle="Giữ cố định đúng k ứng viên"
-  leftItems={[
-    'Luôn giữ đúng <strong>k</strong> token điểm cao nhất rồi chuẩn hóa lại xác suất, bất kể ngữ cảnh chắc chắn hay mập mờ.',
-    'Khi mô hình cực kỳ chắc chắn (ví dụ chỉ 1 từ hợp lý), <code>k = 50</code> vẫn kéo theo 49 từ đuôi lạc quẻ vào vòng bốc thăm.',
-    'Đặt <code>k = 1</code> biến bước chọn thành tất định: ứng viên số 1 chiếm đúng <strong>100%</strong> bất kể nhiệt độ.',
-  ]}
-  rightBadge="Top-p (Nucleus) · Cắt thích nghi theo xác suất"
-  rightTitle="Giữ nhóm nhỏ nhất đạt tổng xác suất p"
-  rightItems={[
-    'Cộng dồn xác suất từ cao xuống thấp và dừng lại ngay khi tổng tích lũy đạt hoặc vượt ngưỡng <strong>p</strong>.',
-    'Ngữ cảnh hẹp thì nhóm ứng viên tự co lại chỉ còn 1–3 từ; ngữ cảnh mở thì nhóm tự nới rộng cho câu văn tự nhiên.',
-    'Tránh tốt cả hai thái cực: không quá lặp lại nhàm chán mà cũng hạn chế bốc trúng từ rác ở phần đuôi.',
-  ]}
-  verdict="Lưu ý cài đặt thực tế trong Transformer Explainer: cả hai chế độ đều chỉ xét <strong>50 logit cao nhất</strong> (Top-k lọc trước rồi mới softmax; Top-p tính softmax trên 50 từ đó, cắt theo tổng tích lũy rồi chuẩn hóa lại). Vì vậy các con số % hiển thị là xác suất sau lọc, không phải xác suất gốc trên đủ 50.257 token."
-/>
-
-## 4. Thực hành 4 thí nghiệm trên Transformer Explainer
-
-Thay vì đọc lý thuyết suông, bạn hãy kéo lên khu vực mô phỏng phía trên và chạy lần lượt 4 thí nghiệm nhỏ dưới đây. Mỗi bước chỉ mất khoảng 30 giây nhưng sẽ khóa chặt trực giác của bạn về cách LLM vận hành.
-
-### Thí nghiệm 1: Soi kỹ đường tách token và mã vị trí
-
-Hãy bắt đầu bằng câu mẫu sẵn thay vì gõ đoạn văn dài để mắt dễ bám theo từng hàng. Bạn sẽ thấy rõ vì sao một từ bị chẻ làm hai hoàn toàn không phải lỗi hiển thị, mà là ngôn ngữ riêng của bộ tách token.
-
-<Callout type="try">
-
-Mở **Examples**, chọn `Data visualization empowers users to`, rồi nhấp tiêu đề **Embedding**. Quan sát hai cột **Token Embedding** và **Positional Encoding**: token ` em` và `powers` có mã tách biệt, còn mỗi hàng có một vector vị trí riêng. Nhấp lại **Embedding** để thu gọn trước khi sang bước 2.
-
-</Callout>
-
-### Thí nghiệm 2: Lật qua các đầu Attention khác nhau
-
-Đợi hoạt ảnh chạy xong rồi nhìn nhãn **Head 1 of 12** trong khung **Multi-head Self Attention**. Hai mũi tên cạnh bên cho bạn đổi lát cắt quan sát giữa 12 đầu đang chạy song song.
-
-<Callout type="try">
-
-Bấm mũi tên phải cạnh **Head 1 of 12** để chuyển sang **Head 2 of 12**. So sánh các ô sáng tối trong ma trận attention rồi nhấp vào ma trận để mở chi tiết: chú ý nửa tam giác bị mặt nạ nhân quả chặn trắng và phần trọng số sau softmax có tổng từng hàng luôn bằng 1. Nhấp ra ngoài vùng chi tiết để đóng lại.
-
-</Callout>
-
-Trên ma trận sau softmax, mỗi hàng ứng với một **Query** và các cột ứng với những **Key** mà nó được phép nhìn. Một ô tô màu đậm chỉ nói rằng vị trí đó đóng góp tỷ trọng lớn vào phép cộng **Value** trong *riêng đầu attention này* — chưa đủ cơ sở để kết luận mô hình đã "hiểu" một quan hệ ngữ pháp nhất định.
-
-### Thí nghiệm 3: Cô lập tác động của Temperature khỏi Top-k và Top-p
-
-Nguyên tắc vàng khi gỡ lỗi hành vi LLM: **chỉ đổi một biến mỗi lần**. Nếu vừa sửa câu đầu vào vừa kéo thanh nhiệt độ, bạn sẽ không bao giờ phân biệt được sự thay đổi đến từ ngữ cảnh hay từ bộ lấy mẫu. Thanh **Temperature** trong công cụ chạy từ `0,2` đến `10` (không có mức `0`).
-
-<Callout type="try">
-
-Trong **Sampling**, chọn **Top-k** và kéo về `k=5`. Đổi **Temperature** lần lượt từ `0,8` sang `0,2` rồi sang `2` và nhìn cột **Probabilities** co nhọn hay dàn phẳng ra. Sau đó đặt `k=1`: bạn sẽ thấy ứng viên đứng đầu chốt cứng **100%** bất kể bạn kéo nhiệt độ đi đâu.
-
-</Callout>
-
-Khi chỉnh Temperature, Top-k hay Top-p, ứng dụng chỉ tính lại bước lấy mẫu từ bảng logit sẵn có mà không cần chạy lại 12 khối Transformer. Với `k=1`, con số `100%` chỉ nói rằng túi bốc thăm còn đúng một lá phiếu — hoàn toàn không có nghĩa là mô hình chắc chắn đáp án đó đúng sự thật!
-
-<Callout type="try">
-
-Giữ nguyên câu đầu vào, đưa **Temperature** về `0,8`, rồi chuyển sang **Top-p** trong **Sampling**. So sánh `p=0.5` với `p=0.9`, sau đó nhấp tiêu đề **Probabilities** để soi hai cột **Softmax & Top-p** và **Normalization** cùng tổng tích lũy: xem tập ứng viên được giữ co giãn ra sao khi đổi ngưỡng `p`.
-
-</Callout>
-
-### Thí nghiệm 4: Tự chạy vòng lặp sinh chữ tự hồi quy
-
-Khi mô hình 600 MB tải xong trên máy tính, hãy bấm vào ô nhập văn bản cạnh **Examples** và gõ câu `The cat sat on the`. Thu gọn các bảng chi tiết nếu nút **Generate** đang khóa, rồi bấm **Generate** nhiều lần liên tiếp.
-
-Mỗi cú bấm sẽ nối token vừa đoán được vào cuối câu rồi chạy lại toàn bộ mạng từ đầu để đoán tiếp chữ kế tiếp — đó chính là vòng lặp <KeyTerm vi="tự hồi quy" en="autoregression" /> (lấy chính đầu ra vừa sinh để làm đầu vào cho lượt đoán kế tiếp). Lưu ý nhỏ: giao diện khóa nhập liệu khi số phần tách bằng dấu cách chạm mức 12 (hãy bắt đầu ít hơn 12 từ và tránh gõ nhiều dấu cách liên tiếp); đây chỉ là giới hạn của giao diện minh họa, không phải cửa sổ ngữ cảnh tối đa của GPT-2.
+<Vocab words={[
+  ['Token', 'Một mảnh chữ mà máy đọc.'],
+  ['Embedding', 'Hàng số mô tả một mảnh chữ.'],
+  ['Attention', 'Phòng nói chuyện: mỗi mảnh nghe các mảnh đứng trước.'],
+  ['MLP', 'Phòng suy nghĩ: mỗi mảnh tự xử lý một mình.'],
+  ['Residual', 'Đường tắt: giữ thẻ cũ rồi cộng thêm điều mới.'],
+  ['Logit', 'Điểm số trước khi đổi thành phần trăm.'],
+]} />
 
 <QuizCheck
-  question="Bạn giữ nguyên câu đầu vào, đặt Top-k = 1 trong Transformer Explainer và thấy ứng viên số 1 đạt 100%. Nếu kéo Temperature từ 0,2 lên 2,0, điều gì sẽ xảy ra?"
+  question="Trong một tầng, phòng nào cho phép chữ “nó” biết rằng mình đang nói về “con mèo” ở đầu câu?"
   options={[
-    {
-      label: 'Xác suất của token đứng đầu giảm mạnh vì Temperature cao luôn làm phẳng phân phối.',
-      feedback: 'Nhiệt độ cao làm phẳng phân phối khi có từ 2 ứng viên trở lên. Nhưng Top-k = 1 đã loại bỏ sạch mọi ứng viên khác trước khi chuẩn hóa nên xác suất duy nhất còn lại vẫn phải bằng 100%.',
-    },
-    {
-      label: 'Token đứng đầu giữ nguyên và xác suất vẫn là 100%, vì Temperature không đổi thứ hạng logit còn Top-k = 1 chỉ giữ đúng 1 ứng viên.',
-      correct: true,
-      feedback: 'Chuẩn xác! Chia mọi logit cho số dương T không bao giờ đảo thứ hạng dẫn đầu, và khi Top-k = 1 giữ lại đúng 1 phần tử rồi chuẩn hóa lại, xác suất luôn là 100% — và con số 100% đó chỉ phản ánh kích thước túi lọc, không đo độ đúng của câu.',
-    },
-    {
-      label: 'Công cụ phải chạy lại cả 12 khối Transformer để tìm một chữ sáng tạo hơn.',
-      feedback: 'Không hề! Chỉnh Temperature, Top-k hay Top-p chỉ tính lại trên bảng logit đã xuất ra ở bước cuối mà không cần chạy lại mạng Transformer.',
-    },
+    { label: 'Phòng suy nghĩ (MLP).', feedback: 'Trong phòng này mỗi chữ ngồi một mình, không nghe được ai cả.' },
+    { label: 'Phòng nói chuyện (attention).', correct: true, feedback: 'Chỉ ở đây các chữ mới trao đổi được với nhau.' },
+    { label: 'Đường tắt (residual).', feedback: 'Đường tắt chỉ giúp chữ giữ lại những gì chính nó đã có.' },
   ]}
 />
 
-## 5. Hai cái bẫy cần tỉnh táo khi đọc trực quan hóa
+</Beginner>
 
-<Callout type="warstory" title="Chuyện thực chiến: Đừng nhầm minh họa hình dạng với dữ liệu suy luận thật">
+<Engineer>
 
-**Bẫy 1 — Không phải mọi vạch màu trong Transformer Explainer đều là số thật của lần chạy đó.** Bản xuất mô hình cung cấp dữ liệu thật cho các ma trận attention và logit đầu ra; nhưng một số vector minh họa và ma trận trong cửa sổ phép chiếu được điền số ngẫu nhiên. Hãy dùng chúng để nắm hình dạng và luồng dữ liệu, tuyệt đối không suy diễn ý nghĩa từ từng vạch màu đơn lẻ — và luôn phân biệt rạch ròi ví dụ tính sẵn với câu bạn tự gõ.
+## Toàn bộ GPT-2 trong bốn dòng
 
-**Bẫy 2 — Attention đậm không chứng minh quan hệ nhân quả.** Đầu ra cuối cùng còn đi qua vector Value, phép chiếu đầu ra, nhánh MLP, đường cộng tắt Residual và toàn bộ các khối phía sau. Ngoài ra, GPT-2 là mô hình nền tảng chuyên đoán chữ tiếp theo — không phải chatbot đã tinh chỉnh theo chỉ dẫn và càng không phải công cụ kiểm chứng sự thật.
+$$
+\begin{aligned}
+x^{(0)} &= E[\text{ids}] + P[0..T{-}1] \\
+u &= x^{(\ell)} + \text{MHA}\bigl(\text{LN}_1(x^{(\ell)})\bigr) \\
+x^{(\ell+1)} &= u + \text{MLP}\bigl(\text{LN}_2(u)\bigr) \\
+\text{logits} &= \text{LN}(x^{(12)})\,E^\top
+\end{aligned}
+$$
 
-</Callout>
+| Thành phần | Kích thước | Tham số |
+| --- | --- | --- |
+| Bảng token $E$ | 50.257 × 768 | 38,6 triệu |
+| Bảng vị trí $P$ | 1.024 × 768 | 0,8 triệu |
+| Attention, mỗi tầng | 12 head, $d_k = 64$ | 2,36 triệu |
+| MLP, mỗi tầng | 768 → 3.072 → 768 | 4,72 triệu |
+| 12 tầng | | 85,1 triệu |
+| Tổng | | **124,4 triệu** |
 
-## Tóm tắt nhanh
+Hai phần ba tham số của mỗi tầng nằm ở MLP, không nằm ở attention.
 
-<Callout type="key">
+## Code
 
-- Một token có thể nhỏ hơn một từ và mang theo cả khoảng trắng đứng trước.
-- Attention có mặt nạ nhân quả chỉ đọc vị trí hiện tại và quá khứ; GPT-2 dùng Pre-LN và học trực tiếp vector vị trí.
-- MLP phóng to 768 → 3.072 qua GELU rồi nén lại 768; các đường Residual giữ dòng thông tin xuyên suốt 12 khối.
-- Temperature đổi độ tập trung của phân phối mà không đổi thứ hạng logit; Top-k và Top-p kiểm soát tập ứng viên được giữ lại.
-- Transformer Explainer chỉ xét 50 logit cao nhất khi lấy mẫu, và một số vector/ma trận chỉ mang tính minh họa luồng phép tính.
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
 
-</Callout>
+class Block(nn.Module):
+    def __init__(self, d, h):
+        super().__init__()
+        self.h = h
+        self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
+        self.qkv, self.proj = nn.Linear(d, 3 * d), nn.Linear(d, d)
+        self.mlp = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(approximate="tanh"), nn.Linear(4 * d, d))
 
-## Nguồn tham khảo
+    def attention(self, x):
+        B, T, d = x.shape
+        q, k, v = (t.view(B, T, self.h, d // self.h).transpose(1, 2) for t in self.qkv(x).split(d, -1))
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        return self.proj(y.transpose(1, 2).reshape(B, T, d))
 
-- [Bài báo Transformer Explainer, CHI 2026](https://doi.org/10.1145/3772318.3791725).
-- [Mã nguồn và giấy phép MIT](https://github.com/poloclub/transformer-explainer).
-- [Demo chính thức](https://poloclub.github.io/transformer-explainer/).
-- [nanoGPT, nền tảng mã PyTorch được dự án sử dụng](https://github.com/karpathy/nanoGPT).
+    def forward(self, x):
+        x = x + self.attention(self.ln1(x))            # nói chuyện với token khác
+        return x + self.mlp(self.ln2(x))               # suy nghĩ một mình
+
+class GPT2(nn.Module):
+    def __init__(self, vocab=50_257, ctx=1024, d=768, h=12, layers=12):
+        super().__init__()
+        self.wte, self.wpe = nn.Embedding(vocab, d), nn.Embedding(ctx, d)
+        self.blocks = nn.ModuleList(Block(d, h) for _ in range(layers))
+        self.ln = nn.LayerNorm(d)
+
+    def forward(self, ids):
+        x = self.wte(ids) + self.wpe(torch.arange(ids.size(1)))
+        for block in self.blocks:
+            x = block(x)
+        # dùng chung bảng embedding để chấm điểm
+        return self.ln(x) @ self.wte.weight.T
+
+model = GPT2()
+print(f"{sum(p.numel() for p in model.parameters()):,}")              # 124,439,808
+
+# Data visualization empowers users to
+ids = torch.tensor([[6601, 32704, 795, 30132, 2985, 284]])
+with torch.no_grad():
+    print(tuple(model(ids).shape))                                     # (1, 6, 50257)
+```
+
+Đầu ra có dạng `(B, T, V)`: lúc huấn luyện dùng cả $T$ vị trí, lúc sinh chỉ dùng vị trí cuối.
+
+## Đọc hình theo đúng luồng dữ liệu
+
+1. **Embedding.** Mở ra để thấy token ID, vector token và vector vị trí được cộng lại.
+2. **Attention.** Bốn ma trận nối tiếp: tích $QK^\top$, chia căn, che, softmax. Đổi head bằng nút chuyển để thấy mỗi head một kiểu.
+3. **MLP.** Chiếu lên 3.072 rồi xuống 768.
+4. **Probabilities.** Logit, chia nhiệt độ, top-k hoặc top-p, softmax, lấy mẫu.
+
+Trong hình, mười hai tầng dùng chung một khung vẽ; bấm nút chuyển tầng để so tầng đầu với tầng cuối. Tầng đầu thường nhìn gần, tầng giữa có nhiều head dồn vào token đầu tiên.
+
+## Nhìn từ nhiều phía
+
+**Dòng trạng thái ẩn.** Coi $x$ là một kênh liên lạc rộng 768 chiều. Mỗi head và mỗi MLP *đọc* từ kênh, tính, rồi *cộng* kết quả vào kênh. Nhờ phép cộng, có thể chiếu $x^{(\ell)}$ ở tầng bất kỳ qua $E^\top$ để xem mô hình “đang nghĩ tới chữ nào” (logit lens).
+
+**Tính toán.** Mỗi lần đoán cần khoảng 2 phép nhân–cộng trên mỗi tham số ngoài bảng tra. Khi sinh từng token, thời gian bị giới hạn bởi việc *đọc trọng số từ bộ nhớ*, không phải bởi phép nhân.
+
+**So với mô hình mới.** Khung vẫn y nguyên. Những chỗ đã đổi:
+
+| GPT-2 (2019) | Mô hình gần đây | Lý do |
+| --- | --- | --- |
+| Vị trí học được, tối đa 1.024 | RoPE | dài hơn, vị trí tương đối |
+| LayerNorm | RMSNorm | rẻ hơn, không kém hơn |
+| GELU, 4d | SwiGLU, khoảng 8d/3 | chất lượng cao hơn cùng tham số |
+| 12 head K, V riêng | GQA hoặc MLA | KV cache nhỏ đi |
+| MLP dày | MoE ở mô hình lớn | nhiều tham số mà ít phép tính |
+
+## Lỗi hay gặp khi tự viết
+
+- **Quên lớp chuẩn hoá cuối** trước khi chấm điểm. Loss vẫn giảm, dừng ở mức cao hơn.
+- **Post-LN thay vì pre-LN.** Mạng sâu khó huấn luyện nếu không có warmup dài.
+- **Vị trí không dịch theo KV cache.** Token thứ 100 được gắn vị trí 0 khi chạy từng bước.
+- **Nạp trọng số GPT-2 của Hugging Face:** các lớp là `Conv1D`, ma trận bị chuyển vị so với `nn.Linear`.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['residual stream', 'Dòng chính chạy suốt mạng; mỗi lớp chỉ đọc nó và cộng thêm vào.'],
+  ['MLP, FFN', 'Phần tính riêng cho từng vị trí, chiếm khoảng hai phần ba số tham số.'],
+  ['logits', 'Điểm thô cho từng mảnh trong từ điển, trước softmax.'],
+  ['LM head', 'Lớp cuối đổi vector thành logits.'],
+  ['pre-norm', 'Chuẩn hoá trước mỗi khối con, cách đặt của GPT-2 và hầu hết mô hình sau nó.'],
+  ['logit lens, tuned lens', 'Đọc thử dự đoán ngay từ các lớp giữa.'],
+  ['context window', 'Số mảnh tối đa nhìn được một lúc; GPT-2 là 1.024.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'attention-qkv-tinh-tay', why: 'Bên trong phòng nói chuyện, từng ô số.' },
+  { id: 'ffn-va-swiglu', why: 'Bên trong phòng suy nghĩ, và vì sao đổi sang có cổng.' },
+  { id: 'residual-va-duong-tat', why: 'Vì sao phải cộng thay vì thay thế.' },
+  { id: 'temperature-va-lay-mau', why: 'Bước cuối: từ 50.257 điểm số tới một chữ.' },
+  { id: 'cross-attention-nguon-va-dich', why: 'Khi có hai chuỗi, như dịch máy.' },
+]} />
+
+**Nguồn gốc:** [Transformer Explainer, Cho và cộng sự](https://arxiv.org/abs/2408.04619) · [Attention Is All You Need](https://arxiv.org/abs/1706.03762) · [GPT-2](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf) · [nanoGPT](https://github.com/karpathy/nanoGPT)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Transformer không thắng vì nó mô phỏng ngôn ngữ giỏi. Nó thắng vì nó là kiến trúc **ít thiên kiến nhất còn song song hoá được**, đúng lúc dữ liệu và GPU trở nên dồi dào. Nó mua khả năng tổng quát bằng dữ liệu. Khi dữ liệu văn bản tốt sắp cạn, phần giá phải trả ấy bắt đầu lộ ra.
+
+<Verdict
+  good={[
+    'Một khối lặp lại, dễ mở rộng, dễ phân tích, hợp phần cứng.',
+    'Dòng trạng thái ẩn cộng dồn giúp huấn luyện sâu và can thiệp được.',
+    'Cùng một khung dùng cho chữ, ảnh, âm thanh, protein, hành động.',
+  ]}
+  bad={[
+    'Mọi token đi qua đúng bấy nhiêu tầng, dễ hay khó như nhau.',
+    'Không có bộ nhớ bền: hết ngữ cảnh là quên.',
+    'Mục tiêu đoán chữ thưởng cho việc nghe có lý, không thưởng cho việc đúng.',
+  ]}
+  use="khi có nhiều dữ liệu và cần một mô hình làm nhiều việc."
+  avoid="dữ liệu ít, tín hiệu liên tục có vật lý rõ ràng, hoặc nơi phải bảo đảm đúng."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Độ sâu cố định là một giới hạn tính toán.** Một lượt xuôi thực hiện số bước tuần tự bị chặn bởi số tầng. Nhân hai số bốn chữ số cần nhiều bước hơn thế, nên mô hình phải khớp mẫu từng đoạn ([Faith and Fate](https://arxiv.org/abs/2305.18654)). “Suy nghĩ từng bước” giúp được vì nó biến độ dài văn bản thành thêm bước tính. Đó là một cách lách rất hiệu quả, và rất tốn kém: mỗi bước nghĩ phải bị ép thành chữ.
+
+**2. Nhiều tầng làm rất ít việc.** Bỏ đi tới gần một nửa số tầng sâu của vài mô hình mở mà điểm hỏi đáp [gần như không giảm](https://arxiv.org/abs/2403.17887). Có hai cách đọc: tầng sâu bị lãng phí, hoặc các bài kiểm tra ta dùng không cần tới chúng. Cả hai đều đáng lo.
+
+**3. Tri thức và cách dùng tri thức dính vào nhau.** MLP hoạt động như bộ nhớ khoá–giá trị ([Geva và cộng sự](https://arxiv.org/abs/2012.14913)). Muốn cập nhật một sự kiện, phải sửa trọng số, và sửa một chỗ thì lan ra chỗ khác. Con người cập nhật tin tức mỗi sáng mà không phải học lại tiếng mẹ đẻ.
+
+**4. Mô hình thế giới gián tiếp.** Đoán chữ tiếp theo buộc mô hình học *cách người ta mô tả* thế giới. Với nhiều câu hỏi, thế là đủ. Với vật lý trực quan, nhân quả, lập kế hoạch trong môi trường mới, văn bản là một cái bóng rất mỏng. Tôi cho rằng tiến bộ tiếp theo ở hướng này đến từ việc học dự đoán trong **không gian biểu diễn** của video, tương tác và cảm biến, chứ không chỉ từ thêm chữ.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Cho token dễ thoát sớm hoặc [đi ít tầng hơn](https://arxiv.org/abs/2404.02258) | Dấu phẩy không cần 80 tầng | Chất lượng theo tổng phép tính thật, không theo trung bình |
+| Tách bộ nhớ sự kiện ra ngoài (truy hồi, bộ nhớ sửa được) | Cập nhật rẻ, có nguồn dẫn | Tỉ lệ câu trả lời kèm đúng nguồn |
+| Đo từng tầng bằng [tuned lens](https://arxiv.org/abs/2303.08112) trước khi quyết định cắt | Biết dự đoán hội tụ ở tầng nào | Khoảng cách phân phối giữa các tầng liên tiếp |
+| Đánh giá bằng bài toán cần nhiều bước phụ thuộc nhau | Trung bình trên câu dễ che mất giới hạn độ sâu | Độ chính xác theo số bước cần thiết |
+
+## Về chính công cụ này
+
+Hình ở đầu bài rất tốt để hiểu *luồng dữ liệu*. Đừng dùng nó để kết luận mô hình *đang nghĩ gì*. Nó cho thấy trọng số attention, mà trọng số không phải là lời giải thích. Nó cho thấy một head được chọn, mà GPT-2 có 144 head. Và nó chạy GPT-2 small, một mô hình mà những khả năng thú vị nhất của mô hình lớn chưa xuất hiện.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'trang-thai-an-hai-transformer', why: 'Đọc, ghi và chuyển dòng trạng thái ẩn giữa các mô hình.' },
+  { id: 'gated-delta-net', why: 'Kiến trúc lai thay một phần attention bằng trạng thái hồi quy.' },
+  { id: 'tu-dien-hanh-vi-llm', why: 'Can thiệp vào dòng trạng thái ẩn để đổi hành vi.' },
+  { id: 'test-time-compute-va-grpo', why: 'Dùng thêm tính toán lúc trả lời thay vì thêm tầng.' },
+]} />
+
+</Expert>

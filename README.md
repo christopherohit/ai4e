@@ -1,43 +1,48 @@
 # AI4E
 
-Blog va cong cu tuong tac, tach thanh hai nhom: Kien thuc va Du an.
+Trang giải thích trí tuệ nhân tạo bằng tiếng Việt: https://christopherohit.github.io/ai4e/
 
-## Cau truc
+Mỗi bài có một hình để bấm thử, tính thật ngay trong trình duyệt, và **ba cách đọc trong cùng một bài**: dễ hiểu (kể như
+cho học sinh tiểu học), kỹ thuật (công thức, code, kiến thức liên quan) và chuyên gia (ưu, nhược, chỗ cần tối ưu).
 
-- `blog/`: website Astro, noi dung, UI va adapter native.
-- `tools/kien-thuc/`: CNN Explainer, Transformer Explainer, Diffusion Explainer, GAN Lab.
-- `tools/du-an/`: Dodrio, FairVis, VisCUIT, EnergyVis.
-- `tools/kien-thuc/{nerf-explainer,gaussian-splatting-explainer}/`: visualize kien thuc moi.
-- `tools/du-an/{synctalk,instag}/`: visualize du an talking-head.
-- `tools/du-an/{synctalk,instag}-pipeline/`: hoat canh co che tung buoc (phan 2 cua hai bai talking-head).
-- `tools/kien-thuc/{gradient-descent,mini-batch-sgd,naive-bayes,svm,bias-variance,regularization}-explainer/`: hoat canh hoc may co ban tren du lieu that (chuyen muc Nen tang), khung chung o `tools/_shared/glass-lab/`.
-- `tools/du-an/medlab-body-atlas/`: MedLab, ban do co the nguoi 3D (WebGL2, BodyParts3D + Human Reference Atlas), du lieu sinh boi `scripts/medlab-atlas/build.mjs`.
-- `tools/kien-thuc/{activation,pca}-explainer/`: hai bai theo video GlassBox AI (ham kich hoat, PCA), du lieu tu `scripts/ml-datasets/prepare_nn_pca.py`.
-- `tools/kien-thuc/{inference-engineering,paged-attention,jev,moe,quantization}-explainer/`: chu de Toi uu LLM, so do that tu `scripts/llm-bake/`.
-- `tools/kien-thuc/{hypothesis-testing,classifier-metrics}-explainer/`: p-value va danh gia bo phan loai, du lieu tu `scripts/ml-datasets/prepare_stats.py`.
-- `scripts/ml-datasets/prepare.py`: tai du lieu cong khai (Auto MPG, California Housing, SMS Spam, Iris, Diabetes) va sinh JSON cho cac lab.
-- `tools/_shared/`: code va dataset dung chung cho visualize.
-- `docs/architecture/`: kien truc va ban do chuyen muc.
-- `docs/development/`: quy trinh build va kiem tra.
-- `docs/deployment/`: preview, tunnel va GitHub Pages (`.github/workflows/deploy.yml`, https://christopherohit.github.io/ai4e/).
-- `scripts/`: lenh quan ly workspace.
+## Cấu trúc
 
-## Lenh chung
+| Thư mục | Chứa gì |
+| --- | --- |
+| `blog/` | trang Astro: bài viết, giao diện, chỗ gắn công cụ |
+| `tools/kien-thuc/`, `tools/du-an/` | mã nguồn của mọi hình minh hoạ |
+| `tools/_shared/o-ly/` | bộ dựng hình “ô ly”: bảng số nối nhau, chỉ vào ô nào thấy phép tính của ô đó |
+| `tools/_shared/glass-lab/` | hình canvas chạy từng bước: biểu đồ nhiều điểm, mặt cong 3D |
+| `tools/_shared/radiance/` | cảnh 3D dựng từ mô hình đã huấn luyện (NeRF, 3DGS, SyncTalk, InsTaG) |
+| `scripts/` | lệnh chung, tạo dữ liệu (`ml-datasets/`, `llm-bake/`, `medlab-atlas/`) |
+| `docs/` | cách viết bài, kiến trúc, triển khai |
+
+Tám công cụ gốc của [Polo Club of Data Science](https://poloclub.github.io/) nằm nguyên trong `tools/` và được dựng bằng
+công thức ở `blog/scripts/viz-recipes/`; mã nguồn gốc không bị sửa.
+
+## Chạy thử
+
+```sh
+npm ci --prefix blog
+npm ci --prefix tools/_shared/radiance
+cd blog
+npm run build:tools    # CNN, Transformer, GAN Lab… chỉ cần chạy một lần
+npm run dev            # http://localhost:4321/
+```
+
+Lệnh kiểm tra, chạy từ thư mục gốc:
 
 ```sh
 node scripts/workspace.mjs verify
 node scripts/workspace.mjs check
 node scripts/workspace.mjs test
 node scripts/workspace.mjs build
-node scripts/workspace.mjs preview
 ```
 
-Xem `docs/architecture/project-structure.md` va `blog/README.md`.
+## Đọc tiếp
 
-## Quy uoc bai moi
-
-Bai viet luon o `blog/src/content/posts/`. Visualize kien thuc o
-`tools/kien-thuc/<ten>-explainer/`, visualize du an o `tools/du-an/<ten>/`.
-Adapter trong blog chi noi tool vao trang; khong chua implementation visualize.
-Ten tool khong lam thay doi URL bai viet. Quy uoc duoc ghi trong `AGENTS.md`
-va kiem tra bang content schema, workspace verify va unit tests.
+- [Viết bài ba cách đọc](docs/development/writing-articles.md)
+- [Bộ dựng hình ô ly](tools/_shared/o-ly/README.md)
+- [Cấu trúc dự án](docs/architecture/project-structure.md) và [blog](blog/README.md)
+- [Triển khai lên GitHub Pages](docs/deployment/github-pages.md)
+- [Quy ước cho người và cho trợ lý lập trình](AGENTS.md)

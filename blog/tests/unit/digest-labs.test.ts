@@ -6,7 +6,7 @@ import { poisoningSuccess, rmScore, SAMPLE_RESPONSES } from '../../../tools/kien
 import { bestAccuracy, finalAccuracy, LORA, lowRankParams } from '../../../tools/kien-thuc/lora-explainer/model';
 import { GGUF_PROFILES, transcribeSeconds } from '../../../tools/kien-thuc/speech-asr-explainer/model';
 import { CANDIDATES, H100_ROOFLINE, minCoverageSol, passesProductionGate, rooflineCeilingTflops } from '../../../tools/kien-thuc/kernel-eval-explainer/model';
-import { activeParamsForTopK, computeSavingsVsDense32B, mdctFidelityPct, tpuWallClockDays } from '../../../tools/kien-thuc/moe-tpu-multimodal-explainer/model';
+import { BINS, HOURS, REAL, TOY, glances, imdct, loud, pitch, render, saved, work } from '../../../tools/kien-thuc/moe-tpu-multimodal-explainer/model';
 
 describe('digest 11/12/2026 explainers', () => {
   it('computes cross-layer KV memory and slowdown curves cleanly', () => {
@@ -66,12 +66,14 @@ describe('digest 11/12/2026 explainers', () => {
     expect(rooflineCeilingTflops(500)).toBe(989);
   });
 
-  it('models Olmo MoE 72.6B/4.1B, 3,072 TPU v4 scaling, and Qwen-SVG MDCT reconstruction', () => {
-    expect(activeParamsForTopK(8)).toBeCloseTo(4.1, 1);
-    expect(computeSavingsVsDense32B(8)).toBeCloseTo(70, 0);
-    expect(tpuWallClockDays(3072)).toBeCloseTo(17.8, 1);
-    expect(tpuWallClockDays(1536)).toBeGreaterThan(tpuWallClockDays(3072) * 1.8);
-    expect(mdctFidelityPct(16, true)).toBe(100);
-    expect(mdctFidelityPct(12, true)).toBeGreaterThan(mdctFidelityPct(3, false));
+  it('tính công huấn luyện, chú ý lai và phép biến đổi cosine ngược như trong bài', () => {
+    expect(work(TOY[0])).toBe(2400); expect(work(TOY[1])).toBe(360); expect(saved(TOY)).toBeCloseTo(0.85);
+    expect(saved(REAL)).toBeCloseTo(0.674, 3);
+    expect(glances(10)).toEqual({ full: 800, hybrid: 240 });
+    expect(HOURS.train + HOURS.check + HOURS.restart).toBeCloseTo(421.9);
+    expect([0, 1, 2, 3].map((n) => Number(imdct([2, 0], n).toFixed(4)))).toEqual([0.7654, -0.7654, -1.8478, -1.8478]);
+    expect([0, 1, 2, 3].map((n) => Number(imdct([2, 1], n).toFixed(4)))).toEqual([-0.1585, 0.1585, -2.2304, -2.2304]);
+    expect(loud(9)).toBe(1); expect(loud(-3)).toBeCloseTo(-1 / 9); expect(pitch(BINS[2])).toBeCloseTo(257.8, 1);
+    const sound = render([4, 0, 2, 0, 0, 1, 0, 0], 4); expect(Math.max(...sound)).toBeLessThanOrEqual(1); expect(Math.max(...sound)).toBeGreaterThan(0.1);
   });
 });

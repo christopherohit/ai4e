@@ -1,0 +1,163 @@
+---
+/**
+ * Three index tabs on top of the article sheet, plus a compact bar that appears under the site header once the
+ * tabs have scrolled away. Both set <html data-mode>, remember the choice and announce it with `modechange`.
+ */
+import type { ModeInfo } from '../lib/modes';
+interface Props { modes: ModeInfo[]; title: string }
+const { modes, title } = Astro.props;
+---
+
+<div class="mode-switch" role="group" aria-label="Chọn cách đọc bài này" data-mode-switch>
+  {modes.map((mode) => (
+    <button type="button" class="mode-tab" data-set-mode={mode.id} aria-pressed="false" style={`--own: var(--pen-${mode.id})`}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.2-4.6L16.6 4a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8 4 20z" /><path d="M14.5 6.1l3.4 3.4" /></svg>
+      <span class="mode-tab__label">{mode.label}</span>
+      <span class="mode-tab__time">{mode.minutes} phút</span>
+      <span class="mode-tab__hint">{mode.hint}</span>
+    </button>
+  ))}
+</div>
+
+<div class="mode-bar" data-mode-bar hidden>
+  <div class="mode-bar__inner">
+    <div class="mode-bar__set" role="group" aria-label="Đổi cách đọc">
+      {modes.map((mode) => (
+        <button type="button" data-set-mode={mode.id} aria-pressed="false" style={`--own: var(--pen-${mode.id})`}>{mode.label}</button>
+      ))}
+    </div>
+    <p class="mode-bar__now" data-now-reading>{title}</p>
+    <div class="mode-bar__size" role="group" aria-label="Cỡ chữ">
+      <button type="button" data-font-scale="1" aria-label="Chữ vừa">A</button>
+      <button type="button" data-font-scale="1.12" aria-label="Chữ lớn">A</button>
+    </div>
+  </div>
+  <div class="mode-bar__line"><i data-reading-fill></i></div>
+</div>
+
+<script>
+  import { MODE_IDS, MODE_STORAGE_KEY, MODES, type ModeId } from '../lib/modes';
+
+  const root = document.documentElement;
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-set-mode]')];
+  const available = [...new Set(buttons.map((button) => button.dataset.setMode as ModeId))];
+  const tabs = document.querySelector<HTMLElement>('[data-mode-switch]');
+  const bar = document.querySelector<HTMLElement>('[data-mode-bar]');
+  const start = document.getElementById('noi-dung');
+
+  function apply(mode: ModeId, remember: boolean) {
+    root.dataset.mode = mode;
+    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.setMode === mode));
+    if (remember) {
+      try { localStorage.setItem(MODE_STORAGE_KEY, mode); } catch { /* đọc vẫn được khi trình duyệt chặn lưu */ }
+      const url = new URL(location.href);
+      url.searchParams.set('doc', MODES.find((item) => item.id === mode)!.param);
+      url.hash = '';
+      history.replaceState(null, '', url);
+    }
+    document.dispatchEvent(new CustomEvent('modechange', { detail: { mode } }));
+  }
+
+  // An article may miss a mode: fall back to the closest one it has.
+  const wanted = root.dataset.mode as ModeId;
+  if (available.length) apply(available.includes(wanted) ? wanted : available.includes('engineer') ? 'engineer' : available[0], false);
+
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      const fromBar = Boolean(button.closest('[data-mode-bar]'));
+      apply(button.dataset.setMode as ModeId, true);
+      // The new text has a different length, so mid-article positions mean nothing: go to its beginning.
+      if (fromBar) start?.scrollIntoView({ behavior: 'instant', block: 'start' });
+    });
+  }
+
+  // A link to a heading that belongs to another mode opens that mode first.
+  function followHash() {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const target = id ? document.getElementById(id) : null;
+    const owner = target?.closest<HTMLElement>('.mode-block')?.dataset.for as ModeId | undefined;
+    if (owner && MODE_IDS.includes(owner) && owner !== root.dataset.mode) {
+      apply(owner, false);
+      target!.scrollIntoView({ block: 'start' });
+    }
+  }
+  followHash();
+  addEventListener('hashchange', followHash);
+
+  if (tabs && bar) {
+    const watch = () => {
+      const past = tabs.getBoundingClientRect().bottom < 40;
+      const end = document.querySelector('[data-article-end]')?.getBoundingClientRect().top ?? 0;
+      bar.hidden = !past || end < 120;
+      if (bar.hidden) return;
+      const fill = bar.querySelector<HTMLElement>('[data-reading-fill]');
+      const from = start?.getBoundingClientRect().top ?? 0;
+      const ratio = Math.min(1, Math.max(0, (innerHeight * 0.4 - from) / Math.max(1, end - from - innerHeight * 0.6)));
+      if (fill) fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    };
+    let queued = false;
+    const queue = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; watch(); }); } };
+    addEventListener('scroll', queue, { passive: true });
+    addEventListener('resize', queue, { passive: true });
+    document.addEventListener('modechange', queue);
+    watch();
+  }
+
+  // Cỡ chữ
+  const sizes = [...document.querySelectorAll<HTMLButtonElement>('[data-font-scale]')];
+  const setSize = (value: string) => {
+    root.style.setProperty('--prose-scale', value);
+    sizes.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.fontScale === value)));
+  };
+  let size = '1';
+  try { size = localStorage.getItem('ai4e-prose-scale') ?? '1'; } catch { /* mặc định */ }
+  setSize(sizes.some((button) => button.dataset.fontScale === size) ? size : '1');
+  for (const button of sizes) button.addEventListener('click', () => {
+    setSize(button.dataset.fontScale!);
+    try { localStorage.setItem('ai4e-prose-scale', button.dataset.fontScale!); } catch { /* bỏ qua */ }
+  });
+</script>
+
+<style>
+  .mode-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .mode-tab {
+    display: grid; grid-template-columns: 24px 1fr auto; align-items: center; align-content: start; column-gap: 0.6rem; row-gap: 0.15rem;
+    padding: 0.95rem 1.15rem 1rem; text-align: left; border: 1px solid var(--color-border); border-bottom: 0;
+    border-radius: 12px 12px 0 0; background: var(--color-surface-2); color: var(--color-text-2);
+    transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+  }
+  .mode-tab svg { width: 22px; height: 22px; fill: none; stroke: var(--own); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .mode-tab__label { font-size: 1.12rem; font-weight: 700; letter-spacing: -0.012em; color: var(--color-text); }
+  .mode-tab__time { font-size: 0.875rem; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+  .mode-tab__hint { grid-column: 2 / -1; font-size: 0.9rem; line-height: 1.45; }
+  .mode-tab:hover { background: color-mix(in srgb, var(--own) 9%, var(--color-surface)); }
+  .mode-tab[aria-pressed='true'] { position: relative; z-index: 1; background: var(--color-surface); box-shadow: inset 0 4px 0 var(--own); margin-bottom: -1px; }
+  .mode-tab[aria-pressed='true'] .mode-tab__label { color: var(--own); }
+  .mode-tab[aria-pressed='true'] svg { fill: color-mix(in srgb, var(--own) 22%, transparent); }
+
+  .mode-bar { position: fixed; inset: var(--header-h) 0 auto; z-index: 40; background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
+  .mode-bar[hidden] { display: none; }
+  .mode-bar__inner { display: flex; align-items: center; gap: 1.1rem; max-width: 1376px; min-height: 52px; margin-inline: auto; padding-inline: var(--container-pad); }
+  .mode-bar__set { display: flex; gap: 2px; flex: none; }
+  .mode-bar button { min-height: 38px; padding: 0.3rem 0.95rem; border: 0; border-radius: 999px; background: transparent; color: var(--color-text-2); font-size: 0.94rem; font-weight: 600; }
+  .mode-bar__set button:hover { background: var(--color-surface-2); color: var(--color-text); }
+  .mode-bar__set button[aria-pressed='true'] { background: var(--own); color: var(--color-primary-contrast); }
+  .mode-bar__now { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--color-muted); font-size: 0.94rem; }
+  .mode-bar__size { display: flex; align-items: baseline; }
+  .mode-bar__size button { padding-inline: 0.55rem; }
+  .mode-bar__size button:last-child { font-size: 1.25rem; }
+  .mode-bar__size button[aria-pressed='true'] { color: var(--pen); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
+  .mode-bar__line { height: 3px; margin-bottom: -1px; }
+  .mode-bar__line i { display: block; height: 100%; background: var(--pen); transform-origin: left; transform: scaleX(0); }
+
+  @media (max-width: 860px) {
+    .mode-switch { gap: 4px; }
+    .mode-tab { grid-template-columns: 1fr; padding: 0.75rem 0.7rem; row-gap: 0.1rem; }
+    .mode-tab svg, .mode-tab__hint { display: none; }
+    .mode-tab__label { font-size: 1.02rem; }
+    .mode-tab__time { grid-column: 1; }
+    .mode-bar__now { display: none; }
+    .mode-bar__inner { justify-content: space-between; gap: 0.25rem; }
+    .mode-bar button { padding-inline: 0.75rem; min-height: 44px; }
+  }
+</style>

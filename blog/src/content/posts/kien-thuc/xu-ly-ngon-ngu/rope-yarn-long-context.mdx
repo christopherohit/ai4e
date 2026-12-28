@@ -1,6 +1,7 @@
 ---
-title: 'RoPE, YaRN và bài toán ngoại suy ngữ cảnh dài từ 4K lên 1M+ token'
-description: 'Hình học của RoPE trên mặt phẳng phức, cơ chế phân vùng tần số NTK-by-parts cùng hệ số nhiệt độ √(1/t) trong YaRN, và cách các LLM hiện đại ngoại suy ngữ cảnh từ 4K lên 1M+ token.'
+title: "RoPE và YaRN: mỗi chữ đeo một bộ đồng hồ"
+short: "RoPE, YaRN và ngữ cảnh dài"
+description: "Máy biết hai chữ cách nhau bao xa nhờ so góc của những chiếc kim. Quay thử bằng tay, xem vì sao quá 4.096 chữ thì máy lú, rồi chỉnh đồng hồ để đọc được 128.000 chữ."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
 tags: ['AI News', 'Transformer', 'RoPE', 'YaRN', 'Long Context']
@@ -10,321 +11,260 @@ order: 23
 date: 2026-12-13
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
-import Figure from '../../../../components/Figure.astro';
-import Callout from '../../../../components/Callout.astro';
-import ToyExample from '../../../../components/ToyExample.astro';
-import figHero from '../../../../assets/figures/editorial/rope-yarn-clocks.jpg';
+<Beginner>
 
-<StoryHook
-  level="Trung cấp"
-  question="Chỉ cần nạp thêm vài token vượt mốc 4.096, vì sao một LLM đang trả lời mạch lạc bỗng sụp đổ thành chuỗi lặp vô nghĩa — và làm sao kỹ sư kéo nó lên tới 1 triệu token?"
-  takeaways={[
-    '<strong>RoPE là một giàn 64 chiếc kim đồng hồ:</strong> Kim giây (tần số cao) quay hơn 650 vòng trong 4K token để phân biệt trật tự từ cục bộ; kim giờ (tần số thấp) mới đi chưa tới 1/15 vòng và lập tức trượt vào góc lạ khi vượt 4K.',
-    '<strong>YaRN chia vùng theo bước sóng (NTK-by-parts):</strong> Giữ nguyên kim giây để không làm mù cú pháp gần, nén tuyến tính kim giờ để không rơi ngoài miền đã học, và nối mượt vùng chuyển tiếp ở giữa.',
-    '<strong>Hiệu chỉnh nhiệt độ √(1/t) tốn đúng 0 ms và lộ trình 1M+ token:</strong> Nhân sẵn hệ số nhiệt độ vào bảng cos/sin RoPE giúp giữ đỉnh softmax sắc nét; kết hợp ABF, Dynamic YaRN và Dual Chunk Attention đưa ngữ cảnh lên 1 triệu token.'
-  ]}
-  analogy="Muốn cải tạo một chiếc đồng hồ 12 giờ sang đo cả tháng, bạn tuyệt đối không bóp chậm kim giây (khiến nó mù từng giây sát nhau) — bạn giữ nguyên kim giây và chỉ kéo giãn nhịp chạy của kim giờ."
-/>
+## Chữ nào đứng trước?
 
-## Cú rơi tự do ở token thứ 4.097
+“Mèo đuổi chuột” khác hẳn “chuột đuổi mèo”. Cùng ba chữ, chỉ khác **chỗ đứng**.
 
-Thử lấy một mô hình LLaMA-2-7B dùng **Rotary Position Embedding (RoPE)** — chuẩn mã hóa vị trí bằng phép xoay góc thống trị từ LLaMA, Mistral, Gemma, Qwen cho tới DeepSeek, khởi nguồn từ [RoFormer (arXiv:2104.09864)](https://arxiv.org/abs/2104.09864). Ở cửa sổ huấn luyện gốc 4.096 token, nó đọc hiểu sắc sảo với chỉ số **perplexity** (thước đo độ "bối rối" khi đoán chữ tiếp theo — số càng nhỏ nghĩa là mô hình đọc càng trôi chảy, tự tin) quanh mốc **2,84**.
+Nhưng máy nhìn cả câu cùng một lúc, như đổ một nắm chữ ra bàn. Muốn máy biết thứ tự, ta phải dán gì đó lên từng chữ.
 
-Nhưng chỉ cần bạn nạp một văn bản dài 8.192 token mà không chỉnh sửa tham số RoPE, ngay khi vượt qua vạch 4.096, perplexity lập tức nhảy vọt lên **trên 100** và đầu ra vỡ vụn thành những chuỗi lặp vô nghĩa.
+Dán số thứ tự 1, 2, 3 thì được. Nhưng điều máy cần biết không phải “chữ số 5.012”. Nó cần biết “**hai chữ này cách nhau bao xa**”.
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+## Phát cho mỗi chữ một chiếc đồng hồ
 
-Hãy tưởng tượng để nhớ thứ tự từng chữ trong một cuốn truyện, mô hình đeo trên tay **một chiếc đồng hồ đặc biệt có nhiều kim** — cứ đọc thêm một chữ là tất cả các kim lại xoay thêm một nấc:
+Mỗi chữ được phát một chiếc đồng hồ có một cây kim. Luật chơi: đứng ở chỗ thứ mấy thì quay kim bấy nhiêu lần, mỗi lần **một phần tư vòng**.
 
-- **Kim giây** quay cực nhanh (cứ khoảng 6 chữ là quay hết một vòng): giúp phân biệt rành mạch hai chữ đứng sát cạnh nhau.
-- **Kim giờ** quay siêu chậm: suốt hồi đi học chỉ luyện đọc những cuốn sách tối đa 4.096 chữ, chiếc kim giờ này mới nhích được một góc bé xíu từ số 12 sang chưa tới số 1!
+| Hai chữ đứng ở | Kim thứ nhất chỉ | Kim thứ hai chỉ | Lệch nhau |
+| --- | --- | --- | --- |
+| chỗ 1 và chỗ 2 | phải | xuống | một phần tư vòng |
+| chỗ 4 và chỗ 5 | lên | phải | một phần tư vòng |
+| chỗ 1 và chỗ 3 | phải | trái | nửa vòng |
 
-Thế nên khi ra đời gặp cuốn tiểu thuyết dày 8.192 chữ, **kim giây** chẳng hề nao núng vì nó đã quen quay hàng trăm vòng rồi; nhưng **kim giờ** bỗng trượt sang số 2, số 3 — những góc mà bộ não **chưa từng thấy lấy một lần trong đời**, khiến mô hình hoảng loạn đọc chữ loạn xạ!
+Nhìn hai dòng đầu. Đứng đầu câu hay giữa câu đều được, cứ cạnh nhau thì lệch **một phần tư vòng**. Máy chỉ cần so góc là biết khoảng cách. Cách này tên là **RoPE**, nghĩa là *mã hoá vị trí bằng phép quay*.
 
-</Callout>
+<Try step={1}>Kéo hai chữ đi xa cùng một đoạn. Góc giữa hai kim có đổi không?</Try>
 
-Điều gì đã gãy đúng ở mốc token thứ 4.097? Nắm trọn câu trả lời hình học phía sau khoảnh khắc đó là chìa khóa để hiểu liền mạch ba thế hệ mở rộng ngữ cảnh: từ **Position Interpolation (PI)**, **YaRN** cho đến bộ công thức **1 triệu token** trên Llama-3.1 và Qwen2.5-1M.
+## Sao phải nhiều kim?
 
-<Callout type="try">
+Cách nhau 4 chỗ thì kim quay tròn một vòng, trông y như cách nhau 0 chỗ. Nhầm mất!
 
-Ở **chương 1** của mô phỏng phía trên, hãy kéo cùng lúc **Vị trí Query ($m$)** và **Vị trí Key ($n$)** sao cho khoảng cách $\Delta = m - n$ giữ nguyên: bạn sẽ thấy cả hai kim đồng hồ cùng xoay nhưng góc kẹp $\Delta\theta_i$ và tích vô hướng bên dưới hoàn toàn bất biến. Tiếp đó mở **chương 2** để xem tận mắt vì sao Linear PI phá hỏng các chiều tần số cao trong khi YaRN bảo toàn được chúng.
+Đồng hồ treo tường đã nghĩ ra cách chữa từ lâu: dùng nhiều kim. **Kim giây** chạy nhanh, phân biệt được hai chữ sát nhau. **Kim giờ** chạy rất chậm, để biết ai ở xa tít. Máy trong hình có tới **64 cây kim**, mỗi cây một tốc độ.
 
-</Callout>
+## Quyển sách dài quá
 
-## Hình học đồng hồ 2D của RoPE
+Hồi đi học, máy chỉ đọc sách dài **4.096 chữ**. Suốt quyển sách ấy, cây kim chậm nhất mới nhích chưa tới một phần mười vòng.
 
-Khác với Transformer 2017 cộng thêm một vector vị trí vào từng token, RoPE làm một phép hình học cực đẹp: nó ghép từng đôi tọa độ trong vector Query $q \in \mathbb{R}^d$ và Key $k \in \mathbb{R}^d$ thành $d/2$ cặp tọa độ 2 chiều. Với kích thước đầu attention $d = 128$ và cơ số tần số nguyên bản $b = 10\,000$, ta có đúng **64 cặp chiều** — mỗi cặp giống như một chiếc kim đồng hồ đặt trên mặt phẳng 2D, xoay ngược chiều kim đồng hồ một góc tỷ lệ với vị trí token $m$.
+Giờ đưa cho nó quyển dài 128.000 chữ. Kim chậm đi tới những góc máy **chưa thấy bao giờ**. Máy lú, và viết ra toàn chữ vô nghĩa.
 
-Điều tuyệt đẹp của phép xoay 2D là **tính bất biến dịch chuyển**: khi bạn lấy **tích vô hướng** (phép nhân đo độ cùng hướng giữa hai mũi tên) giữa Query ở vị trí $m$ và Key ở vị trí $n$, kết quả **chỉ phụ thuộc duy nhất vào khoảng cách tương đối $\Delta = m - n$**, không bận tâm chúng nằm ở đầu trang 1 hay cuối trang 500!
+**Cách chữa thứ nhất:** cho mọi kim chạy chậm lại 32 lần. Kim chậm không đi lạc nữa. Nhưng kim giây cũng chậm 32 lần, nên hai chữ cạnh nhau trông như đứng cùng một chỗ. Chữa được bệnh này thì sinh ra bệnh kia.
 
-Hãy nhìn vận tốc góc trải rộng theo cấp số nhân giữa hai đầu của giàn 64 chiếc kim đồng hồ này:
+**Cách chữa thứ hai**, tên là **YaRN**, hỏi từng cây kim: “Hồi đi học, em quay được mấy vòng?”
 
-- **Kim giây — cặp tần số cao ($i = 0$):** Tốc độ xoay $\theta_0 = 1\text{ rad/token}$ (khoảng $57{,}3^\circ$ mỗi chữ), bước sóng $\lambda_0 = 2\pi / \theta_0 \approx 6{,}28$ token (tức quay trọn 1 vòng sau hơn 6 chữ). Trong cửa sổ huấn luyện 4.096 token, chiếc kim này đã quay trọn vẹn **hơn 650 vòng** — nó là chuyên gia phân biệt trật tự từ cục bộ sát cạnh nhau.
-- **Kim giờ — cặp tần số thấp ($i = 63$):** Tốc độ xoay $\theta_{63} \approx 10^{-4}\text{ rad/token}$, bước sóng $\lambda_{63} \approx 62\,832$ token. Trong suốt 4.096 token tiền huấn luyện (pretraining), chiếc kim chậm chạp này mới nhích được **chưa đầy 1/15 vòng tròn**!
+| Cây kim | Quay được | YaRN làm gì |
+| --- | --- | --- |
+| nhanh | 652 vòng | thấy hết mọi góc rồi, để yên |
+| vừa | 15 vòng | cho chậm lại chừng một nửa |
+| chậm | chưa tới 1 vòng | cho chậm lại 32 lần |
 
-Cú sụp đổ ngoài miền (*out-of-distribution* — gặp dữ liệu nằm ngoài vùng từng học) xảy ra chính tại các kim tần số thấp: ngay khi văn bản dài quá 4.096 token, các kim giờ bị đẩy xoay vào những cung góc mà mạng nơ-ron **chưa từng nhìn thấy một lần nào trong suốt quá trình huấn luyện**, làm sai lệch toàn bộ phân bố tích vô hướng attention.
+<Try step={2}>Xem cây kim nào được để yên, cây nào phải chậm lại.</Try>
 
-Trước khi mở ma trận xoay `cos`/`sin`, hãy tự tay xoay thử **1 chiếc kim đồng hồ** với góc dễ nhẩm $90^\circ$ để chứng minh phép màu *"dời cả hai chữ đi đâu, góc kẹp vẫn y hệt"*!
+## Phòng đông thì phải nói to
 
-<ToyExample
-  title="Xoay tay kim đồng hồ RoPE góc 90°: Chứng minh tính bất biến vị trí tương đối"
-  subtitle="Đặt hai mũi tên q = (1, 0) và k = (1, 0) lên mặt đồng hồ, mỗi bước token xoay thêm 90° ngược chiều kim đồng hồ."
->
+Còn một chuyện nữa. Trong lớp 30 bạn, một bạn thì thầm là nghe được. Giữa sân vận động thì không.
 
-Giả sử 1 cặp tọa độ 2D có tốc độ xoay dễ nhẩm là $\theta = 90^\circ$ ($\pi / 2$) mỗi chữ, và hai vector ban đầu đều chỉ ngang sang phải: $q = (1,\; 0)$, $k = (1,\; 0)$.
+Sách dài gấp 32 lần cũng thế: có rất nhiều chữ cùng đòi máy chú ý, nên chữ quan trọng bị chìm. YaRN vặn to tiếng lên **1,8 lần** cho chữ quan trọng nổi lại.
 
-| Tình huống vị trí | Khoảng cách $\Delta = m - n$ | Kim $q$ sau khi xoay $m \times 90^\circ$ | Kim $k$ sau khi xoay $n \times 90^\circ$ | Tích vô hướng $\langle R_m q, R_n k \rangle$ |
-| --- | --- | --- | --- | --- |
-| **Gần đầu câu:** $m = 2,\; n = 1$ | **`1`** | Xoay $180^\circ \to (-1,\; 0)$ | Xoay $90^\circ \to (0,\; 1)$ | `(-1)(0) + (0)(1) = 0` |
-| **Đẩy ra xa:** $m = 5,\; n = 4$ | **`1`** *(giữ nguyên!)* | Xoay $450^\circ \to (0,\; 1)$ | Xoay $360^\circ \to (1,\; 0)$ | `(0)(1) + (1)(0) = 0` *(y hệt!)* |
-| **Đổi khoảng cách:** $m = 3,\; n = 1$ | **`2`** | Xoay $270^\circ \to (0,\; -1)$ | Xoay $90^\circ \to (0,\; 1)$ | `(0)(0) + (-1)(1) = -1` |
+<Try step={3}>Bật rồi tắt nút vặn to, xem cột cao nhất thay đổi.</Try>
 
-**Kết luận "à há!":** Dù bạn dời cả hai chữ từ `(2, 1)` xuống `(5, 4)` hay `(1002, 1001)`, miễn khoảng cách $\Delta = m - n = 1$ không đổi thì góc kẹp giữa hai kim vẫn đúng $90^\circ$ và tích vô hướng vẫn bằng **`0`**! Đổi sang khoảng cách $\Delta = 2$ (góc kẹp $180^\circ$) thì tích vô hướng đổi thành **`−1`** ($\cos 180^\circ = -1$).
+Nhờ hai việc ấy, máy đọc được 128.000 chữ mà chỉ phải học thêm một chút. Nhưng nhớ nhé: **đọc trôi chảy** không có nghĩa là **nhớ được** mọi thứ trong sách.
 
-</ToyExample>
+<mark>Khoảng cách giữa hai chữ là góc giữa hai cây kim. Muốn đọc sách dài hơn, hãy làm chậm những cây kim chậm và để yên những cây kim nhanh.</mark>
 
-<MathFold
-  open
-  title="Ma trận xoay 2D và tích vô hướng bất biến của RoPE"
-  hint="Ma trận R_m^(i), phổ tần số θ_i, biểu diễn trên mặt phẳng phức và bảng dịch từng ký hiệu"
->
+## Hỏi thêm một chút
 
-Cặp tọa độ thứ $i \in \{0, 1, \dots, d/2 - 1\}$ tại vị trí $m$ được xoay bởi ma trận trực giao $2 \times 2$:
+<AskMore items={[
+  ['Có cách nào khác ngoài đồng hồ?', 'Có. Một cách không quay gì cả, chỉ trừ điểm: hai chữ càng xa nhau càng bị trừ nhiều.'],
+  ['Sao không dạy cho kim chạy chậm ngay từ đầu?', 'Nhiều máy mới làm đúng như vậy. Tốt hơn, nhưng phải dạy lại từ ngày đầu, rất tốn.'],
+  ['Đang đọc dở mà đổi tốc độ kim được không?', 'Nguy hiểm. Chữ đã đọc mang góc cũ, chữ mới mang góc mới, đem so là sai. Phải chốt tốc độ từ đầu.'],
+  ['Đọc được dài hơn thì máy có nặng thêm không?', 'Có. Sách dài gấp 32 lần thì phần ghi nhớ cũng nặng gấp 32 lần. Chỉnh kim không chữa được chuyện ấy.'],
+]} />
 
-$$
-R_m^{(i)} = \begin{pmatrix} \cos(m\theta_i) & -\sin(m\theta_i) \\ \sin(m\theta_i) & \cos(m\theta_i) \end{pmatrix}, \qquad \theta_i = b^{-2i/d}
-$$
-
-Nhờ tính chất $R_m^T R_n = R_{n-m}$, tích vô hướng giữa $q$ tại vị trí $m$ và $k$ tại vị trí $n$ chỉ còn phụ thuộc vào hiệu vị trí $(m - n)$:
-
-$$
-\langle R_m q, R_n k \rangle = \sum_{i=0}^{d/2 - 1} \operatorname{Re}\!\left(q_i k_i^* \, e^{\mathrm{i}(m - n)\theta_i}\right)
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- $R_m^{(i)}$: **phép xoay mặt đồng hồ thứ $i$ đi một góc $m\theta_i$** (với $m$ là số thứ tự chữ trong câu).
-- $\theta_i = b^{-2i/d}$: **tốc độ xoay của chiếc kim thứ $i$**; khi $i = 0$ thì $\theta_0 = b^0 = 1$ (kim giây quay nhanh nhất), càng tăng $i$ lên tới $63$ thì tốc độ càng giảm theo lũy thừa về $b^{-1} = 1/10.000$ (kim giờ quay chậm nhất).
-- $\langle R_m q, R_n k \rangle$: **tích vô hướng** (điểm đo độ khớp) sau khi đã xoay $q$ theo vị trí $m$ và $k$ theo vị trí $n$.
-- $\sum_{i=0}^{d/2-1}$: **cộng gộp** kết quả của toàn bộ 64 chiếc kim đồng hồ lại.
-- $q_i, k_i^*$ và $e^{\mathrm{i}(m-n)\theta_i}$: cách viết gọn cặp 2 tọa độ thành **số phức** (dấu $^*$ là số phức liên hợp, $\operatorname{Re}$ là lấy phần thực). Nhân với $e^{\mathrm{i}(m-n)\theta_i}$ chính là xoay thêm góc $(m - n)\theta_i$ — hoàn toàn chỉ chứa hiệu vị trí $(m - n)$!
-
-**Thử lắp Ví dụ số tí hon vào công thức số phức:** Với $q = k = 1 + 0\mathrm{i}$ và $\theta = \pi/2$, khi $m - n = 1$ ta được $\operatorname{Re}(1 \cdot 1 \cdot e^{\mathrm{i}\pi/2}) = \cos(\pi/2) = 0$; khi $m - n = 2$ ta được $\cos(\pi) = -1$ — khớp chính xác 100%!
-
-</MathFold>
-
-## Sai lầm "cào bằng" của Linear PI và cú chia vùng NTK-by-Parts của YaRN
-
-Phản xạ tự nhiên đầu tiên của giới nghiên cứu là **Position Interpolation (PI)** ([arXiv:2306.15595](https://arxiv.org/abs/2306.15595) — nội suy vị trí tuyến tính): muốn mở rộng cửa sổ gấp $s = L'/L$ lần (ví dụ $s = 32$ để kéo từ 4K lên 128K), cứ chia đều mọi vị trí cho $s$ ($m' = m / s$), tương đương **hãm chậm tất cả 64 chiếc kim xuống $s$ lần**.
-
-Cách "cào bằng" đó giữ các kim giờ nằm ngoan ngoãn trong cung góc đã học, nhưng lại gây ra thảm họa cho các kim giây.
-
-<Callout type="analogy" title="Vì sao Linear PI làm mô hình bị cận thị cục bộ?">
-
-Khi bạn chia đều mọi tần số cho $s = 32$, hai từ đứng sát cạnh nhau không còn xoay lệch nhau $1$ radian nữa mà chỉ nhích có **$\approx 0{,}03$ radian**! Các đầu attention chuyên đọc cú pháp, dấu câu và cụm từ gần lập tức trở nên "mù" khoảng cách ngắn, buộc phải tinh chỉnh (fine-tune) lại rất lâu mới hồi phục nổi.
-
-</Callout>
-
-Trong [YaRN: Efficient Context Window Extension of Large Language Models (arXiv:2309.00071, ICLR 2024)](https://arxiv.org/abs/2309.00071), Bowen Peng, Jeffrey Quesnelle và cộng sự chỉ ra một nguyên tắc vàng: **mỗi cặp chiều RoPE phải được đối xử khác nhau tùy theo số vòng quay $r(i) = L / \lambda_i$ mà nó đã hoàn thành trong cửa sổ gốc $L$**.
-
-<Figure
-  src={figHero}
-  alt="Sơ đồ giàn đồng hồ và sóng tần số của RoPE và YaRN dọc trục thời gian từ t=0 đến 128K: bên trái là các đồng hồ đỏ gạch tần số cao (High freq) với sóng dày giữ nguyên biên độ; ở giữa là đồng hồ xanh lục chuyển tiếp mượt; bên phải là đồng hồ xanh lam lớn tần số thấp (Low freq) với sóng được YaRN kéo giãn mượt cùng thước hiệu chỉnh biên độ."
-  label="HÌNH 01 · Phân vùng ba dải tần số (NTK-by-Parts) của YaRN"
-  caption="Cách YaRN phẫu thuật giàn đồng hồ RoPE để vươn tới 128K: những chiếc kim giây đỏ gạch (High freq, đã quay trên 32 vòng trong 4K) được giữ nguyên tuyệt đối để bảo toàn độ phân giải cú pháp cục bộ; các kim xanh lục ở giữa chuyển tiếp mượt mà tránh đứt gãy phổ; chỉ các kim giờ xanh lam (Low freq, chưa quay nổi 1 vòng) mới được nén tuyến tính 1/s kèm hệ số nhiệt độ √(1/t) để giữ đỉnh softmax sắc nét."
-/>
-
-Với LLaMA, YaRN đặt hai ngưỡng $\alpha = 1$ và $\beta = 32$ để tạo hàm dốc chuyển tiếp mượt $\gamma(r) \in [0, 1]$ (**NTK-by-parts** — chia dải tần thành 3 vùng ứng xử):
-
-- **Tần số cao ($r > 32$ vòng):** Giữ nguyên 100% tốc độ $\theta_i$ — không đụng vào khả năng đọc cú pháp cục bộ.
-- **Tần số thấp ($r$ nhỏ hơn $1$ vòng):** Nội suy tuyến tính $\theta_i / s$ — đảm bảo kim giờ không bao giờ trượt ra vùng góc lạ.
-- **Vùng chuyển tiếp ($1 \le r \le 32$):** Pha trộn tuyến tính trơn tru giữa $\theta_i / s$ và $\theta_i$ để không tạo khe nứt trên phổ tần số.
-
-## Hiệu chỉnh nhiệt độ $\sqrt{1/t}$: Giữ độ sắc nét Softmax với chi phí 0 ms
-
-Ngay cả khi mọi chiếc kim đồng hồ đã được chỉnh chuẩn xác, mở rộng cửa sổ từ 4K lên 128K vẫn để lại một lỗi toán học tinh tế khác: số lượng token ứng viên trong mẫu số hàm softmax tăng vọt gấp $s$ lần. Xác suất bị trải mỏng lên hàng chục nghìn khóa nền, khiến **entropy** (độ phân tán/mơ hồ của bảng xác suất) của bản đồ attention trôi lên cao và làm tù nhọn đỉnh tín hiệu.
-
-YaRN bù đắp bằng cách chia điểm số trước softmax cho một hệ số nhiệt độ $t$ (giúp phóng đại nhẹ khoảng cách giữa khóa đúng và hàng chục nghìn khóa nhiễu), với công thức kinh nghiệm cực gọn $\sqrt{1/t} = 0{,}1\ln(s) + 1$.
-
-Chi tiết triển khai đẹp mắt nhất nằm ở chỗ bạn **không phải sửa một dòng nào trong kernel FlashAttention**: vì $\frac{q_m^T k_n}{t} = (\sqrt{1/t}\,q_m)^T (\sqrt{1/t}\,k_n)$, ta chỉ việc nhân sẵn hằng số $\sqrt{1/t}$ thẳng vào bảng giá trị $\cos$ và $\sin$ của bộ nhớ đệm RoPE ngay lúc khởi tạo. Phép hiệu chỉnh này tốn đúng **0 ms phụ trội** ở cả lúc huấn luyện lẫn lúc suy luận!
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Đừng bắt kim giây đi chậm — và chỉnh kính lúp hội tụ">
-
-Muốn nâng cấp chiếc đồng hồ từ đo 4.000 bước lên đo 128.000 bước (gấp 32 lần), người thợ đồng hồ làm hai động tác cực kỳ khéo léo:
-
-1. **Chia 3 nhóm kim:** Kim giây nào hồi đi học đã quay trên 32 vòng thì **giữ nguyên tốc độ** để đọc rõ từng chữ sát nhau. Kim giờ nào quay chưa nổi 1 vòng thì **hãm chậm đi đúng 32 lần** để không bao giờ trượt sang góc lạ. Các kim ở giữa thì giảm tốc nhẹ nhàng cho êm ái.
-2. **Chỉnh lại độ sắc nét của đèn pin:** Khi tìm một chiếc chìa khóa trong phòng nhỏ 4 mét vuông, ánh mắt dễ tập trung ngay. Nhưng đứng giữa sân vận động rộng gấp 32 lần, sự chú ý bị loãng ra khắp đám đông! Vì vậy người thợ **nhân lớn nhẹ độ dài các chiếc kim đồng hồ lên thêm một chút** ngay từ lúc xuất xưởng — giúp ánh mắt hội tụ sắc nét trở lại vào đúng chiếc chìa khóa cần tìm, mà hoàn toàn không tốn thêm một tích tắc chạy máy nào!
-
-</Callout>
-
-Hãy cầm máy tính bấm thử **cả 3 chiếc kim** và **hệ số nhiệt độ $\sqrt{1/t}$** khi kéo LLaMA-2 từ 4K lên 128K ($s = 32$) để thấy mọi con số trong YaRN đơn giản đến bất ngờ!
-
-<ToyExample
-  title="Áp công thức YaRN (s = 32, α = 1, β = 32) lên 3 chiếc kim và bấm hệ số nhiệt độ √(1/t)"
-  subtitle="Cửa sổ gốc L = 4.096, mở rộng 32× lên 128K — tính rõ từng chiếc kim giây, kim phút chuyển tiếp và kim giờ."
->
-
-**Phần 1 — Tính hệ số pha trộn $\gamma(r)$ và tần số mới $h(\theta)$ cho 3 đại diện:**
-
-| Chiếc kim đại diện | Bước sóng $\lambda$ (token) | Số vòng quay $r = 4.096/\lambda$ | Hệ số dốc $\gamma(r)$ | Tần số mới $h(\theta)$ sau YaRN |
-| --- | --- | --- | --- | --- |
-| **Kim giây** ($i = 0,\; \theta_0 = 1{,}0$) | `6,28` | **`652` vòng** ($r > 32$) | **`1,0`** | `0×(1/32) + 1×1,0 = 1,0` *(giữ nguyên 100%!)* |
-| **Kim phút** (minh họa $\theta \approx 0{,}0253$) | `248,2` | **`16,5` vòng** ($1 \le r \le 32$) | `(16,5−1)/(32−1) = 15,5/31 = 0,5` | `0,5×(θ/32) + 0,5×θ ≈ 0,516×θ` (`0,01305`) |
-| **Kim giờ** ($\theta \approx 10^{-4}$) | `62.832` | **`0,065` vòng** ($r < 1$) | **`0,0`** | `1×(θ/32) + 0 = θ/32` *(nén đúng 32×!)* |
-
-*(So sánh ngay tại Kim giây: Linear PI bóp $\theta_0$ xuống `1/32 ≈ 0,031`, còn YaRN giữ nguyên `1,0` sắc nét!)*
-
-**Phần 2 — Bấm hệ số hiệu chỉnh nhiệt độ $\sqrt{1/t}$ tại $s = 32$:**
-
-1. Tính lô-ga-rít tự nhiên: $\ln(32) \approx \mathbf{3{,}466}$.
-2. Thay vào công thức kinh nghiệm: $\sqrt{1/t} = 0{,}1 \times 3{,}466 + 1 = 0{,}3466 + 1 \approx \mathbf{1{,}347}$.
-3. Gộp `1,347` vào bảng `cos`/`sin` của cả $q$ và $k$: tích vô hướng $q_m^T k_n$ được tự động phóng đại lên $1{,}347 \times 1{,}347 \approx \mathbf{1{,}81}$ lần (tức $1/t \approx 1{,}81$), kéo đỉnh softmax sắc nhọn trở lại giữa 128K token với **0 ms phụ trội**!
-
-</ToyExample>
-
-<MathFold
-  open
-  title="Bộ phương trình NTK-by-parts và hiệu chỉnh nhiệt độ YaRN"
-  hint="Công thức bước sóng λ_i, hàm dốc γ(r), tần số mới h(θ_i), hệ số nhiệt độ √(1/t) và bảng dịch từng ký hiệu"
->
-
-Với bước sóng $\lambda_i$ của cặp chiều $i$ và cửa sổ huấn luyện gốc $L$, số vòng quay đã trải qua là:
-
-$$
-\lambda_i = \frac{2\pi}{\theta_i} = 2\pi b^{2i/d}, \qquad r(i) = \frac{L}{\lambda_i}
-$$
-
-Hàm dốc chuyển tiếp mượt $\gamma(r)$ kẹp giữa hai ngưỡng $\alpha, \beta$ (LLaMA dùng $\alpha = 1, \beta = 32$):
-
-$$
-\gamma(r) = \begin{cases} 0 & \text{nếu } r < \alpha \quad (\text{tần số thấp: nội suy tuyến tính } \theta_i / s) \\ 1 & \text{nếu } r > \beta \quad (\text{tần số cao: giữ nguyên } \theta_i) \\ \dfrac{r - \alpha}{\beta - \alpha} & \text{trong khoảng chuyển tiếp } \alpha \le r \le \beta \end{cases}
-$$
-
-Tần số hiệu dụng mới của cặp chiều $i$ là tổ hợp tuyến tính:
-
-$$
-h(\theta_i) = (1 - \gamma(r_i)) \frac{\theta_i}{s} + \gamma(r_i)\,\theta_i
-$$
-
-Cuối cùng, YaRN áp dụng hệ số nhiệt độ $t$ (gộp trực tiếp vào biên độ $\cos/\sin$ của RoPE):
-
-$$
-\operatorname{softmax}\!\left(\frac{q_m^T k_n}{t\sqrt{d}}\right), \qquad \sqrt{\frac{1}{t}} = 0{,}1\,\ln(s) + 1
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- $\lambda_i$ (*lam-đa*): **bước sóng của chiếc kim thứ $i$** — cần bao nhiêu token để chiếc kim đó quay hết trọn 1 vòng $2\pi$ radian ($360^\circ$).
-- $r(i) = L / \lambda_i$: **tổng số vòng quay** chiếc kim thứ $i$ đã hoàn thành trong cửa sổ huấn luyện gốc $L$ (như `652` vòng cho kim giây, `0,065` vòng cho kim giờ).
-- $\alpha, \beta$ (*an-pha, bê-ta*): **hai ranh giới chia vùng** (dưới $\alpha = 1$ vòng thì nén hết cỡ; trên $\beta = 32$ vòng thì giữ nguyên 100%).
-- $\gamma(r)$ (*gam-ma*): **cần gạt chuyển tiếp mượt từ `0` lên `1`** để tránh tạo nấc gãy đột ngột giữa các kim.
-- $s = L'/L$: **hệ số kéo giãn ngữ cảnh** (ví dụ $s = 32$ khi kéo từ 4K lên 128K).
-- $h(\theta_i)$: **tốc độ xoay mới của chiếc kim thứ $i$** sau khi pha trộn.
-- $\sqrt{1/t}$: **độ phóng đại độ dài kim** để bù lại hiện tượng loãng xác suất softmax khi chuỗi tăng gấp $s$ lần (ra chính xác `1,347` ở ví dụ $s = 32$!).
-
-</MathFold>
-
-<CompareGrid
-  leftTitle="Linear Position Interpolation (PI)"
-  rightTitle="YaRN (NTK-by-parts + Nhiệt độ √(1/t))"
-  leftBadge="Cách cũ · Nén đều mọi tần số"
-  rightBadge="Đột phá · Chỉnh riêng từng dải tần"
-  leftItems={[
-    '<strong>Bóp nghẹt tần số cao:</strong> Chia đều tất cả cho <code>s</code> khiến hai từ sát cạnh gần như trùng góc xoay, làm mù cú pháp gần.',
-    '<strong>Bỏ mặc entropy trôi lên:</strong> Càng kéo dài chuỗi, mẫu số softmax càng loãng, làm perplexity bật ngược lên 7,40 ở 128K.',
-    '<strong>Tốn kém fine-tune lại:</strong> Cần nhiều bước tối ưu hóa hơn hẳn để vá lại độ phân giải cục bộ đã bị làm méo.'
-  ]}
-  rightItems={[
-    '<strong>Bảo vệ tuyệt đối kim giây:</strong> Chỉ nén các chiều tần số thấp chưa quay đủ vòng, giữ nguyên 100% độ phân giải cục bộ.',
-    '<strong>Hiệu chỉnh nhiệt độ 0 ms:</strong> Nhân sẵn <code>√(1/t)</code> vào bảng cos/sin RoPE, giữ đỉnh softmax sắc gọn mà không sửa FlashAttention.',
-    '<strong>Học siêu nhanh:</strong> Cần ít hơn 10× token và ít hơn 2,5× số bước — chỉ 400 + 200 bước để kéo LLaMA-2 lên 128K mượt mà.'
-  ]}
-  verdict="YaRN vừa cứu các chiều tần số thấp khỏi rơi ngoài miền, vừa bảo toàn nguyên vẹn độ nhạy ngữ pháp cục bộ của mô hình gốc."
-/>
-
-## Thực nghiệm Proof-pile và bộ ba công thức tiến tới 1 triệu token
-
-Trên tập đánh giá ngữ cảnh dài **Proof-pile** (đo perplexity bằng cửa sổ trượt *sliding-window* với bước trượt stride $S = 256$) trong bài báo gốc [arXiv:2309.00071](https://arxiv.org/abs/2309.00071), LLaMA-2 mở rộng bằng YaRN giảm perplexity đều đặn tới tận mốc 128K chỉ với **400 bước** ở 64K ($s = 16$) cộng thêm **200 bước** cho 128K ($s = 32$).
-
-<MetricStrip
-  title="Hiệu quả mở rộng ngữ cảnh của YaRN trên tập Proof-pile"
-  items={[
-    {
-      value: '2,37',
-      label: 'Perplexity 128K (LLaMA-2-7B)',
-      detail: 'So với 7,40 của Linear PI và trên 100 ở Vanilla RoPE',
-      accent: 'primary'
-    },
-    {
-      value: '2,24',
-      label: 'Perplexity 128K (LLaMA-2-13B)',
-      detail: 'Tiếp tục giảm đều càng về cuối cửa sổ 128K',
-      accent: 'sage'
-    },
-    {
-      value: '10× ít hơn',
-      label: 'Số token huấn luyện cần dùng',
-      detail: 'Và ít hơn 2,5× số bước tối ưu hóa so với các bản tiền nhiệm',
-      accent: 'slate'
-    },
-    {
-      value: '0 ms',
-      label: 'Độ trễ phụ trội của √(1/t)',
-      detail: 'Gộp thẳng vào cache cos/sin lúc khởi tạo RoPE',
-      accent: 'sage'
-    }
-  ]}
-  source="Peng et al., YaRN (ICLR 2024, arXiv:2309.00071), đánh giá trên Proof-pile (stride S = 256)"
-/>
-
-| Phương pháp (LLaMA-2-7B) | 4K | 32K | 64K | 128K | Ghi chú |
-| --- | --- | --- | --- | --- | --- |
-| Vanilla RoPE ($b=10\,000$) | 2,84 | `>100` | `>100` | `>100` | Sụp đổ ngay sau mốc 4K |
-| Linear PI | 2,95 | 2,76 | 3,18 | 7,40 | Suy giảm mạnh cuối miền & mất sắc nét cục bộ |
-| NTK-aware scaling | 2,86 | 2,55 | 2,64 | 3,62 | Tốt hơn PI nhưng trôi entropy sau 64K |
-| **YaRN ($s=32$)** | **2,82** | **2,44** | **2,40** | **2,37** | Giảm đều tới 128K (LLaMA-2-13B đạt **2,24**) |
-
-Để đẩy giới hạn xa hơn nữa từ 128K lên **1 triệu token** (như **Llama-3.1** hay **Qwen2.5-1M** trong [arXiv:2501.15383](https://arxiv.org/abs/2501.15383)), các đội ngũ hàng đầu không còn đặt cược vào một phép nội suy đơn lẻ, mà xếp chồng **ba lớp kỹ thuật bổ trợ nhau**:
-
-1. **Adjusted Base Frequency (ABF) tăng tiến:** Thay vì giữ nguyên cơ số $b = 10\,000$ rồi ép nội suy cực đoan $s = 256\times$, mô hình chủ động nâng cơ số $b$ qua từng chặng *continued pretraining* (huấn luyện tiếp với dữ liệu dài dần — Llama-3 nâng lên $b = 500\,000$ cho 128K; Qwen2.5-1M nâng dần lên $b = 10\,000\,000$ cho 256K–1M) để bước sóng dài nhất nở ra tự nhiên.
-2. **Dynamic YaRN khi suy luận:** Khi đầu vào thực tế vượt nhẹ khỏi cửa sổ huấn luyện cao nhất (chẳng hạn huấn luyện ở 256K nhưng suy luận ở 1M, tức $s = 4$), YaRN gánh phần chuyển tiếp tần số và nhiệt độ $\sqrt{1/t}$ mà không làm rớt điểm trên các bài toán ngữ cảnh ngắn.
-3. **Dual Chunk Attention (DCA):** Cắt chuỗi 1M thành các khúc bằng cửa sổ đã huấn luyện, ánh xạ khoảng cách tương đối thành hai nhóm — nội khối (*Intra-Chunk*, giữ nguyên khoảng cách thật) và liên khối (*Inter-Chunk*, kẹp trong biên đã học) — kết hợp cùng Sparse Attention ở pha prefill để giữ chi phí tính toán trong tầm kiểm soát.
+<Vocab words={[
+  ['Token', 'Một mảnh chữ. Mỗi token có một chỗ đứng trong câu.'],
+  ['RoPE', 'Ghi chỗ đứng bằng cách quay kim. Chỗ càng xa quay càng nhiều.'],
+  ['Tần số', 'Cây kim quay nhanh hay chậm.'],
+  ['Cửa sổ ngữ cảnh', 'Số chữ nhiều nhất máy nhìn được trong một lần.'],
+  ['YaRN', 'Cách chỉnh tốc độ từng cây kim để máy đọc được văn bản dài hơn.'],
+]} />
 
 <QuizCheck
-  question="Một nhóm kỹ sư chỉnh thẳng cơ số RoPE lên b = 10.000.000, tiếp tục huấn luyện mô hình chỉ trên tập dữ liệu dài 4K token, rồi thấy perplexity trên Proof-pile ở 128K giảm rất đẹp nên quyết định đưa vào hệ thống tìm kiếm hợp đồng 128K. Hai rủi ro lớn nào đang chực chờ?"
+  question="Vì sao không cho tất cả các kim chạy chậm lại như nhau?"
   options={[
-    {
-      label: 'Kernel FlashAttention sẽ báo lỗi tràn số học ngay khi cơ số b vượt quá 500.000.',
-      feedback: 'Không đúng — bảng cos/sin RoPE tính sẵn ở FP32 nên cơ số b = 10^7 chạy hoàn toàn êm ái trên FlashAttention.'
-    },
-    {
-      label: 'Các chiều tần số thấp hầu như đứng yên quanh góc 0 trong dữ liệu 4K (mất độ phân giải tầm trung), và perplexity thấp tạo ảo giác an toàn dù truy xuất kim ở độ sâu 32K–128K rớt thảm hại.',
-      correct: true,
-      feedback: 'Chuẩn xác! Cơ số b bắt buộc phải tăng song hành với phân bố độ dài dữ liệu thật. Đồng thời, perplexity chủ yếu bị chi phối bởi ~2.000 token gần nhất — muốn biết độ dài ngữ cảnh hiệu dụng (Effective Context Length), bạn bắt buộc phải kiểm tra Needle-in-a-Haystack hoặc RULER ở mọi độ sâu.'
-    },
-    {
-      label: 'Hệ số nhiệt độ √(1/t) của YaRN bị âm khi b lớn hơn 1.000.000.',
-      feedback: 'Chưa đúng — √(1/t) = 0,1·ln(s) + 1 chỉ phụ thuộc vào hệ số mở rộng s ≥ 1 nên luôn lớn hơn hoặc bằng 1.'
-    }
+    { label: 'Vì kim nhanh mà chậm lại thì hai chữ đứng cạnh nhau khó phân biệt.', correct: true, feedback: 'Đúng. Kim nhanh lo chuyện gần, kim chậm lo chuyện xa. Chỉ kim chậm mới đi lạc.' },
+    { label: 'Vì chạy chậm thì máy tính lâu hơn.', feedback: 'Tốc độ kim chỉ là một con số trong phép quay. Đổi nó không tốn thêm thời gian.' },
+    { label: 'Vì kim chậm sẽ quay ngược.', feedback: 'Không cây nào quay ngược cả. Vấn đề là mất khả năng phân biệt chữ ở gần.' },
   ]}
 />
 
-<Callout type="warstory" title="Chuyện thực chiến: Ba cạm bẫy kinh điển khi kéo giãn ngữ cảnh">
+</Beginner>
 
-1. **Ảo giác Perplexity so với *Effective Context Length* (độ dài ngữ cảnh thực sự dùng được):** Đừng bao giờ tin mỗi đồ thị perplexity đẹp tới 128K. Vì perplexity chủ yếu đo khả năng đoán từ dựa trên ~2.000 token gần nhất, rất nhiều bản nội suy RoPE có perplexity mượt mà nhưng rớt thảm ở bài kiểm tra *Needle-in-a-Haystack* (giấu một câu bí mật như "cây kim" vào giữa đống văn bản khổng lồ xem AI có tìm ra không) hoặc bộ chuẩn *RULER* quá mốc 32K–64K. Luôn đo song song truy xuất đa kim ở mọi độ sâu!
-2. **Tụt điểm tác vụ ngắn nếu thiếu dữ liệu pha trộn:** Nếu pha *continued pretraining* cho YaRN chỉ nhồi toàn tài liệu cực dài mà quên giữ tỷ lệ dữ liệu ngắn gốc, điểm các bài thi ngắn như **MMLU** (kiến thức tổng hợp) hay **GSM8K** (toán tiểu học có lời văn) ở ngữ cảnh dưới 4K rất dễ sụt mất 1–2 điểm.
-3. **Đẩy cơ số $b$ lên quá cao khi thiếu dữ liệu dài:** Đặt $b = 10^7$ nhưng lại huấn luyện chủ yếu trên chuỗi 4K khiến hàng loạt kim giờ tần số thấp gần như đóng băng ở góc $\approx 0$, làm giảm độ phân giải vị trí tầm trung. Tốc độ tăng $b$ phải đi cặp với phân bố độ dài thật của tập huấn luyện.
+<Engineer>
 
-</Callout>
+## Phép quay
 
-## Tài liệu tham khảo
+Ghép vector query, key thành $d/2$ cặp toạ độ. Cặp thứ $i$ ở vị trí $m$ quay một góc $m\theta_i$, với $\theta_i = b^{-2i/d}$ và $b = 10.000$. Vì phép quay giữ độ dài và cộng góc:
 
-- Su, J., Lu, Y., Pan, S., Murtadha, A., Wen, B., & Liu, Y. (2021). *RoFormer: Enhanced Transformer with Rotary Position Embedding*. Neurocomputing. [arXiv:2104.09864](https://arxiv.org/abs/2104.09864).
-- Peng, B., Quesnelle, J., Fan, H., & Shippole, E. (2023). *YaRN: Efficient Context Window Extension of Large Language Models*. ICLR 2024. [arXiv:2309.00071](https://arxiv.org/abs/2309.00071).
-- Chen, S., Wong, S., Chen, L., & Tian, Y. (2023). *Extending Context Window of Large Language Models via Positional Interpolation*. [arXiv:2306.15595](https://arxiv.org/abs/2306.15595).
-- Yang, A. và cộng sự — Qwen Team (2025). *Qwen2.5-1M Technical Report*. [arXiv:2501.15383](https://arxiv.org/abs/2501.15383).
+$$
+\langle R_m q,\; R_n k\rangle = \sum_i \operatorname{Re}\!\left(q_i\, \overline{k_i}\, e^{\,\mathrm{i}(m-n)\theta_i}\right)
+$$
+
+Điểm chú ý chỉ phụ thuộc $m-n$. Không có tham số học, không cộng gì vào embedding, chỉ áp cho $q$ và $k$, không áp cho $v$.
+
+## YaRN trong hai dòng
+
+Đặt $r_i = L\theta_i / 2\pi$ là số vòng cặp $i$ quay được trong cửa sổ đã học $L$, và $s = L'/L$ là hệ số kéo dài.
+
+$$
+\theta_i' = \theta_i\left[\gamma_i + \frac{1-\gamma_i}{s}\right],\quad
+\gamma_i = \operatorname{clip}\!\left(\frac{r_i-\alpha}{\beta-\alpha},\,0,\,1\right),\qquad
+\sqrt{1/t} = 0{,}1\ln s + 1
+$$
+
+Mặc định $\alpha = 1$, $\beta = 32$. Hệ số nhiệt độ nhân thẳng vào bảng cos, sin nên kernel attention không phải sửa.
+
+## Code
+
+```python
+import math
+import numpy as np
+
+def frequencies(dim=128, base=10_000.): return base ** (-np.arange(0, dim, 2) / dim)
+
+def rotate(x, position, theta):
+    """x xếp thành từng cặp (x0, x1), (x2, x3), …"""
+    a, b, c, s = x[0::2], x[1::2], np.cos(position * theta), np.sin(position * theta)
+    out = np.empty_like(x)
+    out[0::2], out[1::2] = a * c - b * s, a * s + b * c
+    return out
+
+def yarn(theta, scale, trained=4096, low=1, high=32):
+    turns = trained * theta / (2 * math.pi)
+    keep = np.clip((turns - low) / (high - low), 0, 1)
+    return theta * (keep + (1 - keep) / scale), 0.1 * math.log(scale) + 1
+
+theta = frequencies()
+q, k = np.random.default_rng(0).normal(size=(2, 128))
+for m, n in ((7, 2), (1007, 1002), (7, 3)):
+    print(m - n, round(float(rotate(q, m, theta) @ rotate(k, n, theta)), 4))
+# 5 4.8898
+# 5 4.8898
+# 4 4.8704
+
+turns = 4096 * theta / (2 * math.pi)
+print((turns > 32).sum(), ((turns >= 1) & (turns <= 32)).sum(), (turns < 1).sum())
+# 21 25 18
+# 21 cặp giữ nguyên, 25 cặp pha trộn, 18 cặp chậm lại đúng 32 lần
+
+new, gain = yarn(theta, 32)
+print((new / theta)[[0, 16, 32, 63]].round(3), round(gain, 3), round(gain ** 2, 2))
+# [1.    1.    0.204 0.031] 1.347 1.81
+```
+
+## Các cách kéo dài
+
+| Cách | Đổi gì | Được | Mất |
+| --- | --- | --- | --- |
+| Nội suy vị trí (PI) | mọi $\theta_i$ chia $s$ | đơn giản | nhoè quan hệ gần |
+| Đổi cơ số (NTK-aware) | $b$ lớn lên | giữ tần số cao | tần số thấp vẫn lệch |
+| YaRN | từng cặp theo số vòng, thêm nhiệt độ | ít bước huấn luyện thêm | nhiều con số chỉnh tay |
+| Nâng $b$ từ đầu (ABF) | $b$ = 500.000 tới 10 triệu | nền tốt cho 128K trở lên | phải huấn luyện lại |
+
+Số đo trong bài báo YaRN, perplexity của các bản Llama 2 7B trên Proof-pile, thấp là tốt:
+
+| | 8K | 32K | 64K | 128K |
+| --- | --- | --- | --- | --- |
+| Nội suy đều, học tới 32K | **3,50** | **2,64** | trên 100 | trên 10.000 |
+| Đổi cơ số (Code Llama) | 3,71 | 2,74 | 2,55 | 2,71 |
+| YaRN 32 lần | 3,56 | 2,70 | **2,45** | **2,37** |
+
+<Try step={4}>Xem đường nào vọt khỏi khung, và vọt ở đâu.</Try>
+
+## Nhìn từ nhiều phía
+
+- **Xử lý tín hiệu:** đây là bài toán lấy mẫu. Tần số cao phân giải tốt nhưng lặp chu kỳ, tần số thấp không lặp nhưng mờ.
+- **Thống kê:** góc chưa gặp là dữ liệu ngoài phân phối. Mọi mẹo ở đây đều đưa góc về vùng đã học.
+- **Hệ thống:** ngữ cảnh gấp 32 thì KV cache cũng gấp 32. Kéo dài RoPE không giải quyết chuyện đó.
+
+## Lỗi hay gặp
+
+- **Hai kiểu xếp cặp.** Bản gốc quay $(x_0,x_1)$, còn nhiều thư viện quay $(x_0, x_{d/2})$. Chuyển trọng số mà không hoán vị thì mô hình hỏng trong im lặng.
+- **Đổi tần số khi đã có cache.** Key cũ mang góc cũ. Kiểu “dynamic” phải tính lại hoặc chốt tần số từ đầu.
+- **Quên hệ số nhiệt độ** khi tự viết lại YaRN.
+- **Dốc $\gamma$ theo số vòng hay theo chỉ số?** Bài báo viết theo số vòng, nhiều mã nguồn nội suy theo chỉ số $i$. Hai cách cho số khác nhau, cần dùng đúng cách mô hình đã học.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['absolute, relative position', 'Ghi chữ đứng thứ mấy; hay chỉ ghi hai chữ cách nhau bao xa.'],
+  ['position interpolation (PI)', 'Chia đều mọi tần số cho hệ số kéo dài. Còn gọi là <em>linear scaling</em>.'],
+  ['NTK-aware, dynamic NTK', 'Đổi cơ số b để giữ tần số cao. Bản dynamic đổi theo độ dài đang chạy.'],
+  ['NTK-by-parts', 'Mỗi dải tần số chỉnh một kiểu. YaRN là cách này cộng thêm nhiệt độ cho attention.'],
+  ['LongRoPE', 'Dò tìm hệ số kéo riêng cho từng cặp chiều.'],
+  ['ALiBi', 'Không quay gì cả, chỉ trừ điểm chú ý theo khoảng cách.'],
+  ['effective context length', 'Độ dài mô hình thật sự dùng được, thường ngắn hơn con số được công bố.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'attention-qkv-tinh-tay', why: 'Query và key từ đâu ra, trước khi bị quay.' },
+  { id: 'paged-attention', why: 'Trí nhớ phình ra khi ngữ cảnh dài.' },
+  { id: 'multi-head-latent-attention-mla', why: 'Khi key bị nén, RoPE phải đi đường riêng.' },
+  { id: 'sparse-attention', why: 'Ngữ cảnh dài mà không nhìn hết mọi chữ.' },
+]} />
+
+**Nguồn gốc:** [RoFormer](https://arxiv.org/abs/2104.09864) · [Nội suy vị trí](https://arxiv.org/abs/2306.15595) · [YaRN](https://arxiv.org/abs/2309.00071) · [Đổi cơ số](https://arxiv.org/abs/2310.05209)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Điều đáng kinh ngạc là chỉ cần đổi **64 con số** thì một mô hình học ở 4K đọc được 128K. Điều đáng lo là người ta lấy đúng câu ấy làm bằng chứng rằng mô hình *hiểu* 128K. Kéo dài vị trí là điều kiện cần. Nó chỉ bảo đảm mô hình không vỡ, chưa nói gì về việc nó dùng phần văn bản xa.
+
+<Verdict
+  good={[
+    'Gần như miễn phí lúc chạy, không đụng tới kernel.',
+    'Chỉ cần huấn luyện thêm vài trăm bước.',
+    'Giải thích được bằng số vòng quay, không phải bùa phép.',
+  ]}
+  bad={[
+    'Ba hằng số α, β, 0,1 chọn bằng thử nghiệm.',
+    'Perplexity đẹp không bảo đảm truy hồi đúng.',
+    'Kéo càng dài, văn bản ngắn càng chịu thiệt một chút.',
+    'Không giảm chi phí T² hay bộ nhớ của ngữ cảnh dài.',
+  ]}
+  use="kéo dài một mô hình đã có, từ 4 tới 32 lần, có dữ liệu dài để tinh chỉnh."
+  avoid="thay cho truy hồi khi kho tài liệu lớn hơn cửa sổ, hoặc bài cần suy luận qua nhiều đoạn rất xa."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Perplexity là thước đo dễ dãi.** Trung bình trên mọi token, mà phần lớn token đoán được từ vài trăm chữ gần nhất. Mô hình lờ hẳn phần đầu vẫn có điểm đẹp. [RULER](https://arxiv.org/abs/2404.06654) đo bằng nhiều loại bài tìm và gộp thông tin, và thấy độ dài dùng được thật thường ngắn hơn nhiều so với độ dài quảng cáo.
+
+**2. Vị trí trong tài liệu vẫn quan trọng.** [Lost in the Middle](https://arxiv.org/abs/2307.03172): cùng một dữ kiện, đặt ở giữa thì mô hình trả lời kém hơn ở đầu hoặc cuối. Không cách chỉnh tần số nào chữa chuyện này, vì nó đến từ dữ liệu và cách huấn luyện.
+
+**3. Vai trò của từng dải tần chưa rõ như ta kể.** Câu chuyện “kim nhanh lo gần, kim chậm lo xa” chỉ đúng một nửa. [Barbero và cộng sự](https://arxiv.org/abs/2410.06205) cho thấy tần số cao dùng để dựng các head định vị sắc nét, còn tần số thấp gần như chỉ mang *nội dung*. Nếu vậy, bỏ hẳn phép quay ở vài dải thấp có thể tốt hơn là làm chậm nó.
+
+**4. Có khi không cần mã hoá vị trí.** Với mặt nạ nhân quả, mô hình tự suy được vị trí. [Kazemnejad và cộng sự](https://arxiv.org/abs/2305.19466) thấy trên các bài suy luận nhỏ, không mã hoá gì lại ngoại suy độ dài tốt hơn RoPE. Chưa ai chứng minh điều đó ở quy mô lớn, nhưng nó đủ để nghi ngờ rằng RoPE là đáp án cuối.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Báo cáo độ dài *dùng được* thay vì độ dài tối đa | Hai số ấy cách nhau nhiều lần | Độ dài mà điểm RULER còn trên ngưỡng |
+| Tách perplexity ở những token cần ngữ cảnh xa | Lấy trung bình che mất chúng | Chênh lệch loss khi cắt bớt phần đầu |
+| Học α, β và hệ số nhiệt độ từ dữ liệu | Ba con số đang chọn tay | Truy hồi ở 128K với cùng số bước |
+| Trộn văn bản ngắn khi tinh chỉnh | Tránh hỏng tác vụ ngắn | Điểm trên bộ đề ngắn trước và sau |
+
+## Góc nhìn dài hạn
+
+Bạn không nhớ một quyển tiểu thuyết bằng cách giữ nguyên từng chữ kèm số trang. Bạn nén nó thành nhân vật, sự kiện, lý do. Cửa sổ một triệu token là cách *né* bài toán ấy: giữ hết để khỏi phải quyết định cái gì đáng nhớ. Nó hữu ích, và nó đắt theo bình phương. Trí nhớ có tầng lớp, biết tóm tắt và biết quên, là thứ còn thiếu. RoPE hay YaRN không nhằm giải bài toán đó, và không nên bị đòi hỏi như vậy.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'gated-delta-net', why: 'Trí nhớ có kích thước cố định, biết ghi đè.' },
+  { id: 'agentic-rag-adaptive-retrieval', why: 'Đi tìm thay vì giữ hết.' },
+  { id: 'nen-kv-cache-xuyen-lop-healing', why: 'Nén những gì đã đọc.' },
+]} />
+
+</Expert>

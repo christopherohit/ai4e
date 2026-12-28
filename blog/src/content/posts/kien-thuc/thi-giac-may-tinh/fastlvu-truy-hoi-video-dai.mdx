@@ -1,419 +1,265 @@
 ---
-title: "Video dài, câu trả lời ở một khung: FastLVU nhớ chỗ nào?"
-description: "Bài toán kim-trong-đống-cỏ của Video-LLM: vì sao 1 giờ video ngốn hàng triệu visual token, và cách FastLVU kết hợp truy xuất khung hình theo câu hỏi với nén token đa tầng."
+title: "Phim dài cả giờ, câu trả lời chỉ nằm trong vài giây"
+short: "Tìm một cảnh trong video dài"
+description: "Camera quay 79 phút, cảnh để chìa khoá chỉ có 26 giây. Xem hết thì quá sức, xem cách quãng thì hụt. FastLVU ghi sổ trước, rồi chỉ mở lại vài đoạn đáng xem."
 category: kien-thuc
 topic: thi-giac-may-tinh
+viz: video-retrieval-explainer
 tags: ["video-llm", "long-video", "token-compression", "multimodal", "pytorch"]
 order: 206
 date: 2026-12-18
 cover: ../../../../assets/covers/fastlvu-truy-hoi-video-dai.webp
 ---
 
-import StoryHook from "../../../../components/StoryHook.astro";
-import MetricStrip from "../../../../components/MetricStrip.astro";
-import Callout from "../../../../components/Callout.astro";
-import MathFold from "../../../../components/MathFold.astro";
-import CompareGrid from "../../../../components/CompareGrid.astro";
-import QuizCheck from "../../../../components/QuizCheck.astro";
-
-<StoryHook
-  question="Làm thế nào một Video-LLM trả lời đúng chi tiết chỉ xuất hiện 3 giây trong bộ phim dài 1 tiếng mà không làm nổ VRAM?"
-  analogy="Khi tìm cảnh nhân vật đặt chìa khóa lên bàn trong phim dài 60 phút, bạn không ghi nhớ từng pixel của 108,000 khung hình — bạn tua nhanh thanh tiến độ để định vị căn phòng, rồi mới dừng lại phóng to đúng 3 giây quan trọng."
-  level="Trung cấp"
-  takeaways={[
-    "Tính tay chính xác ngân sách token và KV-Cache khiến Video-LLM truyền thống sụp đổ ở mốc 1 giờ video.",
-    "Hiểu cơ chế nén hai tầng của FastLVU: gộp nền tĩnh theo thời gian và cấp độ phân giải cao theo độ tương đồng với câu hỏi.",
-    "Tự tay chạy mô-đun PyTorch QueryGuidedVideoCompressor và nhận diện bẫy suy luận nhiều bước (multi-hop) trên benchmark thực tế."
-  ]}
-/>
-
-<MetricStrip
-  items={[
-    {
-      value: "2,073,600",
-      label: "Token thô / 1 giờ",
-      detail: "1 FPS × 3,600 khung × 576 patch (ViT-L/14)",
-      accent: "primary"
-    },
-    {
-      value: "~8,096",
-      label: "Ngân sách FastLVU",
-      detail: "Nén nền đa tầng + giữ nét Top-K khung hình",
-      accent: "accent"
-    },
-    {
-      value: "~250×",
-      label: "Giảm FLOPs tuyến tính",
-      detail: "Attention bậc hai giảm hơn 65,000×",
-      accent: "success"
-    },
-    {
-      value: "~80+ GB",
-      label: "KV-Cache bị tránh",
-      detail: "Vượt ngưỡng 1 GPU A100 80GB nếu không nén",
-      accent: "warning"
-    }
-  ]}
-/>
+<Beginner>
 
-## 1. Trực giác ELI10: Vì sao bộ não không lưu 108,000 bức ảnh?
+## Ai thấy chìa khoá ở đâu không?
 
-Hãy tưởng tượng ai đó đưa bạn một bộ phim dài đúng 1 tiếng (30 FPS, tương đương **108,000 khung hình**) rồi hỏi: *"Ở phút 42, chiếc chìa khóa nằm trên chiếc bàn màu gì?"*
+Nhà Bi mất chìa khoá. May mà camera trong nhà quay suốt 79 phút. Cảnh có người để chìa khoá xuống chỉ dài **26 giây**.
 
-Nếu bạn là một mô hình Video-LLM "ngây thơ", chiến lược của bạn là đọc mọi khung hình ở độ phân giải tối đa, ghi nhớ từng mảng tường trắng, từng nếp rèm cửa, từng giây nhân vật đi bộ từ giây thứ 1 đến giây thứ 3,600, rồi mới đọc câu hỏi ở cuối cùng. Cách làm đó giống như chép tay toàn bộ 108,000 trang ảnh vào sổ nháp chỉ để kiểm tra màu của một chiếc bàn xuất hiện vỏn vẹn 3 giây.
+Xem lại cả 79 phút thì trễ học. Nhớ mang máng thì không chắc. Bi làm sao đây?
 
-<Callout type="eli10" title="Quy tắc tua nhanh rồi mới phóng to">
-  Con người xem video dài theo hai độ phân giải song song. Với 99% thời lượng nền, não chỉ giữ một **bản đồ thô** kiểu *"phút 0–15 ở ngoài đường, phút 40–45 trong phòng khách"*. Ngay khi nghe từ khóa *"chìa khóa trên bàn"*, bạn tua thẳng tới phân đoạn phòng khách, bấm dừng và **phóng to tối đa** vào đúng vài khung hình có chiếc bàn. **FastLVU** (Fast Long Video Understanding) số hóa chính xác cơ chế sinh học này thành một đường ống nén token có điều kiện theo câu hỏi (query-guided compression).
-</Callout>
+Máy cũng khổ y như Bi. Một giờ phim có 108.000 khung hình. Chỉ lấy mỗi giây một khung thì vẫn còn 3.600 khung. Mỗi khung, máy lại cắt ra 576 mảnh để đọc. Nhân lên được hơn **2 triệu mảnh**, gấp 16 lần sức chứa của một cái máy đọc được 128.000 mảnh.
 
-Bài toán cốt lõi của Video-LLM dài không phải là "mô hình không đủ thông minh để nhìn ra màu cái bàn", mà là bài toán **kim-trong-đống-cỏ (Needle-in-a-Haystack)** dưới giới hạn cứng của bộ nhớ GPU: đống cỏ phình to tuyến tính theo thời lượng video, còn chi phí Self-Attention lại bùng nổ theo bình phương độ dài chuỗi.
+## Xem cách quãng: rẻ mà dễ hụt
 
----
+Cách dễ nhất là xem cách quãng. Xem 64 khung rải đều trong 79 phút thì cứ 74 giây mới có một khung. Cảnh 26 giây dễ lọt vào khe giữa hai khung.
 
-## 2. Tính tay ngân sách token: Cú sốc 2 triệu token và phép nén 250×
+Lấy 26 chia 74, được khoảng 35%. Nghĩa là giấu cảnh ở 100 chỗ khác nhau thì máy chỉ bắt được chừng 35 chỗ. Xem gấp đôi số khung mà vẫn có thể trượt: <Try step={1}>giấu thử một cảnh rồi kéo số khung</Try>.
 
-Đừng tin vào lời khen chung chung kiểu "video dài rất tốn bộ nhớ" — hãy cầm máy tính và tính tay từng con số cho một video dài đúng **1 giờ** (3,600 giây).
+## Ghi sổ trước, mở băng sau
 
-### Kịch bản A: Đưa thẳng vào Video-LLM (Baseline)
+Bi nghĩ ra cách khác. Xem lướt **một lần**, vừa xem vừa ghi sổ. Cứ mỗi đoạn ghi một dòng: đoạn này thấy nhiều thứ gì. Mỗi dòng có đúng 16 điểm để chia. Thấy nhiều thì cho nhiều điểm.
 
-Giả sử ta lấy mẫu tiết kiệm ở mức **1 FPS** (mỗi giây chỉ giữ 1 khung hình thay vì 30 khung). Bộ mã hóa thị giác phổ biến như **CLIP ViT-L/14** nhận ảnh đầu vào $336 \times 336$ pixel, chia thành lưới $24 \times 24$ ô vuông (patches):
+Lúc ghi sổ, chưa ai hỏi gì cả.
 
-- Số khung hình trong 1 giờ: $T = 60 \times 60 = 3,600$ khung.
-- Số visual token mỗi khung: $M = 24 \times 24 = 576$ tokens.
-- Tổng số visual token:
+## Câu hỏi nghe quen hay lạ?
 
-$$N_{\text{raw}} = 3,600 \times 576 = 2,073,600 \text{ tokens}$$
+Giờ mẹ hỏi: “**Chìa khoá** để trên cái **bàn** màu gì?”
 
-Con số **2.07 triệu token** này vượt xa cửa sổ ngữ cảnh **128K** tiêu chuẩn gấp **16.2 lần**. Tệ hơn nữa, hãy tính riêng bộ nhớ **KV-Cache** cho một LLM 7B dùng Grouped-Query Attention (ví dụ cấu hình 28 tầng Transformer, 4 KV-head, kích thước mỗi head $d_h = 128$, lưu ở FP16 = 2 byte):
+Vừa xem xong cảnh có chìa khoá, nghe hỏi câu ấy bạn thấy quen tai. Vừa xem xong cảnh đi bộ ngoài phố, bạn thấy lạ hoắc. Đoạn nào làm câu hỏi **quen nhất** thì đoạn ấy đáng mở lại.
 
-- Dung lượng KV-Cache cho **1 token**: $2 \text{ (K, V)} \times 28 \times 4 \times 128 \times 2 \text{ bytes} = 57,344 \text{ bytes} \approx 56 \text{ KB}$.
-- Tổng KV-Cache cho 2,073,600 token:
+Đo độ lạ thế nào? Lấy 16 rồi chia đôi mãi, tới khi còn bằng số điểm của từ đó. Chia mấy lần thì lạ bấy nhiêu.
 
-$$\text{VRAM}_{\text{KV}} = 2,073,600 \times 57,344 \text{ B} \approx 118.9 \text{ GB} \text{ (}\approx 110.7 \text{ GiB)}$$
+| Điểm trong sổ | 8 | 4 | 2 | 1 |
+| --- | --- | --- | --- | --- |
+| Độ lạ | 1 | 2 | 3 | 4 |
 
-Ngay cả khi nén KV-Cache xuống 8-bit hay hạ số tầng, bạn vẫn tốn quanh mốc **~80 GB VRAM** chỉ riêng cho bộ đệm lịch sử — chưa tính trọng số mô hình và ma trận kích hoạt (activations). Một chiếc GPU A100 80GB sẽ báo lỗi `CUDA Out of Memory` ngay từ bước prefill đầu tiên.
+- Đoạn **chìa khoá, bàn xanh**: “chìa khoá” 4 điểm, “bàn” 4 điểm. Độ lạ 2 và 2, trung bình **2**.
+- Đoạn **ra phố đi bộ**: mỗi từ 1 điểm. Độ lạ 4 và 4, trung bình **4**.
 
-### Kịch bản B: Phân bổ ngân sách 2 tầng theo phong cách FastLVU
+Vậy mở đoạn thứ nhất: <Try step={3}>bấm vào từng ô để xem phép tính</Try>.
 
-FastLVU không đối xử bình đẳng với mọi khung hình. Thay vào đó, dữ liệu đi qua hai bộ lọc nối tiếp nhau trước khi chạm tới LLM:
+## Mở lại đúng chỗ, xem thật kỹ
 
-1. **Khử trùng lặp thời gian (Temporal Deduplication)**: Trong video thực tế, phần lớn khung hình kế tiếp nhau lặp lại cùng một bối cảnh tĩnh. Khi gộp các khung có độ tương đồng cosine cao ($\ge 0.95$), 3,600 khung ban đầu thu gọn còn khoảng **1,023 khoảnh khắc đại diện** (trung bình ~3.5 giây/đoạn).
-2. **Phân bổ ngân sách 2 tầng (Two-Tier Budget)**:
-   - **Tầng nền (1,016 khung nền)**: Nén mạnh không gian $16\times$ (từ lưới $24\times 24$ xuống $6\times 6$) kết hợp gộp token nền tĩnh theo thời gian, đưa mật độ trung bình về đúng **4 tokens/khung** $\rightarrow 1,016 \times 4 = 4,064$ tokens. Tầng này đủ để LLM nắm trọn mạch truyện và trình tự sự kiện suốt 1 tiếng.
-   - **Tầng trọng tâm (Top-$K = 7$ khung hình khớp câu hỏi nhất)**: Những khung có cosine similarity cao nhất với vector câu hỏi được **giữ nguyên độ phân giải cao 576 tokens/khung** $\rightarrow 7 \times 576 = 4,032$ tokens.
+Sổ chỉ để *tìm chỗ*. Muốn trả lời, Bi mở lại băng gốc ở những đoạn ấy và nhìn thật kỹ. Bàn màu xanh!
 
-Cộng hai tầng lại, tổng ngân sách đưa vào LLM chỉ là:
+Hôm sau mẹ hỏi con mèo đâu. Sổ có sẵn rồi, không phải xem lại từ đầu: <Try step={4}>đổi câu hỏi thử xem</Try>.
 
-$$N_{\text{FastLVU}} = 4,064 + 4,032 = 8,096 \text{ tokens} \quad (\approx 8,192 \text{ tokens})$$
+Máy tên **FastLVU** làm đúng như vậy. Nó chia phim thành từng đoạn 16 khung, ghi nhớ từng đoạn, rồi mỗi câu hỏi chỉ mở lại **4 đoạn**, tức 64 khung. Cũng 64 khung như xem cách quãng, nhưng đặt đúng chỗ. Ghi sổ cho một phim mất khoảng 80 giây. Chia đều cho nhiều câu hỏi thì mỗi câu tốn 9,8 giây, thay vì 100,5 giây nếu lần nào cũng xem lại hết.
 
-| Chỉ số đo lường | Video-LLM chuẩn (1 FPS) | FastLVU (2 tầng + gộp nền) | Tỷ lệ cải thiện |
-| :--- | :--- | :--- | :--- |
-| Tổng visual tokens | $2,073,600$ | $8,096$ ($\approx 8\text{K}$) | **Giảm 256×** |
-| KV-Cache ước tính (7B GQA) | ~80–111 GB | ~0.44 GB | **Giảm ~256×** |
-| FLOPs tầng tuyến tính (FFN/Proj) | $1.00\times$ | $0.0039\times$ | **Giảm ~250×** |
-| Chi phí Self-Attention $\mathcal{O}(N^2)$ | $4.30 \times 10^{12}$ | $6.55 \times 10^{7}$ | **Giảm >65,000×** |
+Có người chọn cách khác nữa: vẫn giữ cả phim, nhưng giữ mờ. Bức tường đứng yên thì chỉ nhớ một lần. Khung nào hợp câu hỏi thì giữ nét, khung còn lại thì thu nhỏ.
 
-<Callout type="key" title="Bài học kỹ thuật đắt giá">
-  Với chỉ **8,096 token**, toàn bộ 1 giờ video nằm gọn trong cửa sổ ngữ cảnh của mọi LLM hiện đại, tiêu tốn chưa tới **500 MB KV-Cache** và chạy prefill trong tích tắc, nhưng vẫn giữ nguyên 100% độ sắc nét ở đúng 7 khung hình chứa câu trả lời.
-</Callout>
+## Câu hỏi bắc cầu
 
----
+“Người **áo đỏ** mở **tủ lạnh** lấy một món. Món ấy được đặt lên đâu?”
 
-## 3. Cơ chế bên trong FastLVU: Ba bánh răng vận hành
+Máy tìm được ngay cảnh mở tủ lạnh. Nhưng câu trả lời nằm ở cảnh sau: hộp sữa trên bàn gỗ. Cảnh ấy chẳng có áo đỏ, cũng chẳng có tủ lạnh, nên câu hỏi nghe lạ, và máy không mở. Muốn đúng phải đi hai bước: tìm ra món đồ là sữa, rồi mới đi tìm sữa. Hoặc mở luôn đoạn kề bên: <Try step={5}>cứu câu hỏi này</Try>.
 
-Để biến trực giác trên thành hệ thống chạy ổn định trong production, FastLVU ghép ba bước xử lý liên hoàn trước tầng chiếu đa phương thức (multimodal projector):
+<mark>Không cần nhớ hết cả phim. Chỉ cần nhớ đủ để biết nên mở lại đoạn nào.</mark>
 
-1. **Chấm điểm khung hình theo câu hỏi (Query-Guided Scoring)**: Thay vì dùng LLM nặng nề để đọc hết video, ta tận dụng không gian nhúng chung (như CLIP hoặc SigLIP) để tính tích vô hướng giữa vector câu hỏi $q$ và vector đặc trưng toàn cục $v_t$ của từng khung hình. Bước này chỉ tốn vài mili-giây trên hàng nghìn khung.
-2. **Gộp token tĩnh theo thời gian (Temporal Token Merging)**: Giữa hai khung hình liên tiếp $t-1$ và $t$, nếu một patch ở cùng vị trí không gian (ví dụ góc tường, mặt bàn, trần nhà) có độ tương đồng cosine vượt ngưỡng $\tau$, ta gộp chúng lại thay vì phát sinh bản sao dư thừa. Nhờ vậy, chỉ chuyển động thực sự và vật thể mới chiếm dụng ngân sách token.
-3. **Phân cấp độ phân giải động (Dynamic Spatial Allocation)**: Top-$K$ khung hình có điểm liên quan cao nhất giữ toàn bộ lưới $24 \times 24$ (hoặc nén rất nhẹ $2\times$), trong khi toàn bộ khung nền còn lại đi qua bộ gộp không gian (Adaptive Spatial Pooling / Token Merging) về còn 4 token tóm tắt bối cảnh.
+## Hỏi thêm một chút
 
-<MathFold
-  title="Phân tích toán học: Độ phức tạp Attention & Gộp token không-thời gian"
-  hint="Mở để xem công thức Self-Attention bậc hai, hàm chấm điểm Cosine và điều kiện gộp nền tĩnh"
->
-  **1. Nút thắt cổ chai của Self-Attention**
+<AskMore items={[
+  ['Ghi sổ trước mất bao lâu?', 'Khoảng 80 giây cho mỗi phim. Chỉ hỏi một câu thì chẳng lời bao nhiêu. Hỏi mười lăm câu thì lời to.'],
+  ['Chuyện cần tìm nằm vắt ngang hai trang sổ thì sao?', 'Dễ mất. Nên cho các đoạn gối lên nhau một chút, như lợp ngói.'],
+  ['Có phải ghi giờ cho từng khung hình không?', 'Có. Không ghi thì máy chẳng biết hai hình cách nhau một giây hay bốn mươi phút.'],
+  ['Chi tiết không được ghi vào sổ thì sao?', 'Coi như mất. Sổ viết trước khi biết câu hỏi, nên có những thứ người ghi không ngờ là quan trọng.'],
+  ['Xem cách quãng mà xem nhiều hơn thì chắc hơn chứ?', 'Chưa chắc. Có khi 64 khung trúng mà 128 khung lại trượt, vì trúng hay không là do khung rơi đúng chỗ.'],
+]} />
 
-  Gọi $T = N_{\text{frames}}$ là số khung hình và $M = M_{\text{patches}}$ là số token mỗi khung. Khi nối toàn bộ visual token vào LLM có chiều ẩn $D$, độ phức tạp tính toán của tầng Self-Attention là:
-
-  $$\mathcal{C}_{\text{attn}}^{\text{raw}} = \mathcal{O}\!\left((T \cdot M)^2 \cdot D\right)$$
-
-  Khi video dài gấp $10\times$, chi phí tính toán của tầng Attention tăng gấp **$100\times$**.
-
-  **2. Truy xuất khung hình có hướng dẫn theo câu hỏi (Query-Guided Frame Selection)**
-
-  Với câu hỏi $Q$ được mã hóa thành $q \in \mathbb{R}^d$ và mỗi khung hình $t \in \{1, \dots, T\}$ có đặc trưng đại diện $v_t = \frac{1}{M}\sum_{p=1}^{M} x_{t,p} \in \mathbb{R}^d$, điểm liên quan được xác định bằng độ tương đồng cosine:
-
-  $$s_t = \frac{q^\top v_t}{\|q\|_2 \, \|v_t\|_2} \in [-1, 1]$$
-
-  Tập chỉ số khung hình độ phân giải cao được chọn là:
-
-  $$\mathcal{I}_{\text{fine}} = \operatorname{TopK}\!\left(\{s_t\}_{t=1}^{T},\, K\right), \quad \mathcal{I}_{\text{bg}} = \{1, \dots, T\} \setminus \mathcal{I}_{\text{fine}}$$
-
-  **3. Gộp token nền tĩnh theo thời gian (Spatial-Temporal Token Merging)**
-
-  Với từng vị trí patch $p \in \{1, \dots, M\}$ tại hai khung kế tiếp $t-1$ và $t$, ta đo mức độ "đứng yên" của nền:
-
-  $$c_{t,p} = \frac{x_{t,p}^\top x_{t-1,p}}{\|x_{t,p}\|_2 \, \|x_{t-1,p}\|_2}$$
-
-  Nếu $c_{t,p} \ge \tau$ (thường $\tau \in [0.88, 0.95]$), patch $x_{t,p}$ được xem là nền tĩnh và gộp trực tiếp vào token trước đó bằng trung bình động:
-
-  $$\tilde{x}_{t-1,p} \leftarrow \frac{w_{t-1,p}\, x_{t-1,p} + x_{t,p}}{w_{t-1,p} + 1}$$
-
-  Ngược lại ($c_{t,p} < \tau$), patch đại diện cho chuyển động hoặc sự kiện mới và được giữ lại. Sau khi nén mỗi khung nền đại diện về $m \ll M$ tokens (ví dụ $m = 4$ so với $M = 576$), độ phức tạp Self-Attention giảm xuống:
-
-  $$\mathcal{C}_{\text{attn}}^{\text{FastLVU}} = \mathcal{O}\!\left((K \cdot M + T_{\text{bg}} \cdot m)^2 \cdot D\right)$$
-
-  Với $K=7, M=576, T_{\text{bg}}=1016, m=4$, biểu thức trong ngoặc giảm từ $2.07\times 10^6$ xuống $8.10\times 10^3$ — tương đương mức cắt giảm hơn **65,000×** phép nhân ma trận ở tầng Attention.
-</MathFold>
-
----
-
-## 4. Code PyTorch chạy được: `QueryGuidedVideoCompressor`
-
-Để biến công thức trên thành mã nguồn có thể chạy kiểm chứng ngay trên máy, mô-đun `QueryGuidedVideoCompressor` dưới đây thực hiện trọn vẹn 3 bước:
-1. **Chấm điểm từng khung hình** theo độ tương đồng cosine với vector câu hỏi.
-2. **Gộp token tĩnh theo thời gian** ở cấp độ từng patch cho các khung không nằm trong tập trọng tâm.
-3. **Cấp phát hai tầng độ phân giải**: giữ nguyên toàn bộ `M` token cho Top-$K$ khung quan trọng nhất và nén mạnh khung nền xuống `bg_tokens` (mặc định 4 token/khung) bằng Adaptive Average Pooling 1D.
-
-```python
-import math
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-
-class QueryGuidedVideoCompressor(nn.Module):
-    """
-    Nén chuỗi visual token của video dài theo cơ chế hai tầng kiểu FastLVU:
-      1) Chấm điểm từng khung theo cosine similarity với câu hỏi.
-      2) Gộp các patch nền tĩnh liên khung (temporal token merging).
-      3) Giữ nguyên độ phân giải cao cho Top-K khung và nén mạnh khung nền.
-    """
-
-    def __init__(
-        self,
-        top_k: int = 7,
-        bg_tokens: int = 4,
-        temporal_tau: float = 0.92,
-    ) -> None:
-        super().__init__()
-        self.top_k = top_k
-        self.bg_tokens = bg_tokens
-        self.temporal_tau = temporal_tau
-
-    @torch.no_grad()
-    def score_frames(
-        self, video_tokens: torch.Tensor, query_emb: torch.Tensor
-    ) -> torch.Tensor:
-        """
-        video_tokens: [T, M, D]  (T khung, M patches/khung, chiều D)
-        query_emb:    [D]        (vector câu hỏi cùng không gian nhúng)
-        Trả về: scores [T]
-        """
-        frame_embs = video_tokens.mean(dim=1)  # [T, D]
-        frame_norm = F.normalize(frame_embs, p=2, dim=-1)
-        query_norm = F.normalize(query_emb.unsqueeze(0), p=2, dim=-1)
-        scores = (frame_norm @ query_norm.T).squeeze(-1)  # [T]
-        return scores
-
-    @torch.no_grad()
-    def merge_static_tokens(
-        self, bg_frames: torch.Tensor
-    ) -> list[torch.Tensor]:
-        """
-        Gộp các patch tĩnh liên tiếp giữa khung t và khung t-1 nếu cosine >= tau.
-        bg_frames: [T_bg, M, D]
-        Trả về danh sách tensor các patch động còn lại cho từng khung.
-        """
-        t_bg = bg_frames.size(0)
-        if t_bg == 0:
-            return []
-
-        merged_per_frame: list[torch.Tensor] = [bg_frames[0]]
-        prev_frame = bg_frames[0]
-
-        for t in range(1, t_bg):
-            curr = bg_frames[t]  # [M, D]
-            cos_sim = F.cosine_similarity(curr, prev_frame, dim=-1)  # [M]
-            dynamic_mask = cos_sim < self.temporal_tau
-
-            # Cập nhật nền tĩnh bằng trung bình với khung trước
-            static_mask = ~dynamic_mask
-            if static_mask.any():
-                prev_frame = prev_frame.clone()
-                prev_frame[static_mask] = 0.5 * (
-                    prev_frame[static_mask] + curr[static_mask]
-                )
-
-            if dynamic_mask.any():
-                merged_per_frame.append(curr[dynamic_mask])
-                prev_frame[dynamic_mask] = curr[dynamic_mask]
-            else:
-                # Khung gần như tĩnh hoàn toàn: gộp vào khung trước, bỏ qua
-                continue
-
-        return merged_per_frame
-
-    def _pool_to_fixed(self, tokens: torch.Tensor, target_n: int) -> torch.Tensor:
-        """Nén danh sách token [N, D] về đúng [target_n, D] qua adaptive pooling."""
-        if tokens.size(0) <= target_n:
-            return tokens
-        # adaptive_avg_pool1d yêu cầu dạng [B, D, N]
-        pooled = F.adaptive_avg_pool1d(
-            tokens.T.unsqueeze(0), output_size=target_n
-        )
-        return pooled.squeeze(0).T  # [target_n, D]
-
-    def forward(
-        self, video_tokens: torch.Tensor, query_emb: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
-        t_total, m_patches, dim = video_tokens.shape
-        k = min(self.top_k, t_total)
-
-        # Bước 1: Chấm điểm từng khung theo câu hỏi
-        scores = self.score_frames(video_tokens, query_emb)
-        topk_idx = torch.topk(scores, k=k).indices
-        topk_set = set(topk_idx.tolist())
-
-        # Tách khung trọng tâm và khung nền theo đúng thứ tự thời gian
-        fine_indices = sorted(topk_set)
-        bg_indices = [i for i in range(t_total) if i not in topk_set]
-
-        # Bước 2: Khử trùng lặp patch tĩnh trên chuỗi khung nền
-        bg_tensor = (
-            video_tokens[bg_indices]
-            if bg_indices
-            else torch.empty(0, m_patches, dim, device=video_tokens.device)
-        )
-        dynamic_bg_list = self.merge_static_tokens(bg_tensor)
-
-        # Bước 3: Cấp độ phân giải cao cho Top-K & nén mạnh khung nền
-        output_chunks: list[torch.Tensor] = []
-        bg_cursor = 0
-        for i in range(t_total):
-            if i in topk_set:
-                # Giữ nguyên độ phân giải cao M patches
-                output_chunks.append(video_tokens[i])
-            elif bg_cursor < len(dynamic_bg_list):
-                compressed_bg = self._pool_to_fixed(
-                    dynamic_bg_list[bg_cursor], self.bg_tokens
-                )
-                output_chunks.append(compressed_bg)
-                bg_cursor += 1
-
-        compressed_seq = torch.cat(output_chunks, dim=0)  # [N_out, D]
-        return {
-            "compressed_tokens": compressed_seq,
-            "topk_indices": torch.tensor(fine_indices, device=video_tokens.device),
-            "scores": scores,
-        }
-
-if __name__ == "__main__":
-    torch.manual_seed(42)
-    T, M, D = 120, 576, 256  # Mô phỏng đoạn video 2 phút ở 1 FPS
-
-    # Tạo video có nền tĩnh lặp lại + 5 khung sự kiện khớp câu hỏi
-    base_scene = torch.randn(1, M, D)
-    video = base_scene.repeat(T, 1, 1) + 0.05 * torch.randn(T, M, D)
-
-    query = torch.randn(D)
-    target_frames = [18, 42, 43, 87, 105]
-    for idx in target_frames:
-        video[idx] = query.unsqueeze(0) + 0.1 * torch.randn(M, D)
-
-    compressor = QueryGuidedVideoCompressor(
-        top_k=5, bg_tokens=4, temporal_tau=0.92
-    )
-    out = compressor(video, query)
-
-    raw_n = T * M
-    new_n = out["compressed_tokens"].size(0)
-    print(f"Top-K khung được giữ nét : {out['topk_indices'].tolist()}")
-    print(f"Tổng token ban đầu       : {raw_n:,}")
-    print(f"Tổng token sau FastLVU   : {new_n:,}")
-    print(f"Tỷ lệ nén thực tế        : {raw_n / new_n:.1f}x")
-```
-
-Khi chạy đoạn mã trên, `topk_indices` sẽ bắt trúng chính xác 5 khung `[18, 42, 43, 87, 105]` chứa câu trả lời, giữ nguyên $5 \times 576 = 2,880$ token sắc nét, đồng thời loại bỏ gần hết các khung nền tĩnh lặp lại để giảm tổng số token từ **69,120** xuống còn khoảng **2,884–3,300 token** (tỷ lệ nén >20× chỉ trên đoạn 2 phút, và nhảy lên **>250×** ở mốc 1 giờ).
-
----
-
-## 5. So sánh trực diện: Lấy mẫu đều hay Nén phân tầng theo câu hỏi?
-
-Trước khi FastLVU và các kiến trúc nén theo câu hỏi phổ biến, giải pháp mặc định của phần lớn Video-LLM (như LLaVA-Video đời đầu hay Qwen-VL khi cắt khung cố định) là **Uniform Frame Sampling**: bất kể video dài 1 phút hay 2 tiếng, cứ chia đều và nhặt đúng 32 (hoặc 64) khung hình.
-
-<CompareGrid
-  leftTitle="Uniform Frame Sampling (Lấy đều 32 khung)"
-  rightTitle="Query-Aware Hierarchical Compression (FastLVU)"
-  leftItems={[
-    "Với video 1 giờ, khoảng cách giữa 2 khung liên tiếp là 112.5 giây — gần như chắc chắn bỏ sót các khoảnh khắc 1–3 giây.",
-    "Không phụ thuộc câu hỏi: khung màn hình đen hay hành lang trống chiếm ngân sách y hệt khung chứa bằng chứng.",
-    "Độ phức tạp cố định và rất dễ cài đặt, nhưng độ chính xác tụt dốc không phanh khi thời lượng video vượt quá 10 phút.",
-    "Muốn tăng độ phủ bắt buộc phải tăng số khung đều tay, làm phình KV-Cache nhanh chóng."
-  ]}
-  rightItems={[
-    "Quét dày đặc toàn bộ video ở bước nhẹ, định vị đúng khoảnh khắc 1 giây khớp với truy vấn rồi mới phóng to.",
-    "Phân bổ ngân sách bất đối xứng: ~50% token cho bối cảnh toàn cục, ~50% token cho Top-K khung hình quyết định.",
-    "Giữ vững hiệu năng trên video dài 30–60 phút trong cùng một ngưỡng VRAM (~8K token).",
-    "Chịu thêm bước chấm điểm query-frame và cần cẩn trọng với câu hỏi suy luận nhiều chặng."
-  ]}
-  verdict="Uniform Sampling chỉ phù hợp với clip ngắn dưới 2 phút hoặc câu hỏi tóm tắt chung; với truy xuất chi tiết trên video dài, nén phân tầng theo câu hỏi là lựa chọn bắt buộc."
-/>
-
----
-
-## 6. Thực chiến Video-LLM: Cạm bẫy "câu hỏi nhiều bước"
-
-Nếu bạn đem nguyên mẫu `QueryGuidedVideoCompressor` ở mục 4 lên chạy trên các bộ benchmark video dài khắc nghiệt nhất hiện nay như **Video-MME**, **MLVU** hay **EgoSchema**, bạn sẽ thấy điểm số tăng vọt ở nhóm câu hỏi tìm vật thể trực tiếp (*"Biển báo màu gì?"*, *"Trên bàn có bao nhiêu cốc?"*). Nhưng ngay sau đó, bạn sẽ đụng phải một bức tường rất khó chịu.
-
-<Callout type="warstory" title="Bẫy Multi-Hop Temporal Reasoning trên Video-MME, MLVU và EgoSchema">
-  Xét câu hỏi điển hình trên EgoSchema hoặc MLVU: *"Người đàn ông mặc áo đỏ đã đặt món đồ anh ta lấy từ tủ lạnh lên bề mặt nào?"*
-
-  Hãy nhìn vào hai khoảnh khắc cách nhau 20 giây:
-  - **Khung A (phút 14:10)**: Người đàn ông áo đỏ mở **tủ lạnh** lấy ra một **hộp sữa màu xanh**.
-  - **Khung B (phút 14:30 — khung chứa đáp án)**: Cận cảnh bàn tay đặt **hộp sữa màu xanh** lên **mặt bàn gỗ** — lúc này không còn chiếc tủ lạnh, thậm chí không còn thấy chiếc áo đỏ trong khung hình!
-
-  Vì câu hỏi chỉ chứa từ khóa *"áo đỏ"* và *"tủ lạnh"*, bộ chấm điểm cosine một bước sẽ dồn toàn bộ ngân sách Top-$K$ vào **Khung A**, trong khi **Khung B** bị chấm điểm thấp và bị nén bẹp xuống còn 4 token mờ mịt. Kết quả: mô hình nhìn cực rõ cái tủ lạnh nhưng lại trả lời sai bét về mặt bàn gỗ!
-
-  **Cách vá lỗi thực chiến trong production**:
-  1. **Mở rộng cửa sổ lân cận (Temporal Window Expansion)**: Khi một khung $t^*$ lọt Top-$K$, tự động giữ độ phân giải trung bình cho lân cận $[t^* - \Delta, t^* + \Delta]$ (thường $\pm 15\text{–}30$ giây) thay vì chỉ giữ đơn lẻ 1 khung rời rạc.
-  2. **Phân rã câu hỏi (Query Decomposition / Multi-Hop Retrieval)**: Dùng bước suy luận nhẹ tách câu hỏi thành 2 pha — pha 1 tìm vật thể trung gian (*"hộp sữa màu xanh"*), pha 2 dùng chính mô tả vật thể đó làm truy vấn phụ để quét lại khung đáp án.
-</Callout>
-
-<Callout type="try" title="Thử nghiệm nhanh trên chính đoạn mã PyTorch">
-  Hãy sửa vòng lặp trong `QueryGuidedVideoCompressor` để bổ sung tham số `window_radius = 2`: bất kỳ khung nào nằm trong phạm vi $\pm 2$ khung quanh `topk_idx` sẽ được nén ở mức trung gian (`mid_tokens = 64`) thay vì ép thẳng xuống `bg_tokens = 4`. Quan sát sự đánh đổi giữa tổng số token tăng thêm và khả năng giữ ngữ cảnh hành động liên tiếp!
-</Callout>
-
----
-
-## Kiểm tra nhanh kiến thức
-
-
-## Tài liệu tham khảo gốc
-
-- [FastLVU, tiền công bố ngày 03/12/2026](https://arxiv.org/abs/2612.06169v1)
+<Vocab words={[
+  ['Khung hình', 'Một tấm ảnh trong phim. Mỗi giây phim thường có 30 tấm.'],
+  ['Token ảnh', 'Một mảnh nhỏ của khung hình, thứ máy đọc như đọc một chữ.'],
+  ['Lấy mẫu đều', 'Xem cách quãng, hai khung liền nhau cách đều một khoảng.'],
+  ['Truy hồi', 'Tìm đúng chỗ trong kho rồi mới mở ra đọc.'],
+  ['Độ lạ (NLL)', 'Từ càng khó đoán thì độ lạ càng lớn. Máy lấy trung bình trên cả câu hỏi.'],
+]} />
 
 <QuizCheck
-  question="Trên video dài 1 giờ (1 FPS = 3,600 khung, mỗi khung ViT-L/14 sinh 576 token), vì sao phương pháp nén phân tầng theo câu hỏi như FastLVU giảm mạnh cả VRAM lẫn FLOPs mà vẫn trả lời chính xác câu hỏi chi tiết?"
+  question="Vì sao máy đo độ lạ của câu hỏi, chứ không đo độ lạ của câu trả lời?"
   options={[
-    {
-      label: "Vì FastLVU cắt đều video thành đúng 32 khung hình cách đều nhau nên tổng token luôn nhỏ hơn 20K.",
-      correct: false,
-      feedback: "Sai — đó là Uniform Frame Sampling. Lấy đều 32 khung trên video 1 giờ tạo khoảng trống 112.5 giây giữa các khung và rất dễ bỏ sót chi tiết 1–3 giây."
-    },
-    {
-      label: "Vì FastLVU gộp các patch nền tĩnh lặp lại theo thời gian, nén mạnh khung nền xuống rất ít token và chỉ giữ độ phân giải cao cho Top-K khung hình có độ tương đồng cosine cao nhất với câu hỏi.",
-      correct: true,
-      feedback: "Chính xác! Cơ chế phân bổ ngân sách hai tầng này đưa ~2.07 triệu token thô xuống quanh mốc ~8K token, giảm ~250× FLOPs tuyến tính và hơn 65,000× chi phí Attention mà vẫn giữ sắc nét đúng khung hình chứa đáp án."
-    },
-    {
-      label: "Vì FastLVU bỏ qua hoàn toàn các khung hình không thuộc Top-K để LLM chỉ đọc đúng 7 khung hình và quên toàn bộ diễn biến còn lại.",
-      correct: false,
-      feedback: "Chưa đúng — FastLVU vẫn giữ các khung nền dưới dạng token nén mạnh (khoảng 4 token/khung đại diện) để bảo toàn mạch thời gian và bối cảnh toàn cục của video."
-    },
-    {
-      label: "Vì FastLVU thay toàn bộ bộ mã hóa ViT-L/14 bằng mô hình nhận diện văn bản OCR để chỉ đọc phụ đề của video.",
-      correct: false,
-      feedback: "Sai — FastLVU vẫn dùng đặc trưng thị giác (visual tokens) từ vision encoder; phụ đề không thể trả lời các câu hỏi thị giác thuần túy như màu sắc chiếc bàn hay vị trí chìa khóa."
-    }
+    { label: 'Vì câu hỏi luôn dài hơn câu trả lời.', feedback: 'Dài ngắn không quan trọng. Nghĩ xem lúc tìm đoạn phim thì máy đang có trong tay thứ gì.' },
+    { label: 'Vì lúc đi tìm, máy mới chỉ có câu hỏi. Câu trả lời còn nằm trong phim.', correct: true, feedback: 'Đúng. Và đó cũng là chỗ yếu: cảnh trả lời mà không có từ nào của câu hỏi thì dễ bị bỏ qua.' },
+    { label: 'Vì câu trả lời thì lúc nào cũng quen.', feedback: 'Không ai biết trước câu trả lời nên không đo được nó quen hay lạ.' },
   ]}
 />
+
+</Beginner>
+
+<Engineer>
+
+## Ngân sách token
+
+ViT-L/14 ở 336 × 336 cho $24 \times 24 = 576$ token mỗi khung. Một giờ phim ở 1 khung/giây:
+
+$$
+3.600 \times 576 = 2.073.600 \text{ token} \approx 16{,}2 \times 128.000
+$$
+
+Với mô hình 28 lớp, 4 head KV, 128 chiều mỗi head, fp16, mỗi token tốn $2 \cdot 28 \cdot 4 \cdot 128 \cdot 2 = 57.344$ byte. Cả giờ phim cần **118,9 GB** chỉ riêng cho KV cache. Có ba lối thoát:
+
+| Lối | Bỏ gì đi | Ví dụ |
+| --- | --- | --- |
+| Lấy mẫu đều | thời gian | 64 khung bất kể dài ngắn |
+| Nén token | chi tiết | LongVU: bỏ khung gần trùng, giữ nét khung hợp câu hỏi, gộp mảnh đứng yên |
+| Truy hồi | phần không liên quan | chấm khung bằng cosine CLIP; FastLVU |
+
+Lấy mẫu đều $N$ khung trên $T$ giây bắt được chứng cứ dài $L$ với xác suất $\min(1, LN/T)$. Với $T = 4.740$, $L = 26$, $N = 64$: 35,1%.
+
+## FastLVU làm gì
+
+1. **Chuẩn bị, một lần mỗi video.** Lấy mẫu 2 khung/giây, tối đa 2.048 khung, cắt thành đoạn 16 khung (nhiều nhất 128 đoạn). Một *siêu mạng hồi quy* đọc lần lượt, ghi trí nhớ cục bộ cho từng đoạn và trí nhớ toàn cục từ một bản xem lướt. Chi phí tuyến tính theo số token.
+2. **Chấm điểm, mỗi câu hỏi.** Bộ giải mã biến trí nhớ của đoạn $c$ thành bản vá LoRA $\Delta_c$. Mô hình đóng băng đọc *chỉ câu hỏi*, và điểm của đoạn là
+
+$$
+s_c = -\frac{1}{|q|}\sum_{i} \log p_{\theta + \Delta_c}(q_i \mid q_{\lt i})
+$$
+
+3. **Trả lời.** Lấy 4 đoạn có $s_c$ thấp nhất, xếp 64 khung gốc theo thời gian, đưa cho mô hình ban đầu, không còn bản vá.
+
+| Qwen3-VL-4B trên LVBench | Kết quả |
+| --- | --- |
+| Độ chính xác, 64 khung | **56,9%**; cách chọn khung mạnh nhất được so (OTFS): 52,6% |
+| Thời gian mỗi câu, chia đều chuẩn bị | 9,8 giây; đọc lại toàn bộ: 100,5 giây |
+| Bộ nhớ GPU cao nhất | 13,4 GiB; đọc lại toàn bộ: 64,9 GiB |
+| Chuẩn bị mỗi video | 80,5 giây |
+
+Hai số thời gian đo trên 76 câu hỏi của 5 video. Mỗi video khoảng 15 câu, nên phần chuẩn bị chiếm chừng 5,3 trong 9,8 giây.
+
+## Code
+
+Bản đồ chơi: trí nhớ là phân phối trên tám từ, đúng như trong hình.
+
+```python
+import numpy as np
+
+words = ['xe', 'đường', 'áo đỏ', 'tủ lạnh', 'sữa', 'bàn', 'chìa khoá', 'mèo']
+memory = np.array([[4, 4, 2, 1, 1, 1, 2, 1], [1, 1, 8, 1, 1, 1, 2, 1],
+                   [1, 1, 4, 4, 2, 1, 1, 2], [1, 1, 1, 1, 4, 4, 2, 2],
+                   [1, 2, 1, 1, 1, 1, 1, 8], [1, 1, 2, 1, 1, 4, 4, 2],
+                   [2, 8, 1, 1, 1, 1, 1, 1], [2, 2, 2, 2, 2, 2, 2, 2]]) / 16   # đoạn × từ
+
+def rank(question):
+    """NLL trung bình của câu hỏi dưới trí nhớ từng đoạn; thấp là liên quan."""
+    nll = -np.log2(memory[:, [words.index(w) for w in question]]).mean(1)
+    return nll.tolist(), (np.argsort(nll, kind='stable') + 1).tolist()
+
+print(rank(['chìa khoá', 'bàn']))
+# ([3.5, 3.5, 4.0, 2.5, 4.0, 2.0, 4.0, 3.0], [6, 4, 8, 1, 2, 3, 5, 7])
+print(rank(['áo đỏ', 'tủ lạnh'])[1])         # đáp án ở đoạn 4
+# [3, 2, 8, 1, 6, 4, 5, 7]
+print(rank(['sữa'])[1][0])                   # truy hồi lần hai
+# 4
+
+film, scene, start = 79 * 60, 26, 53 * 60 + 26
+for n in (32, 64, 128):
+    gap = film / n
+    t = (np.arange(n) + 0.5) * gap
+    hits = int(((t >= start) & (t <= start + scene)).sum())
+    print(n, round(gap, 1), f'{min(1, scene / gap):.1%}', hits)
+# 32 148.1 17.6% 0
+# 64 74.1 35.1% 1
+# 128 37.0 70.2% 0
+```
+
+Ở vị trí này, 64 khung trúng còn 128 khung lại trượt: trúng hay không là do lưới lấy mẫu rơi vào đâu.
+
+## Nhìn từ nhiều phía
+
+- **Tìm kiếm:** đây là *query likelihood* của ngành truy hồi văn bản: tài liệu tốt là tài liệu khiến câu hỏi dễ xảy ra.
+- **Hệ điều hành:** trí nhớ là chỉ mục, khung gốc là dữ liệu trên đĩa. Chỉ mục được phép mờ, dữ liệu thì không.
+- **Kinh tế:** chuẩn bị là chi phí cố định. Mỗi video chỉ hỏi một câu thì gần như không lời.
+
+## Lỗi hay gặp
+
+- **Truy hồi một bước cho câu hỏi hai bước.** Mở rộng sang đoạn kề, hoặc tách câu hỏi rồi truy hồi lại.
+- **Đưa khung vào mà không kèm mốc thời gian.** Mô hình không biết hai khung cách nhau 1 giây hay 40 phút.
+- **Sự kiện nằm vắt qua ranh giới đoạn.** Cho các đoạn gối nhau.
+- **So hai phương pháp khác số khung.** Luôn cố định ngân sách khung rồi mới so độ chính xác.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['uniform sampling', 'Lấy khung cách đều, không quan tâm câu hỏi.'],
+  ['retrieval', 'Tìm đoạn liên quan trước, chỉ đưa đoạn ấy cho mô hình.'],
+  ['hypernetwork', 'Mạng sinh ra trọng số cho mạng khác. Ở đây nó sinh bản vá LoRA cho từng đoạn phim.'],
+  ['query likelihood', 'Chấm một đoạn bằng xác suất câu hỏi xuất hiện sau khi đã xem đoạn ấy.'],
+  ['amortized cost', 'Chi phí chuẩn bị chia đều cho số câu hỏi về cùng một video.'],
+  ['temporal grounding', 'Chỉ ra câu trả lời nằm từ giây nào tới giây nào.'],
+  ['needle in a haystack', 'Bài thử giấu một chi tiết nhỏ vào ngữ cảnh rất dài.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'sparse-attention', why: 'Cùng ý tưởng ở trong mô hình: chấm nhanh từng khối, chỉ đọc kỹ vài khối.' },
+  { id: 'cross-entropy-va-perplexity', why: 'Độ lạ ở đây chính là cross-entropy của câu hỏi.' },
+  { id: 'lora-dora-pissa-vera-qlora', why: 'Trí nhớ của mỗi đoạn được giải mã thành một bản vá LoRA.' },
+  { id: 'vit-anh-thanh-token', why: 'Con số 576 token mỗi khung đến từ đâu.' },
+  { id: 'rsprune-token-anh', why: 'Lối nén: bỏ bớt token trong từng khung thay vì bỏ khung.' },
+]} />
+
+**Nguồn gốc:** [FastLVU, 12/2026](https://arxiv.org/abs/2612.06169) · [LongVU](https://arxiv.org/abs/2410.17434) · [LVBench](https://arxiv.org/abs/2406.08035)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Video dài đã chuyển từ bài toán **nén** sang bài toán **đánh chỉ mục**. FastLVU trả lời bằng đúng 64 khung, và cái hơn đối thủ nằm ở chỗ *đặt* 64 khung ấy vào đâu. Nếu vậy thì câu hỏi đáng hỏi là chỉ mục bỏ sót điều gì, chứ không phải nhét được bao nhiêu token. Luận điểm sẽ sai nếu nới ngữ cảnh gấp mười mà điểm tăng nhiều hơn chọn khung khéo.
+
+<Verdict
+  good={[
+    'Trí nhớ viết một lần, dùng cho mọi câu hỏi sau.',
+    'Mô hình trả lời giữ nguyên, không phải huấn luyện lại.',
+    'Chấm điểm chỉ bằng chữ nên trăm đoạn vẫn rẻ.',
+  ]}
+  bad={[
+    'Chọn trượt thì bộ trả lời không hề biết mình thiếu.',
+    'Đoạn dài cố định có thể cắt đôi một sự kiện.',
+    'Lợi ích tan đi khi mỗi video chỉ bị hỏi một câu.',
+  ]}
+  use="một video bị hỏi nhiều lần, chứng cứ ngắn và gọn trong một chỗ."
+  avoid="câu hỏi đếm, so sánh, tóm tắt cả phim, hoặc luồng video không ai quay lại hỏi."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Giống câu hỏi không phải là chứa câu trả lời.** Điểm truy hồi đo khả năng xảy ra của *câu hỏi*. Với câu bắc cầu, cảnh chứa đáp án có thể không chung một từ nào. [Bài báo FastLVU](https://arxiv.org/abs/2612.06169) cũng nêu ca thất bại kiểu này: câu hỏi đếm bị sót một sự kiện ở đầu phim vì nó không lọt vào bốn đoạn.
+
+**2. Chỉ mục mù trước khi truy hồi kịp bắt đầu.** Trần 2.048 khung trên một phim 68 phút (độ dài trung bình của LVBench) là khoảng 2 giây một khung. Cái gì chớp qua nhanh hơn thì chưa từng được ghi vào sổ. Trần này là lựa chọn kỹ thuật, nhưng nó quyết định loại câu hỏi nào trả lời được.
+
+**3. Liên quan mà thiếu phủ thì lệch.** Bốn đoạn điểm cao nhất có thể là bốn góc quay của cùng một cảnh. [AKS](https://arxiv.org/abs/2502.21271) đặt việc chọn khung thành tối ưu hai mục tiêu, vừa hợp câu hỏi vừa phủ đều phim. Lấy top-K thuần tuý bỏ hẳn vế sau.
+
+**4. Bài thi chưa ép phải xem dài.** [EgoSchema](https://arxiv.org/abs/2308.09126) đề xuất đo *độ dài chứng cứ*: phải xem ít nhất bao nhiêu giây mới xác nhận được đáp án. Một phim 68 phút với câu hỏi chỉ cần 5 giây là bài kiểm tra tìm kiếm, không phải kiểm tra hiểu phim. Báo điểm theo độ dài phim đang trộn hai năng lực ấy.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Báo tỉ lệ truy hồi trúng tách khỏi độ chính xác | Biết lỗi nằm ở chọn hay ở đọc | Phần chứng cứ nằm trong 64 khung được chọn |
+| Truy hồi nhiều vòng, vòng sau dùng điều vừa thấy | Câu bắc cầu cần từ khoá mà câu hỏi không có | Độ chính xác trên nhóm câu nhiều bước, theo số vòng |
+| Thêm phạt trùng khi lấy K đoạn | Bốn đoạn giống nhau chỉ đáng một đoạn | Số cảnh khác nhau trong 64 khung |
+| Cho mô hình nói “chưa đủ, mở thêm” | Chọn trượt hiện nay là lỗi im lặng | Đường rủi ro theo độ phủ khi được phép từ chối |
+
+## Góc nhìn dài hạn
+
+Người ta hay hỏi khi nào ngữ cảnh đủ dài để khỏi cần truy hồi. Tôi nghĩ câu hỏi ấy đặt ngược. Camera quay cả năm thì không ngữ cảnh nào đủ, và cũng không ai muốn trả tiền đọc lại cả năm cho mỗi câu hỏi. Phần đáng đầu tư là trí nhớ **viết trước, sửa được, và biết mình chưa ghi gì**. FastLVU mới làm được vế đầu. Vế khó là vế cuối: một cuốn sổ trung thực phải trả lời được câu “đoạn này tôi xem không kỹ”.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'agentic-rag-adaptive-retrieval', why: 'Truy hồi nhiều vòng và tự kiểm tra, đã đi trước trên văn bản.' },
+  { id: 'reranker-nguong-tu-choi', why: 'Khi không đoạn nào đáng tin thì nên từ chối thế nào.' },
+  { id: 'gated-delta-net', why: 'Trạng thái hồi quy cỡ cố định nhớ được gì và quên ra sao.' },
+]} />
+
+</Expert>

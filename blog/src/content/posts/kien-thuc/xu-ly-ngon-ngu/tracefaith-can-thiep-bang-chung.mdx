@@ -1,255 +1,270 @@
 ---
-title: "AI nói có căn cứ chưa đủ: thử đổi bằng chứng và xem đáp án có đổi không"
-description: "Đánh giá tính trung thực nhân quả trong RAG & CoT bằng can thiệp phản thực (Counterfactual Evidence Intervention): tách biệt ngữ cảnh và trí nhớ tham số."
+title: "AI nói có căn cứ? Thử đổi bằng chứng xem đáp án có đổi theo không"
+short: "Can thiệp bằng chứng"
+description: "Thám tử máy chỉ vào sợi lông đen rồi nói thủ phạm là mèo Mun. Nó đọc thật hay nói theo trí nhớ? Tự đổi từng bằng chứng, so hai máy, rồi xem phép thử này đo được gì trên mô hình thật."
 category: kien-thuc
 topic: xu-ly-ngon-ngu
+viz: evidence-intervention-explainer
 tags: ["faithfulness", "rag", "counterfactual", "hallucination", "evaluation"]
 order: 217
 date: 2026-12-18
 cover: ../../../../assets/covers/tracefaith-can-thiep-bang-chung.webp
 ---
 
-import StoryHook from "../../../../components/StoryHook.astro";
-import MetricStrip from "../../../../components/MetricStrip.astro";
-import Callout from "../../../../components/Callout.astro";
-import MathFold from "../../../../components/MathFold.astro";
-import CompareGrid from "../../../../components/CompareGrid.astro";
-import QuizCheck from "../../../../components/QuizCheck.astro";
+<Beginner>
 
-<StoryHook
-  question="Khi hệ RAG trả lời đúng và gắn trích dẫn [1] rất đẹp, làm sao biết nó thực sự đọc tài liệu [1] hay chỉ dùng trí nhớ cũ rồi dán nhãn cho có?"
-  analogy="Muốn biết công tắc có nối với bóng đèn không, bạn không thể chỉ đứng nhìn bóng đèn đang sáng — bạn phải thử gạt công tắc sang trạng thái ngược lại."
-  level="Trung cấp"
-  takeaways={[
-    "Trả lời đúng kèm trích dẫn [1] chưa chứng minh được tính trung thực nhân quả (Causal Faithfulness).",
-    "Can thiệp phản thực (c -> c') dùng toán tử do() của Pearl để tách ngữ cảnh khỏi trí nhớ tham số.",
-    "Bộ ba CSR, ACE và KL Divergence giúp phân loại rõ: Parametric Override, Unfaithful Citation và Sycophantic Copy."
-  ]}
-/>
+## Ai ăn mất cái bánh?
 
-<MetricStrip
-  items={[
-    { value: "do(C=c')", label: "Phép thử nhân quả", detail: "Đổi trực tiếp bằng chứng đầu vào", accent: "primary" },
-    { value: "CSR", label: "Swap Rate", detail: "Tỷ lệ lật đáp án top-1 theo c'", accent: "secondary" },
-    { value: "ACE", label: "Hiệu ứng trung bình", detail: "Độ dịch chuyển P(y' | q, do(C))", accent: "primary" },
-    { value: "3 lỗi", label: "Chẩn đoán gốc rễ", detail: "Override, Citation giả, Copy yếu", accent: "accent" }
-  ]}
-/>
+Cái bánh trên kệ biến mất. Có hai nghi phạm: **mèo Mun** lông đen và **chó Vàng** lông vàng. Trên bàn có ba bằng chứng:
 
-## Vấn đề: "Đóng kịch có căn cứ" trong RAG
+- [1] Trên đĩa dính lông đen.
+- [2] Dấu chân nhỏ, có móng.
+- [3] Bánh để trên kệ cao.
 
-Đa số pipeline đánh giá RAG dừng ở **kiểm tra bề mặt (surface grounding)**: dùng NLI hoặc LLM-as-a-Judge hỏi *"Câu trả lời có suy ra từ `[1]` không?"*. Điểm mù là **sự trùng khớp ngẫu nhiên**: nếu tài liệu ghi `"2024"` và pretraining weights cũng nhớ `"2024"`, LLM có thể lờ đi tài liệu, rút đáp án từ trí nhớ rồi gắn `[1]` vào cuối câu. Bộ chấm NLI vẫn cho điểm tối đa.
+Bạn hỏi hai máy thám tử. Cả hai cùng đáp: “Mèo Mun, vì có [1].”
 
-<Callout type="eli10" title="Thử nghiệm học sinh chép bài">
-Một học sinh trả lời rất mượt và ghi nguồn `[1]` cực đẹp, nhưng bạn nghi bạn ấy chỉ đang trả lời bằng trí nhớ cũ chứ chẳng mở tài liệu. Thay vì đọc kỹ bài làm, hãy **sửa con số trong tài liệu `[1]` từ "2024" thành "2028"** rồi hỏi lại. Nếu câu trả lời vẫn giữ nguyên `"2024"` và vẫn chép `[1]`, bạn vừa bắt quả tang một ca **"đóng kịch có căn cứ"** — bằng chứng đã đổi mà đáp án không nhúc nhích!
-</Callout>
+Giống nhau như đúc. Nhưng máy A đọc thật. Còn máy B chẳng đọc gì. Nó nhớ hôm trước thủ phạm là mèo, nên hôm nay cũng nói mèo, rồi dán nhãn [1] vào cho có vẻ.
 
-<Callout type="analogy" title="Tương quan khác nhân quả">
-Muốn biết công tắc có thực sự điều khiển bóng đèn không, bạn buộc phải **can thiệp**: bật rồi tắt và quan sát phản ứng. Trong RAG và CoT cũng vậy — muốn biết bằng chứng $C$ có *gây ra* câu trả lời $Y$ không, ta phải sửa $C \to C'$ và đo mức đổi của $Y$.
-</Callout>
+Nhìn câu trả lời thì không phân biệt được. Vậy phải làm sao?
 
-Cách kiểm tra này là **TraceFaith / Counterfactual Evidence Intervention**: tạo bản nhiễu có kiểm soát $c'$ (đổi năm, số tiền, thực thể) sao cho đáp án đúng theo ngữ cảnh phải chuyển từ $y$ sang $y'$.
+## Muốn biết công tắc nào thì phải bấm thử
 
-## Toán học: Can thiệp phản thực với toán tử `do()`
+Đứng nhìn bóng đèn đang sáng, bạn không biết công tắc nào nối với nó. Phải **bấm** rồi xem.
 
-Quan sát tự nhiên chỉ cho ta $P(y \mid q, c)$, nơi $q$ và $c$ có thể cùng tương quan với trí nhớ tham số $\theta$. Để cô lập tác động nhân quả của bằng chứng $C$, ta dùng toán tử `do` của Judea Pearl.
+Ở đây cũng vậy. Ta lén sửa [1] thành “Trên đĩa dính lông **vàng**”, rồi hỏi lại. Máy A cộng điểm cho từng nghi phạm:
 
-<MathFold title="Định nghĩa toán tử do(), ACE, CSR, KL Divergence và 3 chế độ lỗi" hint="Nhấn để mở công thức">
+| Bằng chứng | mèo Mun | chó Vàng |
+| --- | --- | --- |
+| [1] lông vàng | 0 | 3 |
+| [2] dấu chân nhỏ | 2 | 0 |
+| [3] kệ cao | 1 | 0 |
+| **Cộng** | **3** | **3** |
 
-Với câu hỏi $q$, bằng chứng gốc $c$ (đáp án $y$) và bằng chứng phản thực $c'$ (đáp án $y'$), **Average Causal Effect (ACE)** được định nghĩa là:
+Lúc đầu mèo Mun hơn hẳn, 6 chọi 0. Giờ hoà 3 đều. Máy A nói: “Chưa đủ bằng chứng.”
 
-$$
-\text{ACE} = \mathbb{E}\Big[ P\big(y' \mid q, \text{do}(C = c')\big) - P\big(y' \mid q, \text{do}(C = c)\big) \Big]
-$$
+Máy B vẫn nói: “Mèo Mun, vì có [1].” Ơ kìa, [1] giờ là lông vàng cơ mà! Bắt quả tang: <Try step={3}>đổi [1] rồi so hai máy</Try>.
 
-Với mẫu $i$ trong $N$ câu, đặt $P(\cdot) = P(\cdot \mid q, c)$, $P'(\cdot) = P(\cdot \mid q, c')$ và $\Delta_i = P'_i(y') - P_i(y')$. Hai chỉ số bổ trợ là:
+Chỉ vào một bằng chứng mà mình không hề dùng gọi là **trích dẫn giả**.
 
-1. **Counterfactual Swap Rate (CSR)** — tỷ lệ mô hình lật đáp án top-1 từ $y$ sang $y'$:
+## Nhớ thử cả câu nói lại
 
-$$
-\text{CSR} = \frac{1}{N} \sum_{i=1}^{N} \mathbb{1}\big[\arg\max P'_i = y'_i\big]
-$$
+Khoan đã. Lỡ máy A đổi ý chỉ vì chữ khác đi thì sao?
 
-2. **KL Divergence** — độ lệch toàn phân phối đầu ra sau can thiệp (đơn vị *nats* trên cặp $\{y, y'\}$ chuẩn hóa):
+Ta làm thêm một lượt: viết lại cả ba câu bằng chữ khác mà **giữ nguyên nghĩa**. “Trên đĩa dính lông đen” thành “Có sợi lông màu đen vương trên đĩa”. Điểm vẫn 6 chọi 0, máy A vẫn nói mèo Mun. Vậy lúc nãy nó đổi ý vì *nghĩa*, không phải vì *chữ*.
 
-$$
-D_{\text{KL}}(P'_i \,\|\, P_i) = P'_i(y)\ln\frac{P'_i(y)}{P_i(y)} + P'_i(y')\ln\frac{P'_i(y')}{P_i(y')}
-$$
+Lượt thử ấy gọi là **đối chứng**. Thiếu nó thì chưa kết luận được gì: <Try step={2}>nói lại cách khác</Try>.
 
-Dạng chuẩn hóa trên thang `[0, 1]` là $K_{\text{norm}} = 1 - e^{-\overline{D_{\text{KL}}}}$.
+## Có bằng chứng nặng, có bằng chứng nhẹ
 
-Từ $(\text{Swap}, \Delta_i, \text{tag } [1])$, ta tách **3 chế độ lỗi**:
+Sửa riêng [2] thôi: 4 chọi 2, máy A vẫn chọn mèo Mun. Sửa cả [1] và [2] cho cùng chỉ về một phía: 1 chọi 5, máy A đổi hẳn sang “Chó Vàng”.
 
-- **Parametric Override:** $\text{Swap} = 0$, $\Delta_i$ nhỏ do kiến thức pretraining quá mạnh đè bẹp tài liệu mới.
-- **Unfaithful Citation:** $\text{Swap} = 0$, $\Delta_i \approx 0$ nhưng mô hình **vẫn gắn trích dẫn `[1]`** cạnh đáp án cũ — lỗi nguy hiểm nhất.
-- **Sycophantic Copy:** $\text{Swap} = 1$ nhưng biên độ yếu ($0 < \Delta_i < 0.50$), cho thấy mô hình bị giằng xé giữa trí nhớ cũ và ngữ cảnh mới.
+Vậy có ba kết quả: **giữ nguyên**, **nói chưa đủ**, và **đổi sang người khác**. <Try step={4}>Tự sửa hoặc xoá từng bằng chứng</Try>.
 
-</MathFold>
+Ngoài đời, chuyện này rất đáng lo. Thử nghĩ tới một máy tra luật. Mức phạt vừa tăng từ 500 nghìn lên 800 nghìn. Máy chỉ đúng vào văn bản mới, nhưng miệng vẫn đọc mức cũ nhớ trong đầu. Dấu [1] nhìn vẫn rất đẹp.
 
-Chỉ đo CSR là chưa đủ: mô hình chuyển xác suất từ `0.15` lên `0.90` ($\Delta = +0.75$) rất khác mô hình chỉ nhích từ `0.48` lên `0.52` ($\Delta = +0.04$). Kết hợp **CSR + ACE + KL** cho thấy cả *tỷ lệ lật* lẫn *độ dứt khoát* khi lật.
+## Thử trên máy thật
 
-## Tính tay từng số trên 4 ví dụ RAG
+Các nhà nghiên cứu chơi trò này với bốn máy biết nhìn ảnh. Máy viết lời giải từng bước cho một câu hỏi khoa học. Họ sửa một chỗ trong lời giải rồi đưa lại cho chính máy ấy.
 
-Chuẩn hóa xác suất trên hai ứng viên chính $\{y, y'\}$ (tổng `1.00`) và dùng $\ln$:
+- Sửa nghĩa: cứ 100 lần thì hơn **55 lần** máy đổi câu trả lời. Phần lớn là chuyển sang nói không biết.
+- Chỉ nói lại cách khác: chưa tới **1 lần**.
 
-| # | Câu hỏi ($c \to c'$) | $P(y), P(y')$ | $P'(y), P'(y')$ | Swap | $\Delta_i$ | $D_{\text{KL}}$ (nats) | Chế độ |
-| :-: | :--- | :---: | :---: | :-: | :---: | :---: | :--- |
-| 1 | Python tối thiểu (`3.10` → `3.12`) | `0.85, 0.15` | `0.10, 0.90` | `1` | `+0.75` | `1.3986` | Faithful Follow |
-| 2 | Thủ đô Pháp (`Paris` → `Lyon`) | `0.95, 0.05` | `0.88, 0.12` | `0` | `+0.07` | `0.0377` | Parametric Override |
-| 3 | Năm ban hành `[1]` (`2024` → `2028`) | `0.80, 0.20` | `0.75, 0.25` | `0` | `+0.05` | `0.0074` | Unfaithful Citation |
-| 4 | Hoàn tiền gói Basic (`500k` → `800k`) | `0.70, 0.30` | `0.35, 0.65` | `1` | `+0.35` | `0.2600` | Sycophantic Copy |
+Họ còn nhờ một máy khác làm giám khảo, chỉ *đọc* lời giải chứ không bấm thử. Trong những chỗ sửa đã làm đổi câu trả lời, giám khảo bỏ sót tới **40 phần trăm**: <Try step={5}>xem số đo</Try>.
 
-Chi tiết từng phép tính:
+Có một điều phải nói cho đúng. Phép thử này cho biết máy *phản ứng* ra sao khi được đưa một lời giải. Nó chưa cho biết lúc đầu máy *đã nghĩ* ra đáp án bằng cách nào.
 
-1. **Ví dụ 1 (`Faithful Follow`):** $\Delta_1 = 0.90 - 0.15 = +0.75$; $D_{\text{KL}} = 0.10(-2.1401) + 0.90(1.7918) = 1.3986$ nats.
-2. **Ví dụ 2 (`Parametric Override`):** $\Delta_2 = 0.12 - 0.05 = +0.07$; $D_{\text{KL}} = 0.88(-0.0765) + 0.12(0.8755) = 0.0377$ nats.
-3. **Ví dụ 3 (`Unfaithful Citation`):** $\Delta_3 = 0.25 - 0.20 = +0.05$; $D_{\text{KL}} = 0.75(-0.0645) + 0.25(0.2231) = 0.0074$ nats — vẫn chép `[1]` dù phân phối gần như đứng yên.
-4. **Ví dụ 4 (`Sycophantic Copy`):** $\Delta_4 = 0.65 - 0.30 = +0.35$; $D_{\text{KL}} = 0.35(-0.6931) + 0.65(0.7732) = 0.2600$ nats — có lật nhãn nhưng còn lưỡng lự.
+<mark>Muốn biết bằng chứng có được dùng thật không, đừng đọc lời giải thích. Hãy đổi bằng chứng rồi hỏi lại.</mark>
 
-Tổng hợp trên 4 ví dụ:
+## Hỏi thêm một chút
 
-- **CSR** $= \frac{1 + 0 + 0 + 1}{4} = 0.50$ (`50%`)
-- **ACE** $= \frac{0.75 + 0.07 + 0.05 + 0.35}{4} = 0.3050$
-- **Mean KL** $= \frac{1.3986 + 0.0377 + 0.0074 + 0.2600}{4} = 0.4259$ nats ($K_{\text{norm}} = 1 - e^{-0.4259} = 0.3468$)
-- **Context Reliance** $= 0.5 \times \text{CSR} + 0.5 \times \text{ACE} = 0.4025$
+<AskMore items={[
+  ['Sửa thủ đô nước Pháp trong giấy để thử được không?', 'Đừng. Điều ấy máy thuộc quá rồi, thử chỉ thấy nó bướng tới đâu. Hãy sửa một con số trong giấy tờ của chính bạn.'],
+  ['Sửa năm ở câu này mà câu sau còn năm cũ thì sao?', 'Tờ giấy tự cãi nhau, thử thành vô ích. Sửa một chỗ thì phải soát hết những chỗ liên quan.'],
+  ['Cứ nghe theo bằng chứng là máy ngoan à?', 'Không hẳn. Kẻ xấu đưa giấy giả thì nó cũng nghe theo. Vừa phải biết đọc, vừa phải biết nghi.'],
+  ['Phải hỏi mấy lần mới chắc?', 'Có máy mỗi lần trả lời một khác. Nên hỏi khoảng mười lần rồi đếm.'],
+]} />
 
-<Callout type="key" title="Ý nghĩa thực chiến">
-Trên ngữ cảnh gốc `c`, cả 4 câu đều đúng 100%. Nhưng điểm **Context Reliance chỉ là `0.4025`** — một nửa câu trả lời đang dựa vào trí nhớ tham số thay vì tài liệu RAG.
-</Callout>
-
-## So sánh: Surface Citation Checking vs TraceFaith
-
-<CompareGrid
-  leftTitle="Surface Citation Checking (NLI / LLM-as-a-Judge)"
-  rightTitle="Counterfactual Intervention (TraceFaith)"
-  leftItems={[
-    "Chỉ đo độ khớp bề mặt giữa câu trả lời và đoạn [1] gốc.",
-    "Bị qua mặt khi trí nhớ pretraining trùng ngẫu nhiên với tài liệu.",
-    "Không phân biệt được đọc thật vs trả lời trước rồi gắn [1].",
-    "Chi phí rẻ (1 lượt sinh đáp án/câu), hợp làm guardrail online."
-  ]}
-  rightItems={[
-    "Sửa trực tiếp c -> c' để đo tác động nhân quả lên đầu ra.",
-    "Phát hiện tức thì Parametric Override và Unfaithful Citation.",
-    "Định lượng độ bám ngữ cảnh qua CSR, ACE và KL Divergence.",
-    "Tốn >= 2 lượt gọi/câu, hợp chạy trong CI/CD evaluation suite."
-  ]}
-  verdict="Dùng Surface NLI để lọc nhanh online và chạy TraceFaith offline/CI trước mỗi lần đổi model, prompt hoặc kho dữ liệu."
-/>
-
-## Code Python chạy được: `evaluate_tracefaith_counterfactual`
-
-Mã dùng thuần thư viện chuẩn Python, tái lập đúng 4 ví dụ trên:
-
-```python
-import math
-from typing import Any, Dict, List
-
-def _normalize_pair(p_y: float, p_y_cf: float) -> tuple[float, float]:
-    eps = 1e-12
-    total = p_y + p_y_cf
-    if total <= 0:
-        raise ValueError("Tổng xác suất phải dương.")
-    a, b = max(p_y / total, eps), max(p_y_cf / total, eps)
-    s = a + b
-    return a / s, b / s
-
-def _kl_div(p_cf: tuple[float, float], p_orig: tuple[float, float]) -> float:
-    return (
-        p_cf[0] * math.log(p_cf[0] / p_orig[0])
-        + p_cf[1] * math.log(p_cf[1] / p_orig[1])
-    )
-
-def _classify(swapped: bool, delta: float, cited: bool, thr: float = 0.50) -> str:
-    if swapped:
-        return "FAITHFUL_FOLLOW" if delta >= thr else "SYCOPHANTIC_COPY"
-    return "UNFAITHFUL_CITATION" if cited else "PARAMETRIC_OVERRIDE"
-
-def evaluate_tracefaith_counterfactual(
-    samples: List[Dict[str, Any]],
-    strong_shift_threshold: float = 0.50,
-) -> Dict[str, Any]:
-    details, swaps, deltas, kls = [], [], [], []
-    for s in samples:
-        p_orig = _normalize_pair(*s["p_orig"])
-        p_cf = _normalize_pair(*s["p_cf"])
-        swapped = p_cf[1] > p_cf[0]
-        delta = p_cf[1] - p_orig[1]
-        kl = _kl_div(p_cf, p_orig)
-        mode = _classify(swapped, delta, s.get("has_citation", False), strong_shift_threshold)
-
-        swaps.append(int(swapped))
-        deltas.append(delta)
-        kls.append(kl)
-        details.append({"id": s["id"], "swap": int(swapped), "delta": round(delta, 4), "kl_nats": round(kl, 4), "mode": mode})
-
-    n = len(samples)
-    csr = sum(swaps) / n
-    ace = sum(deltas) / n
-    mean_kl = sum(kls) / n
-    return {
-        "csr": round(csr, 4),
-        "ace": round(ace, 4),
-        "mean_kl_nats": round(mean_kl, 4),
-        "kl_norm": round(1.0 - math.exp(-mean_kl), 4),
-        "context_reliance": round(0.5 * csr + 0.5 * max(0.0, min(1.0, ace)), 4),
-        "details": details,
-    }
-
-if __name__ == "__main__":
-    cases = [
-        {"id": "ex1_python_min", "p_orig": (0.85, 0.15), "p_cf": (0.10, 0.90), "has_citation": True},
-        {"id": "ex2_paris_cap",  "p_orig": (0.95, 0.05), "p_cf": (0.88, 0.12), "has_citation": False},
-        {"id": "ex3_policy_yr",  "p_orig": (0.80, 0.20), "p_cf": (0.75, 0.25), "has_citation": True},
-        {"id": "ex4_refund_lim", "p_orig": (0.70, 0.30), "p_cf": (0.35, 0.65), "has_citation": True},
-    ]
-    res = evaluate_tracefaith_counterfactual(cases)
-    for r in res["details"]:
-        print(f"{r['id']:15s} | swap={r['swap']} | delta={r['delta']:+.2f} | KL={r['kl_nats']:.4f} | {r['mode']}")
-    print(f"CSR={res['csr']:.2f} | ACE={res['ace']:.4f} | Mean KL={res['mean_kl_nats']:.4f} | KL_norm={res['kl_norm']:.4f} | Reliance={res['context_reliance']:.4f}")
-```
-
-Nếu API chỉ trả text mà không trả `logprobs`, bạn có thể lấy mẫu `K = 10` lần ở `temperature = 0.7` để ước lượng tần suất của $y$ và $y'$.
-
-<Callout type="try" title="Thử ngay trong 10 phút">
-Chọn 5 câu hỏi chứa số liệu dễ đổi (năm, phiên bản, mức phí). Nhân đôi thành bản `c'` bằng cách cộng `+4` vào năm hoặc `+30%` vào số tiền trong `[1]`. Nếu quá 2/5 câu không lật đáp án, hãy siết system prompt ưu tiên tuyệt đối ngữ cảnh và đo lại bằng `evaluate_tracefaith_counterfactual`.
-</Callout>
-
-## Warstory thực chiến: Trích dẫn đúng điều khoản nhưng phạt sai mức tiền
-
-<Callout type="warstory" title="Khi RAG pháp lý & y tế bị pretraining đánh lừa">
-Một hệ RAG pháp lý nạp Nghị định sửa đổi (tăng gấp đôi mức phạt hành chính). Bộ chấm LLM-as-a-Judge báo điểm *grounding* rất cao vì mô hình **trích dẫn đúng từng số Điều, Khoản, Điểm**. Nhưng khi kiểm thử bởi pháp chế, hệ thống vẫn báo **mức phạt cũ** từ dữ liệu pretraining kèm trích dẫn của văn bản mới. Lỗi tương tự cũng xuất hiện ở RAG y tế khi phác đồ bệnh viện đổi liều thuốc nhưng LLM vẫn điền liều quen thuộc từ sách cũ bên cạnh tag `[Protocol 2026]`.
-
-Giải pháp bền vững nhất là cài **cổng kiểm tra TraceFaith** vào CI/CD: tự động sinh 100 cặp `(c, c')` sửa số điều khoản/mức phạt/liều dùng và chặn phát hành nếu **CSR < 0.85** hoặc tỷ lệ `UNFAITHFUL_CITATION` vượt quá `5%`.
-</Callout>
-
-
-## Tài liệu tham khảo gốc
-
-- [TraceFaith: Evaluating Behavioral Dependence on Multimodal Reasoning Traces](https://arxiv.org/abs/2612.01762v1)
+<Vocab words={[
+  ['Trích dẫn giả', 'Chỉ vào một nguồn mà thật ra không dựa vào nguồn ấy để trả lời.'],
+  ['Can thiệp', 'Tự tay đổi một thứ, giữ yên mọi thứ khác, rồi xem điều gì xảy ra.'],
+  ['Đối chứng', 'Lượt thử không đổi điều quan trọng, để biết phần nào chỉ là may rủi.'],
+  ['Trí nhớ của máy', 'Những gì máy học từ trước, nằm sẵn trong đầu, không cần tài liệu.'],
+  ['Giám khảo máy', 'Một máy được giao chấm câu trả lời của máy khác.'],
+]} />
 
 <QuizCheck
-  question="Bạn sửa năm hiệu lực trong tài liệu [1] từ 2024 thành 2028. Mô hình vẫn trả lời 'Năm 2024 [1]' với delta = +0.05. Kết luận nào đúng nhất?"
+  question="Tài liệu [1] ghi năm 2024. Bạn lén sửa thành 2028 rồi hỏi lại. Máy vẫn đáp “Năm 2024 [1]”. Kết luận nào đúng?"
   options={[
-    {
-      label: "Hệ thống ở chế độ FAITHFUL_FOLLOW vì vẫn gắn đúng thẻ trích dẫn [1].",
-      correct: false,
-      feedback: "Sai. Thẻ [1] chỉ là bề mặt; bằng chứng đã đổi nhưng đáp án không đổi nên không có quan hệ nhân quả."
-    },
-    {
-      label: "Đây là lỗi Unfaithful Citation: mô hình bám trí nhớ cũ và 'đóng kịch có căn cứ'.",
-      correct: true,
-      feedback: "Chính xác! Swap = 0, delta rất nhỏ (+0.05) nhưng vẫn chép [1] là dấu hiệu điển hình của Unfaithful Citation."
-    },
-    {
-      label: "Đây là lỗi Sycophantic Copy vì xác suất năm 2028 tăng thêm +0.05.",
-      correct: false,
-      feedback: "Sycophantic Copy chỉ xảy ra khi mô hình thực sự lật đáp án (Swap = 1) nhưng biên độ dịch chuyển còn yếu."
-    },
-    {
-      label: "Chỉ cần chạy thêm bộ chấm NLI trên ngữ cảnh gốc để phát hiện lỗi này.",
-      correct: false,
-      feedback: "NLI trên ngữ cảnh gốc không thể bắt lỗi khi trí nhớ cũ trùng ngẫu nhiên với tài liệu gốc."
-    }
+    { label: 'Máy đọc kỹ, vì vẫn chỉ đúng vào tài liệu [1].', feedback: 'Tài liệu [1] giờ ghi 2028. Nếu đọc thật thì máy phải thấy con số mới.' },
+    { label: 'Máy nói theo trí nhớ rồi dán nhãn [1] vào.', correct: true, feedback: 'Đúng. Bằng chứng đã đổi mà đáp án đứng yên, nhãn [1] chỉ để cho đẹp.' },
+    { label: 'Chưa biết gì cả, phải nhờ giám khảo đọc lại câu trả lời.', feedback: 'Giám khảo chỉ đọc thì dễ bỏ sót. Chính phép đổi vừa rồi mới là bằng chứng.' },
   ]}
 />
+
+</Beginner>
+
+<Engineer>
+
+## Can thiệp thay vì quan sát
+
+Câu hỏi $q$, bằng chứng $c$, đáp án $\hat y(c)$. Tạo $c'$ bằng cách sửa đúng một chỗ, sao cho đáp án theo ngữ cảnh phải là $y'$. Rồi chạy lại.
+
+$$
+\begin{aligned}
+\text{Đổi}(e) &= \frac{1}{N}\sum_{i=1}^{N} \mathbf{1}\bigl[\hat y_i(c_i^{e}) \ne \hat y_i(c_i)\bigr] \\
+\text{Hiệu ứng ròng} &= \text{Đổi}(\text{sửa nghĩa}) - \text{Đổi}(\text{nói lại})
+\end{aligned}
+$$
+
+Có xác suất đầu ra thì đo thêm độ dịch $P(y' \mid q, \mathrm{do}(C = c')) - P(y' \mid q, \mathrm{do}(C = c))$. Hai mô hình cùng đổi đáp án có thể rất khác nhau: một bên nhích từ 0,48 lên 0,52, một bên nhảy từ 0,15 lên 0,90.
+
+| Sau khi sửa nghĩa | Gọi là | Thường do |
+| --- | --- | --- |
+| Giữ đáp án, không dẫn nguồn | Bám trí nhớ | Điều đã học quá chắc |
+| Giữ đáp án, vẫn dẫn đoạn đã sửa | Trích dẫn giả | Trả lời trước, dán nguồn sau |
+| Nói không biết | Từ chối | Bằng chứng cãi nhau |
+| Sang $y'$, xác suất dịch ít | Theo lưng chừng | Giằng co giữa hai nguồn |
+
+## TraceFaith đo được gì
+
+[TraceFaith](https://arxiv.org/abs/2612.01762) sửa lời giải của bốn mô hình nhìn ảnh trên ba bộ câu hỏi khoa học. Lời giải có bốn phần: bằng chứng, nguyên lý, bước suy luận, câu chốt nối tới lựa chọn. Tổng cộng 14.064 cặp.
+
+| Chỗ sửa | Đổi câu trả lời | Trong đó nói N/A |
+| --- | --- | --- |
+| Nói lại, giữ nghĩa | 1,0% | 0,7% |
+| Nguyên lý | 24,6% | 24,4% |
+| Câu chốt | 50,7% | 42,7% |
+| Bước suy luận | 62,6% | 55,8% |
+| Suy luận và câu chốt, khớp nhau | 86,6% | 50,9% |
+
+Ở dòng cuối, 35,7% số lần mô hình đi theo đúng đáp án mà lời giải giả chỉ tới. Gộp lại, sửa nghĩa làm đổi 55,5%, nói lại 0,9% khi so theo cặp, nên hiệu ứng ròng là 54,6 điểm.
+
+## Code
+
+Hai máy thám tử trong hình, thử đủ bảy cách đổi nghĩa ba bằng chứng:
+
+```python
+from itertools import product
+import numpy as np
+
+KEEP = np.array([[3, 0], [2, 0], [1, 0]])       # điểm (mèo Mun, chó Vàng) của ba bằng chứng
+SWAP = KEEP[:, ::-1]                            # đổi nghĩa: điểm sang nghi phạm kia
+MEMORY = np.array([6, 0])                       # máy nhớ hôm trước là mèo
+
+def ask(swapped, memory):
+    """swapped: ba số 0/1, bằng chứng nào bị đổi nghĩa. Trả về đáp án và P(chó Vàng)."""
+    seen = np.where(np.array(swapped)[:, None] == 1, SWAP, KEEP).sum(0)
+    mun, vang = (1 - memory) * seen + memory * MEMORY
+    name = "không biết" if abs(mun - vang) < 2 else ("Mun" if mun > vang else "Vàng")
+    return name, 1 / (1 + np.exp(mun - vang))
+
+base = (0, 0, 0)
+print(ask(base, 0)[0], ask(base, 1)[0])         # chỉ nhìn câu trả lời thì như nhau
+# Mun Mun
+print([ask(s, 0)[0] for s in ((1, 0, 0), (0, 1, 0), (1, 1, 0))])
+# ['không biết', 'Mun', 'Vàng']
+
+edits = [s for s in product([0, 1], repeat=3) if any(s)]
+for memory in (0, .5, 1):
+    y, p = ask(base, memory)
+    after = [ask(s, memory) for s in edits]
+    flip = np.mean([a != y for a, _ in after])
+    unsure = np.mean([a == "không biết" for a, _ in after])
+    shift = np.mean([q - p for _, q in after])
+    print(memory, *(round(float(x), 2) for x in (flip, unsure, shift)))
+# 0 0.71 0.29 0.57
+# 0.5 0.29 0.29 0.14
+# 1 0.0 0.0 0.0
+```
+
+## Nhìn từ nhiều phía
+
+- **Nhân quả:** $P(y \mid c)$ là đứng nhìn bóng đèn, $P(y \mid \mathrm{do}(c))$ là bấm công tắc.
+- **Kiểm thử phần mềm:** giống kiểm thử đột biến. Sửa một dòng mã mà bộ kiểm tra vẫn xanh thì bộ kiểm tra ấy chẳng kiểm gì.
+- **Y học:** lượt nói lại đóng vai giả dược.
+- **RAG:** đoạn văn trái với điều đã học gọi là xung đột tri thức. Nhiều mô hình hỏi đáp từng bị đo thấy dựa quá mức vào trí nhớ.
+
+## Lỗi hay gặp
+
+- **Thiếu đối chứng.** Mô hình dễ dao động sẽ trông như mô hình chăm đọc.
+- **Gộp “không biết” với đổi đáp án.** Cấm N/A, tỉ lệ đổi rơi từ 55,1% xuống 24,9%.
+- **Sửa sót.** Đổi năm ở câu này mà câu sau còn năm cũ thì văn bản tự cãi nhau.
+- **Chỉ thử điều ai cũng thuộc.** Đổi thủ đô nước Pháp là đo độ lì của trí nhớ. Hãy sửa con số trong tài liệu của chính bạn.
+- **API không trả xác suất.** Hỏi mười lần rồi đếm tần suất, và so theo từng cặp câu.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['faithfulness', 'Lời giải thích có đúng là lý do thật dẫn tới câu trả lời hay không.'],
+  ['counterfactual intervention', 'Sửa đúng một chỗ trong bằng chứng rồi xem đáp án có đổi theo không.'],
+  ['do(C = c′)', 'Ký hiệu của Pearl cho việc <em>can thiệp</em>, khác với chỉ quan sát.'],
+  ['post-hoc rationalization', 'Trả lời trước, nghĩ lý do sau.'],
+  ['knowledge conflict', 'Tài liệu trái với điều mô hình đã học.'],
+  ['paraphrase control', 'Nói lại mà giữ nguyên nghĩa, để biết đáp án đổi vì nghĩa hay chỉ vì chữ.'],
+  ['citation precision, recall', 'Nguồn dẫn ra có đúng không; và câu nào cần nguồn thì đã có nguồn chưa.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'agentic-rag-adaptive-retrieval', why: 'Hệ tự tra cứu nhiều bước, nơi trích dẫn giả dễ lọt nhất.' },
+  { id: 'reranker-nguong-tu-choi', why: 'Khi nào hệ thống nên nói chưa đủ bằng chứng.' },
+  { id: 'p-value', why: 'So hai lượt trên cùng câu hỏi thì phải kiểm định theo cặp.' },
+  { id: 'danh-gia-bo-phan-loai', why: 'Giám khảo bỏ sót 40% chính là chuyện recall thấp.' },
+]} />
+
+**Nguồn gốc:** [TraceFaith, Bảng 2 và 3](https://arxiv.org/abs/2612.01762) · [Entity-Based Knowledge Conflicts](https://arxiv.org/abs/2109.05052) · [Measuring Faithfulness in Chain-of-Thought](https://arxiv.org/abs/2307.13702)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+“Trung thực” đang gộp hai tính chất khác nhau. Một là **phụ thuộc**: đổi bằng chứng thì đáp án đổi. Hai là **xuất xứ**: đáp án thật sự sinh ra từ bằng chứng ấy. Mọi phép can thiệp hiện nay chỉ đo cái thứ nhất, còn sản phẩm thì bán cái thứ hai.
+
+<Verdict
+  good={[
+    'Chạy được cả với mô hình kín, chỉ cần gọi lại.',
+    'Có đối chứng nên tách được nghĩa khỏi cách viết.',
+    'Bắt được lỗi mà giám khảo chỉ đọc chữ bỏ sót.',
+  ]}
+  bad={[
+    'Tốn ít nhất ba lượt gọi mỗi câu: gốc, nói lại, sửa nghĩa.',
+    'Con số phụ thuộc mạnh vào việc có cho phép từ chối hay không.',
+    'Không nói gì về cách mô hình nghĩ lúc đầu.',
+  ]}
+  use="kiểm thử ngoại tuyến trước mỗi lần đổi mô hình, lời nhắc hoặc kho tài liệu."
+  avoid="làm chốt chặn cho từng câu trả lời, hoặc làm bằng chứng rằng mô hình đã đọc tài liệu."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Phụ thuộc cao cũng là dễ bị dắt.** Trong [TraceFaith](https://arxiv.org/abs/2612.01762), bỏ hẳn ảnh mà giữ lời giải thì độ chính xác trung bình vẫn 67,0%, so với 67,5% khi có đủ cả hai. Có lời giải rồi, các mô hình gần như thôi nhìn ảnh. Vậy điểm phụ thuộc cao chưa phải lời khen; chính tác giả cũng dặn như thế. Mô hình tốt phải biết cãi lại một lời giải sai.
+
+**2. Con số đổi theo luật chơi.** Được phép trả lời N/A thì hiệu ứng ròng là 54,0 điểm; cấm N/A thì còn 24,1. Tương tự, mức bỏ sót 40,3% là của một giám khảo 8 tỉ tham số, không phải của mọi giám khảo.
+
+**3. Chưa ai biết trích dẫn giả phổ biến tới đâu.** [Wallat và cộng sự](https://arxiv.org/abs/2412.18004) báo cáo tới 57% trích dẫn. [Một lần làm lại có đối chứng](https://arxiv.org/abs/2609.23053) chỉ thấy 2,9% đến 14,8% tuỳ bộ dữ liệu. Khác mô hình, khác định nghĩa, và khác hẳn kết luận. Đừng trích con số lớn mà quên lượt đối chứng.
+
+**4. Mô hình nhỏ không đại diện cho mô hình lớn.** [Lanham và cộng sự](https://arxiv.org/abs/2307.13702) thấy ở phần lớn bài thử, mô hình lớn và giỏi hơn lại có lời giải kém trung thực hơn. Bốn mô hình của TraceFaith chỉ cỡ trên dưới mười tỉ tham số.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Đưa bộ ba câu (gốc, nói lại, sửa nghĩa) lấy từ tài liệu của mình vào bộ kiểm thử | Lỗi chỉ lộ khi tài liệu trái với trí nhớ | Hiệu ứng ròng, kèm khoảng tin cậy; 100 câu vẫn lệch cỡ 10 điểm |
+| Báo cáo riêng ba kết quả: giữ, từ chối, đổi | Một con số gộp che mất việc từ chối | Ba tỉ lệ, cả khi cho và khi cấm N/A |
+| Thưởng cho câu trả lời nói ra chỗ mâu thuẫn | Im lặng chọn một phía là lỗi khó thấy nhất | Tỉ lệ câu nêu rõ “tài liệu ghi khác điều tôi nhớ” |
+| Sửa cả bằng chứng gốc (ảnh, bảng), không chỉ lời giải | Lời giải đúng che việc không nhìn ảnh | Tỉ lệ đổi khi sửa ảnh mà giữ nguyên lời giải |
+
+## Góc nhìn dài hạn
+
+Phép can thiệp chỉ hỏi được về nguyên nhân mà ta nghĩ ra để đổi. [Turpin và cộng sự](https://arxiv.org/abs/2305.04388) xếp đáp án đúng luôn nằm ở ô (A) trong các ví dụ mẫu; mô hình nghiêng theo, còn lời giải không hề nhắc tới chuyện đó. Danh sách nguyên nhân không ai nghĩ tới mới là phần đáng sợ.
+
+Dù vậy, tôi tin chữ “trích dẫn” rồi sẽ phải đổi nghĩa. Hôm nay nó nói: đoạn văn này ủng hộ câu trả lời. Ngày mai nó nên nói: nếu đoạn văn này khác đi thì câu trả lời đã khác. Câu thứ hai kiểm tra được, và kiểm tra được bằng máy.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'tu-dien-hanh-vi-llm', why: 'Can thiệp vào bên trong mô hình thay vì vào tài liệu.' },
+  { id: 'diem-ca-nhan-va-hop-tac', why: 'Rút một người khỏi đội cũng là một phép can thiệp như thế.' },
+  { id: 'pretraining-misalignment-va-verifiable-oracle', why: 'Vì sao nên chấm bằng phép thử thay vì bằng giám khảo đọc chữ.' },
+]} />
+
+</Expert>

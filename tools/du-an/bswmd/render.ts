@@ -1,9 +1,87 @@
-import { scenarios, type Scenario } from './model';
-export const explainerKind = 'educational-simulation';
-export function initBswmd() {
-  const root = document.querySelector<HTMLElement>('[data-bswmd]'); if (!root) return;
-  const result = root.querySelector<HTMLElement>('[data-result]')!;
-  const draw = (key: Scenario) => { const s = scenarios[key]; root.querySelectorAll<HTMLButtonElement>('button').forEach(b => { const selected = b.dataset.scenario === key; b.classList.toggle('active', selected); b.setAttribute('aria-pressed', String(selected)); }); result.innerHTML = `<div class="result-top"><span class="status ${s.status.toLowerCase()}">${s.status}</span><code>${s.authority}</code></div><h3>${s.label}: DcmDspSecurityLevel = ${s.value}</h3><p>${s.message}</p><div class="facets">${s.facets.map(f => `<span>${f}</span>`).join('')}</div><p class="note">Mô phỏng deterministic: không đọc hoặc ghi file, không gọi parser thật.</p>`; };
-  root.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.addEventListener('click', () => draw((b.dataset.scenario || 'valid') as Scenario))); draw('valid');
-  root.setAttribute('aria-busy', 'false');
-}
+import { explorer, h, num, say, vn, type MatrixBlock, type Text, type Tone } from '../../_shared/o-ly/kit';
+import { Plane } from '../../_shared/o-ly/parts';
+import { COMMON, PEOPLE, PERMIT, RIVAL, RULE, SEEN, TAKEN, XML, checks, judge, refines, type Ask, type Source, type Verdict } from './model';
+
+type View = 'sach' | 'soat' | 'nguon' | 'siet' | 'in';
+const css = (name: string) => `var(--${name})`, SVG = (n: SVGElement) => n as unknown as HTMLElement;
+const FACET: readonly (readonly [Text, Text])[] = [
+  [{ beginner: 'Có phải số nguyên không?', engineer: 'Kiểu: INTEGER' }, { beginner: 'Áo không thể ghi số 20,5. Máy biết điều này nhờ tên thẻ có chữ INTEGER.', engineer: 'Đọc từ tên thẻ ECUC-INTEGER-PARAM-DEF.' }],
+  [{ beginner: 'Có nằm từ 1 tới 63 không?', engineer: 'Biên: 1 ≤ x ≤ 63' }, { beginner: 'Hai dòng MIN và MAX ghi số nhỏ nhất và lớn nhất.', engineer: 'Đọc từ MIN và MAX; hai đầu đều tính.' }],
+  [{ beginner: 'Mỗi bạn chỉ một số?', engineer: 'Số lần: 0 … 1' }, { beginner: 'Dòng UPPER ghi 1: nhiều nhất một số cho mỗi bạn. Muốn số khác thì đổi, đừng thêm.', engineer: 'LOWER và UPPER-MULTIPLICITY. Thêm giá trị thứ hai bị từ chối, kèm gợi ý đổi add thành set.' }],
+  [{ beginner: 'Có trùng với ai không?', engineer: 'Duy nhất, đọc từ văn xuôi' }, { beginner: 'Câu này không nằm trong ô nào cả. Nó lẫn trong lời dặn viết bằng chữ, máy vẫn phải đọc ra.', engineer: 'Bóc từ DESC: “Value shall be unique”. Gặp “calculated by the tool” thì khoá quyền gán.' }],
+  [{ beginner: 'Dựa trên luật chung nào?', engineer: 'Tinh chỉnh từ /AUTOSAR/EcucDefs' }, { beginner: 'Sách của giải phải ghi rõ nó dựa trên sách của liên đoàn.', engineer: 'REFINED-MODULE-DEF-REF nối định nghĩa của nhà cung cấp với bản chuẩn, để giải đúng DESTINATION-REF.' }],
+];
+const WORD: Record<Verdict, readonly [Text, Tone]> = { PASS: [{ beginner: 'đạt', engineer: 'PASS' }, 'v'], FAIL: [{ beginner: 'không đạt', engineer: 'FAIL' }, 'k'], DEGRADED: [{ beginner: 'chưa đủ bằng chứng', engineer: 'DEGRADED' }, 'out'], CONFLICT: [{ beginner: 'hai sách cãi nhau', engineer: 'CONFLICT' }, 'w'] };
+
+explorer('bswmd', (ex) => {
+  let view: View = 'sach', facet = 1, mine: Ask = { name: 'bạn', value: 42, add: false }, source: Source = 'hang', value = 25, low = 1, high = 63;
+  const on = (...v: View[]) => () => !v.includes(view), rows = () => [...PEOPLE, mine], tight = matchMedia('(max-width: 1000px)').matches;
+
+  // ---------- Sách luật và từng câu luật ----------
+  const code = h('pre', { class: 'bs-ma ex-plug' }), list = h('ol', { class: 'bs-cau ex-plug' });
+  const drawCode = () => code.replaceChildren(...XML.map(([line, f]) => h('span', { class: f === facet ? 'is-on' : f ? 'co' : '', onclick: f ? () => { facet = f; ex.refresh(); } : undefined }, line)));
+  const drawList = () => list.replaceChildren(...FACET.map(([name], i) => h('li', {}, h('button', { type: 'button', 'aria-pressed': String(facet === i + 1), onclick: () => { facet = i + 1; ex.refresh(); } }, h('b', {}, String(i + 1)), h('span', {}, say(name))))));
+
+  // ---------- Thước số: nguồn luật và luật được siết ----------
+  const ruler = new Plane(tight ? 400 : 720, 250, [0, 82], [0, 5], { l: 20, r: 20, t: 10, b: 40 }, 'Thước số với khoảng cho phép');
+  const span = (p: Plane, a: number, b: number, y: number, tone: string, label: string, dash = false) => { const x = p.x(a) - 5, w = p.x(b) - p.x(a) + 10; p.add(rect(x, p.y(y) - 15, w, 30, tone, dash)); p.text(label, a, y, { dx: 6, dy: 5, class: 'strong' }); };
+  const NS = 'http://www.w3.org/2000/svg';
+  const rect = (x: number, y: number, w: number, hgt: number, tone: string, dash: boolean) => { const r = document.createElementNS(NS, 'rect'); for (const [k, v] of Object.entries({ x, y, width: w, height: hgt, fill: `color-mix(in srgb, ${css(tone)} 22%, transparent)`, stroke: css(tone), 'stroke-width': 2, 'stroke-dasharray': dash ? '7 6' : 'none' })) r.setAttribute(k, String(v)); return r; };
+  const drawRuler = () => {
+    const verdict = judge(value, source), tone = WORD[verdict][1];
+    ruler.clear().axes([0, 10, 20, 30, 40, 50, 60, 70, 80], []);
+    if (source === 'nhin') { ruler.text(say({ beginner: 'không có sách, chỉ thấy các bạn khác mặc', engineer: 'chỉ có giá trị quan sát được' }), 0, 4.35, { class: 'strong' }); SEEN.forEach((v) => { ruler.dot(v, 2.9, tight ? 10.5 : 15, css('q')); ruler.text(String(v), v, 2.9, { 'text-anchor': 'middle', dy: tight ? 4 : 5, style: `fill:${css('color-surface')};font-weight:700${tight ? ';font-size:11.5px' : ''}` }); }); }
+    else { span(ruler, RULE.min, RULE.max, source === 'hai' ? 4 : 3, 'v', say({ beginner: source === 'cho' ? 'sách tìm thấy trong tủ: 1 tới 63' : source === 'hai' ? 'cuốn thứ nhất: 1 tới 63' : 'sách của giải: 1 tới 63', engineer: `${source === 'cho' ? 'WORKSPACE' : 'SUPPLIED'}: MIN 1, MAX 63` })); if (source === 'hai') span(ruler, RIVAL.min, RIVAL.max, 2.6, 'w', say({ beginner: 'cuốn thứ hai: 1 tới 31', engineer: 'tệp khác: MAX 31' })); }
+    ruler.line([[value, 0], [value, 1.35]], css(tone), 4); ruler.dot(value, 1.35, 19, css(tone)); ruler.text(vn(value, 1), value, 1.35, { 'text-anchor': 'middle', dy: 6, style: `fill:${css('color-surface')};font-weight:800;font-size:17px` });
+  };
+  const nest = new Plane(tight ? 400 : 720, 200, [0, 124], [0, 4], { l: 20, r: 20, t: 10, b: 40 }, 'Luật chung và luật của nhà cung cấp');
+  const drawNest = () => { const fine = refines(low, high); nest.clear().axes([0, 20, 40, 60, 80, 100, 120], []); span(nest, COMMON.min, COMMON.max, 3, 'q', say({ beginner: 'luật chung của liên đoàn: 1 tới 100', engineer: 'bản chuẩn (StMD), ví dụ: 1 … 100' }), true); span(nest, Math.min(low, high), Math.max(low, high), 1.5, fine ? 'v' : 'k', `${low} … ${high}`); };
+
+  const names = () => rows().map((r) => (r === mine ? say({ beginner: 'của bạn', engineer: 'thử' }) : say({ beginner: r.name, engineer: r.name })));
+  const want = (r: Ask) => `${r.add ? '+' : ''}${vn(r.value, 1)}`;
+  ex.graph([
+    { id: 'xml', el: code, hidden: on('sach'), from: [], title: { beginner: 'Một trang sách luật', engineer: 'Định nghĩa trong BSWMD (rút gọn)' }, note: { beginner: 'bấm vào dòng có gạch chân', engineer: 'bấm vào dòng để xem facet' }, render: drawCode },
+    { id: 'cau', el: list, hidden: on('sach'), from: ['xml'], title: { beginner: 'Tách thành năm câu hỏi', engineer: 'Năm facet độc lập' }, note: { beginner: 'câu nào cũng chỉ trả lời có hoặc không', engineer: 'mỗi facet kiểm được riêng' }, render: drawList },
+    { id: 'muon', tone: 'q', hidden: on('soat'), from: [], title: { beginner: 'Ai muốn số nào', engineer: 'Giá trị ứng viên' }, note: { beginner: 'dấu + là xin thêm', engineer: 'dấu + là thao tác add' }, rows: names, cols: () => 1, value: (r) => rows()[r].value, text: (r) => want(rows()[r]), shade: () => 0.35, trace: (r) => { const a = rows()[r]; return { calc: a.has !== undefined ? { beginner: `${a.name} đang mặc số ${a.has}, xin <mark>thêm</mark> số ${a.value}.`, engineer: `add ${a.value} khi đã có ${a.has}: số lần thành 2.` } : { beginner: `${a === mine ? 'Bạn' : a.name} muốn mặc số <mark>${vn(a.value, 1)}</mark>.`, engineer: `set value = ${vn(a.value, 1)}` } }; } },
+    { id: 'bang', tone: 'v', hidden: on('soat'), from: ['muon'], title: { beginner: 'Bốn câu hỏi', engineer: 'Bốn facet' }, note: { beginner: 'hỏng một câu là không đạt', engineer: 'mọi facet phải đúng' }, rows: () => (tight ? names() : rows().length), cols: () => say({ beginner: 'số<br>nguyên|1 tới<br>63|chỉ<br>một|không<br>trùng', engineer: 'kiểu|biên|số<br>lần|duy<br>nhất' }).split('|'), value: (r, c) => +checks(rows()[r])[c], text: (_, __, v) => (v ? '✓' : '✗'), shade: (v) => (v ? 0.35 : 0.75), toneOf: (r, c) => (checks(rows()[r])[c] ? 'v' : 'k'),
+      trace: (r, c) => { const a = rows()[r], ok = checks(a)[c], n = (a.add ? 1 : 0) + (a.has !== undefined || !a.add ? 1 : 0); return { uses: [['muon', [[r, 0]]]], calc: [ok ? { beginner: `${vn(a.value, 1)} là số nguyên. Qua.`, engineer: 'Đúng kiểu INTEGER.' } : { beginner: `${vn(a.value, 1)} không phải số nguyên. <mark>Dừng.</mark>`, engineer: 'Sai kiểu: cần INTEGER.' }, ok ? `<span class="eq">1 ≤ ${num('q', a.value, 1)} ≤ 63</span>` : a.value > RULE.max ? `<span class="eq">${num('q', a.value, 1)} − 63 = <mark>${vn(a.value - 63, 1)}</mark></span>, quá mức chừng ấy.` : `<span class="eq">${num('q', a.value, 1)} &lt; <mark>1</mark></span>`, ok ? { beginner: 'Mỗi bạn một số. Qua.', engineer: `Số lần sau thao tác: ${n} ≤ 1.` } : { beginner: `Đang có số ${a.has}, thêm số nữa là <mark>2</mark>. Hãy đổi số, đừng thêm.`, engineer: `Số lần sau thao tác: <mark>${n}</mark> &gt; 1. Gợi ý: đổi add thành set.` }, ok ? { beginner: 'Chưa ai mặc số này. Qua.', engineer: 'Không trùng giá trị đang có.' } : { beginner: `Trong đội có bạn mặc số ${TAKEN[0]} rồi.`, engineer: `Trùng giá trị ${TAKEN[0]} của container anh em.` }][c] as Text }; } },
+    { id: 'phan', tone: 'out', hidden: on('soat'), from: ['bang'], title: { beginner: 'Trọng tài nói', engineer: 'Phán quyết' }, rows: () => (tight ? names() : rows().length), cols: () => 1, value: (r) => +checks(rows()[r]).every(Boolean), text: (_, __, v) => say(WORD[v ? 'PASS' : 'FAIL'][0]), shade: () => 0.6, toneOf: (r) => WORD[checks(rows()[r]).every(Boolean) ? 'PASS' : 'FAIL'][1], trace: (r) => { const bad = checks(rows()[r]).filter((x) => !x).length; return { uses: [['bang', [[r, 0], [r, 1], [r, 2], [r, 3]]]], calc: bad ? { beginner: `Hỏng ${bad} câu, nên <mark>không đạt</mark>.`, engineer: `${bad} facet sai: FAIL, kèm đường dẫn và khoảng hợp lệ.` } : { beginner: 'Qua cả bốn câu: <mark>đạt</mark>.', engineer: 'Mọi facet đúng, nguồn đủ thẩm quyền: PASS.' } }; } },
+    { id: 'thuoc', el: SVG(ruler.el), hidden: on('nguon'), from: [], title: { beginner: 'Số này có được không?', engineer: 'Cùng một giá trị, bốn nguồn luật' }, note: { beginner: 'chấm to là số bạn xin', engineer: 'chấm to: giá trị ứng viên' }, render: drawRuler },
+    { id: 'tranh', el: SVG(nest.el), hidden: on('siet'), from: [], title: { beginner: 'Luật của giải nằm lọt trong luật chung', engineer: 'Miền của nhà cung cấp phải nằm trong miền chuẩn' }, note: { beginner: 'thò ra ngoài là không hợp lệ', engineer: 'TPS_ECUC_01007: chỉ được thu hẹp' }, render: drawNest },
+    { id: 'quyen', tone: 'v', hidden: on('in'), from: [], title: { beginner: 'Có được in áo không?', engineer: 'Phán quyết và quyền ghi' }, note: { beginner: 'cần cả hai: số đạt, và áo được phép sửa', engineer: 'BSWMD chỉ cấp bằng chứng' }, rows: () => (['PASS', 'DEGRADED', 'FAIL'] as const).map((v) => say(WORD[v][0]).replace('chưa đủ bằng chứng', 'chưa đủ<br>bằng chứng')), cols: () => say({ beginner: 'áo của<br>đội|áo máy<br>in sẵn', engineer: 'tệp được<br>sửa|tệp do công<br>cụ sinh' }).split('|'), value: (r, c) => ({ ghi: 1, hoi: 0.5, khong: 0 })[PERMIT[(['PASS', 'DEGRADED', 'FAIL'] as const)[r]][c]], text: (_, __, v) => (v === 1 ? say({ beginner: 'in được', engineer: 'ghi' }) : v ? say({ beginner: 'hỏi người', engineer: 'người duyệt' }) : say({ beginner: 'không', engineer: 'không' })), shade: () => 0.55, toneOf: (r, c) => (c || r === 2 ? 'k' : r === 1 ? 'out' : 'v'),
+      trace: (r, c) => ({ calc: c ? { beginner: 'Áo này do máy của nhà tài trợ in. Có sửa tay thì lần sau máy in lại cũng mất.', engineer: 'Tệp do công cụ sinh luôn chỉ đọc, dù giá trị có PASS.' } : r === 0 ? { beginner: 'Số đạt, áo được phép sửa. Người in áo in <mark>một lần</mark> rồi đưa biên lai.', engineer: 'Giao dịch ghi một lần, có nhật ký và biên lai.' } : r === 1 ? { beginner: 'Chưa có sách luật thì phải hỏi người lớn, hoặc đi tìm cho ra cuốn sách.', engineer: 'Báo thiếu định nghĩa; kỹ sư nạp thêm BSWMD hoặc tự duyệt.' } : { beginner: 'Số sai luật thì dừng, và nói rõ sai ở câu nào.', engineer: 'Từ chối kèm mã lỗi, đường dẫn và khoảng hợp lệ.' } }) } as MatrixBlock,
+  ], [['xml', 'muon', 'thuoc', 'tranh', 'quyen'], ['cau', 'bang'], ['phan']], 'end');
+
+  const own = ex.slider({ beginner: 'Số của bạn', engineer: 'Giá trị thử' }, { min: 0, max: 80, step: 1, value: 42, format: (v) => String(v) }, (v) => { mine = { ...mine, value: v }; });
+  const from = ex.choice<Source>({ beginner: 'Trọng tài có', engineer: 'Nguồn luật' }, [['hang', 'sách của giải'], ['cho', 'sách trong tủ'], ['nhin', 'không có sách'], ['hai', 'hai cuốn khác nhau']], source, (v) => { source = v; });
+  const dial = ex.slider({ beginner: 'Số muốn mặc', engineer: 'Giá trị x' }, { min: 0, max: 80, step: 1, value, format: (v) => String(v) }, (v) => { value = v; });
+  const a = ex.slider({ beginner: 'Giải cho từ', engineer: 'MIN của nhà cung cấp' }, { min: -10, max: 60, step: 1, value: low, format: (v) => vn(v) }, (v) => { low = v; });
+  const b = ex.slider({ beginner: 'tới', engineer: 'MAX của nhà cung cấp' }, { min: 20, max: 120, step: 1, value: high, format: (v) => vn(v) }, (v) => { high = v; });
+  const tools = [...ex.controls.children] as HTMLElement[], shown: Partial<Record<View, number[]>> = { soat: [0], nguon: [1, 2], siet: [3, 4] };
+  ex.onRefresh(() => {
+    tools.forEach((el, i) => { el.hidden = !(shown[view] ?? []).includes(i); }); ex.controls.hidden = !shown[view];
+    const verdict = judge(value, source), [word, tone] = WORD[verdict], tag = `<b class="t-${tone}">${say(word)}</b>`, fine = refines(low, high);
+    const why: Record<Source, Text> = {
+      hang: { beginner: verdict === 'PASS' ? `Số ${value} nằm trong sách: ${tag}.` : `Sách ghi 1 tới 63, số ${value} nằm ngoài: ${tag}.`, engineer: `${tag}. Nguồn SUPPLIED_ECUC_DEFINITIONS, ${verdict === 'PASS' ? 'mọi facet đúng' : `vi phạm biên, mã INVALID_VALUE`}.` },
+      cho: { beginner: `Sách không do giải đưa mà tìm thấy trong tủ của đội. Vẫn dùng được, nhưng phải ghi rõ lấy ở đâu: ${tag}.`, engineer: `${tag}. Nguồn WORKSPACE_ECUC_DEFINITIONS, ghi kèm vào báo cáo.` },
+      nhin: { beginner: `Các bạn mặc 10, 15, 20, 30. Số ${value} trông ${value >= 10 && value <= 30 ? 'cũng ổn' : 'hơi lạ'}, nhưng <mark>trông ổn chưa phải là luật</mark>: ${tag}.`, engineer: `${tag}. Nguồn OBSERVED_CONGRUENCE không bao giờ cho PASS, cũng không cho FAIL.` },
+      hai: { beginner: `Một cuốn ghi 63, một cuốn ghi 31. Đừng tung đồng xu: ${tag}, phải hỏi ban tổ chức${value <= 31 && value >= 1 ? ', dù số này cả hai cuốn đều cho' : ''}.`, engineer: `${tag}. Giữ cả hai định nghĩa, dừng kiểm tra, không chọn theo thứ tự tên tệp.` },
+    };
+    const says: Record<View, Text> = { sach: FACET[facet - 1][1], soat: '', nguon: why[source], in: '',
+      siet: { beginner: fine ? 'Luật của giải nằm gọn bên trong: <mark>hợp lệ</mark>. Chặt hơn thì được.' : low > high ? 'Số đầu lớn hơn số cuối thì chẳng ai chọn được số nào.' : 'Luật của giải <mark>thò ra ngoài</mark> luật chung: không hợp lệ. Nới ra thì không được.', engineer: fine ? `[${low}, ${high}] ⊆ [1, 100]: tinh chỉnh hợp lệ.` : `[${low}, ${high}] không nằm trong [1, 100]: định nghĩa của nhà cung cấp sai.` } };
+    ex.idle(says[view]);
+  });
+  const show = (next: View) => () => { view = next; facet = 2; mine = { name: 'bạn', value: 42, add: false }; source = 'hang'; value = 25; low = 1; high = 63; own.set(42); from.set(source); dial.set(value); a.set(low); b.set(high); ex.clear(); ex.refresh(); };
+  ex.setSteps([
+    { title: { beginner: 'Tách sách luật thành từng câu hỏi', engineer: 'Từ XML tới facet', expert: 'Luật nằm trong ô, và luật nằm trong lời văn' }, enter: show('sach'),
+      text: { beginner: 'Sách luật của ô tô viết cho máy đọc, nên trông rất rối. Bấm vào từng dòng xem nó hỏi điều gì.', engineer: 'Mỗi facet là một vị từ kiểm được riêng, kèm dấu vết về dòng đã sinh ra nó.', expert: 'Bốn facet đọc từ cấu trúc, một facet bóc từ câu văn. Độ tin cậy của hai loại không như nhau.' } },
+    { title: { beginner: 'Soát số áo của từng bạn', engineer: 'Kiểm từng facet', expert: 'Đúng từng ô chưa phải đúng cả hệ' }, enter: show('soat'), select: ['bang', 1, 1],
+      text: { beginner: 'Hàng cuối là của bạn. Kéo số tới 65, rồi thử số 10.', engineer: 'Giá trị 20 của Tú đúng kiểu, đúng biên, nhưng thao tác add làm số lần vượt 1.', expert: 'Mọi luật ở đây đều nói về một ô. Luật giữa các ô có chỗ ghi riêng trong chuẩn, nhưng nhà cung cấp phải chịu viết ra.' } },
+    { title: { beginner: 'Không có sách luật thì sao?', engineer: 'Thẩm quyền của nguồn quyết định phán quyết', expert: '“Chưa biết” là một câu trả lời' }, enter: show('nguon'),
+      text: { beginner: 'Giữ nguyên số 25, đổi thứ trọng tài đang cầm trong tay.', engineer: 'Cùng x, đổi nguồn: SUPPLIED, WORKSPACE, OBSERVED_CONGRUENCE, và hai định nghĩa mâu thuẫn.', expert: 'Tách “sai” khỏi “chưa chứng minh được” là phần đáng giá nhất của bộ kiểm tra này.' } },
+    { title: { beginner: 'Siết thì được, nới thì không', engineer: 'Tinh chỉnh từ bản chuẩn', expert: 'Kiểm luôn cả cuốn luật' }, enter: show('siet'),
+      text: { beginner: 'Liên đoàn cho mặc từ 1 tới 100. Giải của trường muốn đặt luật riêng. Kéo hai thanh xem khi nào bị từ chối.', engineer: 'Chuẩn AUTOSAR buộc miền giá trị và số lần xuất hiện của nhà cung cấp nằm trong bản chuẩn.', expert: 'Sách luật cũng có thể sai. Có bản chuẩn thì kiểm được chính cuốn sách.' } },
+    { title: { beginner: 'Trọng tài không in áo', engineer: 'Bằng chứng khác với quyền ghi', expert: 'Hai câu hỏi, hai chủ thể' }, enter: show('in'), select: ['quyen', 0, 0],
+      text: { beginner: 'Trọng tài bảo “đạt”, nhưng người khác mới cầm máy in. Và có loại áo không ai được sửa.', engineer: 'PASS là điều kiện cần. Quyền ghi do vai trò của tệp quyết định.', expert: 'Gộp hai thứ này lại là cách nhanh nhất để một phép kiểm tra trở thành cửa hậu.' } },
+  ]);
+});

@@ -15,3 +15,12 @@ it('keeps technical labels in English, including case, punctuation and whitespac
     expect(translateToolLabel(term)).toBe(term);
   }
 });
+
+it('gives EnergyVis its own wording, including split CO₂ labels and quantities', () => {
+  const say = (text: string) => translateToolLabel(text, 'energyvis');
+  expect(`${say('How Your CO')}₂${say(' Emissions are Calculated')}`).toBe('Khí CO₂ được tính ra sao');
+  expect(say('Quantity: 4')).toBe('Số lượng: 4');
+  expect(say('Alternative: 5')).toBe('Phương án mới: 5');
+  expect(say('Yes, explore alternatives')).toBe('Thử xem');
+  expect(translateToolLabel('Quantity: 4')).toBe('Quantity: 4');
+});

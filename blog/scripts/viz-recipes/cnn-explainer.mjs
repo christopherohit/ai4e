@@ -22,6 +22,8 @@ export default {
     { file: "src/article/Youtube.svelte", from: 'window.dispatchEvent(new Event("iframeApiReady"));', to: 'window.dispatchEvent(new Event("iframeApiReady"));\n  }' },
     { file: "src/article/Youtube.svelte", from: 'player.seekTo(startSecond);', to: 'if (!player) {\n      window.open(`https://www.youtube.com/watch?v=${videoId}&t=${startSecond}s`, "_blank", "noopener,noreferrer");\n      return;\n    }\n    player.seekTo(startSecond);' },
     { file: "src/article/Youtube.svelte", from: '<div id={playerId} />', to: '{#if embedded}<a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noopener noreferrer">Watch the tutorial on YouTube</a>{:else}<div id={playerId} />{/if}' },
+    // Nhãn lớp tiếng Việt dài hơn bản gốc (“xe buýt trường học”), nên màn mờ bên phải phải rộng thêm để che hết.
+    { file: "src/overview/intermediate-draw.js", from: "    .style('stroke', 'none')\n    .attr('width', width)\n    .attr('height', height)\n    .attr('x', x)", to: "    .style('stroke', 'none')\n    .attr('width', gradientName === 'overlay-gradient-left' ? width : width + 60)\n    .attr('height', height)\n    .attr('x', x)" },
     // Root-absolute links in the HTML shell.
     { file: "public/index.html", from: 'href="/', to: 'href="./', all: true },
     { file: "public/index.html", from: 'src="/bundle.js"', to: 'src="./bundle.js"' },
@@ -35,9 +37,8 @@ export default {
     { file: "public/index.html", from: 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js', to: './vendor/mathjax-tex-svg.js' },
     { file: "public/index.html", from: '    <script\n      type="module"\n      src="https://unpkg.com/recommender-overlay/dist/recommender-overlay.es.js"\n    ></script>', to: '' },
   ],
-  install: "npm install --no-audit --no-fund",
-  env: { NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt" },
-  build: "mkdir -p public/vendor && curl -fsSL --retry 2 --max-time 60 https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js -o public/vendor/mathjax-tex-svg.js && npm run build",
+  install: "npm install --no-audit --no-fund && npm install --no-save --no-audit --no-fund mathjax@3.2.2",
+  build: "mkdir -p public/vendor && cp node_modules/mathjax/es5/tex-svg.js public/vendor/mathjax-tex-svg.js && npm run build",
   out: "public",
   verified: true,
   notes: "Verified 2026-10-05: Svelte 3 + rollup 1; assets under /viz/cnn-explainer/. D3, TensorFlow.js, Bulma, Font Awesome and smooth-scroll use the blog's local vendor assets; pinned MathJax is downloaded into the build copy. Removed obsolete polyfill and recommender startup scripts. Embedded/native lessons link to the optional YouTube video without loading a third-party player; standalone video playback is preserved with a timestamp-link fallback. System CA bundle required for npm behind this environment's proxy. Optional Google Fonts remain external."

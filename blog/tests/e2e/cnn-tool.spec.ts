@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('CNN main article is the iframe-free Vietnamese hybrid lesson', async ({ page }) => {
+test('CNN Explainer chạy thẳng trong bài, nhãn tiếng Việt, và nhảy được tới phần giải thích của cách đọc đang mở', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 1100 });
@@ -16,11 +16,13 @@ test('CNN main article is the iframe-free Vietnamese hybrid lesson', async ({ pa
   await expect(page.locator('#cnn-tool-root #level-select option').first()).toHaveText('Theo lớp');
   await expect(page.locator('#cnn-tool-root #description')).toHaveCount(0);
   await expect(page.locator('#article-convolution')).toHaveCount(1);
-  await expect(page.locator('#huong-dan .prose')).toContainText('Tích chập');
+  await expect(page.locator('.mode-block:visible')).toContainText('tích chập');
   await expect(page.locator('.tool-workspace')).toBeVisible();
-  const workspace = await page.locator('.tool-workspace').boundingBox();
-  expect(workspace!.x).toBeGreaterThanOrEqual(16);
-  expect(workspace!.width).toBeLessThanOrEqual(1440 - 32);
+  for (const mode of ['Kỹ thuật', 'Chuyên gia', 'Dễ hiểu']) {
+    await page.locator(`[data-mode-switch] button:has-text("${mode}")`).click();
+    await expect(page.locator('#article-convolution')).toHaveCount(1);
+    await expect(page.locator('.mode-block:visible #article-convolution')).toHaveCount(1);
+  }
   const options = page.locator('#cnn-tool-root .image-container[data-imageName]');
   await options.nth(1).click();
   await expect(options.nth(1)).not.toHaveClass(/inactive/);

@@ -1,7 +1,7 @@
 // SVM lab on the Iris flowers: sweep candidate lines, find the widest street and its support vectors, soften the
 // margin with C on overlapping species, then lift the plane with an RBF kernel to wrap the middle species.
 import { glassLab, type Frame, type Scene } from '../../_shared/glass-lab/engine';
-import { C, Camera, Plot, alpha, clamp, floor, lerp, march, sample, seg, split, surface, vn, type Point, type Rect } from '../../_shared/glass-lab/gfx';
+import { C, Camera, Plot, alpha, clamp, floor, lerp, march, sample, seg, split, surface, vn, type Point, type Rect, tint } from '../../_shared/glass-lab/gfx';
 import { categoryChart } from '../../_shared/glass-lab/views';
 import { C_GRID, GAMMA_GRID, HARD_C, MIDDLE, OVERLAP, SEPARABLE, corridor, crossValidate, decision, errors, marginWidth, roles, supportCount, toStd, train, weights, type Model, type Problem, type Sample } from './model';
 
@@ -37,8 +37,8 @@ function axes(plot: Plot, p: Problem) {
 
 /** Decision field: tinted by the predicted class, brighter where |f| is large, with the street f = ±1 and boundary f = 0. */
 function field(plot: Plot, p: Problem, f: (x: Point) => number, street = true) {
-  const neg = p.name === 'overlap' ? [255, 182, 72] : [79, 214, 255], pos = p.name === 'separable' || p.name === 'middle' ? [255, 182, 72] : [255, 95, 168];
-  plot.heat((a, b) => f(toStd(p, [a, b])), v => { const c = v >= 0 ? pos : neg, k = 0.1 + 0.22 * Math.min(1, Math.abs(v) / 2); return [c[0] * k + 6, c[1] * k + 9, c[2] * k + 20, 255]; }, 90);
+  const neg = p.name === 'overlap' ? C.amber : C.cyan, pos = p.name === 'separable' || p.name === 'middle' ? C.amber : C.magenta;
+  plot.heat((a, b) => f(toStd(p, [a, b])), v => tint(v >= 0 ? pos : neg, 0.07 + 0.2 * Math.min(1, Math.abs(v) / 2)), 90);
   const fn = (a: number, b: number) => f(toStd(p, [a, b]));
   if (street) plot.contours(fn, [-1, 1], () => alpha(C.white, 0.55), { width: 1.4 });
   plot.contours(fn, [0], () => C.white, { width: 2.6, glow: 14 });
@@ -82,7 +82,7 @@ const chapter1: Scene = {
     { at: 4.5, text: 'Phần lớn các hướng cắt qua dữ liệu (đỏ). Chỉ một dải hướng hẹp tách được hai loài, và hành lang rộng hẹp khác nhau.' },
     { at: 8, text: `SVM chọn hướng có hành lang rộng nhất (khoảng ${vn(BEST, 0)}°): điểm mới hơi lệch vẫn rơi đúng phía.` },
   ],
-  formula: 'lề = khoảng cách từ đường phân tách tới điểm gần nhất của mỗi loài (đơn vị chuẩn hóa)',
+  formula: 'lề = khoảng cách từ đường phân tách tới điểm gần nhất của mỗi loài (đơn vị chuẩn hoá)',
   render(f) {
     const { g, t, narrow } = f; currentT = t;
     const [left, right] = split(f.safe, narrow ? [1.4, 1] : [1.5, 1], narrow);
@@ -92,7 +92,7 @@ const chapter1: Scene = {
     const proj = (a: number, b: number) => { const z = toStd(SEPARABLE, [a, b]); return z[0] * c.normal[0] + z[1] * c.normal[1] - c.offset; };
     plot.clip(() => {
       if (c.width > 0) {
-        plot.heat((a, b) => proj(a, b), v => (Math.abs(v) < c.width / 2 ? [40, 60, 110, 255] : [8, 12, 26, 255]), 90);
+        plot.heat((a, b) => proj(a, b), v => tint(C.violet, Math.abs(v) < c.width / 2 ? 0.2 : 0.03), 90);
         plot.contours(proj, [-c.width / 2, c.width / 2], () => alpha(C.white, 0.55), { width: 1.4 });
       }
       plot.contours(proj, [0], () => (c.width > 0 ? C.lime : C.red), { width: 2.6, glow: 14 });
@@ -124,7 +124,7 @@ const chapter2: Scene = {
   render(f) {
     const { g, t, narrow, time } = f; currentT = t;
     const [left, right] = split(f.safe, narrow ? [1.4, 1] : [1.5, 1], narrow);
-    const plot = canvasFor(f, left, SEPARABLE, 'Dải lề rộng nhất (đơn vị chuẩn hóa)');
+    const plot = canvasFor(f, left, SEPARABLE, 'Dải lề rộng nhất (đơn vị chuẩn hoá)');
     pickPlot = plot;
     const fit = hardModel();
     if (fit) {

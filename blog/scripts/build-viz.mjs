@@ -6,7 +6,8 @@
 //   --list                                     print recipes and manifest status
 // Source repos are never modified: each is copied to .viz-build/<slug>/ first.
 import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import recipes from './viz-recipes.mjs';
@@ -38,6 +39,23 @@ function writeManifest(manifest) {
   writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
 }
 
+/** Data files that are too big for this repository are taken from the tool's own public repository (recipe.upstream). */
+function fetchUpstream({ repo, files }, work) {
+  const missing = files.filter((file) => !existsSync(join(work, file)));
+  if (!missing.length) return;
+  const clone = mkdtempSync(join(tmpdir(), 'ai4e-upstream-'));
+  try {
+    run(`git clone --quiet --depth 1 --filter=blob:none --no-checkout https://github.com/${repo} ${q(clone)}`, work);
+    run(`git checkout --quiet HEAD -- ${missing.map(q).join(' ')}`, clone);
+    for (const file of missing) {
+      mkdirSync(dirname(join(work, file)), { recursive: true });
+      copyFileSync(join(clone, file), join(work, file));
+    }
+  } finally {
+    rmSync(clone, { recursive: true, force: true });
+  }
+}
+
 function buildOne(recipe, { skipInstall }) {
   const src = join(ROOT, recipe.src);
   if (!existsSync(src)) throw new Error(`Source dir not found: ${src}`);
@@ -57,6 +75,8 @@ function buildOne(recipe, { skipInstall }) {
     }
   }
   applyReplacements(work, recipe.replacements);
+
+  if (recipe.upstream) fetchUpstream(recipe.upstream, work);
 
   // 3. Install + build.
   const env = recipe.env ?? {};

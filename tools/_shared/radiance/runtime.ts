@@ -2,7 +2,9 @@ import * as nerf from '../../kien-thuc/nerf-explainer/render';
 import * as gaussian from '../../kien-thuc/gaussian-splatting-explainer/render';
 import * as synctalk from '../../du-an/synctalk/render';
 import * as instag from '../../du-an/instag/render';
+import { say } from '../o-ly/kit';
 import { asset, type LabState, type LabView, type Mode, type Root } from './lab-core';
+import { RayWalk } from './ray-walk';
 
 // Every number shown here was produced by the trained models at bake time (see docs/development/radiance-labs.md).
 // Tool-specific views and step texts live in each tool's render.ts; this file wires the shared lab chrome.
@@ -38,16 +40,22 @@ async function start(root: Root, cleanups: (() => void)[]) {
   const inputs = [...element.querySelectorAll<HTMLInputElement>('input[type=range]')];
   const fetchJson = async <T>(path: string) => { const response = await fetch(asset(path), { signal }); if (!response.ok) throw new Error('Không đọc được ' + path); return response.json() as Promise<T>; };
   const fetchBytes = async (path: string) => { const response = await fetch(asset(path), { signal }); if (!response.ok) throw new Error('Không đọc được ' + path); return response.arrayBuffer(); };
-  const state = { stage: 3, selected: [0.5, 0.45] as [number, number], layer: 'rgb' };
+  // Điểm ảnh mở đầu: mái nhà đỏ (NeRF), bức tường xanh có 16 hạt phủ lên (3DGS), giữa trán (khuôn mặt).
+  const start: [number, number] = mode === 'nerf' ? [0.27, 0.16] : mode === 'gaussian-splatting' ? [0.47, 0.25] : [0.5, 0.45];
+  const state: LabState = { stage: 0, selected: start, layer: 'rgb' };
 
+  const steps = tools[mode].explanations, buttons = [...element.querySelectorAll<HTMLButtonElement>('[data-stage]')];
   const setStep = () => {
-    const [title, description, formula] = tools[mode].explanations[state.stage];
-    $('[data-step-number]')!.textContent = `Bước ${state.stage + 1} / 4`;
-    $('[data-step-title]')!.textContent = title;
-    $('[data-step-description]')!.textContent = description;
-    $('[data-formula]')!.textContent = formula;
+    const step = steps[state.stage];
+    $('[data-step-number]')!.textContent = `${state.stage + 1}/${steps.length}`;
+    $('[data-step-title]')!.innerHTML = say(step.title);
+    $('[data-step-description]')!.innerHTML = say(step.text);
+    $('[data-formula]')!.innerHTML = step.formula;
+    buttons.forEach((button, stage) => { button.setAttribute('aria-pressed', String(stage === state.stage)); button.querySelector('[data-stage-name]')!.textContent = say(steps[stage].name); });
+    $<HTMLButtonElement>('[data-back]')!.disabled = state.stage === 0; $<HTMLButtonElement>('[data-next]')!.disabled = state.stage === steps.length - 1;
   };
-  const valueLabel = (input: HTMLInputElement) => { const output = $(`[data-value="${input.name}"]`); if (output) output.textContent = input.value + (input.dataset.unit ? ' ' + input.dataset.unit : ''); };
+  setStep();
+  const valueLabel = (input: HTMLInputElement) => { const output = $(`[data-value="${input.name}"]`); if (output) output.textContent = input.value.replace('.', ',') + (input.dataset.unit ? ' ' + input.dataset.unit : ''); };
   inputs.forEach(valueLabel);
 
   // Overlay: selection marker in canvas-relative coordinates (works for both WebGL and 2D views).
@@ -57,12 +65,15 @@ async function start(root: Root, cleanups: (() => void)[]) {
     if (overlay.width !== Math.round(width * ratio)) { overlay.width = Math.round(width * ratio); overlay.height = Math.round(height * ratio); }
     const context = overlay.getContext('2d')!; context.setTransform(ratio, 0, 0, ratio, 0, 0); context.clearRect(0, 0, width, height);
     extra?.(context, width, height);
+    if (mode === 'instag' || view.picking?.() === false) return;
     const [x, y] = [state.selected[0] * width, state.selected[1] * height];
     context.lineWidth = 2; context.strokeStyle = '#ffffff'; context.beginPath(); context.arc(x, y, 9, 0, Math.PI * 2); context.stroke();
-    context.strokeStyle = '#0ea5e9'; context.beginPath(); context.moveTo(x - 16, y); context.lineTo(x - 6, y); context.moveTo(x + 6, y); context.lineTo(x + 16, y); context.moveTo(x, y - 16); context.lineTo(x, y - 6); context.moveTo(x, y + 6); context.lineTo(x, y + 16); context.stroke();
+    context.strokeStyle = '#ffe873'; context.beginPath(); context.moveTo(x - 16, y); context.lineTo(x - 6, y); context.moveTo(x + 6, y); context.lineTo(x + 16, y); context.moveTo(x, y - 16); context.lineTo(x, y - 6); context.moveTo(x, y + 6); context.lineTo(x, y + 16); context.stroke();
   };
 
-  const view = await tools[mode].createView(root, { $, canvas, fetchJson, fetchBytes, onProgress: fraction => { progress.value = fraction; } });
+  const walkHost = $('[data-walk]');
+  const walk = walkHost ? new RayWalk(walkHost, $('[data-walk-calc]')!, mode === 'gaussian-splatting' ? { beginner: 'hạt', engineer: 'Gaussian' } : { beginner: 'hạt', engineer: 'mẫu' }, signal) : undefined;
+  const view = await tools[mode].createView(root, { walk, $, canvas, fetchJson, fetchBytes, onProgress: fraction => { progress.value = fraction; } });
   cleanups.push(() => view.dispose());
   loading.hidden = true; element.setAttribute('aria-busy', 'false');
 
@@ -82,11 +93,12 @@ async function start(root: Root, cleanups: (() => void)[]) {
       .finally(() => { pending = undefined; if (queued) { queued = false; schedule(); } });
   };
 
-  element.querySelectorAll<HTMLButtonElement>('[data-stage]').forEach(button => button.addEventListener('click', () => {
-    state.stage = Number(button.dataset.stage);
-    element.querySelectorAll('[data-stage]').forEach(other => other.setAttribute('aria-pressed', String(other === button)));
-    view.onStage?.(state.stage); schedule();
-  }, { signal }));
+  const go = (stage: number) => { state.stage = Math.max(0, Math.min(steps.length - 1, stage)); view.onStage?.(state.stage); schedule(); };
+  buttons.forEach((button, stage) => button.addEventListener('click', () => go(stage), { signal }));
+  $('[data-back]')!.addEventListener('click', () => go(state.stage - 1), { signal });
+  $('[data-next]')!.addEventListener('click', () => go(state.stage + 1), { signal });
+  element.addEventListener('ex:show', event => { const { step } = (event as CustomEvent<{ step: number | null }>).detail; if (step !== null) go(step); }, { signal });
+  document.addEventListener('modechange', () => schedule(), { signal });
   inputs.forEach(input => input.addEventListener('input', () => { valueLabel(input); view.onInput(input.name, Number(input.value)); schedule(); }, { signal }));
   element.querySelectorAll<HTMLInputElement>('input[name=layer]').forEach(input => input.addEventListener('change', () => { state.layer = input.value; schedule(); }, { signal }));
   $<HTMLInputElement>('[data-vectors]')?.addEventListener('change', schedule, { signal });
@@ -95,11 +107,10 @@ async function start(root: Root, cleanups: (() => void)[]) {
     view.resetCamera();
     if (all) {
       inputs.forEach(input => { input.value = input.defaultValue; valueLabel(input); view.onInput(input.name, Number(input.value)); });
-      state.stage = 3; state.selected = [0.5, 0.45]; state.layer = 'rgb';
-      element.querySelectorAll('[data-stage]').forEach(button => button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.stage === '3')));
+      state.stage = 0; state.selected = start; state.layer = 'rgb';
       element.querySelectorAll<HTMLInputElement>('input[name=layer]').forEach((input, index) => { input.checked = index === 0; });
       const select = $<HTMLSelectElement>('[data-view]'); if (select) { select.selectedIndex = 0; view.onView?.(-1); }
-      view.onStage?.(3);
+      view.onStage?.(0);
     }
     schedule();
   };
@@ -133,7 +144,7 @@ async function start(root: Root, cleanups: (() => void)[]) {
   const resize = new ResizeObserver(() => schedule()); resize.observe(canvas); cleanups.push(() => resize.disconnect());
 
   if (mode === 'synctalk' || mode === 'instag') wireClips(root, view, schedule, cleanups);
-  schedule();
+  view.onStage?.(state.stage); schedule();
 }
 
 // Clip playback: the reference video is the clock; the render clip, audio and frame slider follow it.

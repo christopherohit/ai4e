@@ -24,7 +24,7 @@ const guides: Record<string, readonly [question: string, observation: string, in
   ],
   "pca": [
     "Một đơn vị mã lực và một đơn vị cân nặng có nên được so trực tiếp?",
-    "So đám điểm trước và sau chuẩn hóa hai cột. Tâm và thang trục đổi, nhưng mỗi chấm vẫn là cùng một chiếc xe.",
+    "So đám điểm trước và sau chuẩn hoá hai cột. Tâm và thang trục đổi, nhưng mỗi chấm vẫn là cùng một chiếc xe.",
     "Đưa các cột về thang tương đương giúp PCA tìm hướng biến thiên chung thay vì ưu tiên cột chỉ vì đơn vị của nó lớn."
   ],
   "bias-variance": [
@@ -40,7 +40,7 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "regularization": [
     "Vì sao hai cách hạn chế hệ số lại có thể cho ra hai mô hình khác nhau?",
     "So điểm chạm của các đường đồng mức với đường biên tròn và đường biên hình thoi.",
-    "Góc nhọn của hình thoi có thể đặt một hệ số đúng bằng 0. Hình tròn thường làm nhỏ các hệ số thay vì xóa hẳn một hệ số."
+    "Góc nhọn của hình thoi có thể đặt một hệ số đúng bằng 0. Hình tròn thường làm nhỏ các hệ số thay vì xoá hẳn một hệ số."
   ],
   "hypothesis": [
     "Hai lần đo trên cùng một người nên được so ra sao?",
@@ -60,7 +60,7 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "paged-attention": [
     "Khi cuộc trò chuyện dài ra, mô hình phải giữ thêm những gì?",
     "So lượng bộ nhớ cho mỗi token ở các cấu hình. Thông tin được lưu lại là key và value để có thể đọc lại ngữ cảnh.",
-    "Nhiều token đồng nghĩa cần thêm chỗ lưu. Chia trang trong các chương sau nhằm quản lý chỗ lưu đó, không phải xóa nội dung câu hỏi."
+    "Nhiều token đồng nghĩa cần thêm chỗ lưu. Chia trang trong các chương sau nhằm quản lý chỗ lưu đó, không phải xoá nội dung câu hỏi."
   ],
   "sparse-attention": [
     "Trong cả đoạn văn, một token thực sự tập trung vào đâu?",
@@ -77,11 +77,6 @@ const guides: Record<string, readonly [question: string, observation: string, in
     "So bộ nhớ khi mọi tầng giữ lịch sử attention với khi mô hình dùng thêm các tầng có trạng thái cố định.",
     "Lưu từng token tạo bộ nhớ lớn dần. Nén lịch sử vào trạng thái cố định là một đánh đổi, không phải cách giữ nguyên mọi chi tiết miễn phí."
   ],
-  "qwen3-8-flash-next": [
-    "Một token đi qua những loại tầng nào trước khi thành dự đoán?",
-    "Theo đường đi từ phần biểu diễn đầu vào qua các tầng đánh dấu GDN và QSA. Đếm theo loại, không cần nhớ tên từng tầng.",
-    "Các tầng không làm cùng một việc: một số cập nhật trạng thái, một số đọc lại ngữ cảnh. Sơ đồ mô tả cấu hình của bài này."
-  ],
   "lora": [
     "Muốn sửa cách mô hình trả lời, có cần cập nhật cả ma trận lớn?",
     "So số tham số của ma trận gốc với số tham số của hai ma trận nhỏ được học thêm.",
@@ -90,17 +85,12 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "kv-compression": [
     "Ngoài trọng số, vì sao ngữ cảnh dài còn có thể làm hết bộ nhớ?",
     "So dung lượng lưu key và value ở cùng một độ dài ngữ cảnh, trước và sau nén.",
-    "Nén nhắm vào phần lưu ngữ cảnh. Đây là so sánh bộ nhớ trong cấu hình minh họa, chưa phải kết luận về độ chính xác."
+    "Nén nhắm vào phần lưu ngữ cảnh. Đây là so sánh bộ nhớ trong cấu hình minh hoạ, chưa phải kết luận về độ chính xác."
   ],
   "flash-attention": [
     "Tính attention theo từng khối tiết kiệm công việc ở đâu?",
     "So lượng đọc và ghi ở bộ nhớ ngoài khi giữ toàn bộ ma trận trung gian với khi xử lý từng khối nhỏ.",
     "Điểm khác biệt ở đây là lượng dữ liệu phải chuyển. Ít dữ liệu di chuyển không đồng nghĩa ít đi cùng một tỷ lệ phép nhân."
-  ],
-  "mla": [
-    "Có cần lưu một bộ key và value đầy đủ cho từng đầu attention?",
-    "So số phần tử được lưu cho một token ở cùng một tầng giữa MHA, GQA và MLA.",
-    "MLA giữ một biểu diễn nén để phục vụ nhiều đầu. Hãy so cùng đơn vị token và tầng trước khi nhìn tỷ lệ giảm."
   ],
   "rope-yarn": [
     "Làm sao phép xoay biểu diễn được khoảng cách giữa hai vị trí?",
@@ -110,7 +100,7 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "diff-attention": [
     "Trừ hai bản đồ chú ý có thể làm vùng nhiễu thay đổi thế nào?",
     "So vùng nền lẫn tín hiệu hữu ích ở bản đồ thường và bản đồ hiệu. Chú ý phần cùng xuất hiện ở cả hai bản đồ.",
-    "Phép trừ có thể làm thành phần chung yếu đi; kết quả còn phụ thuộc hệ số và mẫu minh họa, không bảo đảm xóa mọi nhiễu."
+    "Phép trừ có thể làm thành phần chung yếu đi; kết quả còn phụ thuộc hệ số và mẫu minh hoạ, không bảo đảm xoá mọi nhiễu."
   ],
   "graphrag": [
     "Nếu hai đoạn văn không dùng cùng từ, làm sao nhìn được quan hệ giữa chúng?",
@@ -120,7 +110,7 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "agentic-rag": [
     "Điều gì xảy ra nếu hệ thống tìm được tài liệu không trả lời đúng câu hỏi?",
     "So đường đi trả lời ngay với đường đi kiểm tra tài liệu trước. Nhìn quyết định ở điểm rẽ cùng kết quả của ví dụ.",
-    "Kiểm tra thêm có thể tránh dựa vào tài liệu lạc đề, nhưng cũng thêm bước xử lý. Số liệu ở đây thuộc kịch bản minh họa."
+    "Kiểm tra thêm có thể tránh dựa vào tài liệu lạc đề, nhưng cũng thêm bước xử lý. Số liệu ở đây thuộc kịch bản minh hoạ."
   ],
   "mcp-agent": [
     "Có nhiều ứng dụng và nhiều công cụ thì phải viết bao nhiêu bộ kết nối?",
@@ -135,11 +125,11 @@ const guides: Record<string, readonly [question: string, observation: string, in
   "flow-matching": [
     "Cùng số bước cập nhật, đường đi khác nhau ảnh hưởng sai số đích ra sao?",
     "Theo hai quỹ đạo trong hình 2D và so khoảng cách giữa điểm cuối với đích của từng cách.",
-    "Đường đi dễ theo hơn có thể giảm sai số khi chỉ có ít bước. Đây là minh họa hình học, không phải thử nghiệm chất lượng ảnh."
+    "Đường đi dễ theo hơn có thể giảm sai số khi chỉ có ít bước. Đây là minh hoạ hình học, không phải thử nghiệm chất lượng ảnh."
   ],
   "speech-asr": [
     "Làm thế nào một đoạn âm thanh trở thành đầu vào cho mô hình ngôn ngữ?",
-    "Theo thứ tự tín hiệu âm thanh, đặc trưng qua bộ mã hóa, rồi biểu diễn đi vào mô hình ngôn ngữ.",
+    "Theo thứ tự tín hiệu âm thanh, đặc trưng qua bộ mã hoá, rồi biểu diễn đi vào mô hình ngôn ngữ.",
     "Không gửi thẳng sóng âm như một chuỗi từ. Mỗi khâu đổi hình thức hoặc độ dài của tín hiệu để khâu sau có thể dùng."
   ],
   "kernel-eval": [
@@ -151,11 +141,6 @@ const guides: Record<string, readonly [question: string, observation: string, in
     "Với một kết quả dạng JSON, vì sao sinh tuần tự có thể mất nhiều lượt?",
     "Theo các token của câu trả lời, rồi đối chiếu số lượt mô hình đã chạy để tạo chuỗi đó.",
     "Trong cách sinh tuần tự, token sau phải chờ token trước. Đó là mốc để so với cách xử lý từng trường ở các chương sau."
-  ],
-  "moe-tpu-multimodal": [
-    "Khi tăng số chuyên gia được chọn, hai con số tham số thay đổi ra sao?",
-    "Đối chiếu số tham số kích hoạt cho token với tổng số tham số của mô hình trong hình.",
-    "Một mô hình có thể giữ nhiều chuyên gia nhưng chỉ dùng một phần mỗi bước. Bảng đang mô tả cấu hình giả định của lần so sánh."
   ],
   "looped-llm": [
     "Cùng một mô hình, dùng ít mức trọng số hơn sẽ giảm phần lưu trữ nào?",

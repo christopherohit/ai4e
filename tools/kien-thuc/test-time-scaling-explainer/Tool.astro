@@ -1,23 +1,26 @@
 ---
 import GlassLab from '../../_shared/glass-lab/GlassLab.astro';
-import { DIFFICULTIES } from './model';
+import { LEVELS } from './model';
 ---
-<GlassLab id="test-time-scaling" title="Test-Time Compute Scaling · PRM Tree Search, GRPO & Thinking Budget"
-  label="Mô phỏng tương tác mở rộng compute lúc suy luận: đường biên Compute-Optimal (Majority Voting vs ORM vs PRM Beam Search), cây cắt tỉa PRM cấp bước, kiến trúc GRPO bỏ Value Critic giảm ~50% VRAM và đường cong Thinking Tokens"
-  chapters={['Compute-Optimal Frontier', 'Cây PRM vs ORM', 'GRPO vs PPO Memory', 'Thinking Budget']}
-  data="Số liệu thực nghiệm hiệu chỉnh theo Snell et al. (arXiv:2408.03314: hiệu quả compute >4× và thắng mô hình lớn gấp 14× ở cùng FLOPs), Lightman et al. (PRM800K, arXiv:2305.20050: PRM 78,2% vs ORM 72,4% trên MATH), và DeepSeek-R1 / DeepSeekMath (arXiv:2501.12948, arXiv:2402.03300: GRPO bỏ Critic, AIME 2024 đạt 79,8%, MATH-500 đạt 97,3%)."
-  scope="Các đường cong theo ngân sách N, cây cắt tỉa 15 nút, phân bổ VRAM mô hình 7B và vùng overthinking là mô hình phân tích mô phỏng nhằm minh họa trực quan cơ chế toán học và đánh đổi sản xuất.">
+<GlassLab id="test-time-scaling" title="Nghĩ lâu hơn có giỏi hơn không?"
+  label="Hình tương tác: làm một bài nhiều lần rồi chọn, chấm đáp số hay soi từng bước, so điểm trong nhóm để học, và cho nghĩ bao lâu thì vừa"
+  chapters={['Làm nhiều lần', 'Soi từng bước', 'So với cả nhóm', 'Nghĩ bao lâu']}
+  data="Phần hai: Lightman và cộng sự (arXiv:2305.20050, Hình 3). Phần bốn: s1 (arXiv:2501.19393, Bảng 4 và 12), DeepSeek-R1 (arXiv:2501.12948, phụ lục E.4), Chen và cộng sự (arXiv:2412.21187, Hình 2). Lời dẫn về mô hình to gấp 14 lần: Snell và cộng sự (arXiv:2408.03314)."
+  scope="Phần một và phần ba tính đúng từ số tự đặt: cơ hội đúng mỗi lần, mức chấm nhầm, số bài đúng trong nhóm. Điểm từng bước ở phần hai cũng tự đặt. Bộ nhớ tính theo 16 byte cho mỗi tham số đang học và 2 byte cho mỗi tham số chỉ đọc, chưa kể kích hoạt.">
   <Fragment slot="controls">
-    <label class="field" data-chapters="0"><span class="field-row"><span>Ngân sách mẫu suy luận (N)</span><output data-value="budget"></output></span><input type="range" name="budget" min="1" max="64" step="1" value="16" /></label>
-    <div class="field" data-chapters="0">Độ khó câu hỏi<div class="chips">
-      {DIFFICULTIES.map(d => <button type="button" data-diff={d.id} aria-pressed={d.id === 'medium' ? 'true' : 'false'}>{d.id === 'easy' ? 'Dễ' : d.id === 'medium' ? 'Trung bình' : 'Khó (AIME)'}</button>)}
+    <label class="field" data-chapters="0"><span class="field-row"><span>Làm bài mấy lần</span><output data-value="budget"></output></span><input type="range" name="budget" min="1" max="64" step="1" value="16" /></label>
+    <label class="field" data-chapters="0"><span class="field-row"><span>Người chấm nhầm</span><output data-value="wrong"></output></span><input type="range" name="wrong" min="0" max="40" step="5" value="20" /></label>
+    <div class="field" data-chapters="0">Bài khó cỡ nào<div class="chips">
+      {Object.entries(LEVELS).map(([id, level]) => <button type="button" data-diff={id} aria-pressed={id === 'medium' ? 'true' : 'false'}>{level.label}</button>)}
     </div></div>
-    <div class="field" data-chapters="1">Bộ chấm điểm tìm kiếm<div class="chips">
-      <button type="button" data-treemode="prm" aria-pressed="true">PRM (Chấm từng bước)</button>
-      <button type="button" data-treemode="orm" aria-pressed="false">ORM (Chỉ chấm lá)</button>
+    <div class="field" data-chapters="1">Người chấm làm thế nào<div class="chips">
+      <button type="button" data-grade="answer" aria-pressed="true">Chỉ nhìn đáp số</button>
+      <button type="button" data-grade="steps" aria-pressed="false">Soi từng bước</button>
+      <button type="button" data-grade="cut" aria-pressed="false">Soi và dừng sớm</button>
     </div></div>
-    <label class="field" data-chapters="2"><span class="field-row"><span>Kích thước nhóm rollout GRPO (G)</span><output data-value="groupsize"></output></span><input type="range" name="groupsize" min="4" max="16" step="2" value="8" /></label>
-    <label class="field" data-chapters="3"><span class="field-row"><span>Ngân sách Thinking Tokens</span><output data-value="thinktokens"></output></span><input type="range" name="thinktokens" min="128" max="8192" step="128" value="2048" /></label>
+    <label class="field" data-chapters="2"><span class="field-row"><span>Mấy bài làm đúng</span><output data-value="right"></output></span><input type="range" name="right" min="0" max="4" step="1" value="1" /></label>
+    <label class="field" data-chapters="2"><span class="field-row"><span>Nhóm có mấy bài</span><output data-value="groupsize"></output></span><input type="range" name="groupsize" min="2" max="16" step="1" value="4" /></label>
+    <label class="field" data-chapters="3"><span class="field-row"><span>Cho nghĩ tối đa</span><output data-value="thinktokens"></output></span><input type="range" name="thinktokens" min="0" max="4" step="1" value="2" /></label>
   </Fragment>
 </GlassLab>
 <script>

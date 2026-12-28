@@ -1,10 +1,19 @@
 ---
+import '@fontsource/be-vietnam-pro/400.css';
+import '@fontsource/be-vietnam-pro/400-italic.css';
+import '@fontsource/be-vietnam-pro/500.css';
+import '@fontsource/be-vietnam-pro/600.css';
+import '@fontsource/be-vietnam-pro/700.css';
+import '@fontsource/be-vietnam-pro/800.css';
+import '@fontsource/playwrite-vn/400.css';
+import '@fontsource-variable/jetbrains-mono';
 import 'katex/dist/katex.min.css';
 import '../styles/global.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import SearchPalette from '../components/SearchPalette.astro';
 import { SITE } from '../lib/site';
+import { MODES, MODE_STORAGE_KEY } from '../lib/modes';
 
 interface Props {
   title?: string;
@@ -12,17 +21,20 @@ interface Props {
   ogImage?: string;
   /** Set to true on pages that should not be indexed (e.g. 404). */
   noindex?: boolean;
+  /** Article pages accept ?doc=de-hieu|ky-thuat|chuyen-gia. */
+  reading?: boolean;
 }
 
-const { title, description = SITE.description, ogImage, noindex = false } = Astro.props;
+const { title, description = SITE.description, ogImage, noindex = false, reading = false } = Astro.props;
 
 const fullTitle = title ? `${title} · ${SITE.name}` : `${SITE.name} — ${SITE.tagline}`;
 const canonical = new URL(Astro.url.pathname === '/404/' ? '/404.html' : Astro.url.pathname, Astro.site ?? Astro.url).href;
+const params = Object.fromEntries(MODES.map((mode) => [mode.param, mode.id]));
 const ogImageUrl = ogImage ? new URL(ogImage, Astro.site ?? Astro.url).href : undefined;
 ---
 
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-mode="beginner">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -31,8 +43,8 @@ const ogImageUrl = ogImage ? new URL(ogImage, Astro.site ?? Astro.url).href : un
     <link rel="canonical" href={canonical} />
     {noindex && <meta name="robots" content="noindex" />}
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#FAF8F5" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#131312" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F4F4FB" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#10231E" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="sitemap" href="/sitemap-index.xml" />
 
@@ -45,26 +57,23 @@ const ogImageUrl = ogImage ? new URL(ogImage, Astro.site ?? Astro.url).href : un
     {ogImageUrl && <meta property="og:image" content={ogImageUrl} />}
     <meta name="twitter:card" content={ogImageUrl ? 'summary_large_image' : 'summary'} />
 
-    <!-- No-flash theme: localStorage "theme" → prefers-color-scheme -->
-    <script is:inline>
+    <!-- Before first paint: theme, and which pen (reading mode) the reader is holding. -->
+    <script is:inline define:vars={{ params, storageKey: MODE_STORAGE_KEY, reading }}>
       (function () {
-        var theme;
+        var root = document.documentElement, theme, mode;
         try {
           theme = localStorage.getItem('theme');
+          mode = localStorage.getItem(storageKey);
         } catch (e) {}
         if (theme !== 'light' && theme !== 'dark') {
           theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         }
-        document.documentElement.setAttribute('data-theme', theme);
+        if (reading) mode = params[new URLSearchParams(location.search).get('doc')] || mode;
+        root.setAttribute('data-theme', theme);
+        if (mode === 'engineer' || mode === 'expert') root.setAttribute('data-mode', mode);
       })();
     </script>
-
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap&subset=vietnamese"
-    />
+    <noscript><style>[data-for] { display: revert !important; }</style></noscript>
     <slot name="head" />
   </head>
   <body>

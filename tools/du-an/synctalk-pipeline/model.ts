@@ -1,6 +1,5 @@
-// SyncTalk mechanics lab. Real signals: OpenFace AU25 (lips apart), AU45 (blink), AU01 (brow) and audio RMS of the
-// 10 s Obama test excerpt already used by the SyncTalk/InsTaG labs. Head-pose, tri-plane memory, ray and compositing
-// chapters are small simulations of the mechanisms, computed here.
+// Số liệu và phép tính của hình "SyncTalk từng bước". Phần 1 và 2: tín hiệu thật của đoạn thử 10 giây (OpenFace AU25 môi mở,
+// AU45 chớp mắt, AU01 nâng mày, và RMS của tiếng). Phần 3, 4, 5: mô phỏng nhỏ, số tự đặt, tính trong trình duyệt.
 import signals from '../../_shared/radiance/data/trained/clip/signals.json';
 
 export const SIG = signals as { fps: number; mouth: number[]; eye: number[]; brow: number[]; rms: number[] };
@@ -20,11 +19,11 @@ export const LAGS = Array.from({ length: 21 }, (_, i) => i - 10);
 export const LAG_CORR = LAGS.map(k => lagCorr(k));
 export const BEST_LAG = LAGS[LAG_CORR.indexOf(Math.max(...LAG_CORR))];
 export const PAIRS = [
-  { label: 'môi ↔ âm (lệch tốt nhất)', value: Math.max(...LAG_CORR) },
-  { label: 'môi ↔ âm (cùng frame)', value: lagCorr(0) },
-  { label: 'chớp mắt ↔ âm', value: corr(SIG.eye, SIG.rms) },
-  { label: 'lông mày ↔ âm', value: corr(SIG.brow, SIG.rms) },
-  { label: 'chớp mắt ↔ môi', value: corr(SIG.eye, SIG.mouth) },
+  { label: 'môi với tiếng, dời 6 khung hình', value: Math.max(...LAG_CORR) },
+  { label: 'môi với tiếng, cùng lúc', value: lagCorr(0) },
+  { label: 'chớp mắt với tiếng', value: corr(SIG.eye, SIG.rms) },
+  { label: 'lông mày với tiếng', value: corr(SIG.brow, SIG.rms) },
+  { label: 'chớp mắt với môi', value: corr(SIG.eye, SIG.mouth) },
 ];
 export const BLINKS = SIG.eye.reduce((n, v, i) => n + (i > 0 && v > 1 && SIG.eye[i - 1] <= 1 ? 1 : 0), 0);
 
@@ -58,17 +57,10 @@ export const rmse = (x: readonly number[], y: readonly number[] = YAW) => Math.s
 /** Frame-to-frame jitter: RMS of the error in per-frame motion. */
 export const jitter = (x: readonly number[]) => Math.sqrt(x.slice(1).reduce((s, v, i) => s + ((v - x[i]) - (YAW[i + 1] - YAW[i])) ** 2, 0) / (x.length - 1));
 
-// ---- feature-grid memory (float16 features, F = 2 per level as in Instant-NGP) ----
-export const F = 2, LEVELS = 16, TABLE = 2 ** 19, BYTES = 2;
-export function memory(res: number) {
-  const levels = Array.from({ length: LEVELS }, (_, l) => Math.round(16 * (res / 16) ** (l / (LEVELS - 1))));
-  return {
-    dense3d: levels.reduce((s, n) => s + n ** 3, 0) * F * BYTES,
-    triplane: 3 * levels.reduce((s, n) => s + n ** 2, 0) * F * BYTES,
-    hash3d: levels.reduce((s, n) => s + Math.min(TABLE, n ** 3), 0) * F * BYTES,
-    triHash: 3 * levels.reduce((s, n) => s + Math.min(TABLE, n ** 2), 0) * F * BYTES,
-  };
-}
+// ---- bao nhiêu ô phải nhớ ở một mức lưới cạnh n ----
+/** Mã SyncTalk (nerf_triplane/network.py): ba lưới băm 2D, 12 mức, mịn nhất 512, mỗi mức tối đa 2^14 ô, mỗi ô 1 số. */
+export const TABLE = 2 ** 14, SIDES = [10, 32, 100, 256, 512];
+export const cells = (n: number) => ({ solid: n ** 3, maps: 3 * n * n, hashed: 3 * Math.min(TABLE, n * n) });
 
 // ---- one ray through the face (simulation of the NeRF quadrature) ----
 export const RAY = (() => {
@@ -84,10 +76,10 @@ export const RAY = (() => {
   return out;
 })();
 
-// ---- compositing the rendered head into the original frame: 1-D cross-section from chin (rendered) to neck (original) ----
+// ---- ghép đầu vừa vẽ vào khung hình gốc: đi từ cằm (máy vẽ, sáng 60) xuống cổ (ảnh thật, sáng 70) ----
 export const XS = Array.from({ length: 121 }, (_, i) => i / 120);
-export const RENDER = XS.map(x => 0.6 + 0.04 * Math.sin(x * 7));   // rendered skin, a slightly different shade
-export const ORIGINAL = XS.map(x => 0.7 + 0.04 * Math.sin(x * 7 + 0.6) + 0.012 * Math.sin(x * 61));  // real neck skin with texture
+export const RENDER = XS.map(() => 60);
+export const ORIGINAL = XS.map((x) => 70 + 0.5 * Math.sin((x - 0.5) * 61));
 export function mask(blur: number) {
   return XS.map(x => blur <= 0 ? (x < 0.5 ? 1 : 0) : 1 / (1 + Math.exp((x - 0.5) / (blur / 4))));
 }

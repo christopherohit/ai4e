@@ -1,399 +1,277 @@
 ---
-title: "Vision Transformer (ViT): Cắt ảnh thành lưới patch và biến thành dãy token như thế nào?"
-description: "Giải mã kiến trúc Vision Transformer (ViT) theo trực giác Feynman: từ phép cắt lưới 16×16, chiếu tuyến tính tương đương tích chập stride 16, mã hóa vị trí, độ phức tạp O(N²) so với CNN, đến."
+title: "ViT: cắt ảnh thành từng mảnh rồi đọc như đọc chữ"
+short: "ViT"
+description: "Transformer chỉ biết đọc một hàng chữ. Muốn nó nhìn ảnh, ta cắt ảnh thành mảnh vuông, biến mỗi mảnh thành một tấm thẻ số, ghi số chỗ ngồi rồi xếp thành hàng."
 category: kien-thuc
 topic: thi-giac-may-tinh
+viz: vit-explainer
 order: 112
 date: 2026-12-18
 cover: ../../../../assets/covers/vit-anh-thanh-token.webp
 tags: ["Vision Transformer", "ViT", "Self-Attention", "Computer Vision", "PyTorch"]
-readingTime: "16 phút đọc"
-level: "Trung cấp — Nâng cao"
 ---
 
-import StoryHook from '../../../../components/StoryHook.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import Callout from '../../../../components/Callout.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
+<Beginner>
 
-<StoryHook
-  question="Một bức ảnh có giá trị bằng 16×16 từ ngữ"
-  analogy="Suốt gần một thập kỷ sau AlexNet (2012), mạng tích chập (CNN) thống trị tuyệt đối thị giác máy tính. Người ta tin rằng muốn máy tính 'nhìn' được, ta bắt buộc phải ép kiến trúc tuân theo cấu trúc không gian 2D bằng các bộ lọc trượt cục bộ."
-  level="Trung cấp"
-  takeaways={["Thế rồi năm 2020, nhóm nghiên cứu tại Google Research tung ra bài báo với tiêu đề đầy khiêu khích: 'An Image is Worth 16×16 Words'.", "Họ làm một điều tưởng chừng điên rồ: lấy kéo cắt bức ảnh thành một lưới các ô vuông nhỏ, trải phẳng chúng thành một hàng ngang hệt như một câu văn, rồi ném thẳng vào bộ mã hóa Transformer vốn sinh ra cho ngôn ngữ."]}
-/>
+## Một bạn đọc chữ rất giỏi, nhưng chưa từng nhìn ảnh
 
-<MetricStrip
-  items={[
-    { label: "Đầu vào chuẩn ViT-B/16", value: "224 × 224 × 3", detail: "Ảnh RGB 3 kênh màu" },
-    { label: "Số lượng patch N", value: "196 patches", detail: "(224 / 16)² = 14 × 14 ô" },
-    { label: "Chiều vector mỗi patch", value: "768 chiều", detail: "16 × 16 × 3 = 768 số thực" },
-    { label: "Độ phức tạp Attention", value: "O(N² · D)", detail: "Tăng 16× khi tăng 2× cạnh ảnh" }
+Có một cỗ máy tên là **Transformer**. Nó đọc chữ rất giỏi: đưa vào một hàng chữ, nó xem mỗi chữ liên quan tới chữ nào khác.
+
+Nhưng bức ảnh không phải là hàng chữ. Làm sao để nó “đọc” được ảnh?
+
+Cách làm giống trò xếp hình, nhưng làm ngược: **cắt ảnh thành mảnh vuông, rồi xếp các mảnh thành một hàng**. Mỗi mảnh coi như một chữ. Cỗ máy này có tên là **ViT**, viết tắt của Vision Transformer.
+
+## Sao không coi mỗi chấm nhỏ là một chữ?
+
+Vì sẽ có quá nhiều chữ. Một ảnh nhỏ cỡ 224 × 224 đã có **50.176** chấm.
+
+Transformer bắt mỗi chữ nhìn tất cả các chữ khác. Lấy 50.176 nhân 50.176, ra hơn **hai tỷ rưỡi** cặp phải xem. Quá tải.
+
+Cắt thành mảnh 16 × 16 thì chỉ còn 14 hàng, 14 cột, tức **196 mảnh**. Số cặp phải xem còn khoảng 38 nghìn. Dễ thở hơn nhiều.
+
+## Mỗi mảnh thành một tấm thẻ
+
+Trong hình có một ngôi nhà nhỏ 6 × 6 ô, cắt làm **4 mảnh**. Mảnh thứ nhất là nửa mái nhà bên trái.
+
+Máy không hiểu “nửa mái nhà”. Nó chỉ biết đo. Ở đây ta cho nó đo ba điều:
+
+1. Mảnh này sáng bao nhiêu ô? **6 ô**.
+2. Bên trái sáng hơn bên phải bao nhiêu? Trái có 1, phải có 3, vậy là **−2**.
+3. Bên trên sáng hơn bên dưới bao nhiêu? Trên có 1, dưới có 3, cũng là **−2**.
+
+Ghi lại lên một tấm thẻ: **6, −2, −2**. Nhìn thẻ là đoán được: mảnh này đặc hơn ở góc dưới bên phải.
+
+<Try step={2}>Xem ba phép đo chạy trên cả bốn mảnh. Nửa mái bên phải có thẻ 6, 2, −2: chỉ khác một dấu.</Try>
+
+Máy thật đo tới 768 điều cho mỗi mảnh. Và không ai dặn nó phải đo gì: nó **tự học** nên đo điều gì thì có ích.
+
+## Đừng quên số chỗ ngồi
+
+Bây giờ thử xáo tung bốn mảnh lên. Vẫn đúng bốn tấm thẻ ấy, chỉ đổi thứ tự.
+
+Mà Transformer thì không để ý thứ tự. Với nó, một túi thẻ là một túi thẻ. Vậy mái nhà ở trên hay ở dưới, nó không biết!
+
+<Try step={3}>Các mảnh đã bị xáo. So các tấm thẻ với lúc trước, bạn thấy thẻ nào mới không?</Try>
+
+Cách chữa: ghi **số chỗ ngồi** lên thẻ. Mảnh thứ nhất cộng thêm 10, mảnh thứ hai cộng 20, rồi 30, 40. Giờ hai mảnh giống hệt nhau mà nằm hai chỗ khác nhau vẫn phân biệt được.
+
+Trong máy thật, số chỗ ngồi cũng là một hàng 768 con số tự học.
+
+## Thêm một tấm thẻ trắng
+
+Cuối cùng máy cần trả lời: “Trong ảnh có gì?”. Ai là người trả lời?
+
+Người ta đặt thêm **một tấm thẻ trắng** ở đầu hàng. Nó không thuộc mảnh nào. Suốt quá trình đọc, nó hỏi thăm mọi mảnh và ghi chép lại. Đọc xong, chỉ cần nhìn tấm thẻ ấy là có câu trả lời.
+
+## Cắt to hay cắt nhỏ?
+
+Cắt nhỏ thì nhìn kỹ hơn, nhưng nhiều thẻ hơn. Trong hình, đổi từ mảnh 3 × 3 sang 2 × 2 thì 4 thẻ thành 9 thẻ. Số cặp phải xem nhảy từ 16 lên **81**.
+
+<Try step={5}>Cắt nhỏ hơn, rồi đếm xem có bao nhiêu thẻ.</Try>
+
+Vì vậy ảnh có chữ li ti rất khó: cả một dòng chữ nhỏ có thể lọt thỏm trong một mảnh.
+
+## Khác gì chiếc kính lúp?
+
+Ở [bài về CNN](/kien-thuc/cnn-explainer/), máy cầm một chiếc kính lúp nhỏ đi khắp ảnh. Nó chỉ thấy những thứ **ở gần nhau**, muốn thấy xa phải qua nhiều lớp.
+
+ViT thì cho mảnh ở góc này nhìn ngay mảnh ở góc kia, từ lớp đầu tiên. Đổi lại, không ai bảo nó rằng “hai mảnh cạnh nhau thường thuộc về cùng một vật”. Nó phải tự tìm ra điều ấy, nên cần xem **nhiều ảnh hơn hẳn**.
+
+Khi bạn gửi ảnh cho một trợ lý AI và hỏi “trong này có gì?”, bên trong thường có một bộ phận cắt ảnh thành mảnh đúng kiểu này.
+
+<mark>Cắt ảnh thành mảnh, đo mỗi mảnh, ghi số chỗ ngồi, rồi đọc như đọc một câu.</mark>
+
+## Hỏi thêm một chút
+
+<AskMore items={[
+  ['Ảnh to gấp đôi thì mệt gấp mấy?', 'Cạnh dài gấp đôi thì số mảnh gấp 4, còn việc các mảnh nhìn nhau gấp 16.'],
+  ['Học trên ảnh nhỏ rồi dùng cho ảnh to được không?', 'Được, nhưng phải kéo giãn bảng số chỗ ngồi cho khớp. Quên thì mảnh nào cũng ngồi nhầm ghế.'],
+  ['Không ai ghi tên cho ảnh thì học được không?', 'Được. Che ba phần tư số mảnh rồi bắt máy vẽ lại. Vẽ được nghĩa là đã hiểu kha khá.'],
+  ['Chỉ có ít ảnh thì sao?', 'Đừng dạy từ đầu. Máy này không có sẵn mẹo nhìn như CNN nên cần rất nhiều ảnh. Hãy lấy một máy đã học rồi dạy tiếp.'],
+  ['Bầu trời và biển số xe được chia mảnh như nhau à?', 'Đúng, và thế là phí. Người ta đang tìm cách gộp những mảnh trời lại, để dành sức cho chỗ nhiều chi tiết.'],
+  ['Máy trò chuyện về ảnh dùng nó thế nào?', 'Xếp thẻ của các mảnh ảnh chung một hàng với thẻ chữ, rồi đọc cả hàng như đọc một câu.'],
+]} />
+
+<Vocab words={[
+  ['Mảnh (patch)', 'Một ô vuông nhỏ cắt ra từ ảnh, được coi như một chữ.'],
+  ['Token', 'Tấm thẻ số của một mảnh, thứ mà máy thật sự đọc.'],
+  ['Mã vị trí', 'Những con số ghi thêm lên thẻ để biết mảnh nằm ở đâu.'],
+  ['Token CLS', 'Tấm thẻ trắng ở đầu hàng, đi gom thông tin để trả lời.'],
+  ['ViT', 'Vision Transformer: Transformer dùng để nhìn ảnh.'],
+]} />
+
+<QuizCheck
+  question="Nếu quên ghi số chỗ ngồi lên thẻ, chuyện gì xảy ra khi ta xáo các mảnh của bức ảnh?"
+  options={[
+    { label: 'Máy báo lỗi vì thiếu mảnh.', feedback: 'Không thiếu mảnh nào cả, vẫn đủ thẻ. Máy chạy bình thường, và đó mới là chỗ đáng lo.' },
+    { label: 'Máy vẫn trả lời y như cũ, vì với nó hai bức ảnh là một.', correct: true, feedback: 'Cùng một túi thẻ thì cùng một câu trả lời. Muốn máy biết trên dưới trái phải, phải ghi lên thẻ.' },
+    { label: 'Máy tự sắp lại cho đúng.', feedback: 'Nó không biết thế nào là đúng, vì không có gì trên thẻ nói mảnh nằm ở đâu.' },
   ]}
 />
 
-## 1. Trực giác Feynman: Tại sao không biến từng pixel thành một token?
+</Beginner>
 
-Hãy thử đặt mình vào vị trí của một kỹ sư lần đầu muốn áp dụng kiến trúc Transformer cho ảnh. Ý tưởng đầu tiên và ngây thơ nhất sẽ là: trong NLP, mỗi từ (hoặc subword) là một token; vậy trong ảnh, hãy coi **mỗi điểm ảnh (pixel)** là một token!
+<Engineer>
 
-Nghe có vẻ hợp lý cho đến khi bạn cầm máy tính lên và bấm thử một phép nhân. Một bức ảnh chuẩn ImageNet có kích thước $224 \times 224$ pixel. Nếu mỗi pixel là một token, độ dài chuỗi sẽ là:
+## Bốn bước đổi ảnh thành chuỗi
 
-$$N_{\text{pixel}} = 224 \times 224 = 50{,}176 \text{ tokens}$$
+Với ViT-B/16, ảnh 224 × 224 × 3, cỡ mảnh $P = 16$, chiều ẩn $D = 768$:
 
-Trong cơ chế Self-Attention chuẩn, mọi token đều phải tính tích vô hướng với mọi token khác để tạo ra ma trận chú ý kích thước $N \times N$. Với $N_{\text{pixel}} = 50{,}176$, số lượng phần tử trong ma trận chú ý ở **chỉ một đầu chú ý (1 head) của một tầng (1 layer)** sẽ là:
+| Bước | Phép tính | Shape |
+| --- | --- | --- |
+| Cắt và duỗi | $N = HW/P^2$ | 196 × 768 |
+| Chiếu tuyến tính | $\mathbf{x}_p\mathbf{E}$ | 196 × 768 |
+| Thêm token CLS | nối ở đầu | 197 × 768 |
+| Cộng vị trí | $+\,\mathbf{E}_{pos}$ | 197 × 768 |
 
-$$50{,}176^2 = 2{,}517{,}630{,}976 \approx 2.52 \text{ tỷ số thực}$$
+Số 768 xuất hiện hai lần là trùng hợp: một bên là $16 \times 16 \times 3$, một bên là chiều ẩn được chọn. Ở ViT-L/16 chiều ẩn là 1.024.
 
-Nếu lưu bằng chuẩn `float32` (4 byte/số), riêng một ma trận chú ý của 1 head đã ngốn khoảng **10 GB VRAM**. Nhân lên 12 heads, 12 layers và batch size 32, con số bộ nhớ vọt lên hàng chục terabyte — hoàn toàn bất khả thi trên phần cứng thực tế.
+Trong hình, $P = 3$, ảnh một kênh, $\mathbf{E}$ có ba cột chọn bằng tay. Mảnh 1 của ngôi nhà là `001|011|111`, cho token (6; −2; −2).
 
-Đây chính là khoảnh khắc thiên tài nhưng cực kỳ thực dụng của **Vision Transformer (ViT)** (Dosovitskiy et al., 2020): thay vì nhìn từng pixel riêng lẻ (vốn chứa rất ít ngữ nghĩa), hãy gom các pixel lân cận thành những mảnh ghép vuông không chồng lấp gọi là **patch** (miếng vá) kích thước $P \times P$.
+## Cắt mảnh chính là một phép tích chập
 
-Hãy hình dung bạn đang chơi trò ghép hình (jigsaw puzzle). Bạn không bao giờ nhìn từng hạt mực siêu nhỏ trên mảnh ghép; mắt bạn xử lý từng mảnh vuông một, đặt chúng lên bàn, nhận ra mảnh này là tai mèo, mảnh kia là bánh xe, rồi liên kết toàn bộ các mảnh ghép trên bàn với nhau ngay lập tức. Đó chính xác là cách ViT "đọc" một bức ảnh.
-
----
-
-## 2. Giải phẫu từng bước: Từ tensor ảnh 3D đến chuỗi token 2D
-
-Giả sử chúng ta có một bức ảnh đầu vào $\mathbf{x} \in \mathbb{R}^{H \times W \times C}$, trong đó $H$ là chiều cao, $W$ là chiều rộng và $C$ là số kênh màu. Với cấu hình kinh điển **ViT-Base/16 (ViT-B/16)**, ta có $H = 224$, $W = 224$, $C = 3$ và kích thước patch $P = 16$.
-
-Quá trình chuyển đổi ảnh thành dãy token đi qua đúng **4 bước toán học** rõ ràng:
-
-### Bước 1: Cắt lưới (Patchification) và trải phẳng (Flattening)
-
-Ta chia ảnh thành một lưới gồm $\frac{H}{P}$ hàng và $\frac{W}{P}$ cột các ô vuông không giao nhau. Tổng số patch $N$ là:
-
-$$N = \frac{H \cdot W}{P^2} = \left(\frac{224}{16}\right)^2 = 14 \times 14 = 196$$
-
-Mỗi patch có kích thước $P \times P \times C = 16 \times 16 \times 3$. Khi trải phẳng (flatten) thành một vector 1 chiều, mỗi patch trở thành một vector $\mathbf{x}_p^i \in \mathbb{R}^{P^2 \cdot C}$ với số chiều:
-
-$$P^2 \cdot C = 16 \times 16 \times 3 = 768$$
-
-Sau bước này, bức ảnh ban đầu $\mathbf{x} \in \mathbb{R}^{224 \times 224 \times 3}$ đã biến hình thành một ma trận gồm $N = 196$ hàng, mỗi hàng dài $768$ số:
-
-$$\mathbf{x}_p \in \mathbb{R}^{N \times (P^2 \cdot C)} = \mathbb{R}^{196 \times 768}$$
-
-<Callout type="note" title="Sự trùng hợp đẹp mắt của con số 768">
-Trong ViT-B/16, chiều vector trải phẳng của một patch là $16 \times 16 \times 3 = 768$, tình cờ **bằng đúng** chiều ẩn $D = 768$ của kiến trúc BERT-Base / ViT-Base! Tuy nhiên, đừng nhầm lẫn rằng hai con số này luôn phải bằng nhau. Với ViT-Large/16 ($D = 1024$) hoặc ViT-B/32 (chiều patch thô là $32 \times 32 \times 3 = 3072$, chiều ẩn vẫn là $D = 768$), phép chiếu tuyến tính ở Bước 2 đóng vai trò ép chiều patch thô về đúng không gian ẩn $D$.
-</Callout>
-
-### Bước 2: Phép chiếu tuyến tính (Linear Projection) — Bí mật của Conv2d stride P
-
-Ta nhân từng vector patch $\mathbf{x}_p^i \in \mathbb{R}^{P^2 \cdot C}$ với một ma trận trọng số học được $\mathbf{E} \in \mathbb{R}^{(P^2 \cdot C) \times D}$ (cộng thêm vector bias $\mathbf{b} \in \mathbb{R}^D$) để thu được các **Patch Embeddings**:
-
-$$\mathbf{e}_i = \mathbf{x}_p^i \mathbf{E} + \mathbf{b} \in \mathbb{R}^D, \quad i = 1, \dots, N$$
-
-Trên lý thuyết, ta phải tự viết thao tác cắt mảng, trải phẳng, rồi nhân ma trận `nn.Linear(768, D)`. Nhưng trong thực tế cài đặt PyTorch, người ta dùng một mẹo toán học tuyệt đẹp: **một lớp tích chập 2D với `kernel_size = P` và `stride = P`** (`nn.Conv2d(in_channels=3, out_channels=D, kernel_size=16, stride=16)`).
-
-Tại sao hai phép toán này hoàn toàn tương đương?
-- Bộ lọc tích chập có kích thước $3 \times 16 \times 16$, chứa đúng $768$ trọng số. Khi đặt nó lên ô vuông $16 \times 16$ đầu tiên và tính tích vô hướng, kết quả chính là phép nhân vector patch thứ nhất với cột đầu tiên của ma trận $\mathbf{E}$.
-- Vì `stride = 16` bằng đúng `kernel_size = 16`, bộ lọc nhảy sang ô tiếp theo mà **không hề chồng lấp** một pixel nào.
-- Lặp lại với $D = 768$ bộ lọc độc lập sẽ tạo ra tensor đầu ra có kích thước $(B, 768, 14, 14)$. Chỉ cần `flatten(2)` và `transpose(1, 2)`, ta lập tức thu được tensor $(B, 196, 768)$ với tốc độ tối ưu hóa phần cứng của cuDNN!
-
-Số tham số của lớp Patch Embedding này trong ViT-B/16 là:
-
-$$\text{Params}_{\text{patch}} = (16 \times 16 \times 3) \times 768 + 768 = 589{,}824 + 768 = 590{,}592 \text{ tham số}$$
-
-### Bước 3: Thêm `[CLS]` token học được
-
-Làm sao để từ $196$ vector đầu ra ở tầng cuối cùng, ta gom toàn bộ thông tin bức ảnh lại thành một vector duy nhất đưa vào bộ phân loại? Học theo BERT, ViT tạo ra một vector tham số học được $\mathbf{x}_{\text{class}} \in \mathbb{R}^{1 \times D}$ và gắn (prepend) nó vào vị trí thứ $0$ của chuỗi patch:
-
-$$\mathbf{z}_0^{\text{raw}} = \left[ \mathbf{x}_{\text{class}};\; \mathbf{x}_p^1 \mathbf{E};\; \mathbf{x}_p^2 \mathbf{E};\; \cdots;\; \mathbf{x}_p^N \mathbf{E} \right] \in \mathbb{R}^{(N+1) \times D}$$
-
-Lúc này, độ dài chuỗi không còn là $196$ mà là $N + 1 = 197$ token. Qua 12 tầng Self-Attention, token `[CLS]` sẽ liên tục trao đổi thông tin với cả 196 patch còn lại, đóng vai trò như một "biên tập viên trưởng" tổng hợp bức tranh toàn cảnh. (Lưu ý: các biến thể sau này cho thấy dùng Global Average Pooling trên 196 patch cũng cho hiệu năng tương đương, nhưng `[CLS]` vẫn là chuẩn mực lịch sử của ViT.)
-
-### Bước 4: Cộng mã hóa vị trí (Positional Embedding)
-
-Self-Attention về bản chất là một phép toán **bất biến theo hoán vị (permutation-equivariant)**: nếu bạn xáo trộn ngẫu nhiên 196 mảnh ghép của một khuôn mặt (mắt xuống cằm, mũi lên trán), ma trận Self-Attention không có mã hóa vị trí sẽ nhìn ra đúng cùng một tập hợp vector như bức ảnh gốc!
-
-Để khôi phục cấu trúc không gian, ViT cộng thêm một ma trận tham số học được $\mathbf{E}_{\text{pos}} \in \mathbb{R}^{(N+1) \times D}$ trực tiếp vào chuỗi token:
-
-$$\mathbf{z}_0 = \left[ \mathbf{x}_{\text{class}};\; \mathbf{x}_p^1 \mathbf{E};\; \cdots;\; \mathbf{x}_p^N \mathbf{E} \right] + \mathbf{E}_{\text{pos}}$$
-
-Với ViT-B/16, $\mathbf{E}_{\text{pos}}$ có kích thước $197 \times 768 = 151{,}296$ tham số. Điều kỳ diệu là dù ViT chỉ dùng mã hóa vị trí 1D học được (không hề bảo trước cho mô hình biết ô số 1 và ô số 15 nằm sát nhau theo chiều dọc), sau khi huấn luyện trên dữ liệu lớn, khi tính độ tương đồng cosine giữa các vector trong $\mathbf{E}_{\text{pos}}$, ta thấy mô hình **tự học ra cấu trúc lưới 2D** một cách hoàn hảo: các patch cùng hàng, cùng cột có độ tương đồng rất cao!
-
----
-
-## 3. Ví dụ tính tay từng con số: ViT xử lý một ảnh mini 4×4 như thế nào?
-
-Để không còn chút mơ hồ nào, hãy thu nhỏ thế giới lại: xét một bức ảnh xám ($C = 1$) kích thước $4 \times 4$, với kích thước patch $P = 2$ và chiều ẩn $D = 2$.
-
-- Số patch: $N = (4 / 2)^2 = 2 \times 2 = 4$ patch.
-- Chiều vector mỗi patch thô: $P^2 \cdot C = 2 \times 2 \times 1 = 4$.
-
-Giả sử ma trận pixel của ảnh (đã chuẩn hóa về $[0, 1]$) là:
-
-$$\mathbf{x} = \begin{bmatrix} 1 & 0 & \vline & 0 & 1 \\ 1 & 0 & \vline & 0 & 1 \\ \hline 0 & 0 & \vline & 1 & 1 \\ 0 & 0 & \vline & 1 & 1 \end{bmatrix}$$
-
-Cắt theo 4 góc phần tư $2 \times 2$ và trải phẳng theo thứ tự từ trái sang phải, trên xuống dưới, ta có 4 vector patch:
-- $\mathbf{x}_p^1 = [1, 0, 1, 0]$ (sọc dọc bên trái)
-- $\mathbf{x}_p^2 = [0, 1, 0, 1]$ (sọc dọc bên phải)
-- $\mathbf{x}_p^3 = [0, 0, 0, 0]$ (ô tối)
-- $\mathbf{x}_p^4 = [1, 1, 1, 1]$ (ô sáng)
-
-Giả sử ma trận chiếu tuyến tính $\mathbf{E} \in \mathbb{R}^{4 \times 2}$ (bỏ qua bias để gọn) là:
-
-$$\mathbf{E} = \begin{bmatrix} 0.5 & 0 \\ 0 & 0.5 \\ 0.5 & 0 \\ 0 & 0.5 \end{bmatrix}$$
-
-(Cột 1 cộng nửa giá trị hai pixel bên trái của patch; cột 2 cộng nửa giá trị hai pixel bên phải của patch.)
-
-Nhân từng patch với $\mathbf{E}$, ta thu được các Patch Embeddings $\mathbf{e}_i = \mathbf{x}_p^i \mathbf{E} \in \mathbb{R}^2$:
-- $\mathbf{e}_1 = [1 \cdot 0.5 + 0 + 1 \cdot 0.5 + 0,\; 0] = [1.0,\; 0.0]$
-- $\mathbf{e}_2 = [0,\; 1 \cdot 0.5 + 1 \cdot 0.5] = [0.0,\; 1.0]$
-- $\mathbf{e}_3 = [0.0,\; 0.0]$
-- $\mathbf{e}_4 = [1.0,\; 1.0]$
-
-Bây giờ gắn `[CLS]` khởi tạo $\mathbf{x}_{\text{class}} = [0.5, 0.5]$ vào đầu chuỗi và cộng thêm mã hóa vị trí $\mathbf{E}_{\text{pos}}$ (giả sử $\mathbf{E}_{\text{pos}}$ có các hàng nhỏ cỡ $0.1$ để đánh dấu tọa độ, ví dụ $\mathbf{p}_0 = [0, 0]$, $\mathbf{p}_1 = [0.1, 0]$, $\mathbf{p}_2 = [0, 0.1]$, $\mathbf{p}_3 = [-0.1, 0]$, $\mathbf{p}_4 = [0, -0.1]$). Ta thu được chuỗi đầu vào $\mathbf{z}_0 \in \mathbb{R}^{5 \times 2}$:
-
-$$\mathbf{z}_0 = \begin{bmatrix} 0.5 & 0.5 \\ 1.1 & 0.0 \\ 0.0 & 1.1 \\ -0.1 & 0.0 \\ 1.0 & 0.9 \end{bmatrix} \begin{array}{l} \leftarrow \text{[CLS]} \\ \leftarrow \text{Patch 1} \\ \leftarrow \text{Patch 2} \\ \leftarrow \text{Patch 3} \\ \leftarrow \text{Patch 4} \end{array}$$
-
-Nếu xét một lớp Self-Attention tối giản với $W_Q = W_K = I_2$ (ma trận đơn vị) và $d_k = 2$ ($\sqrt{d_k} = \sqrt{2} \approx 1.414$), điểm chú ý thô từ `[CLS]` ($[0.5, 0.5]$) đến 5 token là:
-- Với `[CLS]`: $\frac{0.5 \cdot 0.5 + 0.5 \cdot 0.5}{1.414} = \frac{0.50}{1.414} \approx 0.354$
-- Với Patch 1: $\frac{0.5 \cdot 1.1 + 0.5 \cdot 0.0}{1.414} = \frac{0.55}{1.414} \approx 0.389$
-- Với Patch 2: $\frac{0.5 \cdot 0.0 + 0.5 \cdot 1.1}{1.414} = \frac{0.55}{1.414} \approx 0.389$
-- Với Patch 3: $\frac{0.5 \cdot (-0.1) + 0.5 \cdot 0.0}{1.414} = \frac{-0.05}{1.414} \approx -0.035$
-- Với Patch 4: $\frac{0.5 \cdot 1.0 + 0.5 \cdot 0.9}{1.414} = \frac{0.95}{1.414} \approx 0.672$
-
-Qua hàm Softmax, `[CLS]` lập tức dồn trọng số lớn nhất vào Patch 4 (ô sáng nhất), chia đều chú ý cho Patch 1 và Patch 2, và gần như bỏ qua Patch 3 (ô tối) — tất cả diễn ra **ngay ở tầng đầu tiên**, bất kể Patch 4 nằm ở góc dưới bên phải cách xa Patch 1 đến đâu!
-
----
-
-## 4. Bên trong Transformer Encoder và bài toán đếm tham số ViT-B/16
-
-Sau khi có $\mathbf{z}_0 \in \mathbb{R}^{(N+1) \times D}$, ViT đưa chuỗi này đi qua $L$ khối **Transformer Encoder** giống hệt nhau. Một chi tiết kỹ thuật quan trọng: ViT sử dụng kiến trúc **Pre-Norm** (đặt LayerNorm *trước* MSA và MLP thay vì sau như bản Transformer 2017 gốc) để quá trình huấn luyện mạng sâu ổn định hơn:
-
-$$\mathbf{z}'_\ell = \text{MSA}\big(\text{LN}(\mathbf{z}_{\ell-1})\big) + \mathbf{z}_{\ell-1}, \qquad \ell = 1 \dots L$$
-
-$$\mathbf{z}_\ell = \text{MLP}\big(\text{LN}(\mathbf{z}'_\ell)\big) + \mathbf{z}'_\ell, \qquad \ell = 1 \dots L$$
-
-$$\mathbf{y} = \text{LN}\big(\mathbf{z}_L^0\big)$$
-
-Trong đó:
-- **MSA (Multi-Head Self-Attention)** chia chiều $D = 768$ thành $h = 12$ đầu độc lập, mỗi đầu có chiều $d_k = D / h = 64$.
-- **MLP** gồm hai lớp tuyến tính với hàm kích hoạt **GELU** ở giữa, mở rộng chiều ẩn lên $4D = 3072$ rồi thu về $D = 768$.
-- $\mathbf{z}_L^0$ là trạng thái đầu ra của token `[CLS]` ở tầng cuối cùng $L = 12$, được đưa qua một lớp tuyến tính để phân loại 1,000 lớp ImageNet.
-
-<MathFold title="Kiểm chứng kế toán: 86.6 triệu tham số của ViT-B/16 đến từ đâu?">
-Hãy tự tay kiểm kê từng tham số của **ViT-B/16** ($H=W=224, P=16, D=768, L=12, h=12$, MLP hidden $= 3072$, 1,000 lớp):
-
-1. **Patch Embedding (`Conv2d(3, 768, 16, 16)`):**
-   $$768 \times 768 + 768 = 590{,}592$$
-2. **CLS token & Positional Embedding:**
-   $$768 + (197 \times 768) = 768 + 151{,}296 = 152{,}064$$
-3. **Một khối Transformer Encoder ($\times 1$ block):**
-   - `LN1` (weight + bias): $2 \times 768 = 1{,}536$
-   - Chiếu `Q, K, V` gộp: $768 \times (3 \times 768) + 3 \times 768 = 1{,}771{,}776$
-   - Chiếu đầu ra Attention `W_O`: $768 \times 768 + 768 = 590{,}592$
-   - `LN2` (weight + bias): $2 \times 768 = 1{,}536$
-   - `MLP fc1` ($768 \to 3072$): $768 \times 3072 + 3072 = 2{,}362{,}368$
-   - `MLP fc2` ($3072 \to 768$): $3072 \times 768 + 768 = 2{,}360{,}064$
-   - **Tổng 1 block:** $7{,}087{,}872$ tham số (chú ý: riêng khối MLP chiếm gần **66.6%** số tham số của mỗi block!).
-4. **Toàn bộ 12 khối Encoder:**
-   $$12 \times 7{,}087{,}872 = 85{,}054{,}464$$
-5. **Final LayerNorm + Classification Head (1,000 lớp):**
-   $$(2 \times 768) + (768 \times 1000 + 1000) = 1{,}536 + 769{,}000 = 770{,}536$$
-
-**Tổng cộng:**
-$$590{,}592 + 152{,}064 + 85{,}054{,}464 + 770{,}536 = \mathbf{86{,}567{,}656 \approx 86.6\text{M tham số}}$$
-
-Con số khớp chính xác đến từng đơn vị với bản cài đặt chuẩn `vit_base_patch16_224` trong thư viện `timm` và `torchvision`!
-</MathFold>
-
----
-
-## 5. Độ phức tạp $\mathcal{O}(N^2)$ của ViT đối đầu CNN: Khi nào ViT tỏa sáng, khi nào ViT "hụt hơi"?
-
-Điểm khác biệt sâu sắc nhất giữa ViT và CNN nằm ở hai khía cạnh: **Thiên kiến quy nạp (Inductive Bias)** và **Quy mô tính toán theo độ phân giải ảnh**.
-
-### Tính toán độ phức tạp theo chiều dài chuỗi $N$
-
-Trong một khối ViT Encoder, chi phí tính toán (FLOPs) gồm hai thành phần chính:
-1. Các phép chiếu tuyến tính (`QKV`, `W_O`, và `MLP`): tốn $\mathcal{O}(N \cdot D^2)$ — **tuyến tính** theo số patch $N$.
-2. Phép nhân ma trận chú ý $\mathbf{Q}\mathbf{K}^\top$ và nhân với $\mathbf{V}$: tốn $\mathcal{O}(N^2 \cdot D)$ — **bậc hai** theo số patch $N$.
-
-Với ảnh $224 \times 224$ ($N = 196, N+1 = 197$), ma trận chú ý mỗi head chỉ có $197 \times 197 = 38{,}809$ phần tử (cả 12 heads là $465{,}708$ phần tử) — rất nhẹ!
-
-Nhưng hãy xem chuyện gì xảy ra nếu ta tăng độ phân giải ảnh lên gấp đôi mỗi cạnh, từ $224 \times 224$ lên $448 \times 448$ (giữ nguyên $P = 16$):
-- Số patch tăng gấp **4 lần**: $N = (448/16)^2 = 28^2 = 784$ (chuỗi dài $785$).
-- Số phần tử ma trận chú ý tăng gấp **16 lần**: $(784 / 196)^2 = 16$, từ $38{,}809$ vọt lên $785^2 = 616{,}225$ phần tử mỗi head!
-- Nếu lên ảnh Full HD $1024 \times 1024$, $N = 64^2 = 4{,}096$, ma trận chú ý nhảy lên $16.78$ triệu phần tử mỗi head — tăng **432 lần** so với ảnh $224 \times 224$.
-
-Trong khi đó, một lớp tích chập CNN $3 \times 3$ trên ảnh $H \times W$ có độ phức tạp $\mathcal{O}(H \cdot W \cdot k^2 \cdot C_{\text{in}} \cdot C_{\text{out}})$ — tức là **tuyến tính theo số pixel**. Khi cạnh ảnh tăng gấp đôi ($224 \to 448$), chi phí tính toán của CNN chỉ tăng đúng **4 lần**, không bao giờ bùng nổ bậc hai.
-
-<CompareGrid
-  leftTitle="CNN (ResNet / ConvNeXt)"
-  rightTitle="Vision Transformer (ViT)"
-  leftItems={["Thiên kiến quy nạp (Inductive Bias): Mạnh: tích hợp sẵn tính cục bộ (locality) và bất biến tịnh tiến (translation equivariance) qua kernel trượt.", "Trường tiếp nhận (Receptive Field): Mở rộng từ từ qua từng tầng sâu; tầng đầu chỉ thấy vùng 3×3 hoặc 7×7.", "Độ phức tạp theo độ phân giải ảnh: Tuyến tính theo số pixel: O(H · W · k² · C²). Cạnh tăng 2× → chi phí tăng 4×.", "Hiệu năng theo quy mô dữ liệu: Vượt trội trên tập dữ liệu nhỏ và vừa (ví dụ ImageNet-1K 1.3M ảnh huấn luyện từ đầu)."]}
-  rightItems={["Thiên kiến quy nạp (Inductive Bias): Rất yếu: chỉ có bước cắt patch là cục bộ; mọi quan hệ 2D đều phải tự học từ dữ liệu.", "Trường tiếp nhận (Receptive Field): Toàn cục (Global) ngay từ tầng 1: patch góc trên trái giao tiếp trực tiếp với patch góc dưới phải.", "Độ phức tạp theo độ phân giải ảnh: Bậc hai theo số patch ở Attention: O(N² · D). Cạnh tăng 2× → N tăng 4× → Attention tăng 16×.", "Hiệu năng theo quy mô dữ liệu: Dễ overfitting trên tập nhỏ; bứt phá mạnh mẽ khi pre-train trên tập khổng lồ (JFT-300M, LAION) hoặc dùng kỹ thuật tăng cường dữ liệu mạnh (DeiT)."]}
-/>
-
-<Callout type="warstory" title="Bẫy độ phân giải khi fine-tune ViT">
-Vì ma trận mã hóa vị trí $\mathbf{E}_{\text{pos}} \in \mathbb{R}^{197 \times 768}$ có kích thước cố định gắn với lưới $14 \times 14$, chuyện gì xảy ra nếu bạn muốn fine-tune một mô hình ViT-B/16 (đã pre-train ở $224 \times 224$) trên ảnh độ phân giải cao hơn là $384 \times 384$ (lưới $24 \times 24 = 576$ patch)? Bạn **không** khởi tạo lại $\mathbf{E}_{\text{pos}}$ từ đầu! Thay vào đó, ta tách riêng vector `[CLS]`, reshape 196 vector vị trí còn lại về dạng lưới 2D $(1, 768, 14, 14)$, rồi dùng **nội suy song lập phương (2D bicubic interpolation)** phóng to lên $(1, 768, 24, 24)$, trải phẳng lại thành 576 vector và ghép lại với `[CLS]`.
-</Callout>
-
----
-
-## 6. Cài đặt PyTorch tối giản, chạy được ngay (kèm shape comment từng dòng)
-
-Đoạn mã dưới đây cài đặt hoàn chỉnh **ViT-B/16** từ con số không chỉ bằng PyTorch thuần. Hãy chú ý các chú thích kích thước tensor `# (B, ...)` ở cuối mỗi dòng — đây là cách tốt nhất để bạn kiểm soát luồng dữ liệu trong mọi mô hình Deep Learning.
+`Conv2d(3, D, kernel_size=P, stride=P)` làm cả ba việc: cắt không chồng lấp, duỗi, nhân ma trận.
 
 ```python
 import torch
 import torch.nn as nn
 
-class PatchEmbedding(nn.Module):
-    """Cắt ảnh (B, C, H, W) thành N patch và chiếu tuyến tính sang chiều D."""
+D, P = 768, 16
+to_patches = nn.Conv2d(3, D, kernel_size=P, stride=P)
+x = torch.randn(2, 3, 224, 224)
+tokens = to_patches(x).flatten(2).transpose(1, 2)
+print(tuple(tokens.shape))                                      # (2, 196, 768)
 
-    def __init__(self, img_size: int = 224, patch_size: int = 16, in_chans: int = 3, embed_dim: int = 768):
+# Đúng bằng tự cắt mảnh rồi nhân ma trận
+cut = x.unfold(2, P, P).unfold(3, P, P).permute(0, 2, 3, 1, 4, 5).flatten(3).flatten(1, 2)
+by_hand = cut @ to_patches.weight.flatten(1).T + to_patches.bias
+print(torch.allclose(tokens, by_hand, atol=1e-5))               # True
+
+class ViT(nn.Module):
+    def __init__(self, n=196, depth=12, heads=12, classes=1000):
         super().__init__()
-        assert img_size % patch_size == 0, "img_size phải chia hết cho patch_size"
-        self.num_patches = (img_size // patch_size) ** 2  # (224 // 16)^2 = 196
+        self.patch = nn.Conv2d(3, D, P, P)
+        self.cls = nn.Parameter(torch.zeros(1, 1, D))
+        self.pos = nn.Parameter(torch.randn(1, n + 1, D) * .02)
+        block = nn.TransformerEncoderLayer(D, heads, 4 * D, 0., 'gelu', batch_first=True, norm_first=True)
+        self.blocks = nn.TransformerEncoder(block, depth, enable_nested_tensor=False)
+        self.norm, self.head = nn.LayerNorm(D), nn.Linear(D, classes)
 
-        # Conv2d với kernel_size=stride=patch_size tương đương Patchify + Linear(P*P*C, D)
-        self.proj = nn.Conv2d(
-            in_channels=in_chans,
-            out_channels=embed_dim,
-            kernel_size=patch_size,
-            stride=patch_size,
-        )
+    def forward(self, x):
+        z = self.patch(x).flatten(2).transpose(1, 2)
+        z = torch.cat([self.cls.expand(len(z), -1, -1), z], 1) + self.pos
+        return self.head(self.norm(self.blocks(z))[:, 0])       # chỉ đọc token CLS
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: (B, 3, 224, 224)
-        x = self.proj(x)        # (B, 768, 14, 14)
-        x = x.flatten(2)        # (B, 768, 196) — gộp lưới 14x14 thành 196 patch
-        x = x.transpose(1, 2)   # (B, 196, 768) — chuẩn (Batch, SeqLen, EmbedDim)
-        return x
-
-class MultiHeadSelfAttention(nn.Module):
-    """Multi-Head Self-Attention với độ phức tạp O(N^2 * D)."""
-
-    def __init__(self, embed_dim: int = 768, num_heads: int = 12, dropout: float = 0.0):
-        super().__init__()
-        assert embed_dim % num_heads == 0
-        self.num_heads = num_heads
-        self.head_dim = embed_dim // num_heads            # 768 // 12 = 64
-        self.scale = self.head_dim ** -0.5                # 1 / sqrt(64) = 0.125
-
-        self.qkv = nn.Linear(embed_dim, embed_dim * 3)    # Chiếu gộp Q, K, V
-        self.attn_drop = nn.Dropout(dropout)
-        self.proj = nn.Linear(embed_dim, embed_dim)
-        self.proj_drop = nn.Dropout(dropout)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        B, N, D = x.shape                                 # (B, 197, 768)
-        # Tạo Q, K, V cùng lúc rồi tách theo số head
-        qkv = self.qkv(x)                                 # (B, 197, 2304)
-        qkv = qkv.reshape(B, N, 3, self.num_heads, self.head_dim)  # (B, 197, 3, 12, 64)
-        qkv = qkv.permute(2, 0, 3, 1, 4)                  # (3, B, 12, 197, 64)
-        q, k, v = qkv.unbind(0)                           # mỗi tensor: (B, 12, 197, 64)
-
-        # Ma trận chú ý kích thước (N x N) = (197 x 197) cho mỗi head
-        attn = (q @ k.transpose(-2, -1)) * self.scale     # (B, 12, 197, 197)
-        attn = attn.softmax(dim=-1)                       # (B, 12, 197, 197)
-        attn = self.attn_drop(attn)
-
-        out = attn @ v                                    # (B, 12, 197, 64)
-        out = out.transpose(1, 2).reshape(B, N, D)        # (B, 197, 768)
-        out = self.proj_drop(self.proj(out))              # (B, 197, 768)
-        return out
-
-class TransformerEncoderBlock(nn.Module):
-    """Một khối ViT Encoder theo kiến trúc Pre-Norm."""
-
-    def __init__(self, embed_dim: int = 768, num_heads: int = 12, mlp_ratio: float = 4.0, dropout: float = 0.0):
-        super().__init__()
-        self.norm1 = nn.LayerNorm(embed_dim)
-        self.attn = MultiHeadSelfAttention(embed_dim, num_heads, dropout)
-        self.norm2 = nn.LayerNorm(embed_dim)
-
-        hidden_dim = int(embed_dim * mlp_ratio)           # 768 * 4 = 3072
-        self.mlp = nn.Sequential(
-            nn.Linear(embed_dim, hidden_dim),             # (B, 197, 3072)
-            nn.GELU(),
-            nn.Dropout(dropout),
-            nn.Linear(hidden_dim, embed_dim),             # (B, 197, 768)
-            nn.Dropout(dropout),
-        )
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = x + self.attn(self.norm1(x))                  # (B, 197, 768)
-        x = x + self.mlp(self.norm2(x))                   # (B, 197, 768)
-        return x
-
-class VisionTransformer(nn.Module):
-    """Kiến trúc ViT-B/16 hoàn chỉnh."""
-
-    def __init__(
-        self,
-        img_size: int = 224,
-        patch_size: int = 16,
-        in_chans: int = 3,
-        num_classes: int = 1000,
-        embed_dim: int = 768,
-        depth: int = 12,
-        num_heads: int = 12,
-    ):
-        super().__init__()
-        self.patch_embed = PatchEmbedding(img_size, patch_size, in_chans, embed_dim)
-        num_patches = self.patch_embed.num_patches        # 196
-
-        self.cls_token = nn.Parameter(torch.zeros(1, 1, embed_dim))          # (1, 1, 768)
-        self.pos_embed = nn.Parameter(torch.zeros(1, num_patches + 1, embed_dim))  # (1, 197, 768)
-
-        self.blocks = nn.ModuleList([
-            TransformerEncoderBlock(embed_dim, num_heads) for _ in range(depth)
-        ])
-        self.norm = nn.LayerNorm(embed_dim)
-        self.head = nn.Linear(embed_dim, num_classes)
-
-        nn.init.trunc_normal_(self.pos_embed, std=0.02)
-        nn.init.trunc_normal_(self.cls_token, std=0.02)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        B = x.shape[0]
-        x = self.patch_embed(x)                           # (B, 196, 768)
-
-        cls_tokens = self.cls_token.expand(B, -1, -1)     # (B, 1, 768)
-        x = torch.cat([cls_tokens, x], dim=1)             # (B, 197, 768)
-        x = x + self.pos_embed                            # (B, 197, 768)
-
-        for blk in self.blocks:
-            x = blk(x)                                    # (B, 197, 768)
-
-        x = self.norm(x)                                  # (B, 197, 768)
-        cls_out = x[:, 0]                                 # (B, 768) — lấy riêng token [CLS]
-        logits = self.head(cls_out)                       # (B, 1000)
-        return logits
-
-if __name__ == "__main__":
-    model = VisionTransformer()
-    dummy_img = torch.randn(2, 3, 224, 224)               # Batch 2 ảnh RGB 224x224
-    logits = model(dummy_img)                             # (2, 1000)
-    total_params = sum(p.numel() for p in model.parameters())
-    print(f"Output shape: {tuple(logits.shape)}")         # Output shape: (2, 1000)
-    print(f"Total params: {total_params:,}")              # Total params: 86,567,656
+print(sum(p.numel() for p in ViT().parameters()))                # 86567656
 ```
 
----
+Con số 86.567.656 khớp với `vit_b_16` của torchvision. Mỗi khối có 7.087.872 tham số, hai phần ba nằm ở MLP. Không có mặt nạ nhân quả: mọi mảnh nhìn mọi mảnh.
 
-## 7. Từ ViT đến kỷ nguyên đa phương thức (Multimodal LLMs)
+## Chi phí
 
-Sức mạnh lớn nhất của ViT không chỉ nằm ở việc đạt điểm cao trên ImageNet, mà ở chỗ nó đã **thống nhất ngôn ngữ giao tiếp giữa thị giác và văn bản**. Khi một bức ảnh đã được nén thành chuỗi 196 hoặc 576 vector cùng định dạng $(N, D)$ như các token văn bản, ta có thể nối thẳng chuỗi token ảnh với chuỗi token chữ và đưa vào cùng một mô hình Transformer duy nhất! Đó chính là nền tảng của CLIP, LLaVA, SigLIP và các mô hình đa phương thức hiện đại.
+Attention tỉ lệ với bình phương số token:
 
-Để giải quyết điểm yếu $\mathcal{O}(N^2)$ trên ảnh độ phân giải cao, cộng đồng nghiên cứu cũng đã phát triển nhiều hướng kế thừa xuất sắc: **Swin Transformer** (tính Attention trong từng cửa sổ cục bộ dịch chuyển để kéo độ phức tạp về tuyến tính $\mathcal{O}(N)$), **FlashAttention** (tối ưu hóa truy cập bộ nhớ SRAM giúp xử lý hàng nghìn patch mượt mà), và **AnyRes / NaViT** (đóng gói các ảnh có tỷ lệ khung hình bất kỳ mà không cần ép méo về hình vuông $224 \times 224$).
+| Cạnh ảnh | Token (cả CLS) | Ô chú ý mỗi đầu |
+| --- | --- | --- |
+| 224 | 197 | 38.809 |
+| 448 | 785 | 616.225 |
+| 1.024 | 4.097 | 16,8 triệu |
 
+Tăng đôi cạnh ảnh thì chú ý tăng 16 lần. CNN chỉ tăng 4 lần. Nếu mỗi điểm ảnh là một token, riêng một ma trận chú ý `float32` của ảnh 224 đã chiếm khoảng 10 GB.
 
-## Tài liệu tham khảo gốc
+## Nhìn từ nhiều phía
 
-- [Dosovitskiy và cộng sự, An Image is Worth 16x16 Words](https://arxiv.org/abs/2010.11929)
+**Phía thiên kiến.** CNN cài sẵn tính cục bộ và dùng chung trọng số. ViT chỉ còn hai dấu vết: cắt mảnh, và phép chiếu dùng chung. Phần còn lại phải học, nên với ít dữ liệu nó thua CNN.
 
-<QuizCheck
-  question="Một mô hình ViT đang dùng patch size P = 16 trên ảnh 224×224. Nếu bạn giữ nguyên P = 16 nhưng tăng kích thước ảnh đầu vào lên 448×448, số lượng patch N và kích thước ma trận Self-Attention (bỏ qua token [CLS]) sẽ thay đổi như thế nào?"
-  options={[
-    { label: "Số patch tăng 2 lần (392), ma trận Attention tăng 4 lần.", correct: false, feedback: "Chưa chính xác. Khi mỗi cạnh ảnh tăng gấp 2 lần (224 → 448) và giữ nguyên P = 16, lưới patch tăng từ 14×14 = 196 lên 28×28 = 784 (tăng 4 lần). Vì ma trận Self-Attention có kích thước N × N, số phần tử của nó tăng theo bình phương: 4² = 16 lần (từ 38,416 lên 614,656 phần tử mỗi head)." },
-    { label: "Số patch tăng 4 lần (784), ma trận Attention tăng 16 lần.", correct: true, feedback: "Chính xác! Khi mỗi cạnh ảnh tăng gấp 2 lần (224 → 448) và giữ nguyên P = 16, lưới patch tăng từ 14×14 = 196 lên 28×28 = 784 (tăng 4 lần). Vì ma trận Self-Attention có kích thước N × N, số phần tử của nó tăng theo bình phương: 4² = 16 lần (từ 38,416 lên 614,656 phần tử mỗi head)." },
-    { label: "Số patch tăng 4 lần (784), ma trận Attention tăng 4 lần.", correct: false, feedback: "Chưa chính xác. Khi mỗi cạnh ảnh tăng gấp 2 lần (224 → 448) và giữ nguyên P = 16, lưới patch tăng từ 14×14 = 196 lên 28×28 = 784 (tăng 4 lần). Vì ma trận Self-Attention có kích thước N × N, số phần tử của nó tăng theo bình phương: 4² = 16 lần (từ 38,416 lên 614,656 phần tử mỗi head)." },
-    { label: "Số patch giữ nguyên 196, nhưng chiều vector mỗi patch tăng 4 lần.", correct: false, feedback: "Chưa chính xác. Khi mỗi cạnh ảnh tăng gấp 2 lần (224 → 448) và giữ nguyên P = 16, lưới patch tăng từ 14×14 = 196 lên 28×28 = 784 (tăng 4 lần). Vì ma trận Self-Attention có kích thước N × N, số phần tử của nó tăng theo bình phương: 4² = 16 lần (từ 38,416 lên 614,656 phần tử mỗi head)." }
+**Phía vị trí.** Bảng $\mathbf{E}_{pos}$ một chiều, học được, gắn chặt với lưới 14 × 14. Dùng ở ảnh lớn hơn thì phải tách phần CLS, dựng lại lưới 2D rồi nội suy hai chiều.
+
+**Phía đầu ra.** Lấy token CLS hay lấy trung bình mọi token đều được, miễn huấn luyện và dùng thống nhất. Bài toán phân vùng thì dùng cả 196 token.
+
+**Phía biến thể.** [Swin](https://arxiv.org/abs/2103.14030) chú ý trong cửa sổ và dịch cửa sổ giữa các lớp. [DeiT](https://arxiv.org/abs/2012.12877) huấn luyện được chỉ với ImageNet-1k. [MAE](https://arxiv.org/abs/2111.06377) che 75% số mảnh rồi bắt dựng lại.
+
+**Phía mô hình ngôn ngữ.** Mô hình đa phương thức lấy token của ViT, chiếu sang chiều của LLM, rồi xếp chung hàng với token chữ.
+
+## Lỗi hay gặp
+
+- **Đổi cỡ ảnh mà không nội suy vị trí.** Hoặc báo lỗi shape, hoặc tệ hơn: vẫn chạy với vị trí sai.
+- **Nội suy cả hàng của CLS** như một ô ảnh.
+- **Chuẩn hoá màu sai bộ số.** ViT gốc dùng trung bình 0,5; CLIP và nhiều bản khác dùng số khác.
+- **Huấn luyện từ đầu trên vài nghìn ảnh.** Hãy bắt đầu từ mô hình đã huấn luyện sẵn.
+- **Ảnh không chia hết cho P.** `Conv2d` lặng lẽ bỏ phần rìa.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['patch embedding', 'Cắt ảnh thành mảnh rồi chiếu mỗi mảnh thành một vector.'],
+  ['[CLS] token', 'Tấm thẻ trắng thêm vào đầu hàng để gom ý của cả ảnh.'],
+  ['inductive bias', 'Giả định cài sẵn về ảnh. CNN có nhiều, ViT có ít nên cần nhiều dữ liệu hơn.'],
+  ['position interpolation', 'Kéo giãn bảng vị trí hai chiều khi đổi cỡ ảnh.'],
+  ['hierarchical ViT', 'Chú ý trong từng cửa sổ, độ phân giải giảm dần theo tầng, như Swin.'],
+  ['masked autoencoder (MAE)', 'Che 75% số mảnh rồi bắt dựng lại; cách học không cần nhãn.'],
+  ['register tokens', 'Vài token trống làm chỗ ghi nháp, để mảnh nền khỏi bị dùng vào việc ấy.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'attention-qkv-tinh-tay', why: 'Phép tính mà các mảnh dùng để nhìn nhau.' },
+  { id: 'cnn-explainer', why: 'Cách nhìn ảnh mà ViT đã bỏ đi, và những gì mất theo.' },
+  { id: 'contrastive-learning-hoc-tu-cap', why: 'Cách dạy ViT bằng ảnh kèm chú thích, không cần nhãn lớp.' },
+  { id: 'cross-attention-nguon-va-dich', why: 'Khi mảnh ảnh và chữ cần nhìn nhau.' },
+  { id: 'rope-yarn-long-context', why: 'Mã vị trí bằng phép xoay, lối thoát khỏi bảng vị trí cố định.' },
+]} />
+
+**Nguồn gốc:** [An Image is Worth 16x16 Words, Dosovitskiy và cộng sự](https://arxiv.org/abs/2010.11929) · [Mã nguồn chính thức](https://github.com/google-research/vision_transformer)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+ViT không phải kiến trúc dành cho ảnh. Nó là cách **làm cho ảnh trông giống chữ** để dùng chung một cỗ máy, chung phần cứng, chung mẹo huấn luyện. Lợi ích lớn nhất là lợi ích kỹ thuật và hệ sinh thái. Cái giá là ta bỏ đi gần như mọi điều đã biết về hình học của thế giới, rồi trả tiền dữ liệu để học lại.
+
+<Verdict
+  good={[
+    'Dùng chung kiến trúc với ngôn ngữ, ghép đa phương thức rất tự nhiên.',
+    'Quan hệ xa có ngay từ lớp đầu.',
+    'Bỏ bớt token được, nên học kiểu che mảnh rẻ và hiệu quả.',
   ]}
+  bad={[
+    'Chi phí bậc hai theo số mảnh, đau ở ảnh lớn.',
+    'Lưới mảnh cứng: dịch ảnh vài điểm ảnh là mọi token đổi.',
+    'Đói dữ liệu nếu huấn luyện từ đầu.',
+  ]}
+  use="có mô hình nền huấn luyện sẵn, cần ghép với văn bản, hoặc học tự giám sát quy mô lớn."
+  avoid="ít dữ liệu và không có mô hình nền hợp miền, thiết bị rất nhỏ, chi tiết quan trọng nhỏ hơn một mảnh."
 />
+
+## Những chỗ chưa ổn
+
+**1. Bầu trời và biển số xe được chia đều token.** Lưới cố định cấp cùng một ngân sách cho vùng trống lẫn vùng dày thông tin. MAE che 75% mà vẫn dựng lại được ảnh, nghĩa là phần lớn token là thừa. [Token Merging](https://arxiv.org/abs/2210.09461) gộp token giống nhau và tăng tốc đáng kể mà mất rất ít điểm. Tôi coi việc chia đều là một chỗ làm tạm, không phải thiết kế.
+
+**2. Mảnh vuông không phải là đơn vị của thị giác.** Chữ trong câu có nghĩa; mảnh 16 × 16 thì cắt ngang mắt, ngang chữ số. [Một nghiên cứu](https://arxiv.org/abs/2406.09415) coi từng điểm ảnh là token và vẫn thấy chất lượng tăng, chỉ có chi phí là không chịu nổi. Vậy mảnh là *thoả hiệp về tiền*, và nên được bàn như thế.
+
+**3. Token bị dùng làm chỗ ghi nháp.** [Darcet và cộng sự](https://arxiv.org/abs/2309.16588) thấy các ViT lớn chọn vài mảnh nền trống để cất thông tin toàn cục, làm bản đồ đặc trưng lốm đốm. Thêm vài token trống (register) thì hết. Đây là dấu hiệu mô hình thiếu một bộ nhớ làm việc và phải tự chế ra.
+
+**4. So sánh với CNN thường không công bằng.** Bài ViT gốc cho thấy trên ImageNet-1k nó *thua* ResNet, chỉ thắng khi tiền huấn luyện với hàng trăm triệu ảnh. Sau đó DeiT đạt điểm cao chỉ nhờ đổi công thức huấn luyện, và [CNN đổi công thức cũng lên theo](https://arxiv.org/abs/2110.00476). Hỏi “kiến trúc nào tốt hơn” mà không nói lượng dữ liệu và công thức là hỏi thiếu đề.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Gộp hoặc bỏ token theo nội dung | Phần lớn ảnh là vùng trống | Điểm theo số token giữ lại |
+| Vài lớp tích chập thay cho phép cắt mảnh đơn | Ổn định khi huấn luyện, giữ chi tiết nhỏ | Điểm với ảnh có chữ nhỏ |
+| RoPE hai chiều, huấn luyện nhiều cỡ ảnh | Bỏ được nội suy bảng vị trí | Điểm khi đổi độ phân giải và tỉ lệ khung |
+| Thêm vài token register | Bản đồ đặc trưng sạch, dùng được cho phân vùng | Chất lượng ở bài toán dày |
+| Kiểm tra dịch ảnh 1 tới 15 điểm ảnh | Lưới cứng làm dự đoán nhảy | Tỉ lệ dự đoán không đổi |
+
+## Góc nhìn dài hạn
+
+Một đứa trẻ nhận ra cái cốc từ góc nhìn mới mà không cần xem lại ba trăm triệu bức ảnh. ViT thì cần, vì nó học *thống kê của mảnh ảnh* chứ không học vật thể tồn tại trong không gian ba chiều, theo thời gian, bị tác động. Đổi kiến trúc không chữa được điều đó. Đổi *thứ phải dự đoán* mới chữa được: dự đoán phần bị che trong không gian đặc trưng thay vì trong điểm ảnh, dự đoán khung hình kế tiếp thay vì một cái nhãn. Kiến trúc chỉ cần đủ linh hoạt để không cản đường, và ở điểm này ViT làm tốt.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'gop-token-do-thi-tin-hieu', why: 'Gộp token giống nhau mà không đánh mất tín hiệu.' },
+  { id: 'cap-nhat-encoder-giu-classifier', why: 'Nâng cấp ViT mà không huấn luyện lại phần sau.' },
+  { id: 'rsprune-token-anh', why: 'Bỏ bớt token ảnh trong mô hình đa phương thức.' },
+]} />
+
+</Expert>

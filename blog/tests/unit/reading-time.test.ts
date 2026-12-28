@@ -27,6 +27,10 @@ describe('countWords', () => {
     expect(countWords(src)).toBe(8);
   });
 
+  it('counts lists written as props, which readers read like any other text', () => {
+    expect(countWords(`Mở đầu.\n\n<AskMore items={[\n  ['Vì sao?', 'Vì <em>thế</em> đấy.'],\n]} />\n\nHết.`)).toBe(8);
+  });
+
   it('keeps link text but drops URLs', () => {
     expect(countWords('Xem [tài liệu gốc](https://example.com/a/b/c) nhé')).toBe(5);
   });

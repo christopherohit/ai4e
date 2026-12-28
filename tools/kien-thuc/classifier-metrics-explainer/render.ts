@@ -3,7 +3,7 @@
 // all thresholds; the same test means very different precision at a different prevalence.
 import { glassLab, type Frame, type Scene } from '../../_shared/glass-lab/engine';
 import { C, Plot, alpha, seg, split, vn, type Point, type Rect } from '../../_shared/glass-lab/gfx';
-import { barChart, categoryChart } from '../../_shared/glass-lab/views';
+import { barChart, categoryChart, confusion } from '../../_shared/glass-lab/views';
 import { D, NEG, POS, metrics, pr, precisionAt, roc } from './model';
 
 export const explainerKind = 'educational-simulation';
@@ -29,7 +29,7 @@ function histograms(f: Frame, rect: Rect, thr: number, title: string) {
     g.ctx.fillStyle = alpha(above ? C.red : C.cyan, 0.75); g.ctx.fillRect(x0 + 0.5, plot.py(mid) - hn, x1 - x0 - 1, hn);
     g.ctx.fillStyle = alpha(above ? C.amber : C.magenta, 0.75); g.ctx.fillRect(x0 + 0.5, plot.py(mid) + 2, x1 - x0 - 1, hp);
   }
-  g.text(`${D.negative} (${NEG}) ↑`, plot.box.x + plot.box.w - 6, plot.py(0.93), { size: 11.5, color: C.cyan, align: 'right' });
+  g.float(`${D.negative} (${NEG}) ↑`, [[plot.box.x + plot.box.w - 6, plot.py(0.93), 'right'], [plot.box.x + plot.box.w * 0.3, plot.py(0.93)], [plot.box.x + plot.box.w - 6, plot.py(0.8), 'right']], { size: 11.5, color: C.cyan });
   g.text(`${D.positive} (${POS}) ↓`, plot.box.x + 6, plot.py(0.07), { size: 11.5, color: C.amber });
   plot.line([[thr, 0], [thr, 1]], C.white, { width: 2, glow: 10 });
   g.tag(`ngưỡng ${vn(thr, 2)}`, plot.px(thr), plot.box.y + 12, C.white);
@@ -37,18 +37,8 @@ function histograms(f: Frame, rect: Rect, thr: number, title: string) {
 function matrix(f: Frame, rect: Rect, thr: number) {
   const { g } = f, m = metrics(thr);
   g.panel(rect.x, rect.y, rect.w, rect.h, 'Ma trận nhầm lẫn', C.amber);
-  const cw = Math.min((rect.w - 110) / 2, (rect.h - 110) / 2), ox = rect.x + 90, oy = rect.y + 74;
-  const cells = [[m.tp, 'TP', 'dương tính thật', C.lime], [m.fn, 'FN', 'bỏ sót', C.red], [m.fp, 'FP', 'báo động giả', C.amber], [m.tn, 'TN', 'âm tính thật', C.cyan]] as const;
-  cells.forEach(([v, code, label, color], k) => {
-    const x = ox + (k % 2) * cw, y = oy + Math.floor(k / 2) * cw;
-    g.ctx.fillStyle = alpha(color, 0.12 + 0.6 * v / Math.max(POS, NEG)); g.ctx.fillRect(x + 3, y + 3, cw - 6, cw - 6);
-    g.text(String(v), x + cw / 2, y + cw / 2 - 8, { size: Math.min(28, cw / 3), color: C.ink, align: 'center', weight: 700, mono: true });
-    g.text(`${code} · ${label}`, x + cw / 2, y + cw / 2 + 16, { size: 11, color: C.ink, align: 'center' });
-  });
-  g.text(`dự đoán ${D.positive}`, ox + cw / 2, oy - 12, { size: 11, color: C.muted, align: 'center' });
-  g.text(`dự đoán ${D.negative}`, ox + cw * 1.5, oy - 12, { size: 11, color: C.muted, align: 'center' });
-  g.text(`thật: ${D.positive}`, ox - 8, oy + cw / 2, { size: 11, color: C.muted, align: 'right' });
-  g.text(`thật: ${D.negative}`, ox - 8, oy + cw * 1.5, { size: 11, color: C.muted, align: 'right' });
+  const cells = [[m.tp, 'TP · dương tính thật', C.lime], [m.fn, 'FN · bỏ sót', C.red], [m.fp, 'FP · báo động giả', C.amber], [m.tn, 'TN · âm tính thật', C.cyan]] as const;
+  confusion(f, { x: rect.x + 4, y: rect.y + 36, w: rect.w - 8, h: rect.h - 46 }, cells.map(([v, label, color]) => ({ value: String(v), label, color, fill: 0.12 + 0.6 * v / Math.max(POS, NEG) })), [`thật: ${D.positive}`, `thật: ${D.negative}`], [`dự đoán ${D.positive}`, `dự đoán ${D.negative}`]);
 }
 
 // ---------- Chapter 1: threshold → confusion matrix ----------
@@ -106,8 +96,8 @@ const chapter3: Scene = {
   beats: () => [
     { at: 0, text: 'Recall (độ nhạy) = TP / (TP + FN): trong các ca ác tính thật, bắt được bao nhiêu phần trăm.' },
     { at: 3, text: 'Precision = TP / (TP + FP): trong các ca bị báo ác tính, bao nhiêu phần trăm đúng là ác tính.' },
-    { at: 6, text: 'Hạ ngưỡng: recall tăng, precision giảm. Nâng ngưỡng: ngược lại. F1 là trung bình điều hòa của hai chỉ số.' },
-    { at: 9, text: 'Sàng lọc ung thư ưu tiên recall (bỏ sót rất đắt), lọc thư rác ưu tiên precision (xóa nhầm thư quan trọng rất đắt).' },
+    { at: 6, text: 'Hạ ngưỡng: recall tăng, precision giảm. Nâng ngưỡng: ngược lại. F1 là trung bình điều hoà của hai chỉ số.' },
+    { at: 9, text: 'Sàng lọc ung thư ưu tiên recall (bỏ sót rất đắt), lọc thư rác ưu tiên precision (xoá nhầm thư quan trọng rất đắt).' },
   ],
   formula: () => { const m = metrics(thrNow(1, 11)); return `ngưỡng ${vn(thrNow(1, 11), 2)}: precision = ${m.tp}/${m.tp + m.fp} = ${pct(m.precision)},  recall = ${m.tp}/${m.tp + m.fn} = ${pct(m.recall)}\nF1 = 2PR/(P + R) = ${pct(m.f1)}`; },
   render(f) {

@@ -1,407 +1,267 @@
 ---
-title: 'GAN Lab: Nhìn hai mạng nơ-ron học cách tạo dữ liệu'
-description: 'Khám phá GAN qua các điểm dữ liệu 2D: theo dõi bộ sinh, bộ phân biệt và gradient để hiểu vì sao huấn luyện đối nghịch cần sự cân bằng.'
+title: "GAN Lab: một bạn rắc hạt giả, một bạn soi hạt thật"
+short: "GAN Lab"
+description: "Tí phải rắc hạt tím cho lẫn vào đám hạt xanh, mà không được nhìn hạt xanh. Mai soi và chỉ hướng. Cho hai bạn thi thật ngay trong trình duyệt, rồi xem vì sao điểm phạt không bao giờ về 0."
 category: kien-thuc
 topic: mo-hinh-sinh
 order: 4
-tags: ['GAN', 'Học sâu', 'Mô hình sinh', 'Trực quan hóa']
+tags: ['GAN', 'Học sâu', 'Mô hình sinh', 'Trực quan hoá']
 viz: ganlab
 vizHeight: 900
 cover: ../../../../assets/covers/ganlab.webp
 date: 2026-10-03
 ---
 
-import Callout from '../../../../components/Callout.astro';
-import KeyTerm from '../../../../components/KeyTerm.astro';
-import StoryHook from '../../../../components/StoryHook.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
-import Figure from '../../../../components/Figure.astro';
-import ToyExample from '../../../../components/ToyExample.astro';
-import figHero from '../../../../assets/figures/editorial/ganlab-studio.jpg';
+<Beginner>
 
-<StoryHook
-  level="Cơ bản"
-  question="Làm sao dạy một mạng nơ-ron tự sáng tạo ra dữ liệu mới tinh khi không hề có một đáp án đúng duy nhất nào để chấm điểm từng mẫu?"
-  takeaways={[
-    '<strong>Học phân phối, không ghép cặp 1–1:</strong> Bộ sinh <strong>G</strong> biến nhiễu <code>z</code> thành đám điểm khớp cả hình dạng lẫn mật độ dữ liệu thật, chứ không nối từng điểm tím vào một điểm xanh cố định.',
-    '<strong>Người chấm bài luôn di chuyển:</strong> Bộ phân biệt <strong>D</strong> liên tục nâng chuẩn, khiến các mũi gradient màu hồng đổi hướng liên tục — vì vậy đường mất mát đi lên chưa chắc đã là lỗi.',
-    '<strong>Điểm cân bằng mong manh:</strong> Khi hai mạng lệch nhịp, bộ sinh dễ rơi vào <em>sụp đổ mode (mode collapse)</em> — chỉ sản xuất vài mẫu an toàn lặp đi lặp lại thay vì phủ trọn dữ liệu thật.',
-  ]}
-  analogy="Huấn luyện GAN giống cuộc đấu trí giữa nghệ nhân đúc mẫu giả ở xưởng bên trái và chuyên gia soi kính lúp ở phòng bên phải: mỗi lời phê bình từ bàn giám định lại kéo cả hai nâng trình qua từng ván đấu."
-/>
+## Trò rắc hạt
 
-## 1. Bài toán không có đáp án cố định — và trò chơi đối nghịch của Goodfellow
+Cô giáo rắc một nắm hạt **xanh** trên sân, thành hình chiếc vòng. Tí cầm một nắm hạt **tím**. Tí phải rắc sao cho hạt tím lẫn hẳn vào đám hạt xanh.
 
-Dạy AI phân loại ảnh chó hay mèo rất thẳng thắn: đưa ảnh vào, so nhãn dự đoán với đáp án có sẵn, rồi báo lỗi ngược lại để mạng sửa sai. Nhưng nếu bạn muốn AI **tự sáng tạo ra một điểm dữ liệu mới hoàn toàn**, bạn lấy đáp án duy nhất nào để chấm điểm? Nếu ép mô hình đo sai số bình phương với toàn bộ tập ảnh mẫu, nó sẽ trộn tất cả thành một bóng mờ nhòe vô hồn.
+Mai làm người soi. Người ta sơn mọi hạt thành màu xám rồi hỏi Mai: “Hạt này của cô, hay của Tí?” Mai chỉ được nhìn *chỗ nằm* của hạt mà đoán.
 
-Năm 2014, Ian Goodfellow và cộng sự đưa ra một ý tưởng táo bạo mang tên <KeyTerm vi="Mạng sinh đối nghịch" en="Generative Adversarial Network, GAN" />: thay vì tự viết một công thức chấm điểm cố định bằng tay, hãy **huấn luyện một mạng nơ-ron thứ hai đóng vai giám khảo**!
+Luật khó nhất dành cho Tí: Tí **không được nhìn hạt xanh**. Tí chỉ được nghe Mai.
 
-Trò chơi gồm đúng hai đối thủ kéo nhau tiến bộ: **Bộ sinh ($G$)** bốc những con số nhiễu ngẫu nhiên để nặn ra mẫu giả, còn **Bộ phân biệt ($D$)** soi cả mẫu thật lẫn mẫu giả để chấm điểm niềm tin từ `0` (chắc chắn giả) đến `1` (chắc chắn thật). Công cụ **GAN Lab** ngay phía trên thu nhỏ toàn bộ cuộc đấu trí này xuống mặt phẳng 2 chiều (chỉ gồm tọa độ ngang và dọc) và chạy huấn luyện thật bằng **TensorFlow.js** (thư viện chạy mạng nơ-ron ngay trong trình duyệt của bạn) — để bạn thấy tận mắt khi nào hai mạng cùng tiến bộ, và khi nào mất cân bằng kéo cả hệ thống vào **sụp đổ mode** (bộ sinh lười biếng chỉ lặp đi lặp lại đúng một góc an toàn).
+Hai bạn thi nhiều vòng. Bạn này giỏi lên thì bạn kia phải giỏi theo. Trò này tên là **GAN**. Tí là **bộ sinh**, Mai là **bộ phân biệt**. Công cụ ở đầu bài cho hai bạn thi thật.
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
+<Try step={1}>Ở “Hình mẫu”, chọn chiếc vòng rồi bấm nút tròn có hình tam giác. Đợi chừng một nghìn “Vòng học” xem hạt tím đi đâu.</Try>
 
-Hãy tưởng tượng một cuộc thi nấu phở cực kỳ thú vị giữa hai bạn nhỏ:
+## Mai giúp Tí thế nào?
 
-- **Bạn thợ nấu** muốn pha ra bát phở ngon y hệt quán phở gia truyền nổi tiếng ở đầu phố — nhưng không hề có tờ giấy ghi công thức. Mỗi lần nấu, bạn ấy bốc một nắm gia vị ngẫu nhiên rồi tự trộn thử.
-- **Bạn giám khảo** được nếm lẫn lộn cả bát phở thật của quán lẫn bát phở giả của bạn thợ nấu, rồi giơ bảng điểm: **`1` điểm** nếu thấy đích thị phở xịn, **`0` điểm** nếu phát hiện ra hàng nhái!
+Mai tô màu cả sân. Chỗ nào Mai nghĩ là hạt thật thì tô xanh. Chỗ nào Mai nghĩ là hạt của Tí thì tô tím. Đó là màu nền trong khung “Nhìn gần hai đám điểm”.
 
-Ván đầu tiên, bát phở nhái quá mặn nên bạn giám khảo nhận ra ngay và chấm `0` điểm. Nhờ nghe lời góp ý *"hơi mặn và thiếu mùi quế"*, bạn thợ nấu điều chỉnh lại ở ván sau. Tới khi bát phở nhái khá ngon rồi, bạn giám khảo cũng phải tập nếm tinh ý hơn để tiếp tục phát hiện ra lỗi nhỏ xíu!
+Từ mỗi hạt tím mọc ra một **vạch hồng**. Vạch ấy nói: nhích hạt về phía này thì Mai dễ tin hơn. Tí cứ theo vạch mà đi, như leo dốc trong sương mù. Người lớn gọi vạch ấy là **gradient**.
 
-Hai bạn cứ thi đua nhau như vậy hàng trăm vòng. Tới một ngày đẹp trời, bát phở của bạn thợ nấu ngon giống hệt quán gia truyền — bạn giám khảo nếm đi nếm lại không sao phân biệt nổi nữa, đành chịu thua và tung đồng xu đoán mò **50/50** (chấm đúng **`0,5`** cho mọi bát phở)! Lúc đó cuộc huấn luyện đã thành công viên mãn.
+Tí cũng không cầm từng hạt. Tí cầm một tấm lưới vuông rải đầy hạt, rồi kéo, vặn, gấp tấm lưới lại. Kéo một góc thì cả đám hạt ở góc ấy đi theo.
 
-</Callout>
+<Try step={1}>Trong dòng chữ “Tấm lưới” dưới khung ấy, bấm vào chữ “Bộ sinh” để thấy lưới bị vặn ra sao.</Try>
 
-<MetricStrip
-  title="Thông số kỹ thuật bên trong phòng thí nghiệm GAN Lab"
-  items={[
-    {
-      value: '0,5 vs 0,487',
-      label: 'Điểm cân bằng của D',
-      detail: 'GAN gốc đạt 1/2; Log loss trong GAN Lab dùng hệ số 0,95 nên điểm tối ưu là 0,95/1,95 ≈ 0,487.',
-      accent: 'primary',
-    },
-    {
-      value: '4 phân phối',
-      label: 'Bài toán 2D mục tiêu',
-      detail: 'Simple line, Mixture of Gaussians, Ring và 3 disjoint regions.',
-      accent: 'slate',
-    },
-    {
-      value: '2 hàm Loss',
-      label: 'Log loss & LeastSq loss',
-      detail: 'Cả hai đều dùng đầu ra sigmoid cho D và đầu ra tanh 2D cho G.',
-      accent: 'sage',
-    },
-    {
-      value: 'Live TF.js',
-      label: 'Huấn luyện thật trên trình duyệt',
-      detail: 'Mạng truyền thẳng kết nối đầy đủ (ReLU ẩn), chạy SGD hoặc Adam theo từng epoch.',
-      accent: 'primary',
-    },
-  ]}
-  source="Kahng et al. (GAN Lab, IEEE TVCG 2019), mã nguồn poloclub/ganlab và Goodfellow et al. (2014)"
-/>
+## Chấm điểm bằng số
 
-## 2. Hai mạng, hai mục tiêu và vòng phản hồi không ngừng dịch chuyển
+Mai chấm mỗi hạt từ 0 tới 1. Hạt thật đáng được 1, hạt của Tí đáng bị 0. Chấm lệch bao nhiêu thì nhân với chính nó, ra điểm phạt của Mai. Còn Tí thì muốn hạt của mình được 1.
 
-### Bộ sinh học cả hình dáng lẫn mật độ
+| | Hạt thật được | Hạt Tí được | Mai bị phạt | Tí bị phạt |
+| --- | --- | --- | --- | --- |
+| Đầu trận | 0,9 | 0,1 | 0,01 + 0,01 = **0,02** | 0,9 × 0,9 = **0,81** |
+| Lúc hoà | 0,5 | 0,5 | 0,25 + 0,25 = **0,5** | 0,5 × 0,5 = **0,25** |
 
-<KeyTerm vi="Bộ sinh" en="generator" /> ($G$) nhận một **vector nhiễu ngẫu nhiên** $z$ (một cặp số bốc ngẫu nhiên) từ <KeyTerm vi="không gian tiềm ẩn" en="latent space" /> (tập hợp mọi nguyên liệu đầu vào ngẫu nhiên) và biến đổi nó thành mẫu đầu ra $G(z)$ — trong GAN Lab chính là một cặp tọa độ 2D. Các chấm màu xanh lá đại diện cho <KeyTerm vi="phân phối dữ liệu" en="data distribution" /> thật (bản đồ vị trí và độ dày thưa của các điểm thật) cần học, còn các chấm màu tím là sản phẩm hiện tại của $G$.
+Lúc hoà, hạt tím giống hệt hạt xanh. Mai đành đoán mò, hạt nào cũng 0,5.
 
-Điểm mấu chốt nhiều người mới hay hiểu sai: đích đến **không phải ghép từng điểm tím vào một điểm xanh cố định**. Bộ sinh phải tái hiện đúng cả *hình dạng* lẫn *mật độ*: nơi nào mẫu thật dày đặc thì điểm tím phải tụ dày, nơi nào trống thì không được rải bừa. Một đám điểm tím vẽ đúng viền nhưng sai mật độ vẫn chưa học trúng phân phối.
+Lạ chưa: Tí đã giỏi hết mức mà điểm phạt **không về 0**. Và khi Mai giỏi lên thì Tí bị phạt nặng hơn, dù Tí chẳng làm gì dở đi. Ở trò này, nhìn một đường điểm phạt thì chưa biết ai giỏi.
 
-### Bộ phân biệt vẽ ra một bề mặt chấm điểm luôn thay đổi
+<Try step={1}>Bấm nút có hình tam giác và vạch đứng, rồi bấm riêng “Bộ phân biệt” vài lần. Nền đổi màu, hạt tím đứng yên.</Try>
 
-<KeyTerm vi="Bộ phân biệt" en="discriminator" /> ($D$) nhận vào một tọa độ bất kỳ và xuất ra con số trong khoảng `[0, 1]` (nhờ hàm **sigmoid** — một hàm uốn chữ S ép mọi số thực vào đúng đoạn từ `0` tới `1`) thể hiện niềm tin rằng điểm đó là dữ liệu thật. Nó học từ hai nguồn song song: mẫu thật từ tập dữ liệu và mẫu giả do $G$ vừa tạo ra.
+## Hai bên phải ngang sức
 
-Trên khung **Layered Distributions**, vùng nền màu xanh cho biết nơi $D$ đang chấm thiên về "thật", còn vùng màu tím là nơi $D$ nghiêng về "giả". Hãy nhớ đây chỉ là bản đồ đánh giá tạm thời chứ không phải chân lý bất biến: mỗi lần $D$ cập nhật, bề mặt màu đổi; mỗi lần $G$ cập nhật, đám điểm tím lại dời chỗ. Nói cách khác, **bộ sinh luôn phải học theo một giám khảo biết tự tiến hóa**.
+- **Mai giỏi quá:** cả vùng quanh Tí tím ngắt như nhau. Không còn dốc, Tí chẳng biết leo về đâu.
+- **Mai kém quá:** Mai chỉ bừa, Tí theo cũng bừa.
 
-<Figure
-  src={figHero}
-  alt="Sơ đồ cắt ngang xưởng GAN gồm ba gian phòng: bên trái là nghệ nhân Generator nặn mẫu từ khối đất sét Noise z, ở giữa là bàn trưng bày khay mẫu trộn lẫn, bên phải là giám định viên Discriminator cầm kính lúp soi khay mẫu cạnh tủ Real Data, phía trên là mũi tên vòng cung màu đỏ gạch truyền tín hiệu phản hồi từ Discriminator ngược về Generator."
-  label="HÌNH 01 · PHÒNG ĐẤU TRÍ HAI CHIỀU GIỮA GENERATOR VÀ DISCRIMINATOR"
-  caption="Trong gian xưởng trái, Generator biến khối nguyên liệu thô (Noise z) thành các mẫu thử đặt lên khay ở phòng giữa. Từ phòng phải, Discriminator đối chiếu khay mẫu đó với kho Real Data bằng chiếc kính lúp để phát hiện điểm sơ hở — rồi đẩy tín hiệu gradient theo mũi tên vòng cung màu đỏ gạch phía trên ngược về cho Generator chỉnh sửa ở lượt kế tiếp."
-/>
+Nên hai bạn học xen kẽ. Cây bút chì cạnh chữ “Hai bộ máy thi với nhau” mở ra các nút chỉnh: mỗi bạn học mấy lần trong một vòng, bước dài hay ngắn. Bước dài quá thì hạt tím văng qua văng lại.
 
-<Callout type="analogy" title="Hình dung đời thường: Vì sao giám định viên quá giỏi lại làm hỏng thợ học việc?">
+Hoà cũng có hai nghĩa. Có thể Tí đã rất giỏi. Cũng có thể Mai quá kém nên không thấy chỗ sai.
 
-Giả sử ngay ngày đầu tiên đi làm, nghệ nhân đúc tiền giả mới nặn ra cục đất méo mó, còn chuyên gia thẩm định đã tinh mắt đến mức chấm thẳng `0,0000` cho mọi sản phẩm rồi đóng sập cửa mà không thèm nói sai ở đâu.
+## Bệnh chỉ rắc một chỗ
 
-Trong toán học GAN, đó là hiện tượng **bão hòa gradient** (*vanishing / saturating gradient*): khi $D$ quá áp đảo quá sớm, bề mặt đánh giá phẳng lỳ bằng `0` quanh vùng điểm giả nên không còn độ dốc nào chỉ đường nữa — mũi tên phản hồi màu đỏ gần như tắt lịm. Muốn cuộc chơi tiếp diễn, hai bên phải tiến bộ cân sức để mỗi lời chê của $D$ vẫn chỉ rõ hướng sửa cho $G$.
+Tí phát hiện rắc vào một góc thì Mai hay tin. Thế là Tí dồn hết hạt vào góc ấy, bỏ trống phần còn lại. Bệnh này tên là **sụp mode**.
 
-</Callout>
+Chúng tôi đã thử: chọn đường thẳng, cho học từ đầu. Sau 1.164 vòng, hạt tím vẫn tụ thành một cục nhỏ giữa đường. Lần của bạn có thể khác, vì lần nào Tí cũng bắt đầu từ một chỗ bốc thăm.
 
-### Hàm mất mát và bản chất thật của các mũi gradient màu hồng
+Nên đừng chỉ hỏi “hạt tím nằm có đúng chỗ không”. Hỏi thêm “chỗ nào *chưa có* hạt tím?”. Khung “Các chỉ số” có hai con số KL và JS làm việc đó: chia sân thành ô, đếm hạt từng ô rồi so hai đám. Càng gần 0 càng giống.
 
-<KeyTerm vi="Hàm mất mát" en="loss function" /> (bảng tính "điểm phạt" — càng nhỏ nghĩa là mạng đó đang làm càng tốt mục tiêu của riêng mình) lượng hóa cuộc giằng co giữa hai mạng: $D$ muốn kéo điểm mẫu thật lên sát `1` và ép điểm mẫu giả xuống `0`, còn $G$ lại muốn đầu ra của mình qua mặt được $D$ (tức kéo điểm $D(G(z))$ lên sát `1`). Trong thực chiến, mã nguồn GAN Lab còn điều chỉnh hàm mất mát khác một chút so với bản giấy năm 2014 để tín hiệu sửa lỗi ổn định hơn.
+Thay hạt bằng ảnh thì Tí vẽ được mặt người chưa từng có, mà vẽ một phát là xong. Nhưng trò này khó dạy, nên nhiều máy vẽ ngày nay chọn cách gạt cát từng chút.
 
-Còn các mũi tên màu hồng cắm vào từng điểm tím trên màn hình chính là <KeyTerm vi="gradient" en="gradient" /> $\nabla_u D(u)$ — **mũi tên chỉ độ dốc** cho biết nếu nhích điểm giả $u = G(z)$ theo hướng nào thì điểm chấm của giám khảo $D$ sẽ **tăng nhanh nhất**. Đừng nhầm mũi tên này với dây nối từ từng điểm tím tới một điểm xanh cụ thể, và cũng đừng nhầm nó với bước cập nhật trực tiếp trọng số bộ sinh.
+<mark>Tí không bao giờ thấy hạt thật. Tí giỏi lên nhờ người soi giỏi vừa đủ.</mark>
 
-Khi cập nhật $G$, tín hiệu gradient chảy ngược qua $D$ (với trọng số của $D$ bị khóa cứng tạm thời trong lượt đó) để điều chỉnh **bộ tham số dùng chung** của $G$. Bởi nhiều điểm nhiễu chia sẻ cùng một mạng trọng số, đường dịch chuyển thực tế của từng chấm tím sau một bước cập nhật sẽ không trùng khít 100% với mũi tên hồng vẽ trước đó.
+## Hỏi thêm một chút
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Mũi tên leo đồi và căn bệnh 'chỉ làm một món'">
+<AskMore items={[
+  ['Có bên nào thắng hẳn không?', 'Không nên có. Đích đến là lúc Mai chỉ còn đoán bừa. Nhưng hai bên hay đuổi nhau vòng vòng, mãi không đứng lại.'],
+  ['Ba đám hạt rời nhau thì Tí rắc cho khít được không?', 'Khó. Tấm lưới của Tí kéo giãn được chứ không xé ra được, nên luôn có vài hạt mắc ở khoảng giữa.'],
+  ['Hai đường điểm phẳng lặng là xong rồi à?', 'Chưa chắc. Có khi phẳng chỉ vì Mai kém quá. Phải nhìn hình hạt mới biết.'],
+  ['Sao lần này được, lần sau làm y vậy lại hỏng?', 'Vì lúc đầu bốc số khác nhau. Trong sáu lần thử có một lần hạt dồn hết vào một chỗ. Đừng tin vào một lần chạy.'],
+  ['Bây giờ còn ai chơi trò này không?', 'Còn. Nó vẽ một phát là xong, nên người ta mượn một bạn soi như Mai để dạy các máy vẽ khác vẽ nhanh hơn.'],
+]} />
 
-Hãy tưởng tượng bản đồ chấm điểm của bạn giám khảo giống như **một địa hình đồi núi**: chỗ nào giám khảo thích thì đất nhô thành đỉnh đồi (điểm gần `1`), chỗ nào giám khảo chê thì trũng xuống thung lũng (điểm gần `0`).
-
-- **Mũi tên màu hồng** cắm vào mỗi chấm tím giống như chiếc la bàn đặt ngay dưới chân chấm đó, chỉ về phía **leo lên đỉnh đồi nhanh nhất**. Chấm tím hoàn toàn không nhìn thấy chấm xanh thật nằm đâu — nó chỉ leo theo sườn đồi do giám khảo dựng nên!
-- **Vì sao lại có bệnh "sụp đổ" (chỉ làm một món)?** Giả sử quán xịn bán cả 3 món: phở bò, bún chả và bánh mì. Bạn thợ nấu tình cờ phát hiện ra hễ nấu món phở bò là tạm qua mắt được giám khảo — thế là từ hôm sau bạn ấy lười suy nghĩ, nấu 100 bát phở bò giống hệt nhau và bỏ mặc bún chả với bánh mì! Trên màn hình mô phỏng, bạn sẽ thấy tất cả chấm tím chui rúc vào đúng 1 cụm xanh và bỏ trống các cụm còn lại.
-
-</Callout>
-
-Trước khi mở công thức đầy dấu $\mathbb{E}$ và $\log$, hãy cầm giấy bút tự bấm thử điểm phạt của cả Giám khảo lẫn Nghệ nhân bằng hai con số siêu gọn để thấy **vì sao lúc thành công nhất, cả hai đường loss lại KHÔNG bằng 0**, và con số kỳ lạ **`0,487`** trong GAN Lab từ đâu chui ra!
-
-<ToyExample
-  title="Bấm thử điểm phạt của Giám khảo D và Nghệ nhân G — giải mã con số hòa cờ 0,487"
-  subtitle="Kiểm chứng trực tiếp bằng số nhỏ vì sao hai đường loss giằng co nhau và điểm tối ưu của GAN Lab nằm ở 0,487 thay vì 0,500."
->
-
-**Phần 1 — Bấm nhanh với LeastSq loss (bình phương khoảng cách tới đích):**
-
-Giả sử có đúng 1 mẫu thật $x$ và 1 mẫu giả $G(z)$. Giám khảo $D$ muốn $D(x) \to 1$ và $D(G(z)) \to 0$; Nghệ nhân $G$ muốn $D(G(z)) \to 1$.
-
-- **Tình huống A — Giám khảo quá áp đảo:** $D(x) = 0{,}9$ (nhận ra thật) và $D(G(z)) = 0{,}1$ (lật tẩy giả).
-  - Điểm phạt Giám khảo: $(0{,}9 - 1)^2 + (0{,}1)^2 = (-0{,}1)^2 + 0{,}01 = 0{,}01 + 0{,}01 = \mathbf{0{,}02}$ *(rất vui, lỗi sát 0!)*.
-  - Điểm phạt Nghệ nhân: $(0{,}1 - 1)^2 = (-0{,}9)^2 = \mathbf{0{,}81}$ *(bị phạt cực nặng!)*.
-- **Tình huống B — Hòa cờ hoàn hảo (mẫu giả y hệt thật, $D$ đành đoán 50/50):** $D(x) = 0{,}5$ và $D(G(z)) = 0{,}5$.
-  - Điểm phạt Giám khảo: $(0{,}5 - 1)^2 + (0{,}5)^2 = 0{,}25 + 0{,}25 = \mathbf{0{,}50}$.
-  - Điểm phạt Nghệ nhân: $(0{,}5 - 1)^2 = \mathbf{0{,}25}$.
-  - **Phát hiện quan trọng:** Dù $G$ đã học hoàn hảo 100%, **không một đường loss nào tụt về `0`**!
-
-**Phần 2 — Giải mã con số `0,487` trong Log loss của GAN Lab:**
-
-Trong GAN Lab, hàm phạt Giám khảo nhân thêm hệ số **`0,95`** vào phần mẫu thật: $L_D(p) = -0{,}95 \ln(p) - \ln(1 - p)$ (khi mẫu thật và mẫu giả dày bằng nhau nên $D$ chấm cùng mức $p$). Thử thay 3 giá trị $p$ vào máy tính:
-
-| Điểm chấm $p$ của $D$ | Phép tính $-0{,}95\ln(p) - \ln(1 - p)$ | Điểm phạt $L_D$ |
-| --- | --- | --- |
-| `p = 0,9000` (đoán lệch) | $-0{,}95(-0{,}1054) - (-2{,}3026)$ | `2,4027` *(bị phạt rất cao)* |
-| `p = 0,5000` (mốc 50/50 gốc) | $-0{,}95(-0{,}6931) - (-0{,}6931)$ | `1,3516` *(rất gần đáy)* |
-| **`p = 0,4872`** (`0,95 / 1,95`) | $-0{,}95(-0{,}7191) - (-0{,}6679)$ | **`1,3510`** *(đáy nhỏ nhất tuyệt đối!)* |
-
-Vì sao đáy rơi đúng vào `0,4872`? Đặt đạo hàm bằng `0`: $-\frac{0{,}95}{p} + \frac{1}{1-p} = 0 \Rightarrow 0{,}95(1 - p) = p \Rightarrow 0{,}95 = 1{,}95\,p \Rightarrow p^* = \frac{0{,}95}{1{,}95} \approx \mathbf{0{,}4872}$!
-
-</ToyExample>
-
-<MathFold
-  open
-  title="Bộ phương trình Minimax gốc, Log loss (0,95) và LeastSq loss của GAN Lab"
-  hint="Đối chiếu lý thuyết Goodfellow (2014) với đúng công thức cài đặt trong mã nguồn poloclub/ganlab kèm bảng dịch ký hiệu"
->
-
-Mục tiêu GAN nguyên bản được viết dưới dạng trò chơi cực tiểu–cực đại (**minimax**) giữa phân phối dữ liệu thật $p_{\mathrm{data}}$ và phân phối nhiễu $p_z$:
-
-$$
-\min_G\max_D V(D,G)=\mathbb{E}_{x\sim p_{\mathrm{data}}}[\log D(x)]+\mathbb{E}_{z\sim p_z}[\log(1-D(G(z)))]
-$$
-
-Trong thực hành, để tránh bão hòa gradient cho bộ sinh khi $D(G(z))$ còn rất gần `0`, tùy chọn **Log loss** của GAN Lab đổi sang mục tiêu bộ sinh không bão hòa và nhân hệ số $0{,}95$ vào hạng mẫu thật của bộ phân biệt:
-
-$$
-L_G=-\mathbb{E}_{z\sim p_z}[\log D(G(z))]
-$$
-
-$$
-L_D=-0{,}95\,\mathbb{E}_{x\sim p_{\mathrm{data}}}[\log D(x)]-\mathbb{E}_{z\sim p_z}[\log(1-D(G(z)))]
-$$
-
-*(Lưu ý: hệ số $0{,}95$ là giảm trọng số của hạng mẫu thật, không phải kỹ thuật thay nhãn thật thành $0{,}95$.)*
-
-Với tùy chọn **LeastSq loss**, hai mạng tối thiểu hóa sai số bình phương trung bình trên từng lô mẫu (không có hệ số $1/2$, và $D$ vẫn giữ đầu ra sigmoid ở cả hai lựa chọn):
-
-$$
-L_D^{\mathrm{LS}}=\mathbb{E}_{x\sim p_{\mathrm{data}}}[(D(x)-1)^2]+\mathbb{E}_{z\sim p_z}[D(G(z))^2]
-$$
-
-$$
-L_G^{\mathrm{LS}}=\mathbb{E}_{z\sim p_z}[(D(G(z))-1)^2]
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- $\min_G \max_D$: **cuộc kéo co đối nghịch** — Giám khảo $D$ cố kéo giá trị $V$ lên lớn nhất có thể, còn Nghệ nhân $G$ lại cố ghì giá trị $V$ xuống nhỏ nhất có thể.
-- $x \sim p_{\mathrm{data}}$: **bốc ngẫu nhiên một mẫu thật $x$** (chấm xanh lá) từ kho dữ liệu thật.
-- $z \sim p_z$: **bốc ngẫu nhiên một điểm nhiễu $z$** làm nguyên liệu cho bộ sinh $G$ nặn ra mẫu giả $G(z)$ (chấm tím).
-- $D(x)$ và $D(G(z))$: **điểm chấm từ `0` đến `1`** của giám khảo dành cho mẫu thật và mẫu giả.
-- $\mathbb{E}[\dots]$: **tính điểm trung bình** trên cả một lô mẫu thay vì chỉ nhìn 1 chấm đơn lẻ.
-- $\log$: **hàm lô-ga-rít tự nhiên ($\ln$)** — phạt cực nặng (tiến ra $-\infty$) nếu $D$ đoán sai tự tin thái quá (ví dụ chấm `0,0001` cho mẫu thật).
-
-Vì khác định nghĩa, bạn không nên so sánh trực tiếp độ lớn con số mất mát giữa Log loss và LeastSq loss.
-
-</MathFold>
-
-Bây giờ, hãy thử bấm tay với **mũi tên gradient màu hồng** để nhìn thấy rõ sự khác nhau về "độ mạnh cú hích" giữa **Log loss** và **LeastSq loss** khi mẫu giả còn rất tệ ($D = 0{,}1$) so với khi đã khá hơn ($D = 0{,}5$)!
-
-<ToyExample
-  title="Tính lực đẩy của mũi tên Gradient màu hồng: Log loss vs LeastSq loss"
-  subtitle="Cùng một độ dốc bề mặt ∇_u D(u) = (0,4; 0,2) nhưng Log loss đạp ga mạnh gấp hơn 5 lần LeastSq khi điểm giả còn quá yếu."
->
-
-Giả sử trên mặt phẳng 2D, quanh vị trí điểm giả $u = G(z)$, bề mặt chấm điểm của giám khảo $D$ đang dốc lên về phía đông bắc với **độ dốc** (chính là mũi tên màu hồng vẽ trên GAN Lab):
-
-`∇_u D(u) = (0,4 ; 0,2)` *(nhích sang phải 1 đơn vị tăng điểm D gấp đôi nhích lên trên)*.
-
-Bây giờ ta so sánh **lực đẩy thật** làm giảm hàm mất mát $L_G$ tại hai điểm giả khác nhau (giả sử có cùng độ dốc bề mặt trên):
-
-| Điểm giả đang xét | Mũi tên hồng $\nabla_u D(u)$ | Lực đẩy **Log loss** $\frac{1}{D(u)}\nabla_u D(u)$ | Lực đẩy **LeastSq loss** $2(1-D(u))\nabla_u D(u)$ |
-| --- | --- | --- | --- |
-| **Điểm A còn rất tệ** ($D(u_A) = 0{,}1$) | `(0,4 ; 0,2)` | `1/0,1 × (0,4 ; 0,2) = (4,0 ; 2,0)` *(phóng đại **10×**!)* | `2×0,9 × (0,4 ; 0,2) = (0,72 ; 0,36)` *(gấp 1,8×)* |
-| **Điểm B đã gần ổn** ($D(u_B) = 0{,}5$) | `(0,4 ; 0,2)` | `1/0,5 × (0,4 ; 0,2) = (0,8 ; 0,4)` *(phóng đại 2×)* | `2×0,5 × (0,4 ; 0,2) = (0,40 ; 0,20)` *(gấp 1,0×)* |
-
-**Điều "à há!" rút ra ngay từ bảng tính:**
-
-1. Cả hai hàm loss đều cho ra vector **cùng chiều y hệt mũi tên màu hồng** (tỷ lệ ngang/dọc luôn là `2 : 1`).
-2. Nhờ chia cho $D(u)$ ở mẫu số, hàm **Log loss không bão hòa** tự động tung cú hích cực mạnh (`10×`) vào những điểm giả đang bị chê thậm tệ ($D = 0{,}1$), giúp kéo chúng thoát khỏi vùng thung lũng nhanh hơn nhiều so với công thức minimax gốc năm 2014!
-
-</ToyExample>
-
-<MathFold
-  open
-  title="Công thức hướng Gradient màu hồng trên mặt phẳng 2D"
-  hint="So sánh mũi tên hiển thị ∇_u D(u) với hướng giảm mất mát thật của Log loss và LeastSq loss"
->
-
-Tại mỗi mẫu sinh $u = G(z)$, GAN Lab tính vector đạo hàm riêng theo tọa độ $\nabla_u D(u) = \big(\frac{\partial D}{\partial u_1},\; \frac{\partial D}{\partial u_2}\big)$ để vẽ các đoạn chỉ hướng màu hồng — đây là hướng tăng điểm chấm của bộ phân biệt nhanh nhất trên không gian tọa độ mẫu.
-
-- Với **Log loss**, theo quy tắc đạo hàm hàm hợp, hướng **giảm** mất mát theo tọa độ mẫu (mang dấu trừ trước gradient của $L_G$) là:
-
-$$
--\nabla_u\big[-\log D(u)\big] = \frac{\nabla_u D(u)}{D(u)}
-$$
-
-- Với **LeastSq loss**, hướng **giảm** mất mát theo tọa độ mẫu là:
-
-$$
--\nabla_u\big[(D(u) - 1)^2\big] = 2\big(1 - D(u)\big)\nabla_u D(u)
-$$
-
-**Đọc từng ký hiệu ra tiếng người:**
-
-- $\nabla_u$ (ký hiệu tam giác ngược *nabla*): **bộ đo độ dốc** theo hai trục tọa độ $(u_1, u_2)$ của điểm giả $u = G(z)$.
-- Dấu trừ ngoài cùng ($-\nabla_u L_G$): vì muốn **hạ thấp điểm phạt** $L_G$, ta phải bước **ngược chiều tăng lỗi** — và vì cả $1/D(u)$ lẫn $2(1 - D(u))$ đều là các số **dương** (do $0 < D(u) < 1$), hai hướng giảm lỗi này luôn cùng phương, cùng chiều với mũi tên màu hồng $\nabla_u D(u)$!
-- Khi thay đúng số từ Ví dụ số tí hon ($\nabla_u D = (0{,}4;\; 0{,}2)$ và $D = 0{,}1$), hai công thức trả về chính xác `(4,0 ; 2,0)` và `(0,72 ; 0,36)`.
-
-Cả hai hướng đều phụ thuộc hoàn toàn vào bề mặt hiện tại của $D$, không hề có dây nối sẵn tới các điểm xanh lá.
-
-</MathFold>
-
-<CompareGrid
-  leftBadge="Bẫy kinh điển · Sụp đổ Mode (Mode Collapse)"
-  leftTitle="Đám điểm tím tụ cụm vào vài vùng an toàn"
-  leftItems={[
-    '<strong>Bỏ sót phần lớn phân phối thật:</strong> Trên <code>Mixture of Gaussians</code> hay <code>3 disjoint regions</code>, bộ sinh chỉ tập trung vào 1–2 cụm xanh dễ lừa nhất và bỏ trống các cụm còn lại.',
-    '<strong>Méo mó lưới không gian:</strong> Bật lớp <code>Manifold</code> sẽ thấy các ô lưới tím bị gập xoắn, dồn đặc vào một dải hẹp.',
-    '<strong>Đường Loss dễ gây ảo giác:</strong> Generator loss vẫn có thể xuống thấp giả tạo miễn là cụm nhỏ ấy tạm thời qua mắt được <code>D</code>.',
-  ]}
-  rightBadge="Hội tụ lành mạnh · Khớp trọn phân phối"
-  rightTitle="Bao phủ đủ mọi cụm và đúng tỷ lệ mật độ"
-  rightItems={[
-    '<strong>Đủ hình dạng lẫn mật độ:</strong> Điểm tím xuất hiện đồng đều trên tất cả các cụm xanh, nơi xanh dày thì tím tập trung tương xứng.',
-    '<strong>Bề mặt đánh giá tiến về trung tính:</strong> Tại vùng có dữ liệu, nền của <code>D</code> dần tiến gần điểm cân bằng lý thuyết (<code>~0,487</code> ở Log loss của GAN Lab).',
-    '<strong>Xác nhận đa chiều:</strong> Hình ảnh 2D khớp sát cùng xu hướng giảm ổn định của <code>KL / JS Divergence (by grid)</code> qua nhiều epoch.',
-  ]}
-  verdict="Một nhúm mẫu đẹp hay một đường loss thấp không bao giờ đủ chứng minh GAN đã học tốt — hãy luôn kiểm tra độ bao phủ toàn cục và mật độ điểm qua nhiều lượt huấn luyện."
-/>
-
-## 3. Khám phá GAN Lab qua 5 thí nghiệm kiểm chứng
-
-### Bước 1: Định vị ba khu vực điều khiển trước khi bấm chạy
-
-Nhìn từ trái sang phải trên khung nhúng: **Model Overview Graph** vẽ sơ đồ đường chảy từ **Noise** qua **Generator** tới **Discriminator** và hai nhánh mất mát; **Layered Distributions** ở giữa chồng lớp mẫu thật, mẫu sinh, nền đánh giá và mũi gradient; còn **Metrics** bên phải theo dõi các chỉ số theo thời gian. Trên màn hình hẹp, hãy bấm **Toàn màn hình** hoặc **Mở tab mới** để nhìn thoáng hơn.
-
-Hàng **Data Distribution** chứa 4 bài toán 2D (rê chuột để xem tên): **Simple line**, **Mixture of Gaussians**, **Ring** và **3 disjoint regions**. Hộp kiểm **Use pre-trained model** quyết định bạn khởi chạy từ mạng đã học sẵn hay huấn luyện trắng từ đầu — mỗi khi bạn đổi phân phối mục tiêu, công cụ tự bỏ chọn hộp này (bạn có thể tick lại nếu muốn nạp trọng số sẵn).
-
-<Callout type="try">
-
-Chọn **Simple line** trong **Data Distribution**, bỏ chọn **Use pre-trained model**, rồi nhấp nút tam giác có chú giải **Run/Pause training**. Quan sát các điểm tím so với đường điểm xanh và bộ đếm **Epoch**. Nhấp lại cùng nút để dừng: các điểm đã tiến gần đường thật hay vẫn tập trung sai chỗ?
-
-</Callout>
-
-Lưu ý khi đánh giá tốc độ học: trạng thái mở màn của mô hình huấn luyện sẵn đã mang theo lịch sử hàng trăm lượt cập nhật trước đó. Chạy từ đầu giúp bạn thấy trọn vẹn giai đoạn loay hoay ban đầu, nhưng mỗi lần khởi tạo ngẫu nhiên có thể rẽ sang một quỹ đạo rất khác nhau.
-
-### Bước 2: Quay chậm để bắt nhịp hai pha cập nhật luân phiên
-
-Nút biểu tượng vòng tròn **Slow-motion mode** hãm tốc hoạt ảnh và hiện chú thích cho từng công đoạn. Đường dẫn phát sáng giúp bạn tách bạch hai pha hoàn toàn khác nhau: $D$ ăn cả mẫu thật lẫn mẫu giả để chỉnh bề mặt chấm điểm, còn $G$ chỉ cập nhật dựa trên nhận xét dành cho mẫu giả.
-
-<Callout type="try">
-
-Nhấp **Slow-motion mode**, rồi **Run/Pause training**. Theo dõi nhánh **Discriminator loss** trước và nhánh **Generator loss** sau. Khi lượt cập nhật bộ phân biệt diễn ra, hãy nhìn nền màu; khi bộ sinh cập nhật, hãy nhìn điểm tím. Dừng lại khi bạn giải thích được vì sao hai lớp hình thay đổi ở những thời điểm khác nhau.
-
-</Callout>
-
-### Bước 3: Lái tay từng mạng để thấy sự phụ thuộc lẫn nhau
-
-Nút có chú giải **Train for one epoch** mở chế độ bước thủ công gồm ba nút con: **Generator**, **Discriminator** và **Both**. Đừng bị chú giải đánh lừa: cú nhấp đầu tiên chỉ mở thanh chế độ, bạn cần bấm một trong ba nút hiện ra để chạy lượt cập nhật.
-
-<Callout type="try">
-
-Dừng chạy, nhấp **Train for one epoch**, rồi nhấp **Discriminator** vài lần. Quan sát nền đánh giá đổi trong khi bộ sinh chưa được cập nhật. Tiếp theo nhấp **Generator** và xem điểm tím đổi dựa trên người chấm hiện tại. Cuối cùng chọn **Both** để trở lại một lượt có cả hai phía.
-
-</Callout>
-
-Nhãn **Epoch** trong GAN Lab thực chất là bộ đếm vòng huấn luyện của công cụ chứ không phải số lần duyệt hết một tập dữ liệu tĩnh (công cụ tạo sẵn các tập mẫu rồi lấy từng lô nhỏ từ đó). Ở chế độ thủ công, bấm **Discriminator** hay **Generator** chạy đúng 1 cập nhật cho mạng đó, còn **Both** chạy theo số **update(s) per epoch** đã cấu hình cho từng phía.
-
-### Bước 4: Thí nghiệm tốc độ học — giữ cố định mọi tham số khác
-
-Nhấp biểu tượng cây bút chì **Show/hide hyperparameters** cạnh **Model Overview Graph** để mở bảng cấu hình **Optimizer:** (thuật toán tối ưu chọn bước đi — gồm **SGD** đi bước đều đơn giản hoặc **Adam** tự chỉnh sải chân theo đà lịch sử) và **Learning rate:** riêng cho từng mạng. <KeyTerm vi="Tốc độ học" en="learning rate" /> quyết định sải chân mỗi bước cập nhật — sải quá lớn thường khiến đám điểm tím văng qua lại hỗn loạn thay vì tiến nhanh hơn.
-
-<Callout type="try">
-
-Dừng chạy và chọn **Ring**. Nếu các tùy chỉnh đang ẩn, nhấp **Show/hide hyperparameters**. Đặt **Learning rate:** của **Generator** lần lượt thành **0.03** rồi **0.3**, giữ cấu hình bộ phân biệt như cũ và chạy bằng **Run/Pause training** sau mỗi lần đổi. Quan sát độ dao động của điểm tím và **Generator loss**; đừng kết luận tốc độ học nào tốt hơn chỉ từ một lần chạy.
-
-</Callout>
-
-Nhớ một chi tiết quan trọng: đổi tốc độ học tác động ngay lên trọng số đang có chứ không tự xóa trắng mô hình. Muốn so công bằng hai cấu hình từ vạch xuất phát, hãy bỏ chọn **Use pre-trained model**, chỉnh cấu hình rồi bấm **Reset the model** trước mỗi lượt (dù khởi tạo vẫn ngẫu nhiên nên không cùng điểm xuất phát tuyệt đối). Ngược lại, đổi số lớp hay số nơ-ron sẽ tự động khởi tạo lại thí nghiệm mới.
-
-### Bước 5: Tách lớp hiển thị để soi lưới biến dạng Manifold
-
-Ngay dưới **Layered Distributions**, năm nhãn **real samples**, **fake samples**, **discriminator**, **generator** và **gradients** đều là công tắc bật/tắt lớp hiển thị. Ẩn một lớp chỉ giúp mắt bớt rối chứ không hề tắt mạng đó trong lúc huấn luyện.
-
-<Callout type="try">
-
-Sau khi chạy vài lượt, dừng bằng **Run/Pause training**. Nhấp **discriminator** dưới **Layered Distributions** để ẩn nền, rồi nhấp **generator** để bật lớp **Manifold**. So sánh các ô lưới biến dạng với **fake samples**. Bật lại **discriminator** và bảo đảm **gradients** đang bật để xem hình dạng do bộ sinh tạo ra khác với bề mặt đánh giá và hướng tăng điểm của bộ phân biệt thế nào.
-
-</Callout>
-
-Với nhiễu đầu vào hai chiều, lớp **Manifold** (tấm lưới cao su co giãn mô tả cách không gian nhiễu bị uốn nắn) phô bày chính xác cách $G$ bẻ cong, kéo giãn và gập tấm lưới phẳng ban đầu thành phân phối đích. Những vùng màu tím đậm đặc báo hiệu nhiều ô lưới bị nén lại trong diện tích nhỏ — tức mật độ mẫu sinh đang tập trung cao tại đó.
+<Vocab words={[
+  ['Bộ sinh', 'Người rắc hạt giả, từ những con số bốc thăm.'],
+  ['Bộ phân biệt', 'Người soi, chấm mỗi hạt từ 0 (giả) tới 1 (thật).'],
+  ['Gradient', 'Vạch hồng: nhích hạt về phía nào thì bộ phân biệt dễ tin hơn.'],
+  ['Sụp mode', 'Bộ sinh chỉ làm ra vài kiểu an toàn, bỏ trống những kiểu khác.'],
+  ['Vòng học', 'Một lượt mà mỗi bên được sửa vài lần.'],
+]} />
 
 <QuizCheck
-  question="Trong chế độ thủ công của GAN Lab, bạn chỉ vừa bấm cập nhật riêng Discriminator 4 lần liên tiếp (không hề chạm tới Generator) và thấy đường Generator loss bỗng tăng vọt. Cách hiểu nào là đúng?"
+  question="Bạn chỉ bấm cho bộ phân biệt học thêm bốn lần. Điểm phạt của bộ sinh tăng lên. Vì sao?"
   options={[
-    {
-      label: 'Trọng số của Generator vừa tự trôi lệch nên các điểm tím bị đẩy văng khỏi vùng dữ liệu thật.',
-      feedback: 'Không hề! Bạn chưa hề cập nhật Generator nên tọa độ các điểm tím vẫn đứng yên tại chỗ.',
-    },
-    {
-      label: 'Discriminator vừa học cách nhận diện mẫu giả sắc bén hơn, nên chấm điểm D(G(z)) thấp xuống — làm Generator loss tăng theo mà không có nghĩa Generator tệ đi.',
-      correct: true,
-      feedback: 'Chuẩn xác! Trong trò chơi đối nghịch, mất mát của mạng này phụ thuộc trực tiếp vào sức mạnh hiện tại của đối thủ. Đừng bao giờ đọc đường Generator loss tăng như lỗi hỏng ngay lập tức.',
-    },
-    {
-      label: 'Hai mạng đã chạm điểm cân bằng Nash nên cả hai đường mất mát phải đồng loạt tăng lên.',
-      feedback: 'Ở điểm cân bằng lý thuyết, hai đường mất mát ổn định quanh giá trị cân bằng chứ không tăng vọt khi một phía được huấn luyện thêm.',
-    },
+    { label: 'Vì hạt tím vừa chạy lung tung.', feedback: 'Bộ sinh chưa học thêm lần nào, nên hạt tím vẫn theo đúng cách rắc cũ.' },
+    { label: 'Vì người soi tinh hơn, nên chấm hạt tím thấp hơn.', correct: true, feedback: 'Điểm phạt của bên này phụ thuộc vào sức của bên kia. Tăng chưa chắc là dở đi.' },
+    { label: 'Vì hai bên đã hoà.', feedback: 'Lúc hoà thì hai đường gần như nằm ngang, không tăng vọt.' },
   ]}
 />
 
-## 4. Góc nhìn thực chiến: Vì sao số liệu đẹp chưa đủ kết luận GAN đã thành công?
+</Beginner>
 
-<Callout type="warstory" title="Chuyện thực chiến: Ba cái bẫy khiến người mới đọc sai sức khỏe của GAN">
+<Engineer>
 
-**1. Nhầm nền màu trung tính và đường loss thấp với hội tụ hoàn hảo.** Vì hai đường trong **Metrics** thuộc hai mục tiêu đối đầu, bạn không thể đòi cả hai cùng tụt về 0 như bài toán phân loại thông thường. Ngay cả với mục tiêu GAN gốc, bộ phân biệt tối ưu tại vùng có dữ liệu chỉ dừng ở $1/2$; còn vì hệ số $0{,}95$ trong **Log loss** của GAN Lab, điểm cân bằng thực tế dịch về $0{,}95 / (1 + 0{,}95) \approx 0{,}487$ (đúng như phép tính tay ở trên). Chưa kể ở những vùng trống không có mẫu, màu nền hoàn toàn không có cam kết phải trung tính.
+## Trò chơi và lời giải
 
-**2. Tin tuyệt đối vào chỉ số KL/JS Divergence (by grid).** **KL Divergence** và **JS Divergence** là hai thước đo độ lệch giữa hai phân phối xác suất (càng gần `0` nghĩa là đám chấm tím càng khớp đám chấm xanh). GAN Lab ước lượng hai chỉ số này bằng cách chia mặt phẳng thành từng ô lưới rời rạc, đếm số chấm rơi vào mỗi ô rồi cộng thêm một lượng nhỏ để làm trơn trước khi tính. Con số đó nhạy mạnh với cách chia ô và số lượng mẫu — hãy luôn đối chiếu song song với hình ảnh 2D thay vì lấy một chữ số làm phán quyết cuối cùng.
+$$
+\min_G\max_D\ \mathbb E_{x\sim p_\text{data}}[\log D(x)] + \mathbb E_{z\sim p_z}[\log(1-D(G(z)))]
+$$
 
-**3. Quên kiểm tra Mode Collapse trên bài toán nhiều cụm.** Trên **Mixture of Gaussians** hoặc **3 disjoint regions**, vài điểm tím rải mỏng hoặc một cụm tím tròn trịa trông khá vừa mắt vẫn có thể đang bỏ rơi nửa phân phối thật. Hãy luôn soi đủ cả độ bao phủ, mật độ từng cụm và độ ổn định qua nhiều lượt học.
+Với $G$ cố định, bộ phân biệt tốt nhất là $D^*(x) = \dfrac{p_\text{data}(x)}{p_\text{data}(x)+p_g(x)}$. Thay vào, bộ sinh đang tối thiểu hoá khoảng cách Jensen–Shannon; đáy là $-\log 4$, khi $p_g = p_\text{data}$ và $D^* = 1/2$.
 
-</Callout>
+GAN Lab khác bản giấy hai chỗ. Bộ sinh dùng $-\log D(G(z))$. Phần mẫu thật trong loss của $D$ nhân 0,95, nên điểm hoà dời từ 0,5 về $0{,}95/1{,}95 = 0{,}487$. Công cụ hiện loss của $D$ đã chia đôi, nên lúc hoà bạn sẽ thấy khoảng **0,675** và **0,719**.
 
-Về kiến trúc, GAN Lab sử dụng hai mạng truyền thẳng kết nối đầy đủ với hàm kích hoạt **ReLU** (gọt mọi số âm về `0` và giữ nguyên số dương) ở các lớp ẩn; bộ sinh kết thúc bằng hàm **`tanh`** (ép đầu ra vào đoạn `[-1, +1]`) để xuất ra hai tọa độ 2D, còn bộ phân biệt dùng **`sigmoid`** (ép đầu ra vào `[0, 1]`). Mọi bước huấn luyện chạy thật ngay trong trình duyệt nhờ TensorFlow.js chứ không phải video phát lại; mô hình huấn luyện sẵn chỉ là điểm xuất phát tùy chọn.
+## Bên trong công cụ
 
-<Callout type="note">
+| Bộ phận | Mặc định | Đổi được thành |
+| --- | --- | --- |
+| Nhiễu $z$ | đều, 2 chiều | 1 hoặc 2 chiều, đều hoặc Gauss |
+| $G$ | 1 lớp ẩn 8 nơ-ron ReLU, đầu ra `tanh` | thêm bớt lớp và nơ-ron |
+| $D$ | 1 lớp ẩn 8 nơ-ron ReLU, đầu ra `sigmoid` | như trên |
+| Mỗi vòng học | $D$ sửa 2 lần, $G$ sửa 1 lần, mỗi lần 150 mẫu | số lần sửa của từng bên |
+| Bộ tối ưu | SGD, tốc độ học 0,1 | Adam; từ 0,001 tới 1 |
 
-Thí nghiệm hai chiều là phòng tập tuyệt vời để nắm trực giác đối nghịch, nhưng không chứng minh một bộ siêu tham số tương tự sẽ hoạt động trơn tru khi sinh ảnh độ phân giải cao. Nó không đo lường chất lượng thị giác, tính đa dạng ngữ nghĩa hay rủi ro dữ liệu trong sản phẩm thực tế.
+KL và JS tính trên lưới 30 × 30 ô, cộng 0,0001 vào mỗi ô cho khỏi chia cho 0. “Vòng học” là bộ đếm của công cụ, không phải một lượt đi hết dữ liệu.
 
-</Callout>
+## Vì sao đổi hàm mất mát của bộ sinh
 
-## Tóm tắt: Đọc cuộc tương tác, đừng chỉ đọc điểm số
+Viết $D = \sigma(s)$. Lực đẩy lên một mẫu giả bằng một hệ số nhân với $\nabla_u s$:
 
-Mỗi khi quan sát một lượt chạy GAN Lab, hãy tự hỏi đúng ba câu: *bộ sinh đang phủ vùng nào, bộ phân biệt đang kẻ ranh giới ra sao, và mạng nào vừa được cập nhật?* Trả lời trọn vẹn ba câu đó, bạn sẽ nhìn thấu toàn bộ điệu nhảy đối nghịch thay vì chỉ thụ động chờ đám chấm tím khớp lên chấm xanh.
+| Loss của $G$ | Hệ số | $D = 0{,}01$ | $D = 0{,}1$ | $D = 0{,}5$ |
+| --- | --- | --- | --- | --- |
+| $\log(1-D)$, bản minimax | $D$ | 0,01 | 0,1 | 0,5 |
+| $-\log D$, Log loss | $1-D$ | 0,99 | 0,9 | 0,5 |
+| $(D-1)^2$, LeastSq loss | $2D(1-D)^2$ | 0,02 | 0,16 | 0,25 |
 
-<Callout type="key">
+Mẫu càng tệ thì $D$ càng gần 0. Bản minimax gần như ngừng đẩy đúng lúc cần đẩy nhất. LeastSq ở đây vẫn giữ sigmoid nên cũng bị bão hoà.
 
-- Bộ sinh học cả hình dạng lẫn mật độ của phân phối dữ liệu, không ghép từng mẫu sinh với một đáp án cố định.
-- Bộ phân biệt là người chấm bài liên tục thay đổi — khiến mất mát tăng ở một mạng không đồng nghĩa mạng đó vừa hỏng.
-- Mũi tên màu hồng biểu diễn $\nabla_u D(u)$ theo tọa độ mẫu, không phải vector cập nhật trọng số của bộ sinh.
-- So sánh siêu tham số cần phân biệt rạch ròi giữa chạy trắng từ đầu (**Reset the model**) và chạy tiếp từ trọng số đã huấn luyện sẵn.
-- Luôn kiểm tra độ bao phủ (phát hiện **mode collapse**), mật độ và diễn biến qua nhiều lượt thay vì tin vào một màu nền hay một đường mất mát đơn lẻ.
+## Code
 
-</Callout>
+```python
+import math, torch
+from torch import nn
+from torch.nn.functional import binary_cross_entropy_with_logits as bce
 
-## Nguồn tham khảo
+def penalty(real, fake):
+    """LeastSq loss: điểm phạt của bộ phân biệt và của bộ sinh."""
+    return round((real - 1) ** 2 + fake ** 2, 2), round((fake - 1) ** 2, 2)
+print(penalty(.9, .1), penalty(.5, .5))                      # (0.02, 0.81) (0.5, 0.25)
 
-- [Bài báo GAN Lab — Kahng và cộng sự](https://doi.org/10.1109/TVCG.2018.2864500), *IEEE Transactions on Visualization and Computer Graphics*, 25(1), tháng 1/2019; công trình tại VIS 2018.
-- [Mã nguồn poloclub/ganlab](https://github.com/poloclub/ganlab), giấy phép Apache-2.0. Các công thức và hướng dẫn ở đây được đối chiếu với phần giải thích trong ứng dụng, mã mô hình, mã huấn luyện và giao diện.
-- [Demo chính thức của GAN Lab](https://poloclub.github.io/ganlab/).
-- [Bài báo GAN gốc — Goodfellow và cộng sự (2014)](https://arxiv.org/abs/1406.2661), nguồn của trò chơi cực tiểu–cực đại và mục tiêu bộ sinh không bão hòa.
+p = torch.linspace(.001, .999, 99801, dtype=torch.float64)   # Log loss của GAN Lab, lúc hoà
+loss = -.95 * p.log() - (1 - p).log()
+best = p[loss.argmin()].item()
+print(round(best, 4), round(loss.min().item() / 2, 3), round(-math.log(best), 3))
+# 0.4872 0.675 0.719
+
+def gan(seed, n=256, wide=32):
+    """Dữ liệu thật: hai cụm quanh 2 và −2. Trả về phần trăm mẫu giả nằm ở mỗi cụm."""
+    torch.manual_seed(seed)
+    net = lambda: nn.Sequential(nn.Linear(1, wide), nn.ReLU(), nn.Linear(wide, 1))
+    G, D = net(), net()
+    opt_g, opt_d = (torch.optim.Adam(m.parameters(), 1e-2, betas=(.5, .9)) for m in (G, D))
+    one, zero = torch.ones(n, 1), torch.zeros(n, 1)
+    for _ in range(1000):
+        real = 2 * torch.sign(torch.randn(n, 1)) + .3 * torch.randn(n, 1)
+        fake = G(torch.randn(n, 1)).detach()                 # đừng sửa G khi đang dạy D
+        opt_d.zero_grad(); (bce(D(real), one) + bce(D(fake), zero)).backward(); opt_d.step()
+        opt_g.zero_grad(); bce(D(G(torch.randn(n, 1))), one).backward(); opt_g.step()
+    x = G(torch.randn(4000, 1)).detach()
+    return round((x > 1).float().mean().item() * 100), round((x < -1).float().mean().item() * 100)
+
+print([gan(seed) for seed in range(6)])
+# [(48, 48), (0, 100), (50, 45), (47, 49), (47, 49), (48, 48)]
+```
+
+Cùng mã, cùng dữ liệu, chỉ khác seed: một lần trong sáu sụp hẳn về một cụm.
+
+## Nhìn từ nhiều phía
+
+- **Trò chơi:** đi tìm điểm yên ngựa, không phải đáy. Hai bên cùng đi theo gradient có thể xoay vòng mãi quanh điểm hoà.
+- **Hình học:** $G$ liên tục nên không xé được tấm lưới. Ba đám rời nhau thì luôn có vài điểm tím mắc ở giữa.
+- **Phân loại:** $D$ là một bộ phân loại nhị phân, dạy bằng cross-entropy.
+- **Hệ thống:** sinh mẫu chỉ tốn một lượt chạy mạng.
+
+## Lỗi hay gặp
+
+- **Quên `detach()`** khi dạy $D$: vừa tốn, vừa lỡ tay sửa $G$.
+- **Đọc loss như bài phân loại.** Hai đường phẳng ở giá trị hoà cũng có thể vì $D$ quá yếu.
+- **Đổi tốc độ học giữa chừng rồi so.** Công cụ học tiếp từ trọng số đang có. Bấm nút mũi tên vòng để làm lại từ đầu.
+- **Kết luận từ một lần chạy.** Xem sáu seed ở trên.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['minimax game, Nash equilibrium', 'Trò chơi hai bên lợi ích ngược nhau; và điểm mà không bên nào tự đổi để lợi hơn.'],
+  ['non-saturating loss', 'Bộ sinh tối đa hoá log D(G(z)), nên vẫn có lực đẩy khi mẫu còn tệ.'],
+  ['mode collapse', 'Bộ sinh chỉ ra được vài kiểu mẫu.'],
+  ['JS, KL divergence', 'Hai cách đo hai phân phối khác nhau tới đâu. GAN gốc ứng với JS.'],
+  ['Wasserstein GAN, gradient penalty', 'Đo bằng quãng đường vận chuyển thay cho JS, và phạt độ dốc của bộ phân biệt cho ổn định.'],
+  ['two time-scale update (TTUR)', 'Cho hai bên học với tốc độ khác nhau.'],
+  ['adversarial distillation', 'Mượn bộ phân biệt để rút diffusion xuống vài bước.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'diffusion-explainer', why: 'Cách vẽ thay GAN: đổi trò chơi thành nhiều bài hồi quy.' },
+  { id: 'dit-va-flow-matching', why: 'Cũng hai cụm ở 2 và −2, học bằng hồi quy thì không sụp.' },
+  { id: 'cross-entropy-va-perplexity', why: 'Hàm mất mát của người soi.' },
+  { id: 'danh-gia-bo-phan-loai', why: 'Người soi cũng là một bộ phân loại, có báo nhầm và bỏ sót.' },
+  { id: 'chon-cai-tien-khong-chon-nhieu', why: 'So hai cấu hình GAN khi mỗi seed ra một kết quả.' },
+]} />
+
+**Nguồn gốc:** [GAN, 2014](https://arxiv.org/abs/1406.2661) · [GAN Lab](https://arxiv.org/abs/1809.01587) · [Mã nguồn GAN Lab](https://github.com/poloclub/ganlab)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+GAN không thua vì ý tưởng sai. Nó thua vì là *một trò chơi*, còn đối thủ của nó là *một bài hồi quy*, mà bài hồi quy thì ai dạy lại cũng ra kết quả gần giống nhau. Phần đáng giữ của GAN là ý tưởng **hàm mất mát cũng do máy học**. Ý tưởng ấy chưa hề chết, chỉ chuyển sang làm thợ hoàn thiện cho mô hình khác.
+
+<Verdict
+  good={[
+    'Sinh mẫu trong một lượt chạy mạng.',
+    'Không cần tự nghĩ ra thước đo “ảnh có giống thật không”.',
+    'Ghép được vào mô hình khác như một loss phụ.',
+  ]}
+  bad={[
+    'Không có con số nào cho biết đã học tới đâu.',
+    'Có thể bỏ trống cả một kiểu dữ liệu mà loss vẫn đẹp.',
+    'Nhạy với seed và siêu tham số.',
+  ]}
+  use="sinh thời gian thực, phóng to ảnh, bộ giải mã ảnh, bước chưng cất cuối của diffusion."
+  avoid="dữ liệu nhiều kiểu tách rời mà cần phủ đủ, hoặc khi cần biết xác suất của một mẫu."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Loss báo hoà trong khi hình chưa giống.** Tôi chạy chiếc vòng trong công cụ ở đầu bài, học từ đầu. Sau 1.051 vòng, hai loss hiện 0,675 và 0,722, gần trùng giá trị hoà theo lý thuyết là 0,675 và 0,719. Nhưng điểm tím vẫn nằm đầy trong *lòng* vòng tròn. Người soi chỉ có một lớp ẩn 8 nơ-ron nên không thấy lỗi. Giá trị hoà đo sức của người soi, không đo chất lượng của người rắc.
+
+**2. Định lý đứng ngoài lúc chạy thật.** Chứng minh năm 2014 giả định $D$ luôn tối ưu và cập nhật thẳng lên phân phối; chính [bài gốc](https://arxiv.org/abs/1406.2661) thừa nhận mạng nhiều lớp phá giả định ấy. [Mescheder và cộng sự](https://arxiv.org/abs/1801.04406) đưa một phản ví dụ rất đơn giản mà huấn luyện không hội tụ, và chỉ ra phạt gradient quanh 0 thì cứu được.
+
+**3. Nhiều cải tiến có thể chỉ là công chỉnh tham số.** [Lucic và cộng sự](https://arxiv.org/abs/1711.10337) so trên quy mô lớn: với đủ ngân sách tìm siêu tham số và đủ lần khởi động lại, phần lớn biến thể đạt điểm gần như nhau, không biến thể nào hơn đều bản gốc.
+
+**4. Một con số giấu hai câu hỏi.** “Mẫu có đẹp không” và “có phủ đủ không” là hai chuyện. [Kynkäänniemi và cộng sự](https://arxiv.org/abs/1904.06991) đo riêng từng chuyện. Trong hai chiều ta nhìn là thấy; với ảnh, không ai nhìn thấy kiểu dữ liệu bị bỏ trống.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Phạt gradient quanh 0 cho cả mẫu thật lẫn mẫu giả | Chặn chuyện xoay vòng; [R3GAN](https://arxiv.org/abs/2501.05441) dựng lại một bản gọn trên nền này | Tỉ lệ hội tụ qua 20 seed |
+| Báo cáo độ đúng và độ phủ thành hai cột | Sụp mode lộ ra ngay | Precision và recall theo thời gian học |
+| Dùng người soi để rút ngắn diffusion | [ADD](https://arxiv.org/abs/2311.17042) vẽ trong 1 tới 4 bước nhờ loss đối nghịch | Người chấm mù ở cùng độ trễ |
+| Ghi rõ ngân sách tìm tham số | Không có nó thì mọi bảng so sánh vô nghĩa | Điểm tốt nhất theo số lần thử |
+
+## Góc nhìn dài hạn
+
+Trò này đang lặp lại ở mô hình ngôn ngữ. Một mô hình viết, một mô hình chấm, và bên viết học cách làm vừa lòng bên chấm. Người soi đứng yên thì bên viết sớm tìm ra góc sân mà người soi hay tin: đó là sụp mode mang tên mới, *lách phần thưởng*. GAN cho hai bài học đã trả giá mười năm. Người chấm phải học tiếp cùng người viết. Và phải có một thước đo thứ ba, không bên nào được tối ưu theo, để biết trận đấu có đang đi tới đâu không.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'test-time-compute-va-grpo', why: 'Học theo điểm của người chấm, và cách người chấm bị lách.' },
+  { id: 'pretraining-misalignment-va-verifiable-oracle', why: 'Vì sao cần một người chấm không thể bị lừa.' },
+  { id: 'distillation-hoc-phan-phoi', why: 'Một cách khác để dạy mô hình bắt chước cả phân phối.' },
+]} />
+
+</Expert>

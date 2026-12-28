@@ -1,398 +1,261 @@
 ---
-title: 'Dodrio: Đọc attention của Transformer bằng ngữ nghĩa và cú pháp'
-description: 'Khám phá Dodrio để đối chiếu attention của BERT với độ nổi bật của token và quan hệ cú pháp, rồi nhận diện giới hạn của việc diễn giải mô hình.'
+title: "Dodrio: 144 bạn cùng nối một câu, mỗi bạn để ý điều gì?"
+short: "Dodrio"
+description: "BERT đọc câu bằng 144 cái đầu nhỏ. Dodrio xếp chúng thành một bảng chấm tròn: chấm nào rành ngữ pháp, chấm nào chỉ biết nhìn sang bên cạnh, và vì sao mũi tên đậm chưa phải là lý do."
 category: du-an
 topic: giai-thich-mo-hinh
 order: 1
-tags: ['Transformer', 'Xử lý ngôn ngữ tự nhiên', 'Diễn giải mô hình', 'Trực quan hóa']
+tags: ['Transformer', 'Xử lý ngôn ngữ tự nhiên', 'Diễn giải mô hình', 'Trực quan hoá']
 viz: dodrio
 vizHeight: 900
 cover: ../../../../assets/covers/dodrio.webp
 date: 2026-10-03
 ---
 
-import Callout from '../../../../components/Callout.astro';
-import KeyTerm from '../../../../components/KeyTerm.astro';
-import StoryHook from '../../../../components/StoryHook.astro';
-import CompareGrid from '../../../../components/CompareGrid.astro';
-import MetricStrip from '../../../../components/MetricStrip.astro';
-import MathFold from '../../../../components/MathFold.astro';
-import QuizCheck from '../../../../components/QuizCheck.astro';
-import Figure from '../../../../components/Figure.astro';
-import ToyExample from '../../../../components/ToyExample.astro';
-import figHero from '../../../../assets/figures/editorial/dodrio-attention-heads.svg';
-
-<StoryHook
-  level="Trung cấp"
-  question="Vì sao thấy một sợi dây Attention nối cực đậm từ 'movie' sang 'amazing' (hay sang ký hiệu [SEP]) vẫn CHƯA chứng minh được từ đó gây ra dự đoán cảm xúc của BERT?"
-  takeaways={[
-    '<strong>Attention chỉ là hệ số trộn thông tin</strong> trong một đầu (1 trên tổng số 144 head của BERT-Base) — không phải xác suất nhân quả giải thích quyết định cuối cùng.',
-    '<strong>Dodrio</strong> đặt ba góc nhìn độc lập cạnh nhau trên cùng màn hình: lưới tổng quan <strong>144 Attention Head</strong>, đồ thị <strong>Attention + Độ nổi bật (Gradient Saliency)</strong> và <strong>cây cú pháp Stanza</strong>.',
-    '<strong>Muốn điều tra có kỷ luật:</strong> luôn giữ cố định câu/head khi đổi bố cục hoặc kéo ngưỡng lọc cạnh, rồi kiểm tra chéo lại trên nhiều câu khác trước khi đặt giả thuyết.',
-  ]}
-  analogy="Hãy tưởng tượng bạn điều tra một hội đồng 144 giám khảo (12 tầng × 12 người): nhìn thấy giám khảo số 7 đang liếc sang từ <code>[SEP]</code> không có nghĩa ông ta chấm điểm dựa trên dấu chấm câu — bạn phải đối chiếu chéo ánh mắt (<strong>Attention</strong>), mức rung lắc bảng điểm (<strong>Saliency</strong>) và cấu trúc bài viết (<strong>Cú pháp</strong>)."
-/>
-
-## 1. Cú ngộ nhận kinh điển khi debug Transformer
-
-Trước khi mở biểu đồ đầy những đường nối rực rỡ của mô hình ngôn ngữ, hãy hình dung chuyện gì thực sự đang xảy ra bên trong bộ não của một mô hình **Transformer** (kiến trúc mạng nơ-ron đứng sau BERT và các mô hình ngôn ngữ lớn ngày nay).
-
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi">
-
-Hãy tưởng tượng một câu bình luận phim ngắn đang được chấm xem là "khen" hay "chê" bởi một **hội đồng giám khảo ngồi trong tòa nhà 12 tầng, mỗi tầng có 12 giám khảo** — tổng cộng đúng **144 người**.
-
-Khi đọc đến chữ `"phim"`, mỗi giám khảo sẽ liếc mắt sang các chữ xung quanh như `"hay"`, `"dở"` hay dấu chấm câu để gom góp ý nghĩa. Bức ảnh chụp **ánh mắt liếc nhìn** đó chính là thứ các kỹ sư hay gọi là **chú ý (Attention)**.
-
-Thế nhưng, nếu camera quay thấy một giám khảo ở tầng 7 đang nhìn chằm chằm vào dấu chấm cuối câu, liệu có nghĩa ông ấy chấm "phim hay" chỉ nhờ dấu chấm đó không? **Chưa chắc!** Có thể ông ấy chẳng thấy gì quan trọng nên cứ nhìn đại vào dấu chấm cho xong việc, trong khi hàng chục giám khảo khác mới đang tập trung vào chữ `"hay"`.
-
-Vì vậy, **Dodrio** giúp bạn làm thám tử công tâm bằng cách đặt **3 bằng chứng riêng biệt** cạnh nhau:
-1. **Ánh mắt liếc nhìn:** từ nào đang gom thông tin từ từ nào ở từng giám khảo.
-2. **Độ rung bảng điểm:** nếu ta khẽ lay nhẹ một chữ trong câu, kết quả chấm điểm cuối cùng của cả tòa nhà bị rung lắc mạnh hay nhẹ.
-3. **Bản đồ ngữ pháp:** sơ đồ chủ ngữ–động từ–tính từ của câu để kiểm tra xem giám khảo đó có đang đọc theo đúng luật ngữ pháp hay không!
-
-</Callout>
-
-Một cảnh tượng quen thuộc ở các buổi rà soát mô hình xử lý ngôn ngữ tự nhiên (**NLP**): kỹ sư mở bản đồ nhiệt **Attention** (ma trận thể hiện mức độ từng từ tham khảo các từ khác trong câu) của một mô hình **BERT** phân loại cảm xúc, thấy một đường nối đậm rực giữa `"movie"` và `"amazing"`, liền reo lên: *“Nhìn này, mô hình đã hiểu đúng lời khen rồi!”* Nhưng ngay ở đầu chú ý (**head**) kế bên, phần lớn trọng số attention lại đổ dồn vào ký hiệu `[SEP]` (dấu hiệu đánh dấu ranh giới kết thúc câu của BERT) vô nghĩa ở cuối câu.
-
-Sai lầm ở đây đến từ việc đồng nhất **“mô hình đang liếc đọc token nào”** với **“token nào gây ra nhãn đầu ra”**. Phiên bản chuẩn **BERT-Base** có tới **144 ma trận attention** (12 lớp chồng lên nhau, mỗi lớp 12 đầu song song); sau mỗi bước trộn attention, thông tin còn đi qua ma trận giá trị $V$, phép cộng giữ lại đường tắt (*residual connection*) và mạng nơ-ron đa tầng (**MLP**) trước khi chạm tới nhãn dự đoán cuối cùng.
-
-**Dodrio** (Wang et al., ACL-IJCNLP 2021, Polo Club) gỡ rối rừng ma trận đó bằng cách biến việc đọc Transformer thành một cuộc đối chiếu chéo giữa **ba tín hiệu độc lập**: **Attention** (các từ trộn thông tin với nhau ra sao), **Saliency** (độ nổi bật — điểm lớp dự đoán rung lắc cỡ nào nếu khẽ làm nhiễu từng từ), và **Cây cú pháp** (cấu trúc ngữ pháp của câu để xem head này có bám theo quan hệ chủ ngữ–động từ–tính từ hay không).
-
-Bản nhúng phía trên dùng dữ liệu tính sẵn của **BERT-Base** tinh chỉnh (*fine-tune*) trên tập đánh giá cảm xúc câu phim **SST-2**. Để có chiều ngang thoải mái cho câu dài, bạn có thể nhấn **Toàn màn hình** hoặc [mở trực quan hóa trong tab riêng](/viz/dodrio/).
-
-<MetricStrip
-  title="Quy mô tín hiệu bên trong một câu SST-2 trên BERT-Base"
-  items={[
-    {
-      value: '144 head',
-      label: '12 lớp × 12 đầu chú ý',
-      detail: 'Tương ứng 144·n² trọng số attention cho một câu gồm n token hợp lệ.',
-      accent: 'slate',
-    },
-    {
-      value: '3 góc nhìn',
-      label: 'Attention · Saliency · Cú pháp',
-      detail: 'Ba lớp tín hiệu độc lập phối hợp đồng bộ bằng Svelte & D3.js.',
-      accent: 'sage',
-    },
-    {
-      value: '3 bố cục',
-      label: 'Radial · Force · Grid',
-      detail: 'Đổi góc sắp xếp hình học trên cùng dữ liệu mà không tính lại attention.',
-      accent: 'primary',
-    },
-    {
-      value: 'Stanza',
-      label: 'Hệ quy chiếu cú pháp ngoài',
-      detail: 'Sinh các quan hệ như amod, det, obj, punct độc lập với cây bên trong BERT.',
-      accent: 'slate',
-    },
-  ]}
-  source="Wang et al. (Dodrio, ACL-IJCNLP 2021) & mã nguồn poloclub/dodrio"
-/>
-
-## 2. Giải phẫu ba lớp thông tin: Attention, Saliency và Cú pháp
-
-Để không bị màu sắc và những sợi dây đan chéo đánh lừa, bạn cần tách bạch nguồn gốc của từng lớp tín hiệu mà Dodrio đang chồng lên nhau.
-
-<Figure
-  src={figHero}
-  alt="Sơ đồ 3 góc nhìn đối chiếu của Dodrio cho BERT-Base: (1) Lưới tổng quan 12x12 = 144 head mã hóa màu hồng/đỏ cho Semantic, xanh cho Syntactic, tím cho Both và kích thước chấm tròn cho Importance; (2) Đồ thị Semantic Attention Graph phân biệt cạnh Attention A_ij với nút độ nổi bật Gradient L1 Saliency s_j, chỉ rõ cạnh đậm vào [SEP] không đồng nghĩa [SEP] gây ra dự đoán; (3) Cây phụ thuộc cú pháp Stanza đối chiếu với Show Comparison và nhắc giới hạn nhân quả."
-  label="HÌNH 01 · TAM GIÁC ĐỐI CHIẾU CỦA DODRIO: 144 HEAD ↔ SALIENCY ↔ CÂY CÚ PHÁP"
-  caption="Ba thành phần trên giao diện Dodrio trả lời ba câu hỏi khác nhau: lưới bên trái giúp săn nhanh ứng viên head theo xu hướng Semantic/Syntactic; đồ thị giữa phơi bày độ lệch pha giữa đường nối Attention và độ nhạy Gradient Saliency; còn khung bên phải dùng bộ phân tích Stanza làm thước đo cú pháp độc lập."
-/>
-
-<CompareGrid
-  leftBadge="Đọc 1 ma trận Attention đơn lẻ"
-  leftTitle="Dễ bị đánh lừa bởi đường đậm & [SEP]"
-  leftItems={[
-    'Ngộp giữa <strong>144 ma trận</strong> không biết nên mở lớp nào, đầu nào trước.',
-    'Nhầm đường attention đậm thành bằng chứng nhân quả trực tiếp của dự đoán cảm xúc.',
-    'Bỏ qua sự lệch pha giữa token con (<code>##</code>, <code>[CLS]</code>, <code>[SEP]</code>) và cấu trúc từ ngữ pháp.',
-  ]}
-  rightBadge="Đối chiếu 3 lớp với Dodrio"
-  rightTitle="Lọc ứng viên nhanh, kiểm chéo chặt chẽ"
-  rightItems={[
-    'Dùng <strong>Attention Head Overview</strong> (màu Semantic/Syntactic + cỡ Importance) để khoanh đúng ứng viên thú vị.',
-    'Tách bạch <strong>cạnh nối Attention</strong> với <strong>màu/cỡ nút Saliency (Gradient L1)</strong> trên cùng đồ thị.',
-    'Đặt <strong>Show Comparison</strong> ngay bên dưới <strong>Dependency List (Stanza)</strong> để kiểm định giả thuyết ngữ pháp.',
-  ]}
-  verdict="Dodrio không biến Attention thành lời giải thích tuyệt đối — nó tổ chức một quy trình đối chiếu để thu hẹp giả thuyết một cách trung thực."
-/>
+<Beginner>
 
-### Ba sự thật kỹ thuật phải nhớ trước khi bấm chuột
+## Bài tập nối chữ
 
-1. **Token của BERT không trùng 1–1 với từ tiếng Anh:** Một <KeyTerm vi="đơn vị văn bản" en="token" /> có thể chỉ là một mảnh từ nối tiếp (*subword*) mang tiền tố `##` (ví dụ một từ dài bị tách thành hai mảnh), và câu luôn được kẹp thêm ký hiệu mở đầu `[CLS]` cùng ký hiệu kết thúc `[SEP]`. Do đó số nút trong đồ thị thường khác số từ hiển thị phía trên. Trong <KeyTerm vi="tự chú ý" en="self-attention" />, trọng số $A_{ij}$ là hệ số trộn thông tin từ token $j$ sang token $i$ có tổng mỗi hàng bằng 1 (dữ liệu xuất giữ 4 chữ số thập phân nên có sai lệch làm tròn nhỏ), và đồ thị chỉ vẽ các token hợp lệ (bỏ phần đệm trống *padding*).
-2. **Saliency đo độ nhạy cục bộ, không có dấu tăng/giảm:** Trong **Semantic Attention Graph**, màu nút biểu diễn độ nổi bật $s_j$ (tính bằng **chuẩn L1 của gradient** — tức lấy độ dốc thay đổi của điểm dự đoán theo từng chiều của từ, bỏ hết dấu âm rồi cộng độ lớn lại); riêng **Force Layout** dùng thêm $s_j$ cho bán kính nút, còn **Radial Layout** và **Grid Layout** giữ bán kính cố định. Vì lấy trị tuyệt đối, saliency **không cho biết** từ đó đẩy cảm xúc lên tích cực hay kéo xuống tiêu cực.
-3. **Cú pháp đến từ Stanza, không phải từ BERT:** Hàng **Current Sentence** vẽ các cung phụ thuộc ngữ pháp như `amod` (tính từ bổ nghĩa danh từ), `det` (mạo từ), `obj` (tân ngữ), `punct` (dấu câu) do bộ phân tích ngôn ngữ **Stanza** tạo độc lập. Khi chấm điểm **Syntactic** (mức bám sát cú pháp), đường ống gộp attention từ các mảnh token con về mức từ hoàn chỉnh, loại bỏ tự nối và `[CLS]`/`[SEP]`, xét cả ma trận gốc lẫn chuyển vị rồi so sánh với một đường cơ sở chỉ chọn từ ở khoảng cách cố định — chỉ ghi nhận những quan hệ vượt qua đường cơ sở đó.
+Cô phát cho cả khối **cùng một câu** tiếng Anh. Khối có 12 lớp, mỗi lớp 12 bạn, tất cả là 144 bạn. Mỗi bạn vẽ mũi tên từ từng chữ tới những chữ mà nó cần hỏi thăm.
 
-Trước khi mở 4 phương trình gốc trong mã nguồn Dodrio, hãy tự tay bấm thử 2 ví dụ số siêu nhỏ để hiểu trọn vẹn **vì sao một sợi dây Attention đậm 0,73 vẫn có thể mang giá trị bằng 0**, và **vì sao chấm tròn Importance to nhất lại có thể có điểm Semantic bằng 0**!
+Luật chỉ có một: mỗi chữ có đúng **100 giọt mực**, và phải rót cho hết. Rót nhiều thì mũi tên đậm.
 
-<ToyExample
-  title="Tính nhẩm Self-Attention trên câu 2 từ: Vì sao dây đậm vào [SEP] có thể vô hại?"
-  subtitle="Bấm tay Q·Kᵀ, chia √d_k, chạy softmax và trộn V với d_k = 4"
->
+144 bạn ấy có thật. Các bạn nằm trong **BERT**, một máy đọc chữ. Mỗi bạn là một **đầu chú ý** (*attention head*). BERT ở đây đã học đoán xem một câu nói về phim là khen hay chê.
 
-Xét câu siêu ngắn gồm 2 token: Token 1 là `"phim"`, Token 2 là `"hay"` (chiều khóa $d_k = 4$ nên $\sqrt{d_k} = \sqrt{4} = 2$, không có phần đệm nên mặt nạ $M = 0$).
+Có 144 bài nối, mở bài nào trước? **Dodrio** treo hết lên một tấm bảng, mỗi bạn là một chấm tròn.
 
-- Vector truy vấn (*Query*) của `"phim"`: $\mathbf{q}_1 = [1,\; 1,\; 0,\; 0]$.
-- Vector khóa (*Key*) của `"phim"`: $\mathbf{k}_1 = [0,\; 0,\; 1,\; 1]$; của `"hay"`: $\mathbf{k}_2 = [1,\; 1,\; 0,\; 0]$.
+## Bạn số 7, lớp 6
 
-**Bước 1 — Chấm điểm khớp (tích vô hướng $\mathbf{q}_1 \cdot \mathbf{k}_j$) rồi chia $\sqrt{4} = 2$:**
+<Try step={1}>Chọn “Layer 6”, “Head 7”. Rồi chỉ vào chữ đứng ngay trước dấu chấm, gần đỉnh vòng tròn.</Try>
 
-- `"phim"` nhìn `"phim"`: $(1 \times 0 + 1 \times 0 + 0 \times 1 + 0 \times 1) \div 2 = 0 \div 2 = \mathbf{0}$.
-- `"phim"` nhìn `"hay"`: $(1 \times 1 + 1 \times 1 + 0 \times 0 + 0 \times 0) \div 2 = 2 \div 2 = \mathbf{1}$.
+Chữ ấy là *out*. Nó rót cả 100 giọt vào *figure*. Đọc liền thì thành *figure it out*, nghĩa là *nghĩ ra*. Một từ bị tách làm hai mảnh, và bạn này nối hai mảnh lại.
 
-**Bước 2 — Đổi điểm $[0,\; 1]$ thành tỷ lệ phần trăm cộng bằng 1 bằng `softmax` ($e^0 = 1{,}00$ và $e^1 \approx 2{,}72$):**
+Còn chữ *lavish* (lộng lẫy)? Nó rót 50 giọt vào ô `[CLS]` ở đầu câu và 47 giọt vào ô `[SEP]` ở cuối câu. Hai ô này không phải chữ, chỉ là dấu mốc. Bạn số 7 không có gì để nói về *lavish*, mà luật bắt rót hết mực. Thế là bạn đổ đi.
 
-- Tổng mẫu số: $1{,}00 + 2{,}72 = 3{,}72$.
-- Trọng số $A_{11} = \frac{1{,}00}{3{,}72} \approx \mathbf{0{,}27}$ (27% tự nhìn mình).
-- Trọng số $A_{12} = \frac{2{,}72}{3{,}72} \approx \mathbf{0{,}73}$ (73% nhìn sang `"hay"`). Kiểm tra: $0{,}27 + 0{,}73 = 1{,}00$!
+Vậy có hai loại mũi tên đậm: loại *nói điều gì đó*, và loại *đổ mực thừa*.
 
-**Bước 3 — Trộn "hàng hóa" (giá trị $V$) theo tỷ lệ $Z = AV$:**
+Nếu rối mắt, bấm hình thanh trượt rồi kéo “Attention >” lên. Mũi tên nhạt biến khỏi hình, chứ không biến khỏi máy.
 
-- Nếu `"phim"` mang giá trị $v_1 = 2$ và `"hay"` mang giá trị khen ngợi $v_2 = 10$:
+## Đọc bảng chấm tròn
 
-$$
-z_1 = 0{,}27 \times 2 + 0{,}73 \times 10 = 0{,}54 + 7{,}30 = \mathbf{7{,}84}
-$$
+- **Xanh dương:** bạn ấy nối giống sách ngữ pháp.
+- **Đỏ hồng:** bạn ấy rót mực vào những chữ dễ làm máy đổi ý.
+- **Tím:** giống cả hai. Càng đậm thì càng giống.
+- **To hay nhỏ:** nét đậm nhất của bạn ấy đậm cỡ nào.
 
-- **Cú lật kèo giải oan cho `[SEP]`:** Giả sử Token 2 không phải `"hay"` mà là `[SEP]` mang "thùng hàng rỗng" $v_{\text{[SEP]}} = 0$. Dù sợi dây $A_{12} = 0{,}73$ vẽ đỏ rực trên màn hình, lượng thông tin thực sự truyền qua chỉ là $0{,}73 \times 0 = \mathbf{0}$! Đó là lý do không bao giờ được nhìn mỗi dây $A_{ij}$ mà vội kết luận nhân quả!
+Sách ngữ pháp do một máy khác viết, tên là **Stanza**. Đó là các vòng cung ở phía trên, cho biết chữ nào đi với chữ nào. Máy này cũng có lúc sai: ở câu mẫu, nó coi *villain* (kẻ ác) chỉ là cách gọi khác của *hero* (người hùng).
 
-</ToyExample>
+Còn “chữ dễ làm máy đổi ý” thì đo bằng cách lay nhẹ từng chữ, xem điểm khen chê rung bao nhiêu. Chữ rung mạnh được tô đỏ: *complicated*, rồi tới *lavish*. Số đo này tên là **độ nổi bật**. Nó cho biết rung mạnh hay yếu, không cho biết rung về phía khen hay phía chê.
 
-Giờ hãy giải mã tiếp 3 chỉ số đặc trưng xuất hiện trên lưới tổng quan 144 head của Dodrio (**Saliency**, **Semantic** và **Importance**) bằng hình dung đời thường trước khi bấm máy tính tay.
+Máy còn cắt chữ lạ thành mảnh, như *reptilian* thành *rep*, *##ti*, *##lian*. Vì thế câu có 43 chữ và dấu câu mà vòng tròn có tới 53 nút.
 
-<Callout type="eli10" title="Giải thích như kể cho em bé 10 tuổi: Ba chỉ số chấm điểm 144 giám khảo trong Dodrio">
+## Đứng nhất bảng, giỏi cỡ nào?
 
-Làm sao không cần mở hết 144 bức tranh mà vẫn tìm nhanh ra vài giám khảo đáng xem nhất? Dodrio chấm cho mỗi giám khảo ba điểm tóm tắt:
+Bạn số 7 lớp 6 được 0,98 điểm ngữ pháp, cao nhất bảng. Ta đếm lại thử.
 
-- **Độ rung của từng chữ (Saliency):** Giống trò chơi rút gỗ — ta khẽ chạm vào từng chữ rồi đo xem điểm kết luận của cả tòa nhà rung mạnh cỡ nào. Ta chỉ ghi **độ mạnh của cú rung** (luôn là số dương), không ghi hướng lên hay xuống.
-- **Điểm "Nhìn trùng từ quan trọng" (Semantic):** So xem các chữ mà giám khảo dồn nhiều ánh mắt nhất có trùng khớp với các chữ làm bảng điểm rung mạnh nhất không. Trùng hướng tuyệt đối thì được `1,0`; nhìn lệch sang chỗ chẳng gây rung gì thì tụt về `0,0`.
-- **Kích cỡ chấm tròn (Importance trong Dodrio):** Chỉ lấy đúng **một sợi dây đậm nhất** trong bức tranh của mỗi câu rồi tính trung bình qua nhiều câu. Nên nhớ: chấm tròn to chỉ chứng tỏ giám khảo đó thích nhìn chằm chằm cực gắt vào một chỗ (thậm chí nhìn chằm chằm vào dấu `[SEP]`!), hoàn toàn **không có nghĩa** ông ấy quan trọng nhất về mặt nhân quả!
+Các câu đem chấm có **106** cặp bị tách kiểu *figure* và *out*. Bạn ấy nối đúng **104** cặp.
 
-</Callout>
+Giờ mời một bạn **đoán mò**: lúc nào cũng nối vào chữ đứng ngay trước. Bạn này đúng **88** cặp, vì hai mảnh thường đứng sát nhau.
 
-<ToyExample
-  title="Tính nhẩm 3 chỉ số của Dodrio: Chấm tròn Importance TO hơn nhưng Semantic bằng 0!"
-  subtitle="Kiểm chứng Gradient L1 Saliency, Cosine Semantic Score và Importance trên câu 3 token"
->
+104 − 88 = **16**. Bạn số 7 chỉ hơn bạn đoán mò 16 cặp. Vẫn giỏi, nhưng chưa tới mức con số 0,98 làm ta tưởng.
 
-Xét câu 3 token: `["phim", "hay", "[SEP]"]`.
+## Chấm to nhất có giỏi nhất không?
 
-**1. Tính Độ nổi bật Saliency ($s_j$) với vector nhúng $d = 2$ chiều:**
-Giả sử độ nhạy (đạo hàm riêng) của điểm dự đoán theo từng chiều của mỗi từ là:
+<Try step={1}>Chọn “Layer 3”, “Head 10”: một chấm rất to, màu tím đậm.</Try>
 
-- `"phim"`: $[-1,\; +2] \Rightarrow s_1 = |-1| + |+2| = 1 + 2 = \mathbf{3}$.
-- `"hay"`: $[+2,\; -2] \Rightarrow s_2 = |+2| + |-2| = 2 + 2 = \mathbf{4}$.
-- `"[SEP]"`: $[0,\; 0] \Rightarrow s_3 = |0| + |0| = \mathbf{0}$.
+Trông như học sinh giỏi toàn diện. Mở bài ra mới biết: chữ nào cũng chỉ sang **chữ đứng bên phải**. Câu nào bạn ấy cũng làm y như vậy, chẳng cần đọc.
 
-Ta được vector saliency $\mathbf{s} = [3,\; 4,\; 0]$, độ dài chuẩn Euclid là $\lVert\mathbf{s}\rVert_2 = \sqrt{3^2 + 4^2 + 0^2} = \sqrt{9 + 16} = \sqrt{25} = \mathbf{5}$.
+Sao điểm vẫn cao? Vì chữ liên quan nhau hay đứng cạnh nhau. Và vì mực rải đều cho mọi chữ, nên chữ quan trọng kiểu gì cũng được phần.
 
-**2. So sánh Head A (nhìn từ có nghĩa) với Head B (dồn hết vào `[SEP]`):**
+<mark>Điểm cao chỉ nói là giống thước đo. Muốn biết bạn ấy làm gì, phải mở bài ra xem.</mark>
 
-| Chỉ số cần tính | Head A (nhìn `"phim"`, `"hay"`) | Head B (nhìn chằm chằm `[SEP]`) |
-| --- | --- | --- |
-| Ma trận Attention $A$ (mỗi hàng tổng = `1,0`) | Hàng 1: `[0,4, 0,5, 0,1]`<br/>Hàng 2: `[0,4, 0,4, 0,2]`<br/>Hàng 3: `[0,4, 0,3, 0,3]` | Hàng 1: `[0,0, 0,0, 1,0]`<br/>Hàng 2: `[0,0, 0,0, 1,0]`<br/>Hàng 3: `[0,0, 0,0, 1,0]` |
-| Tổng attention nhận vào theo cột $\mathbf{r}$ | $r_1 = 0{,}4 + 0{,}4 + 0{,}4 = \mathbf{1{,}2}$<br/>$r_2 = 0{,}5 + 0{,}4 + 0{,}3 = \mathbf{1{,}2}$<br/>$r_3 = 0{,}1 + 0{,}2 + 0{,}3 = \mathbf{0{,}6}$ | $r_1 = \mathbf{0{,}0}$<br/>$r_2 = \mathbf{0{,}0}$<br/>$r_3 = 1{,}0 + 1{,}0 + 1{,}0 = \mathbf{3{,}0}$ |
-| Độ dài $\lVert\mathbf{r}\rVert_2$ | $\sqrt{1{,}2^2 + 1{,}2^2 + 0{,}6^2} = \sqrt{3{,}24} = \mathbf{1{,}8}$ | $\sqrt{0^2 + 0^2 + 3{,}0^2} = \mathbf{3{,}0}$ |
-| Tích vô hướng $\mathbf{r} \cdot \mathbf{s}$ | $1{,}2(3) + 1{,}2(4) + 0{,}6(0) = 3{,}6 + 4{,}8 = \mathbf{8{,}4}$ | $0(3) + 0(4) + 3{,}0(0) = \mathbf{0{,}0}$ |
-| **Điểm Semantic $S = \dfrac{\mathbf{r}\cdot\mathbf{s}}{\lVert\mathbf{r}\rVert_2\lVert\mathbf{s}\rVert_2}$** | $\dfrac{8{,}4}{1{,}8 \times 5} = \dfrac{8{,}4}{9{,}0} \approx \mathbf{0{,}93}$ *(rất cao!)* | $\dfrac{0{,}0}{3{,}0 \times 5} = \mathbf{0{,}00}$ *(bằng 0!)* |
-| Cực đại trong ma trận câu 1 ($\max A_{ij}$) | $\mathbf{0{,}5}$ | $\mathbf{1{,}0}$ |
+## Mũi tên chưa phải là lý do
 
-**3. Tính Importance ($I_h$) trung bình trên $N = 2$ câu:**
-Giả sử ở câu số 2, cực đại của Head A vẫn là `0,5`, còn Head B là `0,8`:
+Đừng vội nói “máy khen phim vì mũi tên này đậm”. Đó mới là bài của một bạn. Còn 143 bạn khác, và máy còn nghĩ thêm nhiều bước nữa. Chữ được hỏi mà *rỗng* thì rót cả 100 giọt cũng chẳng mang về được gì.
 
-- $I_A = \dfrac{0{,}5 + 0{,}5}{2} = \mathbf{0{,}50}$.
-- $I_B = \dfrac{1{,}0 + 0{,}8}{2} = \mathbf{0{,}90}$.
+Muốn biết chắc thì phải **thử**: che chữ ấy đi, hỏi lại máy, xem câu trả lời có đổi không. Dodrio không làm được việc đó. Nó chỉ bày ra những bài đã làm sẵn.
 
-**Kết luận "à há!":** Head B có chấm tròn **Importance to gần gấp đôi** (`0,90` so với `0,50`) chỉ vì nó dồn trọn ánh mắt vào `[SEP]`, trong khi điểm **Semantic** của nó bằng **0,00**! Ngược lại Head A có chấm nhỏ hơn nhưng điểm Semantic đạt tới **0,93**. Nhìn tận tay con số, bạn sẽ không bao giờ bị kích cỡ chấm tròn đánh lừa nữa!
+<Try step={1}>Bấm hình cây bút cạnh “Câu hiện tại”, chọn câu khác rồi bấm “Thêm”. Bạn số 7 lớp 6 có còn làm việc cũ không?</Try>
 
-</ToyExample>
+## Hỏi thêm một chút
 
-Giờ hãy mở toàn bộ 4 phương trình gốc trong mã nguồn Dodrio và dịch từng ký hiệu ra tiếng người để kiểm chứng khớp 100% với hai ví dụ vừa bấm tay.
+<AskMore items={[
+  ['Hai từ nằm gần nhau trên hình thì có liên quan không?', 'Chưa chắc. Ở kiểu vẽ “lực đẩy”, các từ tự dạt ra cho khỏi đè nhau. Gần hay xa chỉ là do cách vẽ.'],
+  ['Mũi tên đậm thì chở nhiều ý à?', 'Không hẳn. Có mũi tên rất đậm mà trỏ vào dấu chấm cuối câu, chẳng mang về được gì.'],
+  ['Có đủ 144 bạn, có phải bạn nào cũng cần không?', 'Muốn biết thì phải cho từng bạn nghỉ rồi xem bài có sai đi không. Nhìn hình thôi thì chưa đủ.'],
+  ['Bấm đúp vào một từ sao nó biến mất?', 'Đó là cách xoá từ khỏi hình. Chọn lại đầu chú ý là nó hiện ra.'],
+  ['Dán câu của mình vào xem được không?', 'Ở trang này thì không, vì mọi con số đã tính sẵn cho 300 câu. Muốn xem câu khác phải tự chạy lại chương trình.'],
+]} />
 
-<MathFold
-  open
-  title="4 phương trình gốc trong mã nguồn Dodrio (Attention, Saliency, Semantic & Importance)"
-  hint="Đọc từng ký hiệu ra tiếng người để không nhầm với các công thức cùng tên ở bài báo khác"
->
-
-**1. Phép tự chú ý (Self-Attention):** Với truy vấn $Q$, khóa $K$, giá trị $V$, chiều khóa $d_k$ và mặt nạ che phần đệm $M$:
-
-$$
-A = \operatorname{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}} + M\right), \qquad Z = AV
-$$
-
-*Đọc từng ký hiệu ra tiếng người:*
-
-- $Q, K, V$ (*Query, Key, Value*): ba bộ đại diện của các từ — $Q$ là "câu hỏi đi tìm", $K$ là "nhãn dán trên từng từ để so khớp", và $V$ là "nội dung hàng hóa" thực sự được mang đi trộn.
-- $QK^\top$: bảng chấm điểm độ khớp giữa mọi cặp từ bằng phép nhân cặp số rồi cộng lại (như `"phim"` khớp `"hay"` được `2`).
-- $\sqrt{d_k}$: căn bậc hai của độ dài vector khóa, dùng để chia bớt điểm số tránh bị quá lớn làm `softmax` bão hòa (với $d_k = 4$, ta chia cho $\sqrt{4} = 2$).
-- $M$: mặt nạ che các ô đệm trống (*padding*) bằng số âm vô cùng để sau `softmax` trọng số của ô đệm bằng `0`.
-- $\operatorname{softmax}(\cdot)$: hàm biến dãy điểm bất kỳ thành các số dương cộng lại bằng `1` (trong ví dụ: $[0,\; 1] \mapsto [0{,}27,\; 0{,}73]$).
-- $Z = AV$: đầu ra sau khi trộn hàng hóa $V$ theo tỷ lệ $A$ (như $0{,}27 \times 2 + 0{,}73 \times 10 = 7{,}84$).
-
-**2. Độ nổi bật của token (Gradient L1 Saliency):** Lấy gradient của điểm lớp dự đoán $f_c$ (trước softmax) theo biểu diễn đầu vào $e_j$ gồm $d$ chiều:
-
-$$
-s_j = \sum_{k=1}^{d}\left|\frac{\partial f_c}{\partial e_{jk}}\right|
-$$
-
-*Đọc từng ký hiệu ra tiếng người:*
-
-- $f_c$: điểm số thô (trước bước đổi sang xác suất) mà BERT chấm cho lớp dự đoán $c$ (ví dụ lớp "Tích cực").
-- $e_{jk}$: con số thứ $k$ trong vector biểu diễn gồm $d$ chiều của token thứ $j$.
-- $\frac{\partial f_c}{\partial e_{jk}}$ (đạo hàm riêng): tốc độ thay đổi của điểm $f_c$ khi ta khẽ nhích con số $e_{jk}$ một chút xíu.
-- $|\cdot|$ và $\sum_{k=1}^{d}$: bỏ dấu âm/dương (lấy trị tuyệt đối) rồi cộng dồn qua cả $d$ chiều (như từ `"hay"` có đạo hàm $[+2,\; -2]$ ra đúng $s_2 = |+2| + |-2| = 4$). Vì bỏ dấu nên $s_j$ chỉ đo độ nhạy chứ không cho biết chiều tăng hay giảm!
-
-**3. Điểm Semantic của một head:** Đặt $r_j = \sum_i A_{ij}$ là tổng lượng attention đổ vào token $j$. Điểm Semantic trên một câu là **độ tương đồng cosine** giữa vector tổng attention nhận được $\mathbf{r}$ và vector saliency $\mathbf{s}$ (lưới tổng quan lấy trung bình qua tập câu xuất ra — **không phải** hệ số tương quan Pearson):
-
-$$
-S = \frac{\mathbf{r}\cdot\mathbf{s}}{\lVert\mathbf{r}\rVert_2\lVert\mathbf{s}\rVert_2}
-$$
-
-*Đọc từng ký hiệu ra tiếng người:*
-
-- $r_j = \sum_i A_{ij}$: cộng dọc cột thứ $j$ của ma trận attention để biết tổng lượng "ánh mắt" cả câu đổ dồn vào từ $j$ (ví dụ Head A có $\mathbf{r}_A = [1{,}2,\; 1{,}2,\; 0{,}6]$).
-- $\mathbf{r}\cdot\mathbf{s}$: tích vô hướng — nhân từng cặp vị trí của $\mathbf{r}$ và $\mathbf{s}$ rồi cộng lại ($8{,}4$ ở Head A).
-- $\lVert\mathbf{r}\rVert_2$ và $\lVert\mathbf{s}\rVert_2$: độ dài hình học (chuẩn Euclid — căn bậc hai tổng bình phương các phần tử) của hai vector ($1{,}8$ và $5$). Chia tích vô hướng cho tích hai độ dài chính là $\cos$ góc giữa hai mũi tên: càng trùng hướng thì $S$ càng tiến gần `1` (Head A đạt `0,93`, Head B chỉ `0,00`).
-
-**4. Kích thước chấm tròn Importance ($I_h$):** Trong **Attention Head Overview**, với đầu $h$ trên $N$ câu tổng hợp:
-
-$$
-I_h = \frac{1}{N}\sum_{t=1}^{N}\max_{i,j} A_{ij}^{(t,h)}
-$$
-
-*Đọc từng ký hiệu ra tiếng người:*
-
-- $A_{ij}^{(t,h)}$: trọng số attention từ từ $i$ sang từ $j$ của riêng đầu $h$ ở câu số $t$.
-- $\max_{i,j}$: nhặt ra **duy nhất một ô lớn nhất** trong toàn bộ ma trận của câu $t$ (như Head B nhặt ra `1,0` ở câu 1 và `0,8` ở câu 2).
-- $\frac{1}{N}\sum_{t=1}^{N}$: lấy trung bình cộng qua $N$ câu (như $\frac{1{,}0 + 0{,}8}{2} = 0{,}90$).
-
-Đây là trung bình của *trọng số lớn nhất trong từng ma trận* (không phải trung bình cực đại theo hàng, độ chính xác hay đóng góp nhân quả). Trong khi đó, mục **importance scores** ở vùng so sánh chỉ dùng cực đại của riêng câu hiện tại.
-
-</MathFold>
-
-<Callout type="note" title="Đọc đúng màu sắc trong Attention Head Overview">
-
-Trên lưới tổng quan, hồng nghiêng về **Semantic**, xanh nghiêng về **Syntactic**, còn vùng kết hợp (**Both**) chuyển sang sắc tím. Tuy nhiên, thấy chấm màu tím **không đảm bảo cả hai điểm đều cao**, vì độ đậm còn phụ thuộc biên độ điểm số — hãy luôn rê chuột đọc khung chú thích (**tooltip**) cụ thể (**Layer**, **Head**, **Semantic**, **Syntactic**, **Importance**).
-
-</Callout>
-
-## 3. Khám phá Dodrio từng bước: vòng điều tra 5 chặng
-
-### Bước 1: Đọc câu và lọc cung cú pháp trước khi mở đồ thị
-
-Đừng lao ngay vào rừng đường nối. Hãy đọc hàng **Current Sentence**, tự khoanh vùng từ khen/chê hoặc cụm tính từ–danh từ rõ ràng để bám theo xuyên suốt. Phần **Dependency List** bên dưới là hệ quy chiếu cấu trúc để đối chiếu, không phải “đáp án” ép mọi head phải khớp.
-
-<Callout type="try">
-
-Nhấp **Syntactic Relations** bên cạnh **Show Comparison**. Trong danh sách mở ra, thử bỏ chọn rồi chọn lại `punct`. Quan sát các cung liên quan đến dấu câu biến mất hoặc xuất hiện; giữ nguyên câu để thấy đây là thao tác lọc phần hiển thị, không phải thay đổi mô hình.
-
-</Callout>
-
-### Bước 2: Săn hai head đối lập từ lưới 144 đầu
-
-Ở bên phải, **Attention Head Overview** xếp 144 đầu theo lưới lớp và số đầu. Lưu ý trên giao diện, **Layer** và **Head** đánh số bắt đầu từ **1** (khác kiểu đánh từ 0 trong mã nguồn). Bạn có thể nhấp trực tiếp chấm tròn hoặc chọn qua hai menu **Layer / Head**.
-
-<Callout type="try">
-
-Trong **Attention Head Overview**, nhấp một dấu thiên hồng, rồi nhấp một dấu thiên xanh. Giữ nguyên **Current Sentence** và quan sát **Layer**, **Head** cùng các đường trong **Semantic Attention Graph** đổi như thế nào. Có đầu nào nối nhiều token với `[CLS]` hoặc `[SEP]`, thay vì với từ mang nội dung?
-
-</Callout>
-
-Đừng vội phán đầu thiên xanh “xịn hơn” đầu thiên hồng: chúng chỉ khớp với hai tiêu chí tóm tắt khác nhau. Mục tiêu bước này là chọn hai đầu có hành vi phân bổ đối lập để phân tích sâu hơn.
-
-### Bước 3: Chống rối đồ thị bằng Bố cục & Ngưỡng cạnh (`Attention >`)
-
-Ba chế độ **Radial Layout** (xếp hình tròn — mặc định), **Force Layout** (bố cục lực đẩy lò xo) và **Grid Layout** (bố cục ô lưới ma trận) chỉ đổi cách đặt tọa độ hình học trên cùng ma trận attention. Tương tự, kéo thanh **Attention >** trong mục **Edge Threshold** (ngưỡng lọc cạnh, mở qua nút biểu tượng thanh trượt) chỉ ẩn bớt các cạnh yếu cho dễ nhìn — cạnh biến mất không có nghĩa trọng số bằng 0.
-
-<Callout type="try">
-
-Giữ nguyên **Layer** và **Head**, đổi **Radial Layout** sang **Grid Layout**, rồi quay lại. Sau đó mở biểu tượng thanh trượt và tăng **Attention >** trong **Edge Threshold**. Quan sát những đường còn lại: có một vài token nhận nhiều liên kết mạnh, hay các liên kết phân tán khắp câu?
-
-</Callout>
-
-Hãy nhớ kéo ngưỡng lọc trở lại mức thấp sau khi phát hiện điểm nổi bật: đôi khi tập hợp nhiều đường yếu lại tạo thành một xu hướng quan trọng mà ngưỡng cao che mất. Cũng đừng để hình học đánh lừa — một nút nằm gần tâm hay có đường nối dài trong Force Layout không tự chứng minh nó quan trọng hơn.
-
-### Bước 4: Đối chiếu trực tiếp nhóm head với cây cú pháp Stanza
-
-Nhấn **Show Comparison** trên thanh **Current Sentence** để mở các hàng cung đối chiếu suy ra từ nhóm head xếp hạng cao nhất theo ba tiêu chí: **syntactic correlations** (dùng dữ liệu tổng hợp + các quan hệ cú pháp đang chọn), **semantic correlations** và **importance scores** (hai mục sau dùng câu hiện tại). Các cung này lấy đích nhận attention lớn nhất sau khi gộp token con — không phải cây cú pháp BERT trực tiếp xuất ra.
-
-<Callout type="try">
-
-Nhấp **Show Comparison**, chọn **syntactic correlations**, rồi chuyển sang **semantic correlations**. So sánh các cung được hiển thị với các quan hệ trong **Dependency List** của cùng câu. Một quan hệ rõ với nhóm đầu này có còn rõ với nhóm đầu kia không? Chú ý đây là so sánh nhóm đầu theo tiêu chí xếp hạng, không chỉ riêng đầu đang chọn ở đồ thị bên trái.
-
-</Callout>
-
-Khi thấy cung bị lệch, hãy kiểm tra xem sai khác rơi vào mảnh subword `##`, dấu câu hay một quan hệ ngữ pháp phức tạp. Một câu hỏi hẹp như *“nhóm head này có bám sát quan hệ bổ nghĩa tính từ `amod` không?”* luôn giá trị hơn nhận xét chung chung.
-
-### Bước 5: Đổi sang câu khác để kiểm chứng độ lặp lại
-
-Nhấn biểu tượng chỉnh sửa cạnh **Current Sentence** để mở hộp **Select Input Sentence**, chọn một dòng rồi nhấn **Add** (hoặc **Cancel** để đóng). Đừng hiểu nhầm chữ **Add**: nó chỉ xác nhận chọn một mẫu có sẵn trong bộ dữ liệu tính trước, không gửi câu tự gõ vào mô hình BERT.
-
-Hãy giữ nguyên head vừa chọn và chuyển sang vài câu khác nhau. Một đầu trông cực kỳ “thông thạo ngữ pháp” ở câu đầu có thể hành xử rất mờ nhạt ở câu thứ hai — luôn ghi chép đủ bộ tứ `(câu, layer, head, ngưỡng cạnh)` để so sánh công bằng.
-
-## 4. Góc nhìn sâu hơn: Quan sát đẹp mắt chưa phải lời giải thích cuối cùng
-
-<Callout type="analogy" title="Hình dung đời thường: Bản đồ luồng giao thông không cho biết ai là tài xế bấm còi">
-
-Hãy nghĩ ma trận Attention như ảnh chụp phơi sáng các làn xe chạy giữa các ngã tư. Biết tuyến từ `"movie"` sang `"amazing"` đông xe (trọng số $A_{ij}$ cao) chưa đủ khẳng định tuyến đó quyết định điểm số cảm xúc — vì còn cả tải trọng hàng hóa trong từng xe (vector giá trị $V$), 143 tuyến cao tốc song song khác và các trạm trung chuyển MLP phía sau!
-
-</Callout>
-
-Đây chính là tinh thần cốt lõi của bài báo nổi tiếng **Attention is not Explanation** (Jain & Wallace, NAACL 2019): một bức ảnh attention bắt mắt không thể tự đứng một mình làm lời giải thích nhân quả. Ngay cả saliency cũng chỉ phản ánh độ nhạy *cục bộ* quanh vector đầu vào hiện tại chứ không cho biết chuyện gì xảy ra nếu ta thay hẳn một từ bằng từ trái nghĩa. Muốn chứng minh nhân quả, kỹ sư cần các thí nghiệm can thiệp như che khuất từ (*masking*) hoặc vô hiệu hóa từng đầu chú ý (*ablation* — cắt bỏ tạm thời để xem kết quả hỏng ra sao) rồi đo lại dự đoán — những phép thử vượt ngoài phạm vi của bản nhúng tĩnh này.
-
-<Callout type="warstory" title="Chuyện thực chiến: Khi tổng quan toàn cục lệch pha với từng câu riêng lẻ">
-
-Rất nhiều lần khi soi BERT trên SST-2, ta thấy một head trên lưới **Attention Head Overview** rực rỡ điểm Semantic hoặc Syntactic cao ngất, nhưng mở câu cụ thể lên lại thấy rối tinh rối mù. Nguyên nhân nằm ở hai lớp sai lệch: (1) lưới tổng quan tính trung bình trên tập câu tổng hợp, còn đồ thị trước mắt chỉ phản ánh một câu đơn lẻ; (2) Stanza phân tích ở mức từ nguyên vẹn (và bản thân bộ phân tích tự động cũng có thể sai), trong khi BERT tách từ thành mảnh subword `##`. Thêm vào đó, bản tự lưu trữ này dùng **Svelte + D3.js** tải dữ liệu tính sẵn từ thư mục `data-generation` (không có suy luận trực tiếp *inference* hay tải model tùy ý trên web, và vẫn có vài tài nguyên ngoài như phông chữ/biểu tượng). Muốn mang Dodrio lên mô hình riêng của bạn, cần chạy lại đường ống `data-generation` ngoại tuyến.
-
-</Callout>
-
-<Callout type="note">
-
-Các công thức trong bài phản ánh đúng cách mã nguồn Dodrio sinh dữ liệu. Đừng tùy tiện đánh tráo công thức `Importance` ở đây với một bài báo diễn giải khác chỉ vì trùng tên gọi.
-
-</Callout>
+<Vocab words={[
+  ['Đầu chú ý', 'Một trong 144 bạn nối chữ của BERT. Mỗi bạn vẽ mũi tên theo cách riêng.'],
+  ['[CLS] và [SEP]', 'Hai dấu mốc ở đầu và cuối câu. Các đầu chú ý hay đổ mực thừa vào đây.'],
+  ['Độ nổi bật', 'Lay nhẹ một chữ thì điểm của máy rung bao nhiêu. Không cho biết rung về phía nào.'],
+  ['Cây cú pháp', 'Sơ đồ chữ nào đi với chữ nào theo ngữ pháp. Ở đây do máy Stanza vẽ.'],
+  ['Mức đoán mò', 'Điểm của một cách làm không cần suy nghĩ. Phải trừ nó đi rồi mới khen.'],
+]} />
 
 <QuizCheck
-  question="Bạn đang phân tích một câu đánh giá phim trong Dodrio và thấy ở Layer 7, Head 5 có một cạnh Attention cực đậm (0,68) trỏ vào token [SEP], trong khi nút từ 'amazing' lại có màu đỏ đậm (Saliency rất cao). Diễn giải nào dưới đây đúng kỹ thuật nhất?"
+  question="Ở Layer 6, Head 7, chữ “lavish” có hai mũi tên đậm tới [CLS] và [SEP]. Hiểu thế nào cho đúng?"
   options={[
-    {
-      label: 'Ký hiệu [SEP] là nguyên nhân chính khiến BERT dự đoán cảm xúc tích cực, vì nó nhận trọng số attention cao nhất.',
-      feedback: 'Đúng cái bẫy mà bài báo Attention is not Explanation cảnh báo! Nhiều head của BERT dùng [SEP] như "bãi đậu" xả trọng số dư (no-op sink); cạnh đậm không chứng minh vai trò nhân quả.',
-    },
-    {
-      label: 'Head này đang dồn phần lớn trọng số trộn thông tin vào [SEP], còn toàn mô hình lại nhạy gradient mạnh với từ "amazing" — ta cần đối chiếu thêm các head khác, cây cú pháp và không kết luận nhân quả chỉ từ một head.',
-      correct: true,
-      feedback: 'Chuẩn tư duy diễn giải mô hình! Bạn đã tách bạch rạch ròi Attention của một head đơn lẻ với Gradient Saliency toàn mạng và tránh rơi vào ngộ nhận nhân quả.',
-    },
-    {
-      label: 'Nút "amazing" có Saliency cao chứng tỏ từ này chắc chắn làm TĂNG điểm cảm xúc tích cực của mô hình.',
-      feedback: 'Cẩn thận chi tiết công thức! Dodrio tính Saliency bằng chuẩn L1 (lấy trị tuyệt đối của gradient), nên s_j chỉ cho biết độ lớn của độ nhạy, không hề cho biết chiều dấu tăng hay giảm.',
-    },
+    { label: 'Máy khen phim là nhờ [CLS] và [SEP].', feedback: 'Hai ô ấy chỉ là dấu mốc. Và bài của một bạn chưa nói được vì sao cả máy trả lời như thế.' },
+    { label: 'Bạn này không có gì để nói về “lavish”, nên đổ mực thừa vào hai dấu mốc.', correct: true, feedback: 'Đúng. Bạn này chỉ lo nối những từ bị tách đôi. Gặp chữ khác thì mực đi vào chỗ đổ thừa.' },
+    { label: 'Chữ “lavish” không quan trọng với máy.', feedback: 'Nhìn màu nút: “lavish” đỏ gần nhất câu, tức là máy rất nhạy với nó. Chỉ là bạn số 7 không lo chữ này.' },
   ]}
 />
 
-## Tóm tắt
+</Beginner>
 
-Giá trị thật của Dodrio không nằm ở việc tô màu rực rỡ cho 144 ma trận, mà ở việc rèn một vòng lặp điều tra khoa học: *đọc câu → chọn đầu từ tổng quan → lọc đồ thị cho dễ đọc → đối chiếu cú pháp Stanza → kiểm chứng lại trên mẫu câu khác*.
+<Engineer>
 
-<Callout type="key">
+## Ba điểm số của một head
 
-- Attention là hệ số trộn thông tin của từng đầu, không tự chứng minh nguyên nhân nhân quả của dự đoán.
-- Saliency (Gradient L1, không dấu) và cung cú pháp (Stanza) là hai hệ quy chiếu độc lập — tuyệt đối không đánh đồng với trọng số attention.
-- Dùng **Attention Head Overview**, **Layer** và **Head** (đánh số từ 1 trên UI) để đi có mục tiêu từ 144 head xuống một đầu cụ thể.
-- **Attention >** và các menu bố cục (**Radial / Force / Grid**) chỉ đổi phần hiển thị; luôn cố định biến số khác khi so sánh.
-- Bản nhúng chạy trên dữ liệu BERT/SST-2 tính sẵn; mọi phát hiện cần kiểm chứng trên nhiều câu và bằng thí nghiệm can thiệp bổ sung.
+Với câu $n$ token, BERT-base sinh ra $A \in \mathbb{R}^{12 \times 12 \times n \times n}$, mỗi hàng tổng bằng 1. Câu mẫu có $n = 53$, tức 404.496 trọng số. Dodrio nén chúng về ba số cho mỗi head:
 
-</Callout>
+$$
+\begin{aligned}
+s_j &= \Big\lVert \frac{\partial f_c}{\partial e_j} \Big\rVert_1, \qquad r_j = \sum_i A_{ij} \\
+\text{semantic} &= \frac{r \cdot s}{\lVert r \rVert\,\lVert s \rVert} \\
+\text{importance} &= \frac{1}{N}\sum_{t=1}^{N}\max_{i,j} A^{(t)}_{ij}
+\end{aligned}
+$$
 
-## Nguồn tham khảo
+$f_c$ là logit của lớp được dự đoán, $e_j \in \mathbb{R}^{768}$ là embedding của token $j$. Lấy trị tuyệt đối nên $s_j$ mất dấu.
 
-- [Bài báo Dodrio, ACL-IJCNLP 2021](https://aclanthology.org/2021.acl-demo.16/).
-- [Mã nguồn Dodrio và giấy phép MIT](https://github.com/poloclub/dodrio).
-- [Demo chính thức của nhóm tác giả](https://poloclub.github.io/dodrio/).
-- [Attention Is All You Need](https://arxiv.org/abs/1706.03762).
-- [Attention is not Explanation](https://aclanthology.org/N19-1357/).
+**Syntactic** tính theo từng quan hệ: gộp mảnh từ (cộng cột, trung bình hàng), bỏ đường chéo và `[CLS]`, `[SEP]`, coi từ được chú ý nhất là “cha”, so với cây của Stanza theo cả hai chiều $A$ và $A^\top$. Head nào không hơn đường cơ sở “từ cách một khoảng cố định” thì bị loại. Bảng tổng quan lấy điểm *cao nhất* qua mọi quan hệ.
+
+Sắc màu là hiệu syntactic trừ semantic, độ đậm là số lớn hơn trong hai số, bán kính là importance.
+
+## Số thật
+
+| Head và việc nó làm trên câu mẫu | Sem. | Syn. | Imp. |
+| --- | --- | --- | --- |
+| **1-1** rải rộng, nghiêng về từ nội dung | 0,88 | 0,14 | 0,49 |
+| **3-10** nhìn token kế tiếp | 0,81 | 0,83 | 1,00 |
+| **6-7** nối tiểu từ với động từ | 0,36 | 0,98 | 0,76 |
+| **8-11** mạo từ nhìn danh từ | 0,49 | 0,83 | 0,81 |
+| **12-6** gần như đều, lớn nhất 0,02 | 0,76 | 0 | 0,19 |
+| *nhìn đều hẳn: mức sàn, 299 câu* | **0,83** | | |
+
+Hàng cuối do tôi tính lại từ dữ liệu công bố: chỉ 5 trong 144 head vượt mức sàn ấy, đều ở lớp 1. Còn 6-7, 8-10 và 8-11 trùng với các head mà Clark và cộng sự tìm thấy ở BERT gốc cho tiểu từ, tân ngữ và mạo từ. Fine-tune trên SST-2 không xoá vai trò đó.
+
+## Code
+
+```python
+import numpy as np
+
+saliency = np.array([3., 4., 0.])                    # phim, hay, [SEP]
+heads = {
+    'đọc đúng chỗ': np.array([[.4, .5, .1], [.4, .4, .2], [.4, .3, .3]]),
+    'nhìn đều': np.full((3, 3), 1 / 3),
+    'đổ hết vào [SEP]': np.array([[0., 0, 1]] * 3),
+}
+
+def semantic(attention, saliency):
+    """Cosine giữa phần chú ý mỗi token nhận được và saliency của nó."""
+    got = attention.sum(0)
+    return got @ saliency / (np.linalg.norm(got) * np.linalg.norm(saliency))
+
+for name, a in heads.items(): print(name, round(semantic(a, saliency), 2), round(a.max(), 2))
+# đọc đúng chỗ 0.93 0.5
+# nhìn đều 0.81 0.33
+# đổ hết vào [SEP] 0.0 1.0
+
+# cùng trọng số, khác thứ được chở về: token thứ hai là "hay", rồi là [SEP] rỗng
+weight = np.exp([0., 1.]); weight /= weight.sum()
+for value in ([2., 10.], [2., 0.]): print(weight.round(2), (weight * value).round(2))
+# [0.27 0.73] [0.54 7.31]
+# [0.27 0.73] [0.54 0.  ]
+```
+
+Head đổ hết vào `[SEP]` có importance cao nhất. Tên gọi ấy chỉ nói về độ nhọn.
+
+## Nhìn từ nhiều phía
+
+- **Luồng thông tin:** $A_{ij}$ là tỉ lệ trộn. Thứ được chở là $A_{ij}v_j$, sau đó còn đường tắt và MLP.
+- **Hình học:** Radial, Force và Grid vẽ cùng một ma trận. Hai nút gần nhau trong Force là do lực đẩy, không phải do liên quan.
+- **Hệ thống:** mọi số được tính trước bằng PyTorch, Captum và Stanza cho 300 câu dài nhất của phần đánh giá. Trình duyệt chỉ vẽ. Muốn xem mô hình khác thì chạy lại `dodrio-data-gen.py`.
+
+## Lỗi hay gặp
+
+- **Lệch một đơn vị.** Giao diện đếm từ 1, tệp JSON đếm từ 0: head 6-7 là `[5][6]`.
+- **Tin cột “Sai lệch”** khi chọn câu. Mã nguồn điền vào đó logit lớn nhất, không phải sai số.
+- **Đọc “Hiện so sánh” như cả ma trận.** Mỗi từ chỉ giữ một đích. Với từ bị cắt mảnh, `comparison-view.js` còn lấy nhầm hàng, nên bỏ qua cung của chúng.
+- **Bấm đúp vào nút** là xoá nút khỏi hình. Chọn lại head để vẽ lại.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['saliency', 'Điểm cho biết lời dự đoán nhạy với từng token tới đâu, tính bằng gradient.'],
+  ['dependency parsing', 'Cây cho biết từ nào bổ nghĩa cho từ nào. Ở đây do Stanza sinh ra.'],
+  ['BERTology', 'Nhánh nghiên cứu xem từng head, từng tầng của BERT làm việc gì.'],
+  ['probing', 'Học một bộ đoán nhỏ trên trạng thái ẩn để xem thông tin nào nằm trong đó.'],
+  ['attention rollout', 'Nhân dồn attention qua các tầng, có tính cả đường tắt, để ước lượng ảnh hưởng từ đầu vào.'],
+  ['head ablation', 'Tắt một head rồi xem dự đoán có đổi không.'],
+  ['“attention is not explanation”', 'Cuộc tranh luận: trọng số chú ý có đáng gọi là lời giải thích không.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'attention-qkv-tinh-tay', why: 'Trọng số trên các mũi tên được tính ra từ đâu.' },
+  { id: 'multihead-khong-phai-nhieu-phieu-bau', why: 'Vì sao có nhiều head, và chúng chia việc ra sao.' },
+  { id: 'sparse-attention', why: 'Chỗ đổ chú ý thừa xuất hiện cả ở mô hình sinh văn bản.' },
+  { id: 'transformer-explainer', why: 'Đi trọn đường từ câu vào tới dự đoán, không chỉ phần attention.' },
+]} />
+
+**Nguồn gốc:** [Dodrio, Wang và cộng sự](https://arxiv.org/abs/2103.14625) · [Mã nguồn và dữ liệu](https://github.com/poloclub/dodrio) · [What Does BERT Look At?](https://arxiv.org/abs/1906.04341)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Dodrio đặt đúng câu hỏi, *head nào đáng mở ra xem?*, rồi trả lời bằng hai thước đo **không ghi mức sàn**. Vì vậy màu trên bảng nói về thước đo nhiều hơn nói về mô hình. Tôi cho rằng mọi công cụ xếp hạng các bộ phận của mạng phải in kèm điểm của một bộ phận *không làm gì cả*. Thiếu nó, một bảng màu đẹp là cách nhanh nhất để tự thuyết phục mình.
+
+<Verdict
+  good={[
+    'Thu 144 ma trận về một bảng, bấm một cái là về lại ma trận gốc.',
+    'Đặt trọng số cạnh hai nguồn độc lập: gradient và cây cú pháp.',
+    'Dữ liệu và mã sinh dữ liệu đều công khai, kiểm lại được từng con số.',
+  ]}
+  bad={[
+    'Một head nhìn đều đã được 0,83 điểm semantic.',
+    'Điểm syntactic chỉ giữ quan hệ tốt nhất.',
+    'Chỉ quan sát, không có nút nào để can thiệp.',
+  ]}
+  use="tìm ứng viên cho thí nghiệm, dạy về attention, soi một câu bị đoán sai."
+  avoid="giải trình vì sao mô hình ra quyết định, hoặc chọn head để cắt bỏ."
+/>
+
+## Những chỗ chưa ổn
+
+**1. Mức sàn của điểm semantic quá cao.** Cosine của hai vector không âm thì luôn dương. Tính lại trên [dữ liệu công bố](https://github.com/poloclub/dodrio), một head nhìn đều được trung bình 0,83 qua 299 câu. Head 3-10 chỉ biết nhìn token kế tiếp mà được 0,81, và hiện lên thành một trong những chấm to và đậm nhất.
+
+**2. Lấy điểm cao nhất trong hơn hai mươi quan hệ.** Con số 0,98 của head 6-7 đến từ một quan hệ có 106 cặp, nơi quy tắc “từ đứng ngay trước” đã đúng 83%. Tính trên mọi quan hệ, head tốt nhất chỉ đúng 40%, còn đường cơ sở đúng 30%. [Clark và cộng sự](https://arxiv.org/abs/1906.04341) gặp đúng cảnh này ở BERT gốc: 34,5 so với 26,3.
+
+**3. Cạnh đậm có thể là cạnh rỗng.** Trên mười câu tôi thử, các lớp 5 tới 9 đổ trung bình 54% chú ý vào `[CLS]` và `[SEP]`. Khi nhân trọng số với độ dài của vector được chở, [Kobayashi và cộng sự](https://arxiv.org/abs/2004.10102) thấy BERT thật ra ít quan tâm tới token đặc biệt. Đồ thị của Dodrio chỉ vẽ trọng số.
+
+**4. Có vai trò chưa chắc có ảnh hưởng.** Phần lớn head có thể [bỏ đi lúc chạy](https://arxiv.org/abs/1905.10650) mà điểm gần như không giảm. Một head làm việc gọn gàng trước mắt ta vẫn có thể là head mô hình không cần. Chính nhóm tác giả cũng ghi nghiên cứu người dùng là việc sẽ làm.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Trừ mức sàn, và vẽ một chấm “nhìn đều” trong chú giải | Màu nói về head, không nói về phép cosine | Số head còn đỏ (hiện là 5 trên 144) |
+| Vẽ cạnh theo trọng số nhân độ dài value | Cạnh rỗng tự mờ đi | Phần còn lại ở `[CLS]` và `[SEP]` |
+| Ghi số cặp và mức sàn cạnh điểm cú pháp | 104 trên 106 chưa phải bằng chứng chắc | Điểm trên nửa tập chưa dùng để xếp hạng |
+| Thêm nút tắt một head | Biến quan sát thành thí nghiệm | Độ đổi của logit, và tương quan của nó với cỡ chấm |
+
+## Góc nhìn dài hạn
+
+Công cụ loại này là kính hiển vi. Kính giúp đặt câu hỏi. Trả lời thì cần dao mổ: tắt, thay, hoán đổi một bộ phận rồi đo kết quả. [Vig và cộng sự](https://arxiv.org/abs/2004.12265) làm vậy để tìm nơ-ron và head mang thiên lệch giới, và thấy hiệu ứng dồn vào một phần nhỏ của mạng.
+
+BERT-base có 144 head nên một người còn xem hết được. Mô hình lớn có hàng nghìn. Theo tôi, hướng bền là để máy tự đề xuất “head này làm việc X”, rồi tự kiểm bằng can thiệp trên những câu chưa thấy. Con người chỉ nên đọc các đề xuất đã qua được bài kiểm ấy.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'differential-attention-va-sink', why: 'Chữa chỗ đổ chú ý thừa ngay trong kiến trúc.' },
+  { id: 'tu-dien-hanh-vi-llm', why: 'Can thiệp vào trạng thái ẩn thay vì chỉ nhìn trọng số.' },
+  { id: 'tracefaith-can-thiep-bang-chung', why: 'Kiểm một lời giải thích bằng cách đổi bằng chứng rồi đo lại.' },
+]} />
+
+</Expert>
