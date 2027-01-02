@@ -96,13 +96,18 @@ Không đặt chữ nào ngoài ba thẻ.
 
 ## Bản dễ hiểu
 
-- **Không bớt kiến thức.** Ý nào có ở bản kỹ thuật thì ở đây cũng phải có, bằng lời khác. Dễ hơn, không phải ngắn hơn.
-- Mở bằng một tình huống có người thật việc thật. Dùng một hình ảnh xuyên suốt bài, đừng đổi ví dụ giữa chừng.
-- Câu ngắn, mỗi câu một ý. Số nhỏ, tính được bằng tay, và phải khớp với số trong hình.
-- Từ chuyên môn xuất hiện *sau* khi người đọc đã hiểu ý, in đậm một lần, rồi nhắc lại trong `<Vocab>`.
-- Nhiều nhất một công thức, đặt ở cuối, khi người đọc vừa tự tay làm xong nó.
-- `<AskMore>` chứa ít nhất bốn cặp hỏi đáp, cho những ý của bản kỹ thuật và bản chuyên gia mà câu chuyện chính chưa kể tới.
-  Đây là chỗ giữ lời hứa “không bớt kiến thức”: đọc lại hai bản kia, ý nào chưa có thì viết thành một câu hỏi.
+Bài mẫu: `gradient-descent.mdx` và `thu-nhieu-lan-pass-at-k.mdx`. Đọc hai bản dễ hiểu ấy trước khi viết.
+
+- **Mỗi phần một ý.** Một phần `##` chỉ dạy đúng một điều mới, dài khoảng 80 tới 200 chữ. Thấy chữ “ngoài ra” là dấu hiệu phải tách phần.
+- **Đi từng bước nhỏ, không nhảy cóc.** Trước khi dùng một phép tính, hãy làm nó với số thật. Mọi con số trong bảng phải có chỗ kể nó từ đâu ra.
+- **Hỏi trước, trả lời sau.** Mỗi phần mở bằng câu hỏi mà phần trước vừa để lại (“Sao không thử hết?”, “Bước bao xa?”).
+- **Một câu chuyện cho cả bài**, có tên người, có việc cụ thể. Ví dụ mới phải mọc ra từ câu chuyện cũ (trà sữa, rồi trà sữa có phí giao).
+- **Cho tính tay.** Số nhỏ, cộng trừ nhân chia được, liệt kê được hết. Số phải khớp với hình.
+- **Từ chuyên môn đến sau.** Người đọc hiểu ý đã, rồi mới nói “cái này gọi là…”, in đậm một lần, rồi nhắc lại trong `<Vocab>`.
+- **Chốt lại.** Cuối mỗi phần có một `<Recap>` dài một, hai câu. Chỉ đọc các câu chốt cũng phải nhớ lại được cả bài.
+- **Không bớt kiến thức.** Ý nào có ở bản kỹ thuật thì ở đây cũng có, bằng lời khác.
+- Câu trung bình dưới 14 chữ, không câu nào quá 40 chữ. Nhiều nhất một công thức, đặt ở phần “Nhìn lại cả bài”.
+- `<AskMore>` chứa ít nhất bốn cặp hỏi đáp cho những ý câu chuyện chưa kể tới.
 
 ## Bản kỹ thuật
 
@@ -119,6 +124,39 @@ Không đặt chữ nào ngoài ba thẻ.
 - Mỗi chỗ chưa ổn phải dựa trên bài báo có thật (kèm liên kết) hoặc số đo của chính trang này. Không chắc thì không viết.
 - Bảng “Nên tối ưu ở đâu” có cột “Đo bằng gì”: đề xuất không đo được thì chưa phải đề xuất.
 - Viết ở ngôi “tôi” của bài viết. Không giả giọng, không đặt lời vào miệng một nhà khoa học có thật.
+
+## Độ dài
+
+| Bản | Ít nhất | Thường là |
+| --- | --- | --- |
+| Dễ hiểu | 2.000 chữ | 2.500 tới 3.500, chia 14 tới 20 phần ngắn |
+| Kỹ thuật | 1.400 chữ, chưa kể code và công thức | 1.800 tới 2.500, ít nhất hai khối code chạy được |
+| Chuyên gia | 1.200 chữ | 1.500 tới 2.200 |
+
+Dài ra bằng cách giải thích thêm một bước, thêm một ví dụ tính được, thêm một phép đo. Không dài ra bằng cách nói lại.
+
+## Phiếu kiểm tra cuối bài
+
+Mỗi bài có một tệp `blog/src/content/quizzes/<slug>.json` gồm ba bộ `beginner`, `engineer`, `expert`, mỗi bộ đúng 15 câu:
+
+```json
+{
+  "q": "Câu hỏi?",
+  "right": "Đáp án đúng",
+  "why": "Vì sao đúng, một hoặc hai câu, có phép tính nếu câu hỏi cần tính.",
+  "wrong": [["Đáp án sai", "Người chọn câu này đang nhầm ở đâu."], ["…", "…"]],
+  "see": "Tựa đề của phần nên đọc lại, chép đúng nguyên văn"
+}
+```
+
+- Đáp án đúng luôn viết ở `right`. Trang tự xếp thứ tự A, B, C.
+- Đáp án sai phải là lỗi người ta hay mắc thật. Lời giải nói trúng chỗ nhầm, không chỉ nói “sai”.
+- Đáp án đúng không được thường xuyên là câu dài nhất. Không dùng “tất cả đều đúng”.
+- Câu hỏi trải khắp bài, ít nhất 7 phần khác nhau. Khoảng một phần ba là câu phải tính hoặc phải áp dụng vào tình huống mới.
+- Bản dễ hiểu hỏi về câu chuyện. Bản kỹ thuật hỏi cách làm và cách dò lỗi. Bản chuyên gia hỏi cách phản biện và ra quyết định.
+- Chữ thường, `mã` trong dấu nháy ngược, *nhấn* trong dấu sao. Không dùng HTML hay LaTeX; viết `λ`, `²`, `½` bằng ký tự.
+
+Kiểm tra một bài: `cd blog && npm run check:article -- <slug>`. Lệnh này chạy cả các khối Python trong bài và so với ghi chú kết quả.
 
 ## Văn phong chung
 
