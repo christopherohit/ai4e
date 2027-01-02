@@ -82,6 +82,8 @@ export interface MatrixBlock {
   trace?: (row: number, col: number) => Trace;
   /** Cho sửa số trong ô bằng cách bấm hai lần hoặc gõ. */
   edit?: (row: number, col: number, value: number) => void;
+  /** Ô chỉ có hai trạng thái: bấm hai lần hoặc Enter là lật, không mở ô gõ số. */
+  flip?: (row: number, col: number) => void;
   /** Tên ô trong dòng phép tính, ví dụ "nó → Mèo". */
   where?: (row: number, col: number) => string;
   hidden?: () => boolean;
@@ -193,7 +195,7 @@ export class Explorer {
         cell.addEventListener('focus', () => { this.select(block.id, i, j); });
         cell.addEventListener('click', () => { this.stop(); this.select(block.id, i, j); });
         cell.addEventListener('keydown', (event) => this.key(event, block.id, i, j));
-        if (block.edit) cell.addEventListener('dblclick', () => this.editCell(block, i, j));
+        if (block.edit || block.flip) cell.addEventListener('dblclick', () => this.editCell(block, i, j));
         return cell;
       }));
       const mat = h('div', { class: 'ex-mat', role: 'grid', style: `--rows:${rows.length};--cols:${cols.length}` });
@@ -226,10 +228,11 @@ export class Explorer {
     if (move[event.key]) {
       const next = cells[row + move[event.key][0]]?.[col + move[event.key][1]];
       if (next) { event.preventDefault(); cells[row][col].tabIndex = -1; next.tabIndex = 0; next.focus(); }
-    } else if (event.key === 'Enter' && isMatrix(block) && block.edit) { event.preventDefault(); this.editCell(block, row, col); }
+    } else if (event.key === 'Enter' && isMatrix(block) && (block.edit || block.flip)) { event.preventDefault(); this.editCell(block, row, col); }
   }
 
   private editCell(block: MatrixBlock, row: number, col: number) {
+    if (block.flip) { block.flip(row, col); this.refresh(); return; }
     const cell = this.blocks.get(block.id)!.cells[row][col];
     const input = h('input', { class: 'ex-edit', type: 'number', step: 'any', value: String(Math.round(block.value(row, col) * 100) / 100), 'aria-label': 'Số mới cho ô này' });
     let closed = false;
