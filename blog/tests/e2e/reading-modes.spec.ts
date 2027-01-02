@@ -82,3 +82,42 @@ test.describe('điện thoại', () => {
     });
   }
 });
+
+test('phiếu kiểm tra: chấm ngay, nhớ bài làm, chỉ chỗ đọc lại và cho làm lại câu sai', async ({ page }) => {
+  await page.goto('/kien-thuc/gradient-descent/?doc=de-hieu');
+  const deck = page.locator('.deck:visible');
+  await expect(deck).toHaveCount(1);
+  await expect(deck.locator('.ask:visible')).toHaveCount(1);
+  await deck.locator('.ask:visible .pick:not([data-right])').first().click();
+  await expect(deck.locator('.ask:visible [data-reply]')).toContainText('Chưa đúng.');
+  await expect(deck.locator('.ask:visible .pick.is-right')).toHaveCount(1);
+  await deck.locator('.ask:visible [data-next]').click();
+  for (let index = 1; index < 15; index += 1) {
+    await expect(deck.locator('.ask:visible .ask__no')).toHaveText(`Câu ${index + 1}`);
+    await deck.locator('.ask:visible .pick[data-right]').click();
+    await deck.locator('.ask:visible [data-next]').click();
+  }
+  await expect(deck.locator('[data-score]')).toHaveText('Đúng 14 trên 15 câu');
+  await expect(deck.locator('[data-again-list] a')).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('.deck:visible [data-score]')).toHaveText('Đúng 14 trên 15 câu');
+  await page.locator('.deck:visible [data-redo-wrong]').click();
+  await page.locator('.deck:visible .ask:visible .pick[data-right]').click();
+  await page.locator('.deck:visible .ask:visible [data-next]').click();
+  await expect(page.locator('.deck:visible [data-score]')).toHaveText('Đúng 15 trên 15 câu');
+  // Mỗi cách đọc một phiếu riêng, chưa ai đụng tới.
+  await page.locator('[data-mode-switch] [data-set-mode="expert"]').click();
+  await expect(page.locator('.deck:visible .ask:visible .ask__no')).toHaveText('Câu 1');
+});
+
+test('trò thả bi: bước 0,2 trúng đáy, bước 0,5 văng ra khỏi bát', async ({ page }) => {
+  await page.goto('/kien-thuc/gradient-descent/?doc=de-hieu');
+  const bowl = page.locator('[data-bowl]'), step = bowl.locator('[data-step]');
+  await bowl.locator('label', { hasText: /^0,2$/ }).click();
+  await step.click();
+  await expect(bowl.locator('[data-say]')).toContainText('Giờ đoán 3 đồng, sai số 0. Tới đáy rồi.');
+  await expect(step).toBeDisabled();
+  await bowl.locator('label', { hasText: /^0,5$/ }).click();
+  for (let index = 0; index < 3; index += 1) await step.click();
+  await expect(bowl.locator('[data-say]')).toContainText('văng ra khỏi bát');
+});

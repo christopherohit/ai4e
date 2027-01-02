@@ -1,0 +1,869 @@
+---
+title: "Thử nhiều lần có đáng tiền không? pass@k, pass^k và người chọn bài"
+short: "pass@k và pass^k"
+description: "Mô hình rẻ thử ba lần hay mô hình đắt thử một lần? Đếm bằng tay trên năm bài gấp giấy, rồi đọc lại một bảng xếp hạng thật của cuối năm 2026."
+category: kien-thuc
+topic: toi-uu-llm
+tags: ['Đánh giá mô hình', 'pass@k', 'Agent', 'Test-time compute']
+viz: pass-at-k-explainer
+cover: ../../../../assets/covers/thu-nhieu-lan-pass-at-k.webp
+order: 214
+date: 2027-01-02
+---
+
+<Beginner>
+
+## Bài này kể chuyện gì?
+
+Bạn làm sai một bài toán. Thầy cho làm lại. Lần hai đúng. Vậy bạn có giỏi toán không?
+
+Câu trả lời tuỳ vào luật chơi. Nếu chỉ cần *có một lần đúng* thì bạn đạt. Nếu cần *lần nào cũng đúng* thì bạn trượt.
+
+Máy trò chuyện cũng vậy. Cùng một câu hỏi, hỏi nó năm lần, có khi được năm câu trả lời khác nhau. Lần đúng, lần sai. Vậy phải chấm điểm nó thế nào cho công bằng?
+
+Bài này chỉ dùng phép đếm. Đếm xong, bạn sẽ hiểu hai con số mà người làm máy nhắc tới suốt ngày, và biết khi nào chúng đánh lừa ta.
+
+## Cuộc thi gấp giấy
+
+Bạn **Nhanh** thi gấp giấy. Có năm hình phải gấp, hình sau khó hơn hình trước. Mỗi hình, Nhanh gấp thử năm lần. Cô Mai ghi lại kết quả:
+
+| Hình | Đúng ở lần | Sai ở lần | Số lần đúng |
+| --- | --- | --- | --- |
+| Thuyền | 1, 2, 3, 4, 5 | không có | 5 |
+| Ếch | 1, 3, 5 | 2, 4 | 3 |
+| Hạc | 3 | 1, 2, 4, 5 | 1 |
+| Rồng | 2 | 1, 3, 4, 5 | 1 |
+| Lâu đài | không có | 1, 2, 3, 4, 5 | 0 |
+
+Nhìn bảng là thấy Nhanh có ba kiểu hình. Thuyền thì lúc nào cũng đúng. Lâu đài thì lúc nào cũng hỏng. Ba hình ở giữa thì lúc được lúc không.
+
+<Recap>một người có thể rất chắc ở bài này, hoàn toàn bó tay ở bài kia, và thất thường ở bài khác nữa.</Recap>
+
+## Nếu chỉ được gấp một lần
+
+Ngày thi thật, mỗi hình Nhanh chỉ được gấp một lần. Nhanh được bao nhiêu điểm?
+
+Thuyền đúng 5 trong 5 lần, nên chắc chắn được: 100%. Ếch đúng 3 trong 5 lần, nên khả năng là 3 chia 5, tức 60%. Cứ thế:
+
+| Thuyền | Ếch | Hạc | Rồng | Lâu đài | Trung bình |
+| --- | --- | --- | --- | --- | --- |
+| 100% | 60% | 20% | 20% | 0% | **40%** |
+
+Cộng năm số lại được 200, chia 5 được 40. Vậy điểm của Nhanh khi chỉ thử một lần là **40%**. Người ta gọi con số này là **pass@1**. “Pass” nghĩa là đạt, số 1 là một lần thử.
+
+Xem lại từng bước trong hình: <Try step={1}>thử một lần</Try>.
+
+<Recap>pass@1 là khả năng làm đúng ngay lần đầu, tính trung bình trên mọi bài.</Recap>
+
+## Nếu được gấp hai lần
+
+Giờ đổi luật: mỗi hình được gấp **hai** lần, và chỉ cần một lần đúng là đạt.
+
+Ta không cần bắt Nhanh gấp lại. Năm lần thử cũ vẫn còn đó. Ta chơi trò bốc thăm: viết năm lần thử lên năm lá thăm, rồi bốc ra hai lá. Nếu trong hai lá có lá “đúng” thì đạt.
+
+Lấy hình con hạc. Chỉ có lá số 3 là đúng. Ta liệt kê hết mọi cách bốc hai lá:
+
+| Có lá số 3 (đạt) | Không có lá số 3 (trượt) |
+| --- | --- |
+| 1 và 3 | 1 và 2 |
+| 2 và 3 | 1 và 4 |
+| 3 và 4 | 1 và 5 |
+| 3 và 5 | 2 và 4 |
+| | 2 và 5 |
+| | 4 và 5 |
+
+Tất cả có 10 cách. Trong đó 4 cách đạt. Vậy khả năng đạt là 4 phần 10, tức **40%**. Khi chỉ được thử một lần, con hạc mới có 20%.
+
+<Recap>có sẵn kết quả của năm lần thử, ta bốc thăm trong đó để biết chuyện gì xảy ra khi được thử hai lần.</Recap>
+
+## Mẹo đếm nhanh: đếm phần trượt
+
+Với con ếch, lá đúng là 1, 3, 5. Đếm các cách “có lá đúng” thì nhiều quá. Có một mẹo: đếm ngược lại, xem có mấy cách **trượt**.
+
+Muốn trượt thì phải bốc toàn lá sai. Ếch chỉ có hai lá sai là 2 và 4. Vậy chỉ có đúng **1** cách trượt: bốc cả 2 lẫn 4.
+
+Mười cách, trừ một cách trượt, còn 9 cách đạt. Ếch được 9 phần 10, tức **90%**.
+
+Làm vậy cho cả năm hình:
+
+| Thuyền | Ếch | Hạc | Rồng | Lâu đài | Trung bình |
+| --- | --- | --- | --- | --- | --- |
+| 100% | 90% | 40% | 40% | 0% | **54%** |
+
+Được thêm một lần thử, điểm của Nhanh nhảy từ 40% lên 54%. Con số này gọi là **pass@2**. Nếu được thử ba lần thì là pass@3. Người ta viết chung là **pass@k**, với k là số lần thử: <Try step={2}>kéo thanh số lần thử</Try>.
+
+<Recap>pass@k là khả năng có ít nhất một lần đúng trong k lần. Cách tính nhanh: đếm các cách trượt rồi trừ đi.</Recap>
+
+## Ba lần thì đếm sao?
+
+Giờ cho thử ba lần. Ta bốc **ba** lá trong năm lá. Có mấy cách bốc?
+
+Nghe khó, nhưng có một mẹo vui: bốc ra ba lá cũng chính là *để lại* hai lá. Để lại hai lá thì ta đã đếm rồi, có 10 cách. Vậy bốc ba lá cũng có **10** cách.
+
+Xem con hạc. Chỉ lá số 3 là đúng. Muốn trượt thì phải bốc ba lá đều sai, lấy từ bốn lá sai là 1, 2, 4, 5. Bốn lá, bốc ba, tức là để lại một. Có 4 cách:
+
+- 1, 2, 4 (để lại lá 5)
+- 1, 2, 5 (để lại lá 4)
+- 1, 4, 5 (để lại lá 2)
+- 2, 4, 5 (để lại lá 1)
+
+Mười cách trừ bốn cách trượt còn 6 cách đạt. Con hạc được **60%**.
+
+Con ếch thì sao? Nó chỉ có hai lá sai. Bốc ba lá thì không thể cả ba đều sai được, vì đâu có đủ lá sai. Vậy ếch chắc chắn đạt: **100%**.
+
+| Thuyền | Ếch | Hạc | Rồng | Lâu đài | Trung bình |
+| --- | --- | --- | --- | --- | --- |
+| 100% | 100% | 60% | 60% | 0% | **64%** |
+
+Cộng lại được 320, chia 5 được 64. Vậy pass@3 là 64%.
+
+<Recap>thử mấy lần cũng đếm như nhau: có bao nhiêu cách bốc, bao nhiêu cách trượt, rồi trừ.</Recap>
+
+## Thử mãi có lên 100% không?
+
+Cho Nhanh thử nhiều hơn nữa xem sao:
+
+| Số lần thử | 1 | 2 | 3 | 4 | 5 |
+| --- | --- | --- | --- | --- | --- |
+| Điểm | 40% | 54% | 64% | 72% | 80% |
+
+Lúc đầu tăng nhanh: thêm 14 điểm. Về sau mỗi lần thử chỉ thêm 8 điểm. Và nó dừng ở 80%.
+
+Vì sao không lên 100%? Vì lâu đài. Nhanh không biết gấp lâu đài. Gấp lại năm lần hay năm trăm lần thì vẫn hỏng.
+
+<Recap>thử lại chỉ cứu được những bài lúc đúng lúc sai. Bài hoàn toàn không biết làm thì thử mãi cũng vô ích.</Recap>
+
+## Điểm tăng thêm đến từ đâu?
+
+Hãy mở từng hình ra xem. Bảng này ghi điểm của mỗi hình khi số lần thử tăng dần:
+
+| Hình | 1 lần | 2 lần | 3 lần | 4 lần | 5 lần |
+| --- | --- | --- | --- | --- | --- |
+| Thuyền | 100% | 100% | 100% | 100% | 100% |
+| Ếch | 60% | 90% | 100% | 100% | 100% |
+| Hạc | 20% | 40% | 60% | 80% | 100% |
+| Rồng | 20% | 40% | 60% | 80% | 100% |
+| Lâu đài | 0% | 0% | 0% | 0% | 0% |
+
+Đọc từng hàng:
+
+- Hàng thuyền đứng yên. Đã đạt rồi thì không tăng được nữa.
+- Hàng ếch tăng rất nhanh, rồi hết chỗ để tăng sau ba lần.
+- Hàng hạc và hàng rồng tăng đều, mỗi lần thêm 20 điểm.
+- Hàng lâu đài cũng đứng yên, vì lý do buồn hơn.
+
+Lần thử thứ hai giúp cả ếch, hạc lẫn rồng nên điểm chung tăng 14. Tới lần thứ tư, ếch không cần giúp nữa, nên chỉ tăng 8.
+
+Người làm máy rất thích ba hàng ở giữa. Ở đó máy *đã biết làm*, chỉ là chưa chắc tay. Chỉ cần thêm cơ hội, hoặc rèn thêm một chút, là ăn điểm ngay.
+
+<Recap>thêm lần thử chỉ giúp những bài đang lúc được lúc không. Hết những bài ấy thì hết tăng.</Recap>
+
+## Cái bẫy của tính nhẩm
+
+Bạn Tí tính nhẩm thế này: “Nhanh được 40% mỗi lần, tức là trượt 60%. Thử ba lần mà trượt cả ba thì là 0,6 × 0,6 × 0,6, khoảng 22%. Vậy đạt tới 78%!”
+
+Nghe rất có lý. Nhưng ta vừa đếm được: thử ba lần chỉ đạt **64%**. Tí sai ở đâu?
+
+Tí coi như cả năm hình khó y như nhau, hình nào cũng 40%. Không phải vậy. Thuyền đã 100%, thử thêm chẳng được gì. Lâu đài 0%, thử thêm cũng chẳng được gì. Chỉ ba hình ở giữa là có lợi.
+
+Trong hình, đường nét đứt là cách tính của Tí, luôn nằm cao hơn sự thật: <Try step={4}>xem ba đường</Try>.
+
+<Recap>đừng lấy điểm trung bình rồi nhân lên. Phải tính riêng từng bài, rồi mới lấy trung bình.</Recap>
+
+## Đổi luật: lần nào cũng phải đúng
+
+Bây giờ hãy tưởng tượng Nhanh không đi thi nữa mà mở tiệm. Hôm nay có hai khách, cả hai đều muốn một con ếch. Nhanh phải gấp đúng cho **cả hai**. Hỏng một con là mất một khách.
+
+Lại bốc thăm hai lá, nhưng lần này cả hai lá đều phải là lá đúng. Ếch có ba lá đúng: 1, 3, 5. Có ba cách bốc được hai lá đúng: 1 và 3, 1 và 5, 3 và 5. Vậy chỉ được 3 phần 10, tức **30%**.
+
+Làm cho cả năm hình:
+
+| Thuyền | Ếch | Hạc | Rồng | Lâu đài | Trung bình |
+| --- | --- | --- | --- | --- | --- |
+| 100% | 30% | 0% | 0% | 0% | **26%** |
+
+Cũng bạn Nhanh ấy, cũng năm lần thử ấy. Luật thứ nhất cho 54%, luật thứ hai chỉ cho 26%. Con số theo luật thứ hai viết là **pass^k**, đọc là *pát mũ k*: <Try step={3}>xem luật thứ hai</Try>.
+
+Để ý nhé. Với pass@k, thử càng nhiều thì điểm càng **cao**. Với pass^k, càng nhiều lần thì điểm càng **thấp**, vì càng dễ có một lần hỏng.
+
+<Recap>pass@k hỏi “có lần nào đúng không?”. pass^k hỏi “có phải lần nào cũng đúng không?”.</Recap>
+
+## Chín trên mười nghe giỏi, mà có giỏi không?
+
+Có một cái máy pha trà sữa. Mười ly thì chín ly đúng vị. Nghe rất giỏi.
+
+Hôm nay có 10 khách. Khả năng *cả mười* khách đều hài lòng là bao nhiêu? Ta nhân dần:
+
+- 1 khách: 0,9, tức 90%.
+- 2 khách: 0,9 × 0,9 = 0,81, tức 81%.
+- 3 khách: 0,81 × 0,9, khoảng 73%.
+
+Cứ thêm một khách là lại nhân thêm 0,9:
+
+| Số khách | 1 | 2 | 3 | 5 | 10 | 20 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Tất cả đều hài lòng | 90% | 81% | 73% | 59% | 35% | 12% |
+
+Mười khách thì chỉ còn 35%. Nghĩa là cứ ba ngày thì khoảng hai ngày có ít nhất một khách nhăn mặt.
+
+Khoan, sao ở đây ta được nhân, còn bạn Tí nhân thì lại sai? Vì mười ly này *cùng một việc*, ly nào cũng đúng 90%. Còn năm hình gấp giấy khó dễ khác nhau. Cùng một việc thì nhân được. Nhiều việc khác nhau thì phải tính riêng từng việc.
+
+Một việc có nhiều bước cũng giống như nhiều khách. Nếu gấp rồng có mười nếp, mỗi nếp đúng 90%, thì cả con rồng chỉ đúng 35%. Máy làm những việc dài hay hỏng chính vì vậy.
+
+<Recap>đúng nhiều lần liên tiếp khó hơn ta tưởng rất nhiều. Mỗi lần thêm vào lại bào mòn đi một ít.</Recap>
+
+## Khi nào dùng luật nào?
+
+Hãy tự hỏi: nếu có một lần sai thì sao?
+
+- Nhờ máy viết một đoạn chương trình, chạy thử thấy sai thì bỏ, lấy bản khác. Một lần đúng là đủ. Dùng **pass@k**.
+- Nhờ máy trả lời khách hàng suốt cả ngày. Mỗi khách chỉ hỏi một lần và tin ngay câu trả lời. Lần nào cũng phải đúng. Dùng **pass^k**.
+- Nhờ máy lái xe. Chắc bạn biết phải dùng luật nào rồi.
+
+Người bán máy hay khoe con số pass@k vì nó đẹp hơn. Khi thấy nó, hãy hỏi: “Thế còn pass^k?”
+
+<Recap>sai mà bỏ đi được thì dùng pass@k. Sai là có người chịu thiệt thì dùng pass^k.</Recap>
+
+## Ai chọn bài để nộp?
+
+Còn một chuyện mà ta đã lờ đi. Nhanh gấp ba con hạc, một con đẹp, hai con méo. Cuối cùng chỉ được nộp **một** con. Ai chọn?
+
+- Nếu cô Mai đứng cạnh và luôn nhận ra con đẹp, Nhanh được đủ 64%.
+- Nếu nhắm mắt bốc đại một con trong ba, thì thử ba lần cũng như thử một lần: 40%. Hai lần gấp thêm thành công cốc.
+- Nếu người chọn *tàm tạm*, điểm nằm đâu đó ở giữa.
+
+Vậy thử nhiều lần chỉ có ích khi có người biết chọn. Người đó gọi là **người chấm**. Với bài lập trình, người chấm là các phép thử chạy tự động, nên khá dễ. Với bài văn hay lời khuyên thì khó hơn nhiều, vì đọc ba bài văn rồi chọn bài hay nhất cũng là một bài khó.
+
+<Recap>k lần thử mà không có người chọn giỏi thì cũng chỉ bằng một lần thử.</Recap>
+
+## Ba kiểu người chọn
+
+Làm sao để có một người chọn giỏi? Có ba kiểu, từ chắc ăn nhất tới kém chắc nhất.
+
+**Kiểu một: thử thật.** Thuyền giấy thì thả xuống nước. Chiếc nào nổi thì chọn. Không cần ai tài giỏi, nước sẽ trả lời giùm. Với máy viết chương trình, “thả xuống nước” là chạy chương trình với vài bài kiểm tra.
+
+Nhưng coi chừng: nước chỉ kiểm tra được chuyện *nổi*. Một chiếc thuyền méo mà vẫn nổi thì lọt qua. Bài kiểm tra càng sơ sài, đồ dỏm càng dễ lọt.
+
+**Kiểu hai: bỏ phiếu.** Hỏi máy “17 × 6 bằng mấy?” năm lần. Ba lần nó nói 102, một lần 112, một lần 96. Chọn 102. Cách này hay khi câu trả lời ngắn, và khi các lần sai thì sai mỗi kiểu một khác.
+
+Nhưng nếu câu hỏi có bẫy và máy lần nào cũng sập cùng một cái bẫy, thì số đông cùng sai.
+
+**Kiểu ba: nhờ người khác ngắm.** Nhờ một bạn, hoặc một cái máy thứ hai, nhìn và cho điểm. Việc gì cũng dùng được, kể cả chấm thơ. Nhưng bạn ấy có thể bị hoa mắt bởi con hạc nhiều màu mà quên nhìn cái cánh gãy.
+
+<Recap>có thứ gì thử thật được thì cứ thử thật. Không có mới phải bỏ phiếu hoặc nhờ người ngắm.</Recap>
+
+## Cùng ba đồng, chọn bạn nào?
+
+Có thêm bạn **Giỏi**. Giỏi gấp một lần đã được 52%, cao hơn 40% của Nhanh. Nhưng Giỏi lấy 3 đồng một lần, còn Nhanh chỉ lấy 1 đồng.
+
+Bạn có đúng 3 đồng. Thuê ai?
+
+- Thuê Giỏi: gấp một lần, được 52%.
+- Thuê Nhanh: gấp ba lần. Được 64% nếu người chọn hoàn hảo, 40% nếu chọn bừa.
+
+Chỗ hoà nhau là khi người chọn lấy được một nửa phần lợi: từ 40% lên 64% là 24 điểm, một nửa là 12 điểm, thành 52%, đúng bằng Giỏi.
+
+Người chọn giỏi hơn mức đó thì thuê Nhanh. Kém hơn thì thuê Giỏi: <Try step={5}>kéo thanh người chọn bài</Try>.
+
+<Recap>muốn biết thử nhiều lần có đáng tiền không, phải biết cả giá mỗi lần thử lẫn tài của người chọn.</Recap>
+
+## Nhờ hai bạn khác nhau thì sao?
+
+Thêm bạn **Khéo**. Điểm một lần thử của Khéo cũng là 40%, y như Nhanh. Nhưng Khéo giỏi ở chỗ khác: lâu đài thì lần nào cũng đúng, mà rồng thì chịu thua.
+
+| Hình | Nhanh | Khéo |
+| --- | --- | --- |
+| Thuyền | 100% | 60% |
+| Ếch | 60% | 20% |
+| Hạc | 20% | 20% |
+| Rồng | 20% | 0% |
+| Lâu đài | 0% | 100% |
+| **Trung bình** | **40%** | **40%** |
+
+Ta có hai lượt. Cho Nhanh gấp hai lần, hay cho mỗi bạn gấp một lần?
+
+Nếu mỗi bạn gấp một lần, hình chỉ hỏng khi **cả hai** cùng hỏng. Lấy con ếch: Nhanh hỏng 40%, Khéo hỏng 80%. Cả hai cùng hỏng là 0,4 × 0,8 = 0,32. Vậy đạt 68%.
+
+| Hình | Nhanh hai lần | Nhanh rồi Khéo |
+| --- | --- | --- |
+| Thuyền | 100% | 100% |
+| Ếch | 90% | 68% |
+| Hạc | 40% | 36% |
+| Rồng | 40% | 20% |
+| Lâu đài | 0% | 100% |
+| **Trung bình** | **54%** | **65%** |
+
+Hai bạn ngang điểm nhau mà ghép lại được 65%, hơn hẳn 54%. Nhờ đâu? Nhờ lâu đài. Nhanh gấp mãi không ra, Khéo làm một phát là xong.
+
+<Recap>một người thử hai lần thì vẫn kẹt ở chỗ người ấy không biết. Hai người khác nhau thì bù chỗ kẹt cho nhau.</Recap>
+
+## Máy thật thì sao?
+
+Chuyện gấp giấy là ví dụ, nhưng máy thật cũng cư xử y như vậy.
+
+Năm 2021, một nhóm nghiên cứu cho máy viết 164 chương trình nhỏ. Viết một lần thì đúng khoảng 38%. Cho viết 100 lần, rồi để các phép thử chọn bản đúng, được hơn 77%. Nhưng nếu bảo chính máy chọn bản nó *tự tin* nhất thì chỉ được khoảng 45%. Được tận một trăm lần thử, mà phần lớn cái lợi rơi mất ở khâu chọn.
+
+Một nhóm khác thử máy làm nhân viên cửa hàng. Mỗi yêu cầu, máy làm đúng hơn 60%. Nhưng nếu đòi làm đúng cả tám lần liền, con số rơi xuống dưới 25%.
+
+<Recap>cùng một máy, kể theo luật này thì nghe rất giỏi, kể theo luật kia thì nghe rất đáng lo. Cả hai đều là sự thật.</Recap>
+
+## Thử lại phải khác đi mới có ích
+
+Một điều cuối. Giả sử Nhanh gấp hạc hỏng vì nhớ nhầm một nếp. Nếu lần sau vẫn gấp y hệt thì vẫn hỏng. Thử lại chỉ có ích khi lần sau **khác** lần trước.
+
+Máy cũng có một cái núm để chỉnh độ “khác” này, tên là *nhiệt độ*. Vặn thấp thì lần nào cũng trả lời giống nhau. Vặn cao hơn thì mỗi lần một kiểu, có kiểu dở nhưng cũng có kiểu trúng. Càng được thử nhiều lần thì càng nên vặn cao một chút. Một cách khác là nhờ hai máy khác nhau, vì hai máy thường sai ở hai chỗ khác nhau.
+
+<Recap>mười lần giống hệt nhau chỉ tính là một lần.</Recap>
+
+## Tập đọc một tờ quảng cáo
+
+Giờ ta dùng những gì vừa học. Có tờ quảng cáo ghi chữ thật to:
+
+> Máy Thần Kỳ giải đúng 90% bài khó!
+
+Góc dưới, chữ nhỏ xíu: *“được thử 10 lần mỗi bài, kết quả do ban giám khảo chọn”.*
+
+Ta hỏi lần lượt:
+
+1. **Được thử mấy lần?** Mười lần. Vậy 90% là pass@10. Con số khi chỉ thử một lần có thể thấp hơn nhiều, mà tờ giấy không ghi.
+2. **Ai chọn?** Ban giám khảo. Ở nhà bạn không có ban giám khảo. Bạn sẽ tự chọn, hoặc lấy luôn câu trả lời đầu tiên.
+3. **Mười lần thì tốn bao nhiêu?** Gấp mười một lần hỏi. Tờ giấy cũng không ghi.
+4. **Việc của mình có chịu được lần sai không?** Nếu không, con số cần xem là pass^k, và nó chẳng có ở đâu trên tờ giấy.
+
+Tờ quảng cáo không nói dối chữ nào. Nó chỉ chọn con số đẹp nhất để viết to. Bạn thì đã biết phải hỏi gì.
+
+<Recap>thấy một con số đẹp, hãy hỏi bốn câu: thử mấy lần, ai chọn, tốn bao nhiêu, và lỡ sai thì sao.</Recap>
+
+## Nhìn lại cả bài
+
+Bạn vừa học hai con số và một câu hỏi:
+
+- **pass@k**: trong k lần, có lần nào đúng không? Càng thử nhiều càng cao.
+- **pass^k**: trong k lần, có phải lần nào cũng đúng không? Càng nhiều lần càng thấp.
+- **Ai là người chọn?** Không có người chọn giỏi thì pass@k chỉ là con số trên giấy.
+
+Cách tính pass@k của một bài gói trong một dòng, và bạn đã tự tay làm với con ếch:
+
+$$
+\text{pass@k} = 1 - \frac{\text{số cách bốc toàn lần sai}}{\text{số cách bốc tất cả}}
+$$
+
+<mark>Trước khi tin một con số đẹp, hãy hỏi: được thử mấy lần, và ai là người chọn?</mark>
+
+## Hỏi thêm một chút
+
+<AskMore items={[
+  ['Sao phải chạy năm lần rồi bốc thăm, không chạy đúng hai lần cho nhanh?', 'Chạy đúng hai lần thì kết quả hên xui lắm: con hạc hoặc đạt hoặc trượt, không biết nó là 40%. Chạy năm lần rồi xét mọi cách bốc thì con số ổn định hơn, mà còn tính được cho mọi k từ 1 tới 5.'],
+  ['Nếu Nhanh gấp lâu đài đúng ở lần thứ sáu thì sao?', 'Có thể lắm. Năm lần đều hỏng chưa chắc là không biết làm, có khi chỉ rất hiếm khi làm được. Muốn biết chắc hơn thì phải thử thêm nhiều lần, và tốn thêm tiền.'],
+  ['Máy tự chấm bài của chính nó được không?', 'Được, nhưng coi chừng. Máy hay tin vào lỗi của mình. Nên có thứ gì đó bên ngoài để kiểm tra, ví dụ chạy thử chương trình hoặc tra lại nguồn.'],
+  ['Sao không lấy câu trả lời xuất hiện nhiều nhất?', 'Cách ấy tên là bỏ phiếu, và nó tốt khi đáp án ngắn như một con số. Nhưng nếu máy thường sai theo cùng một kiểu thì số đông cũng sai. Với con hạc, nếu bốn lần sai giống hệt nhau thì chúng thắng một lần đúng.'],
+  ['Thử nhiều lần có làm máy thông minh hơn không?', 'Không. Máy vẫn y như cũ, ta chỉ cho nó nhiều cơ hội hơn. Muốn nó gấp được lâu đài thì phải dạy thêm.'],
+  ['Bảng xếp hạng có bị gian lận không?', 'Có thể. Nếu máy từng thấy đề thi trong lúc học thì điểm cao không nói lên điều gì. Người ta phải ra đề mới và giấu kỹ đáp án.'],
+]} />
+
+<Vocab words={[
+  ['pass@1', 'Khả năng làm đúng ngay lần thử đầu tiên, tính trung bình trên mọi bài.'],
+  ['pass@k', 'Khả năng có ít nhất một lần đúng khi được thử k lần.'],
+  ['pass^k', 'Khả năng đúng cả k lần liền. Dùng để đo độ tin cậy.'],
+  ['Người chấm', 'Người hoặc chương trình nhận ra lần thử nào là đúng.'],
+  ['Bỏ phiếu', 'Chọn câu trả lời xuất hiện nhiều lần nhất.'],
+  ['Nhiệt độ', 'Cái núm chỉnh cho câu trả lời giống nhau hay khác nhau giữa các lần hỏi.'],
+  ['Hoà vốn', 'Chỗ mà hai lựa chọn cho kết quả ngang nhau.'],
+]} />
+
+<QuizCheck
+  question="Rồng đúng 1 trong 5 lần thử. Bốc hai lần, khả năng có ít nhất một lần đúng là bao nhiêu?"
+  options={[
+    { label: '20%, vì chỉ có một lần đúng trong năm lần.', feedback: 'Đó là khi chỉ bốc một lần. Bốc hai lần thì dễ trúng hơn.' },
+    { label: '40%, vì có 4 trong 10 cách bốc trúng lần đúng.', correct: true, feedback: 'Lần đúng ghép được với 4 lần còn lại, nên có 4 cách đạt trong 10 cách.' },
+    { label: '50%, vì hoặc trúng hoặc không trúng.', feedback: 'Có hai khả năng không có nghĩa là chúng bằng nhau. Phải đếm từng cách bốc.' },
+  ]}
+/>
+
+</Beginner>
+
+<Engineer>
+
+## Định nghĩa
+
+Với mỗi bài $i$, coi mỗi lần thử là một phép thử Bernoulli có xác suất đúng $p_i$, các lần độc lập. Khi đó
+
+$$
+\text{pass@}k = \mathbb{E}_i\!\left[1 - (1 - p_i)^k\right] \qquad \text{pass}^k = \mathbb{E}_i\!\left[p_i^{\,k}\right]
+$$
+
+Kỳ vọng lấy trên tập bài. Hai chỉ số trùng nhau ở $k = 1$ rồi tách ra: pass@k không giảm theo $k$, pass^k không tăng. [Chen và cộng sự](https://arxiv.org/abs/2107.03374) dùng pass@k cho sinh mã năm 2021, và đưa ra ước lượng không chệch ở phần dưới. [Yao và cộng sự](https://arxiv.org/abs/2406.12045) đề xuất pass^k trong τ-bench, cho những tác vụ cần làm đúng một cách nhất quán, như phục vụ khách hàng.
+
+Ta không biết $p_i$, chỉ có $n$ lần chạy và số lần đúng $c_i$. Phần còn lại của câu chuyện là đi từ $c_i$ tới hai kỳ vọng trên mà không lệch.
+
+## Ước lượng không chệch
+
+Chạy $n \ge k$ lần mỗi bài, đếm $c$ lần đúng. Trung bình trên mọi tập con cỡ $k$ của $n$ lần ấy:
+
+$$
+\widehat{\text{pass@}k} = 1 - \frac{\binom{n-c}{k}}{\binom{n}{k}} \qquad \widehat{\text{pass}^k} = \frac{\binom{c}{k}}{\binom{n}{k}}
+$$
+
+Vì sao không chệch? Mỗi tập con cỡ $k$ là một bộ $k$ lần thử độc lập thật sự, nên tỉ lệ “toàn sai” của riêng nó có kỳ vọng đúng bằng $(1-p)^k$. Trung bình của nhiều ước lượng không chệch vẫn không chệch, mà phương sai nhỏ hơn nhiều so với chỉ dùng một tập con.
+
+Ba điều rút ra ngay:
+
+- Một lượt chạy $n$ lần cho ra pass@k và pass^k với *mọi* $k \le n$.
+- Ở $k = n$, pass@k của một bài chỉ còn là 0 hoặc 1. Phép trung bình trên tập con không còn giúp gì.
+- Không có công thức nào cho $k > n$. Muốn nói về $k$ lớn hơn phải chạy thêm, hoặc giả định một mô hình rồi ngoại suy và nói rõ là ngoại suy.
+
+## Tính tay trên năm bài
+
+Năm bài, $n = 5$, số lần đúng $c = (5, 3, 1, 1, 0)$:
+
+| | $c=5$ | $c=3$ | $c=1$ | $c=1$ | $c=0$ | Trung bình |
+| --- | --- | --- | --- | --- | --- | --- |
+| pass@1 | 1 | 0,6 | 0,2 | 0,2 | 0 | **0,40** |
+| pass@2 | 1 | $1 - \frac{1}{10}$ | $1 - \frac{6}{10}$ | 0,4 | 0 | **0,54** |
+| pass@3 | 1 | 1 | $1 - \frac{4}{10}$ | 0,6 | 0 | **0,64** |
+| pass^2 | 1 | $\frac{3}{10}$ | 0 | 0 | 0 | **0,26** |
+| pass^3 | 1 | $\frac{1}{10}$ | 0 | 0 | 0 | **0,22** |
+
+Kiểm một ô: $c = 3$, $k = 2$. Có $\binom{5}{2} = 10$ tập con, trong đó $\binom{2}{2} = 1$ tập toàn lần sai, nên pass@2 là 0,9. Và $\binom{3}{2} = 3$ tập toàn lần đúng, nên pass^2 là 0,3. <Try step={2}>Mở bảng này trong hình</Try>, rồi bấm hai lần vào một ô để lật kết quả và xem các số đổi theo.
+
+## Hai cách tính tắt, sai về hai phía
+
+Cả hai đều trông hợp lý, và đều cho ra con số sai.
+
+**Gộp mọi bài thành một xác suất.** Lấy $\bar p = 0{,}4$ rồi tính $1 - (1 - \bar p)^k$. Hàm $1 - (1-p)^k$ lõm theo $p$, nên theo bất đẳng thức Jensen, giá trị tại trung bình luôn lớn hơn hoặc bằng trung bình của giá trị. Kết quả bị **thổi phồng**, và càng thổi phồng khi các bài khó dễ càng chênh nhau.
+
+**Thế $c/n$ vào từng bài.** Lấy $1 - (1 - c/n)^k$ cho từng bài rồi trung bình. Ở đây $c/n$ tự nó có nhiễu, và cũng vì hàm lõm, kỳ vọng bị kéo **thấp** hơn giá trị thật. Bài Codex chỉ ra độ chệch này chưa hết hẳn ngay cả khi $n$ lớn hơn $5k$.
+
+| $k$ | Đếm đúng | Gộp $\bar p$ | Thế $c/n$ từng bài |
+| --- | --- | --- | --- |
+| 1 | 0,40 | 0,40 | 0,40 |
+| 2 | 0,54 | 0,64 | 0,51 |
+| 3 | 0,64 | 0,78 | 0,58 |
+| 5 | 0,80 | 0,92 | 0,67 |
+
+Với pass^k thì dấu đảo lại: hàm $p^k$ lồi, nên gộp $\bar p$ cho kết quả thấp hơn thật, còn thế $c/n$ cho kết quả cao hơn thật (0,288 so với 0,26 ở $k = 2$).
+
+## Hai đường cong đi về đâu
+
+Khi $k \to \infty$:
+
+- pass@k tiến tới tỉ lệ bài có $p_i > 0$. Những bài mô hình không thể giải giữ trần ở dưới 1.
+- pass^k tiến tới tỉ lệ bài có $p_i = 1$.
+
+Khoảng cách giữa hai giới hạn là phần bài mà mô hình *có khả năng nhưng không ổn định*. Trong ví dụ là từ 20% tới 80%: ba trên năm bài. Đó là chỗ kỹ thuật prompt, công cụ tốt hơn, hay huấn luyện thêm dễ có lời nhất, vì khả năng đã có sẵn.
+
+Trên dữ liệu thật, [Brown và cộng sự](https://arxiv.org/abs/2407.21787) thấy tỉ lệ bài giải được tăng đều theo số mẫu qua bốn bậc độ lớn. Trên SWE-bench Lite, một mô hình đi từ 15,9% với một mẫu lên 56% với 250 mẫu. Họ cũng mô tả đường cong bằng một luật luỹ thừa trong hàm mũ, dạng $\exp(-a k^{-b})$.
+
+## Từ pass@k xuống điểm thật: bộ chọn
+
+Người dùng nhận *một* câu trả lời. Gọi $s \in [0, 1]$ là phần lợi mà bộ chọn giữ lại được:
+
+$$
+\text{điểm} = \text{pass@1} + s\,(\text{pass@}k - \text{pass@1})
+$$
+
+$s = 0$ là bốc bừa, và đúng bằng pass@1 dù $k$ bằng bao nhiêu. $s = 1$ là bộ chấm hoàn hảo. Bộ chọn tệ hơn bốc bừa thì $s$ âm.
+
+Một số đo có thể kiểm lại: Codex-S trên HumanEval đạt pass@1 37,7%. Với 100 mẫu, chọn bằng unit test được 77,5%, chọn theo log-xác suất trung bình cao nhất được 44,5%. Suy ra
+
+$$
+s = \frac{44{,}5 - 37{,}7}{77{,}5 - 37{,}7} \approx 0{,}17
+$$
+
+Một trăm mẫu, mà tự chọn theo độ tự tin chỉ giữ được 17% phần lợi.
+
+| Bộ chọn | Dùng được khi | Coi chừng |
+| --- | --- | --- |
+| Chạy kiểm thử, trình biên dịch, bộ chứng minh | Có đặc tả chạy được | Bộ kiểm thử mỏng cho lọt lời giải sai |
+| Bỏ phiếu theo đáp án | Đáp án ngắn, so sánh được | Lỗi có hệ thống thì số đông cũng sai |
+| Mô hình chấm hoặc reward model | Không có gì để chạy | Bị lời văn trôi chảy đánh lừa; càng nhiều ứng viên càng dễ dính ứng viên đánh lừa được nó |
+| Log-xác suất của chính mô hình | Cần rẻ | Tự tin không đồng nghĩa với đúng |
+
+## Bộ kiểm báo nhầm đặt ra trần
+
+Mô hình $s$ ở trên gọn, nhưng giấu mất một điều: $s$ không phải hằng số. Hãy mở bộ kiểm ra xem. Giả sử nó luôn nhận lời giải đúng, nhưng nhận nhầm lời giải sai với xác suất $f$. Ta sinh lần lượt và nộp lời giải đầu tiên được nhận. Khi được thử mãi, xác suất lời giải nộp là đúng bằng
+
+$$
+\frac{p}{p + (1-p)\,f}
+$$
+
+Đó chính là độ chính xác (precision) của bộ kiểm trên bài có xác suất giải $p$. Tăng $k$ thêm bao nhiêu cũng không vượt qua được con số này:
+
+| $p$ của bài | $f = 0{,}1$ | $f = 0{,}01$ |
+| --- | --- | --- |
+| 0,6 | 0,94 | 0,99 |
+| 0,2 | 0,71 | 0,96 |
+| 0,05 | 0,34 | 0,84 |
+| 0,01 | 0,09 | 0,50 |
+
+Hàng cuối đáng nhớ nhất. Bài mô hình giải được 1 trong 100 lần, bộ kiểm chỉ nhầm 1 trong 10: trong mười một lời giải được nộp, khoảng mười là sai. Trong khi đó pass@k của chính bài ấy vẫn tiến về 1.
+
+Mô phỏng cho thấy chỗ hai đường tách nhau, với $f = 0{,}1$:
+
+| | $k = 1$ | $k = 4$ | $k = 16$ | $k = 64$ |
+| --- | --- | --- | --- | --- |
+| $p = 0{,}2$: pass@k | 0,20 | 0,59 | 0,97 | 1,00 |
+| $p = 0{,}2$: nộp đúng | 0,20 | 0,52 | 0,71 | 0,71 |
+| $p = 0{,}05$: pass@k | 0,05 | 0,19 | 0,56 | 0,96 |
+| $p = 0{,}05$: nộp đúng | 0,05 | 0,16 | 0,32 | 0,34 |
+
+Với $p = 0{,}2$, mọi lần thử sau lần thứ 16 gần như không thêm được gì. Vì vậy trước khi tăng $k$, hãy đo $f$: lấy các lời giải đã biết là sai, cho qua bộ kiểm, đếm bao nhiêu cái lọt.
+
+## So hai mô hình theo cùng một ngân sách
+
+Mô hình rẻ A: pass@1 = 0,40, giá 1. Mô hình đắt B: pass@1 = 0,52, giá 3. Ngân sách 3 cho mỗi bài. A chạy ba lần, pass@3 = 0,64. Điểm hoà vốn của bộ chọn là
+
+$$
+s^\star = \frac{0{,}52 - 0{,}40}{0{,}64 - 0{,}40} = 0{,}5
+$$
+
+Quy trình dùng được ngay:
+
+1. Chạy mỗi mô hình $n$ lần trên *bài của bạn*, với $n$ ít nhất bằng $k$ lớn nhất định dùng.
+2. Với từng mô hình, tính số lần thử mua được bằng ngân sách.
+3. Đo $s$ của bộ chọn thật trên chính các lần chạy ấy. Đừng giả định $s = 1$.
+4. So điểm thật. Cộng cả tiền chạy bộ chọn và độ trễ.
+
+Chạy song song thì độ trễ là lần chậm nhất trong $k$ lần, không phải lần trung bình.
+
+## Dừng sớm: trả tiền theo bài, không theo k
+
+Chạy đủ $k$ lần rồi mới chọn là cách đắt nhất. Nếu có bộ kiểm chạy được, hãy thử từng lần và dừng khi đạt. Số lần thử trung bình của một bài là
+
+$$
+\mathbb{E}[\text{số lần}] = \sum_{j=0}^{k-1} (1-p)^j
+$$
+
+Với năm bài $p = (1;\ 0{,}6;\ 0{,}2;\ 0{,}2;\ 0)$ và $k = 3$:
+
+| | $p=1$ | $p=0{,}6$ | $p=0{,}2$ | $p=0{,}2$ | $p=0$ | Trung bình |
+| --- | --- | --- | --- | --- | --- | --- |
+| Chạy đủ | 3 | 3 | 3 | 3 | 3 | 3,00 |
+| Dừng sớm | 1 | 1,56 | 2,44 | 2,44 | 3 | **2,09** |
+
+Cùng tỉ lệ giải được, chi phí giảm 30%. Phần tiền còn lại dồn vào đúng chỗ tốn nhất: bài không thể giải, lần nào cũng chạy hết $k$. Nên đặt thêm giới hạn theo tổng token của bài, và ghi lại những bài chạm giới hạn để xem riêng.
+
+Hai cái giá phải trả. Các lần thử chạy nối tiếp nên độ trễ cộng dồn. Và báo nhầm ở lần đầu là dừng luôn ở lời giải sai, như phần trước đã tính. Cách dung hoà thường dùng là chạy song song từng đợt nhỏ, ví dụ hai lần một đợt.
+
+## Code
+
+```python
+from math import comb
+
+def pass_at_k(n, c, k):
+    """Xác suất có ít nhất một lần đúng khi bốc k trong n lần thử."""
+    return 1 - comb(n - c, k) / comb(n, k)
+
+def pass_hat_k(n, c, k):
+    """Xác suất cả k lần đều đúng."""
+    return comb(c, k) / comb(n, k)
+
+mean = lambda xs: sum(xs) / len(xs)
+n, correct = 5, [5, 3, 1, 1, 0]
+
+print([round(mean([pass_at_k(n, c, k) for c in correct]), 2) for k in range(1, 6)])   # [0.4, 0.54, 0.64, 0.72, 0.8]
+print([round(mean([pass_hat_k(n, c, k) for c in correct]), 2) for k in range(1, 6)])  # [0.4, 0.26, 0.22, 0.2, 0.2]
+
+p = mean([c / n for c in correct])
+print([round(1 - (1 - p) ** k, 2) for k in range(1, 6)])                              # [0.4, 0.64, 0.78, 0.87, 0.92]
+```
+
+`math.comb` trả về 0 khi $k$ lớn hơn số phần tử, nên không cần xử lý riêng trường hợp mọi lần đều đúng. Với $n$ vài trăm, số tổ hợp rất lớn nhưng Python dùng số nguyên chính xác; ngôn ngữ khác nên tính dưới dạng tích các tỉ số.
+
+Kiểm tra bằng mô phỏng rằng cách đếm tổ hợp không chệch, còn cách thế $c/n$ thì có:
+
+```python
+import numpy as np
+from math import comb
+
+rng = np.random.default_rng(0)
+p, n, k = 0.2, 5, 3
+c = rng.binomial(n, p, size=200_000)
+
+truth = 1 - (1 - p) ** k
+count = np.mean([1 - comb(n - int(x), k) / comb(n, k) for x in c])
+plug = np.mean(1 - (1 - c / n) ** k)
+
+print(round(truth, 3))   # 0.488
+print(round(count, 3))   # 0.488
+print(round(plug, 3))    # 0.415
+```
+
+Khoảng tin cậy phải lấy mẫu lại theo *bài*, không theo lần thử, vì bài mới là thứ được rút ngẫu nhiên:
+
+```python
+import numpy as np
+from math import comb
+
+def bootstrap(correct, n, k, rounds=10_000, seed=0):
+    rng = np.random.default_rng(seed)
+    score = np.array([1 - comb(n - c, k) / comb(n, k) for c in correct])
+    draws = rng.choice(score, size=(rounds, len(score))).mean(axis=1)
+    return score.mean().round(3), np.percentile(draws, [2.5, 97.5]).round(2)
+
+correct = [5, 3, 1, 1, 0] * 12            # 60 bài
+mid, (low, high) = bootstrap(correct, n=5, k=1)
+print(mid, low, high)                     # 0.4 0.31 0.49
+```
+
+Sáu mươi bài mà khoảng tin cậy còn rộng 18 điểm. Chênh lệch vài điểm giữa hai mô hình trên một bộ đề cỡ này chưa nói lên điều gì.
+
+Hai mô hình chạy trên *cùng* bộ đề thì phải so theo cặp. Lấy mẫu lại hiệu số của từng bài, đừng lấy mẫu lại hai điểm riêng rẽ:
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+n, tasks = 5, 200
+skill = rng.choice([1.0, 0.6, 0.2, 0.2, 0.0], size=tasks)          # độ khó của từng bài
+a = rng.binomial(n, skill) / n                                     # mô hình A
+b = rng.binomial(n, np.clip(skill + 0.08 * (skill < 1), 0, 1)) / n   # B nhỉnh hơn ở mọi bài chưa chắc ăn
+
+pick = rng.integers(0, tasks, size=(10_000, tasks))
+pick2 = rng.integers(0, tasks, size=(10_000, tasks))
+paired = (b - a)[pick].mean(axis=1)
+apart = b[pick].mean(axis=1) - a[pick2].mean(axis=1)
+
+span = lambda d: [round(float(x), 3) for x in np.percentile(d, [2.5, 97.5])]
+print(round(float((b - a).mean()), 3))   # 0.071
+print(span(paired))                      # [0.039, 0.104]
+print(span(apart))                       # [-0.001, 0.144]
+```
+
+Cùng một bộ dữ liệu, cùng chênh lệch 7 điểm. So theo cặp thì khoảng tin cậy không chứa 0, có thể nói B hơn A. So rời thì khoảng chứa 0, và ta bỏ lỡ một cải tiến có thật. Phần dao động lớn nhất là *đề khó hay dễ*, và so theo cặp trừ nó đi.
+
+## Thiết kế phép đo
+
+### Thêm bài hay thêm lần thử?
+
+Nếu chỉ cần pass@1 chính xác hơn, tiền nên dồn vào thêm *bài*. Thêm lần thử trên cùng bài chỉ giảm phần nhiễu bên trong mỗi bài. Nếu cần pass@k hay pass^k thì buộc phải có $n \ge k$.
+
+Có thể tính trước khi chạy. Phương sai của pass@1 đo được trên $M$ bài, mỗi bài $n$ lần, là
+
+$$
+\frac{1}{M}\left(\operatorname{Var}_i(p_i) + \frac{\mathbb{E}_i[p_i(1-p_i)]}{n}\right)
+$$
+
+Với năm độ khó của ví dụ, hai thành phần là 0,128 và 0,112. Cùng 300 lượt chạy thì chia thế nào?
+
+| Số bài × số lần | Sai số chuẩn của pass@1 |
+| --- | --- |
+| 30 × 10 | 6,8 điểm |
+| 60 × 5 | 5,0 điểm |
+| 150 × 2 | 3,5 điểm |
+| 300 × 1 | 2,8 điểm |
+
+Tăng $n$ không bao giờ xoá được số hạng thứ nhất. Chỉ thêm bài mới làm được.
+
+### Ba thứ phải ghi lại
+
+- **Nhiệt độ.** Trong bài Codex, nhiệt độ tốt nhất tăng theo $k$: với một mô hình 679 triệu tham số, 0,2 cho pass@1 và 0,8 cho pass@100. Báo cáo cả đường cong ở một nhiệt độ duy nhất là chưa dùng hết mô hình, và phải ghi rõ nhiệt độ.
+- **Độc lập.** Bộ nhớ đệm kết quả, hạt giống cố định, hay thư mục làm việc không dọn sạch giữa các lần đều làm các lần thử dính nhau. Khi đó pass@k thật thấp hơn con số tính ra.
+- **Chi phí.** Ghi tiền và thời gian của từng lần thử, kể cả lần sai. Lần sai có thể dài hơn hẳn lần đúng, khi agent loay hoay tới hết giới hạn.
+
+## Nhìn từ nhiều phía
+
+**Thống kê.** Bốc không hoàn lại từ $n$ lần thử là phân phối siêu bội. Hai công thức ở trên là xác suất rút được 0 lần đúng và $k$ lần đúng. Đây cũng là một U-thống kê, nên có phương sai nhỏ nhất trong các ước lượng không chệch dựa trên cùng dữ liệu.
+
+**Độ tin cậy.** pass@k là hệ mắc song song: chỉ cần một nhánh sống. pass^k là hệ mắc nối tiếp: hỏng một khâu là hỏng hết. Một agent mười bước, mỗi bước đúng 95%, chỉ đi trọn $0{,}95^{10} \approx 60\%$ số lần.
+
+**Học tăng cường.** Một bài có pass@1 bằng 0 nhưng pass@64 lớn hơn 0 vẫn cho tín hiệu thưởng. Bài có pass@64 bằng 0 thì không dạy được gì bằng cách này. Nên pass@k trên tập huấn luyện cho biết phần dữ liệu nào đang có ích.
+
+**Người dùng.** Nút “tạo lại câu trả lời” chính là pass@k với người dùng làm bộ chọn. Chi phí đọc và so sánh là của họ, và không nằm trong bảng giá nào.
+
+## Lỗi hay gặp
+
+- **Báo pass@k mà không nói bộ chọn.** Người đọc sẽ hiểu đó là thứ họ nhận được. Luôn ghi kèm pass@1.
+- **So pass@5 của mô hình này với pass@1 của mô hình kia.** Khác số lần thử thì phải so theo tổng chi phí.
+- **Dùng bộ kiểm thử ẩn để chọn.** Nếu hệ thống thật không có bộ kiểm thử ấy, con số thu được không bao giờ xảy ra khi vận hành.
+- **Chạy lại chỉ những bài trượt.** Làm vậy là lặng lẽ biến pass@1 thành pass@2. Lỗi này hay nấp dưới tên “thử lại khi lỗi hạ tầng”.
+- **Tính $1-(1-\bar p)^k$ từ điểm trung bình.** Thổi phồng kết quả, như bảng ở trên.
+- **Lấy pass@k để hứa độ tin cậy.** Agent phục vụ khách cần pass^k. Trên τ-bench, `gpt-4o` đúng hơn 60% ở mỗi lần nhưng dưới 25% ở pass^8 trong mảng bán lẻ.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['pass@k', 'Xác suất có ít nhất một lời giải đúng trong k mẫu, trung bình trên tập bài.'],
+  ['pass^k', 'Xác suất cả k lần đều đúng; đo độ nhất quán của agent.'],
+  ['best-of-n', 'Sinh n ứng viên rồi dùng một bộ chấm chọn ra một.'],
+  ['oracle', 'Bộ chấm hoàn hảo giả định, luôn nhận ra lời giải đúng nếu có.'],
+  ['coverage', 'Tỉ lệ bài có ít nhất một mẫu đúng; tên khác của pass@k khi k bằng số mẫu đã chạy.'],
+  ['verifier', 'Bộ kiểm tra lời giải: kiểm thử, trình biên dịch, bộ chứng minh, hoặc một mô hình khác.'],
+  ['false accept rate', 'Tỉ lệ bộ kiểm nhận nhầm lời giải sai. Nó đặt trần cho kết quả, dù thử bao nhiêu lần.'],
+  ['early stopping', 'Dừng thử ngay khi bộ kiểm báo đạt, để không trả tiền cho cả k lần ở bài dễ.'],
+  ['paired bootstrap', 'Lấy mẫu lại hiệu số từng bài của hai mô hình, thay vì lấy mẫu lại từng điểm riêng.'],
+  ['majority voting', 'Chọn đáp án xuất hiện nhiều nhất trong các mẫu.'],
+  ['unbiased estimator', 'Ước lượng có kỳ vọng đúng bằng đại lượng cần đo.'],
+  ['hypergeometric distribution', 'Phân phối của số lần đúng khi bốc k phần tử không hoàn lại từ n phần tử.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'test-time-compute-va-grpo', why: 'Các cách tiêu thêm tính toán lúc trả lời, và trần của việc chọn.' },
+  { id: 'temperature-va-lay-mau', why: 'Nhiệt độ quyết định các lần thử khác nhau tới đâu.' },
+  { id: 'chon-cai-tien-khong-chon-nhieu', why: 'Khi nào chênh lệch giữa hai mô hình chỉ là may rủi.' },
+  { id: 'reranker-nguong-tu-choi', why: 'Đặt ngưỡng cho bộ chấm khi sai đắt hơn im lặng.' },
+  { id: 'diem-ca-nhan-va-hop-tac', why: 'Điểm từng mô hình không cộng lại thành điểm của cả đội.' },
+]} />
+
+**Nguồn gốc:** [Chen và cộng sự, 2021: pass@k và HumanEval](https://arxiv.org/abs/2107.03374) · [Yao và cộng sự, 2024: τ-bench và pass^k](https://arxiv.org/abs/2406.12045) · [Brown và cộng sự, 2024: lấy mẫu lặp lại](https://arxiv.org/abs/2407.21787) · [Lukas Schwab, 2026: pass@k theo ngân sách](https://lukasschwab.me/blog/gen/pass-at-k.html)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+pass@k là một chỉ số về **khả năng**, đang bị dùng như một chỉ số về **sản phẩm**. Nó trả lời “lời giải đúng có nằm đâu đó trong những gì mô hình sinh ra không”. Người dùng thì hỏi “thứ tôi nhận được có đúng không”. Khoảng cách giữa hai câu hỏi là chất lượng của bộ chọn, và đó là thành phần ít được đo nhất trong cả hệ thống.
+
+Vì vậy, khi so một mô hình rẻ chạy nhiều lần với một mô hình đắt chạy một lần, con số quyết định không nằm ở hai mô hình. Nó nằm ở bộ chọn của bạn.
+
+<Verdict
+  good={[
+    'Một lượt chạy n lần cho ra cả đường cong, không phải chạy lại cho từng k.',
+    'Tách được bài không thể giải với bài giải được nhưng thất thường. pass@1 trộn hai loại này.',
+    'Gắn được với tiền: đổi k thành chi phí thì so được các mô hình khác giá.',
+  ]}
+  bad={[
+    'Giả định có bộ chấm hoàn hảo. Ngoài lập trình và toán hình thức, giả định này hiếm khi đúng.',
+    'Giả định các lần thử độc lập. Agent có bộ nhớ hoặc dùng chung môi trường phá vỡ nó.',
+    'Che mất độ tin cậy: hai mô hình cùng pass@5 có thể khác xa nhau ở pass^5.',
+  ]}
+  use="tác vụ có phép kiểm chạy được, lần sai bỏ đi không mất gì ngoài tiền."
+  avoid="tác vụ có hậu quả ngay khi thực hiện (gửi thư, chuyển tiền, trả lời khách), hoặc khi không ai chấm được."
+/>
+
+## Đọc lại một so sánh cuối năm 2026
+
+Một [bài phân tích](https://lukasschwab.me/blog/gen/pass-at-k.html) dựa trên số liệu Terminal-Bench 4.1 ngày 17/12/2026 đưa ra một kết luận đáng mổ xẻ. Bộ đề có 66 tác vụ, mỗi tác vụ năm lần thử. Với trần 10 đô la một tác vụ, ba lần thử của mô hình rẻ hơn thắng một lần thử của mô hình mạnh hơn:
+
+| | GPT-6.3 Astra | Kimi K3.1 Pro |
+| --- | --- | --- |
+| pass@1 | 0,682 | 0,597 |
+| Giá trung bình mỗi lần | 5,01 đô la | 3,29 đô la |
+| Số tác vụ không giải được lần nào | 17 | 10 |
+| pass@5 | 49/66 = 0,742 (tôi tính) | 0,848 |
+
+Lập luận đáng giá, và tác giả nêu rõ rằng các con số chính giả định có bộ chấm hoàn hảo. Tôi thử đẩy thêm ba bước.
+
+**Trừ phần mất ở khâu chọn.** Bài không ghi pass@3 của Kimi bằng số. Khớp dạng $\exp(-a k^{-b})$ qua hai điểm đã cho ($k = 1$ và $k = 5$), tôi ước lượng pass@3 khoảng 0,79. Bài ấy cũng dẫn một nghiên cứu cho thấy khâu chọn thực tế chỉ giữ được 52 tới 57% phần lợi. Lấy 55%:
+
+$$
+0{,}597 + 0{,}55 \times (0{,}789 - 0{,}597) \approx 0{,}70
+$$
+
+Lợi thế so với 0,682 còn khoảng 2 điểm, trong khi chi phí gần gấp đôi: 9,87 so với 5,01 đô la. Điểm hoà vốn là $s = 0{,}44$. Bộ chọn kém hơn mức đó thì kết luận đảo chiều.
+
+**Xem trần ngân sách cắt ở đâu.** Hai lần thử của Astra tốn 10,02 đô la. Nó bị loại khỏi cuộc so sánh vì *hai xu*. Một trần tròn trịa trên một đại lượng rời rạc luôn tạo ra những cú nhảy như vậy. Nên vẽ cả đường chi phí, đừng đọc tại một vạch.
+
+**Hỏi xem chênh lệch có vượt nhiễu không.** Với 66 tác vụ, sai số chuẩn của một tỉ lệ quanh 0,6 tới 0,7 có thể lên tới 6 điểm. Khoảng cách 8,5 điểm ở pass@1, hay 2 điểm sau khi trừ khâu chọn, đều nằm trong vùng chưa thể kết luận nếu không so theo cặp trên từng tác vụ.
+
+Bài gốc còn dẫn các báo cáo rằng mô hình rẻ hơn có thể đã tối ưu quá mức cho chính bộ đề này, và rằng bảng xếp hạng từng ghi sai thời lượng lẫn chi phí. Tôi không kiểm chứng được các báo cáo ấy. Nhưng chúng đủ để không dựa quyết định mua sắm vào một bảng duy nhất.
+
+## Tách pass@1 thành hai thứ khác nhau
+
+Hai con số của bảng trên còn nói được nhiều hơn thế. Viết
+
+$$
+\text{pass@1} = \underbrace{\text{pass@}n}_{\text{độ phủ}} \times \underbrace{\frac{\text{pass@1}}{\text{pass@}n}}_{\text{độ ổn định}}
+$$
+
+Thừa số đầu là phần bài mô hình giải được ít nhất một lần. Thừa số sau là: trong những bài ấy, trung bình nó đúng bao nhiêu phần trăm số lần. Tôi tính từ số đã công bố:
+
+| | Độ phủ (pass@5) | Độ ổn định | pass@1 |
+| --- | --- | --- | --- |
+| GPT-6.3 Astra | 0,742 | **0,92** | 0,682 |
+| Kimi K3.1 Pro | **0,848** | 0,70 | 0,597 |
+
+Hai mô hình có hai tính cách khác hẳn. Astra giải được ít bài hơn, nhưng đã giải được thì gần như lần nào cũng đúng. Kimi với tới nhiều bài hơn, nhưng cứ mười lần thì hỏng ba. Câu “mô hình nào giỏi hơn” không có nghĩa trước khi biết ta cần tính cách nào.
+
+- Có bộ kiểm tốt và chịu được thử lại: mua độ phủ.
+- Không có bộ kiểm, hoặc sai là có hậu quả: mua độ ổn định.
+- Định huấn luyện thêm trên tác vụ của mình: độ phủ cao là nguyên liệu, vì đã có sẵn lời giải đúng để học theo.
+
+Một lời nhắc về cách đọc. Độ phủ ở $n = 5$ là cận dưới, chạy thêm sẽ lộ thêm bài giải được, và khi đó độ ổn định giảm theo. Chỉ so hai mô hình ở cùng một $n$.
+
+## Quy ra tiền: khi nào ba lần thử mới đáng
+
+Tỉ lệ đúng chưa phải là quyết định. Gọi $V$ là giá trị của một bài giải đúng và $L$ là thiệt hại khi giao một lời giải sai. Lợi ích ròng mỗi bài là
+
+$$
+V \cdot a - L\,(1 - a) - c
+$$
+
+với $a$ là tỉ lệ đúng của thứ được giao và $c$ là chi phí. Đổi từ phương án 1 sang phương án 2 chỉ có lời khi
+
+$$
+V + L > \frac{c_2 - c_1}{a_2 - a_1}
+$$
+
+Thế số của so sánh trên vào, từ một lần Astra (5,01 đô la) sang ba lần Kimi (9,87 đô la):
+
+| Giả định về bộ chọn | Tỉ lệ đúng tăng | Chỉ đáng khi $V + L$ lớn hơn |
+| --- | --- | --- |
+| Hoàn hảo | 10,7 điểm | 45 đô la một tác vụ |
+| Giữ lại 55% | 2,1 điểm | 236 đô la một tác vụ |
+| Giữ lại 44% trở xuống | 0 hoặc âm | không bao giờ đáng |
+
+Một tham số không có trên bảng xếp hạng nào đã làm ngưỡng quyết định đổi năm lần. Đây là lý do tôi coi việc đo bộ chọn quan trọng hơn việc chọn mô hình. Nên nhớ cột giữa dựa trên pass@3 do tôi ước lượng, nên các con số chỉ dùng để thấy độ lớn.
+
+## Những chỗ chưa ổn
+
+### Bộ chấm hoàn hảo là giả định đắt nhất
+
+Với Codex-S, chọn bằng log-xác suất chỉ giữ được 17% phần lợi của 100 mẫu ([Chen và cộng sự](https://arxiv.org/abs/2107.03374)). [Brown và cộng sự](https://arxiv.org/abs/2407.21787) thấy bỏ phiếu và reward model chững lại sau vài trăm mẫu, trong khi tỉ lệ bài có lời giải đúng vẫn tăng. Nghĩa là $s$ *giảm* theo $k$. Dùng một $s$ cố định cho mọi $k$, như tôi vừa làm ở trên, là nới tay cho mô hình rẻ.
+
+Phần kỹ thuật có một mô hình tối giản cho chuyện này. Bộ kiểm nhận nhầm 10% lời giải sai thì trên bài có $p = 0{,}2$, tỉ lệ nộp đúng dừng ở 0,71 dù $k$ lớn bao nhiêu. Trên bài có $p = 0{,}01$, nó dừng ở 0,09. Nghĩa là bộ kiểm yếu nhất đúng ở chỗ ta cần thử lại nhiều nhất: những bài khó.
+
+Có một lý do cấu trúc. Càng nhiều ứng viên thì càng dễ có một ứng viên sai mà bộ chấm thích hơn mọi ứng viên đúng. Bộ chọn lấy cực đại, nên nó săn tìm chính lỗi của bộ chấm.
+
+### Các lần thử không độc lập như ta viết
+
+Công thức cần các lần thử cùng phân phối và độc lập khi đã biết bài. Lấy mẫu mới từ cùng một mô hình với cùng prompt thì gần đúng. Nhưng hệ thống agent thật thường cho lần sau đọc nhật ký của lần trước, hoặc chạy trên cùng một kho mã. Lúc ấy $k$ lần thử là một quá trình tuần tự, có thể tốt hơn (học từ lỗi) hoặc tệ hơn (lún theo hướng sai). pass@k không mô tả được trường hợp nào trong hai trường hợp này.
+
+### Thử lại che mất loại lỗi nguy hiểm nhất
+
+Lỗi ồn ào thì bộ chấm bắt được. Lỗi lặng lẽ, loại mà kết quả trông đúng, thì lọt. Tăng $k$ làm giảm tỉ lệ lỗi ồn ào, nên tỉ trọng của lỗi lặng lẽ trong những gì được giao *tăng lên*. Báo cáo chỉ có pass@k sẽ cho thấy hệ thống tốt dần, đúng lúc phần còn sót khó phát hiện dần.
+
+### Chi phí người đọc không nằm trên trục hoành
+
+Khi không có bộ chấm tự động, người chọn là con người. Đọc năm bản vá cho một lỗi có thể lâu hơn tự sửa lỗi ấy. Trục “đô la mỗi tác vụ” chỉ tính tiền token, nên luôn thiên vị chiến lược sinh nhiều.
+
+### Tối ưu cho pass@k có thể làm hại pass@1
+
+Huấn luyện thẳng cho mục tiêu “có ít nhất một lần đúng trong k lần” là khả thi. [Tang và cộng sự](https://arxiv.org/abs/2503.19595) báo cáo pass@k trong sinh mã tăng rõ, và mô tả một sự đánh đổi hiệu năng đi kèm mục tiêu này. Điều đó hợp lý: muốn nhiều lần thử phủ được nhiều khả năng, mô hình phải bớt dồn vào phương án tốt nhất của nó. Một mô hình đứng đầu ở pass@5 vì vậy chưa chắc là mô hình nên gọi một lần.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Đo và công bố $s$ của bộ chọn cạnh pass@1 và pass@k | Đây là biến quyết định, mà hiện gần như không ai báo | $(\text{điểm thật} - \text{pass@1}) / (\text{pass@}k - \text{pass@1})$ theo từng $k$ |
+| Đầu tư vào bộ kiểm trước khi tăng $k$ | Ở $s$ thấp, tăng $s$ thêm 0,1 thường rẻ hơn gấp đôi $k$ | Điểm thật trên mỗi đô la, có tính tiền chạy bộ kiểm |
+| Trộn hai mô hình thay vì lặp một mô hình | Lỗi của hai mô hình ít trùng nhau hơn lỗi của hai lần chạy | pass@2 của cặp so với pass@2 của từng mô hình, trên cùng bộ đề |
+| Dừng sớm: chỉ thử tiếp khi bộ kiểm báo trượt | Bài dễ không cần $k$ lần | Số lần thử trung bình, và tỉ lệ dừng nhầm ở lời giải sai |
+| Báo pass^k cho mọi agent có hành động không đảo ngược được | Khả năng cao không bù được một lần làm hỏng | pass^8 trên tác vụ nội bộ, kèm phân loại hậu quả của lần sai |
+
+Dòng thứ tư đổi hẳn phép tính chi phí. Với $c = (5, 3, 1, 1, 0)$ và tối đa ba lần, bài gấp thuyền chỉ tốn một lần thử thay vì ba. Nhưng nó chỉ an toàn khi bộ kiểm hiếm khi báo đạt nhầm.
+
+## Những câu hỏi còn để ngỏ
+
+- **$s$ thay đổi thế nào theo $k$, theo độ khó, và theo mô hình chấm?** Chưa có đường cong chuẩn nào để dùng chung. Mỗi nhóm đang tự đo, hoặc tự đoán.
+- **Ngoại suy $\exp(-a k^{-b})$ đáng tin tới đâu?** Nó khớp đẹp trong vùng đã đo. Nhưng dạng này buộc đường cong tiến về 1, tức giả định mọi bài đều giải được nếu thử đủ nhiều. Ví dụ năm bài gấp giấy là phản ví dụ nhỏ nhất.
+- **Khả năng ở pass@k hôm nay có phải là pass@1 của ngày mai không?** Nếu có, pass@k trên bài khó là một chỉ báo sớm rất rẻ. Tôi chưa thấy ai kiểm chứng điều này một cách có hệ thống qua nhiều thế hệ mô hình.
+
+## Khi đọc một bảng xếp hạng
+
+1. Con số này là pass@1, pass@k hay pass^k? Nếu là pass@k, *ai* chọn?
+2. $n$ bằng bao nhiêu? Có khoảng tin cậy lấy mẫu lại theo bài không?
+3. Trục chi phí gồm những gì: token, máy chạy công cụ, bộ chấm, người đọc?
+4. Các lần thử có được cách ly môi trường không?
+5. Nếu dời trần ngân sách thêm 10%, thứ hạng có đổi không?
+
+Hệ thống của bạn chỉ có một người dùng thật và một câu trả lời được giao. Mọi con số khác đều phải quy về đó trước khi dùng để quyết định.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'pretraining-misalignment-va-verifiable-oracle', why: 'Khi bộ chấm có thể kiểm chứng, và khi mô hình học cách qua mặt nó.' },
+  { id: 'chon-cai-tien-khong-chon-nhieu', why: 'So theo cặp, lấy mẫu lại, và đủ bài để kết luận.' },
+  { id: 'mcp-va-kien-truc-multi-agent', why: 'Nhiều agent cùng làm khác với một agent thử nhiều lần ở đâu.' },
+]} />
+
+</Expert>

@@ -1,0 +1,251 @@
+---
+/**
+ * Phiếu kiểm tra cuối bài: mỗi cách đọc một phiếu 15 câu, mở từng câu một, chấm và giải thích ngay.
+ * Dãy ô tròn phía trên là phiếu trả lời: tô khi làm xong, bấm để quay lại câu bất kỳ.
+ * Khi không có JavaScript, mọi câu hỏi hiện thành danh sách.
+ */
+import type { MarkdownHeading } from 'astro';
+import { MODES } from '../lib/modes';
+import { arrange, hash, quizText, quizVersion, type QuizSet } from '../lib/quiz';
+interface Props { id: string; set: QuizSet; headings: MarkdownHeading[]; meta?: { mode: string | null; text: string }[] }
+const { id, set, headings, meta = [] } = Astro.props;
+
+const decks = MODES.map((mode, order) => ({
+  mode,
+  next: MODES[order + 1],
+  version: quizVersion(set[mode.id]),
+  items: set[mode.id].map((item, index) => {
+    const at = headings.findIndex((heading, place) => meta[place]?.mode === mode.id && (meta[place].text || heading.text) === item.see);
+    if (at < 0) throw new Error(`Quiz ${id} (${mode.id}, câu ${index + 1}): không có phần "${item.see}"`);
+    return { ...item, slug: headings[at].slug, choices: arrange(item, index, hash(id + mode.id)) };
+  }),
+})).filter((deck) => deck.items.length > 0);
+---
+
+<section class="quiz" id="kiem-tra" aria-label="Kiểm tra lại">
+  <noscript><style is:inline>.pick__why[hidden] { display: block !important; grid-column: 2; }</style></noscript>
+  {decks.map(({ mode, next, version, items }) => (
+    <div class="deck" data-for={mode.id} data-deck={`${id}:${mode.id}`} data-version={version}>
+      <h2>Kiểm tra lại</h2>
+      <p class="deck__lead">{items.length} câu theo cách đọc {mode.label}. Chọn một đáp án, lời giải hiện ra ngay. Bài làm được nhớ trên máy này.</p>
+
+      <ol class="sheet-row" data-row hidden>
+        {items.map((_, index) => <li><button type="button" data-go={index} aria-label={`Câu ${index + 1}`}>{index + 1}</button></li>)}
+      </ol>
+
+      {items.map((item, index) => (
+        <div class="ask" data-ask={index} data-see={item.slug} data-see-text={item.see} role="group" aria-labelledby={`q-${mode.id}-${index}`}>
+          <p class="ask__no">Câu {index + 1}</p>
+          <p class="ask__q" id={`q-${mode.id}-${index}`} set:html={quizText(item.q)} />
+          <div class="ask__choices" data-choices>
+            {item.choices.map((choice, place) => (
+              <button type="button" class="pick" data-pick={place} data-right={choice.correct ? '' : undefined}>
+                <span class="pick__bubble" aria-hidden="true" data-letter>{'ABCD'[place]}</span>
+                <span set:html={quizText(choice.label)} />
+                <span class="pick__why" data-why hidden set:html={quizText(choice.why)} />
+              </button>
+            ))}
+          </div>
+          <div class="ask__reply" data-reply hidden aria-live="polite">
+            <p data-reply-text></p>
+            <p class="ask__after">
+              <button type="button" class="btn btn--primary" data-next>{index === items.length - 1 ? 'Xem kết quả' : 'Câu tiếp theo'}</button>
+              <a href={`#${item.slug}`}>Đọc lại phần “{item.see}”</a>
+            </p>
+          </div>
+        </div>
+      ))}
+
+      <div class="result" data-result hidden tabindex="-1">
+        <p class="result__score" data-score></p>
+        <p data-verdict></p>
+        <div data-again hidden>
+          <p class="result__label">Nên đọc lại</p>
+          <ul data-again-list></ul>
+        </div>
+        <p class="result__actions">
+          <button type="button" class="btn btn--primary" data-redo-wrong hidden></button>
+          <button type="button" class="btn btn--secondary" data-redo-all>Làm lại cả phiếu</button>
+          {next && <button type="button" class="btn btn--secondary" data-open-mode={next.id}>Đọc bản {next.label}</button>}
+        </p>
+      </div>
+    </div>
+  ))}
+</section>
+
+<script>
+  const KEY = 'ai4e-quiz:';
+  const esc = (text: string) => text.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
+
+  document.querySelectorAll<HTMLElement>('[data-deck]').forEach((deck) => {
+    const asks = [...deck.querySelectorAll<HTMLElement>('[data-ask]')];
+    const row = deck.querySelector<HTMLElement>('[data-row]')!;
+    const dots = [...row.querySelectorAll<HTMLButtonElement>('[data-go]')];
+    const result = deck.querySelector<HTMLElement>('[data-result]')!;
+    const store = KEY + deck.dataset.deck;
+    const picksOf = (index: number) => [...asks[index]!.querySelectorAll<HTMLButtonElement>('[data-pick]')];
+    const rightOf = (index: number) => Number(asks[index]!.querySelector<HTMLElement>('[data-right]')!.dataset.pick);
+    let answers: (number | null)[] = asks.map(() => null);
+    let at = 0;
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(store) ?? 'null');
+      if (saved?.v === deck.dataset.version && Array.isArray(saved.a) && saved.a.length === asks.length)
+        answers = saved.a.map((value: unknown, index: number) => (Number.isInteger(value) && picksOf(index).some((pick) => Number(pick.dataset.pick) === value) ? value as number : null));
+    } catch { /* trình duyệt chặn lưu: vẫn làm bài được, chỉ không nhớ */ }
+    const save = () => { try { localStorage.setItem(store, JSON.stringify({ v: deck.dataset.version, a: answers })); } catch { /* bỏ qua */ } };
+    const isRight = (index: number) => answers[index] === rightOf(index);
+
+    function paint(index: number) {
+      const chosen = answers[index], done = chosen !== null, ask = asks[index]!;
+      for (const pick of picksOf(index)) {
+        const mine = Number(pick.dataset.pick) === chosen, right = pick.hasAttribute('data-right');
+        pick.classList.toggle('is-right', done && right);
+        pick.classList.toggle('is-wrong', done && mine && !right);
+        pick.setAttribute('aria-disabled', String(done));
+        if (done && (right || mine)) pick.setAttribute('aria-description', right ? 'Đáp án đúng' : 'Bạn đã chọn, chưa đúng'); else pick.removeAttribute('aria-description');
+      }
+      const reply = ask.querySelector<HTMLElement>('[data-reply]')!;
+      reply.hidden = !done;
+      if (done) {
+        const why = (place: number) => ask.querySelector<HTMLElement>(`[data-pick="${place}"] [data-why]`)!.innerHTML;
+        const ok = isRight(index), letter = ask.querySelector('[data-right] [data-letter]')!.textContent;
+        reply.querySelector('[data-reply-text]')!.innerHTML = ok
+          ? `<strong class="ok">Đúng rồi.</strong> ${why(chosen!)}`
+          : `<strong class="no">Chưa đúng.</strong> ${why(chosen!)}<span class="ask__right"><strong class="ok">Đáp án ${letter}.</strong> ${why(rightOf(index))}</span>`;
+      }
+      const dot = dots[index]!;
+      dot.classList.toggle('is-right', done && isRight(index));
+      dot.classList.toggle('is-wrong', done && !isRight(index));
+      dot.setAttribute('aria-label', `Câu ${index + 1}${done ? (isRight(index) ? ', đúng' : ', chưa đúng') : ', chưa làm'}`);
+    }
+
+    function show(index: number) {
+      at = index;
+      asks.forEach((ask, place) => { ask.hidden = place !== index; });
+      result.hidden = index < asks.length;
+      dots.forEach((dot, place) => { if (place === index) dot.setAttribute('aria-current', 'step'); else dot.removeAttribute('aria-current'); });
+    }
+
+    function finish() {
+      const wrong = asks.flatMap((_, index) => (isRight(index) ? [] : [index]));
+      const good = asks.length - wrong.length, share = good / asks.length;
+      result.querySelector('[data-score]')!.textContent = `Đúng ${good} trên ${asks.length} câu`;
+      result.querySelector('[data-verdict]')!.textContent = share === 1 ? 'Bạn đã nắm trọn bài này.'
+        : share >= 0.8 ? 'Bạn nắm vững bài. Chỉ còn vài chỗ cần xem lại.'
+        : share >= 0.5 ? 'Bạn đã hiểu phần chính. Đọc lại các phần dưới đây rồi làm lại những câu sai.'
+        : 'Bài này cần đọc thêm một lượt. Cứ đi từ phần đầu tiên trong danh sách.';
+      const parts = new Map(wrong.map((index) => [asks[index]!.dataset.see!, asks[index]!.dataset.seeText!]));
+      result.querySelector<HTMLElement>('[data-again]')!.hidden = parts.size === 0;
+      result.querySelector('[data-again-list]')!.innerHTML = [...parts].map(([slug, text]) => `<li><a href="#${esc(slug)}">${esc(text)}</a></li>`).join('');
+      const redo = result.querySelector<HTMLButtonElement>('[data-redo-wrong]')!;
+      redo.hidden = wrong.length === 0 || wrong.length === asks.length;
+      redo.textContent = `Làm lại ${wrong.length} câu sai`;
+      show(asks.length);
+    }
+
+    /** Câu chưa làm gần nhất sau câu này; làm hết rồi thì sang kết quả. */
+    function onward(from: number) {
+      const order = [...asks.keys()].map((step) => (from + 1 + step) % asks.length);
+      const open = order.find((index) => answers[index] === null);
+      if (open === undefined) { finish(); result.focus({ preventScroll: true }); } else { show(open); picksOf(open)[0]!.focus({ preventScroll: true }); }
+      if (row.getBoundingClientRect().top < 110) row.scrollIntoView({ block: 'start' });
+    }
+
+    function label(index: number) {
+      const open = answers.some((answer) => answer === null);
+      asks[index]!.querySelector('[data-next]')!.textContent = open ? 'Câu tiếp theo' : 'Xem kết quả';
+    }
+
+    /** Làm lại thì xáo chỗ các đáp án, để nhớ ý chứ không nhớ vị trí. */
+    function reopen(indexes: number[]) {
+      for (const index of indexes) {
+        answers[index] = null;
+        const box = asks[index]!.querySelector('[data-choices]')!, picks = [...box.children];
+        for (let last = picks.length - 1; last > 0; last -= 1) { const swap = Math.floor(Math.random() * (last + 1)); [picks[last], picks[swap]] = [picks[swap]!, picks[last]!]; }
+        box.append(...picks);
+        picks.forEach((pick, place) => { pick.querySelector('[data-letter]')!.textContent = 'ABCD'[place]!; });
+        paint(index);
+      }
+      save();
+      show(indexes[0]!);
+      picksOf(indexes[0]!)[0]!.focus({ preventScroll: true });
+      row.scrollIntoView({ block: 'start' });
+    }
+
+    asks.forEach((_, index) => {
+      for (const pick of picksOf(index)) pick.addEventListener('click', () => {
+        if (answers[index] !== null) return;
+        answers[index] = Number(pick.dataset.pick);
+        save(); paint(index); label(index);
+      });
+      asks[index]!.querySelector('[data-next]')!.addEventListener('click', () => onward(index));
+      paint(index);
+    });
+    dots.forEach((dot, index) => dot.addEventListener('click', () => { show(index); label(index); }));
+    result.querySelector('[data-redo-wrong]')!.addEventListener('click', () => reopen([...asks.keys()].filter((index) => !isRight(index))));
+    result.querySelector('[data-redo-all]')!.addEventListener('click', () => reopen([...asks.keys()]));
+    result.querySelector<HTMLElement>('[data-open-mode]')?.addEventListener('click', (event) => {
+      const mode = (event.currentTarget as HTMLElement).dataset.openMode;
+      document.querySelector<HTMLButtonElement>(`[data-mode-bar] [data-set-mode="${mode}"]`)?.click();
+    });
+
+    row.hidden = false;
+    deck.classList.add('is-live');
+    const open = answers.indexOf(null);
+    if (open < 0) finish(); else { show(open); }
+  });
+</script>
+
+<style>
+  .quiz { --prose: calc(1.0625rem * var(--prose-scale, 1)); max-width: var(--prose-max); margin-top: 4rem; padding-top: 2.2rem; border-top: 2px solid var(--color-text); font-size: var(--prose); line-height: 1.65; scroll-margin-top: calc(var(--header-h) + 60px); color: var(--color-text); }
+  h2 { font-size: 1.62em; font-weight: 750; line-height: 1.3; }
+  .deck[data-for='beginner'] h2 { font-family: var(--font-hand); font-weight: 400; line-height: 2; color: var(--pen); }
+  .deck__lead { margin-top: 0.4rem; color: var(--color-text-2); }
+
+  /* Phiếu trả lời: ô tròn để tô, như phiếu trắc nghiệm ở trường */
+  .sheet-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 1.3rem 0 0; padding: 0; list-style: none; scroll-margin-top: calc(var(--header-h) + 70px); }
+  .sheet-row[hidden] { display: none; }
+  .sheet-row button { width: 36px; height: 36px; padding: 0; border: 1.5px solid var(--color-border-strong); border-radius: 50%; background: transparent; color: var(--color-text-2); font-size: 0.88rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sheet-row button:hover { border-color: var(--pen); color: var(--pen); }
+  .sheet-row button.is-right { border-color: var(--good); background: var(--good); color: var(--color-surface); }
+  .sheet-row button.is-wrong { border-color: var(--bad); color: var(--bad); background: linear-gradient(to top right, transparent calc(50% - 1.2px), var(--bad) calc(50% - 1.2px) calc(50% + 1.2px), transparent calc(50% + 1.2px)); }
+  .sheet-row button[aria-current] { outline: 2px solid var(--pen); outline-offset: 2px; }
+
+  .ask { margin-top: 1.9rem; }
+  .ask[hidden] { display: none; }
+  .ask__no { color: var(--pen); font-weight: 650; }
+  .ask__q { margin-top: 0.15rem; font-size: 1.16em; font-weight: 650; line-height: 1.5; }
+  .ask__choices { display: grid; margin-top: 1rem; border-top: 1px solid var(--color-border); }
+  .pick { display: grid; grid-template-columns: 2.1rem minmax(0, 1fr) 1rem; align-items: start; column-gap: 0.8rem; width: 100%; min-height: 56px; padding: 0.85rem 0.6rem 0.85rem 0.3rem; border: 0; border-bottom: 1px solid var(--color-border); border-radius: 0; background: transparent; color: inherit; font-size: 1em; line-height: 1.55; text-align: left; }
+  .pick__bubble { display: grid; place-items: center; width: 2rem; height: 2rem; margin-top: -0.15rem; border: 1.5px solid var(--color-border-strong); border-radius: 50%; font-size: 0.9em; font-weight: 650; color: var(--color-text-2); }
+  .pick:not([aria-disabled='true']):hover { background: var(--color-primary-soft); }
+  .pick:not([aria-disabled='true']):hover .pick__bubble { border-color: var(--pen); color: var(--pen); }
+  .pick[aria-disabled='true'] { cursor: default; color: var(--color-muted); }
+  .pick.is-right, .pick.is-wrong { color: var(--color-text); }
+  .pick.is-right .pick__bubble { border-color: var(--good); background: var(--good); color: var(--color-surface); }
+  .pick.is-wrong .pick__bubble { border-color: var(--bad); background: var(--bad); color: var(--color-surface); }
+  .pick.is-right::after, .pick.is-wrong::after { grid-area: 1 / 3; font-weight: 750; }
+  .pick.is-right::after { content: '✓' / ''; color: var(--good); } .pick.is-wrong::after { content: '✕' / ''; color: var(--bad); }
+
+  .ask__reply { margin-top: 1.1rem; }
+  .ask__reply :global(.ok) { color: var(--good); } .ask__reply :global(.no) { color: var(--bad); }
+  .ask__reply :global(.ask__right) { display: block; margin-top: 0.6rem; }
+  .ask__after { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem 1.4rem; margin-top: 1.2rem; }
+  .quiz a { color: var(--color-link); font-weight: 500; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3.5px; text-decoration-color: color-mix(in srgb, var(--color-link) 38%, transparent); }
+  .quiz :global(code) { padding: 0.1em 0.34em; border-radius: var(--radius-sm); background: var(--color-code-bg); color: var(--color-code-text); font-family: var(--font-mono); font-size: 0.88em; }
+
+  .result { margin-top: 2rem; outline: none; }
+  .result[hidden] { display: none; }
+  .result__score { font-size: 1.9em; font-weight: 750; line-height: 1.25; letter-spacing: -0.015em; }
+  .result__score + p { margin-top: 0.5rem; color: var(--color-text-2); }
+  .result__label { margin-top: 1.4rem; font-weight: 650; }
+  .result ul { margin: 0.4rem 0 0; padding-left: 1.3em; }
+  .result :global(li + li) { margin-top: 0.3rem; }
+  .result__actions { display: flex; flex-wrap: wrap; gap: 0.7rem; margin-top: 1.7rem; }
+
+  /* Không có JavaScript: hiện đủ lời giải dưới từng đáp án */
+  .deck:not(.is-live) .ask[hidden] { display: block; }
+  @media (max-width: 640px) { .sheet-row:not([hidden]) { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px 5px; } .sheet-row button { width: 100%; max-width: 40px; height: auto; aspect-ratio: 1; } .ask__after .btn { width: 100%; } }
+  @media print { .quiz { display: none; } }
+</style>
