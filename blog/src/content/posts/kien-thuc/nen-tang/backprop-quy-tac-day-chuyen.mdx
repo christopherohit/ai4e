@@ -13,110 +13,300 @@ cover: ../../../../assets/covers/backprop-quy-tac-day-chuyen.webp
 
 <Beginner>
 
+## Bài này kể chuyện gì?
+
+Bạn làm một bài toán dài năm bước. Cuối cùng ra đáp số sai. Cô giáo không gạch bỏ cả bài. Cô dò **ngược** từ đáp số lên: bước này đúng chưa, bước trước nữa đúng chưa, sai ở đâu, sai nhiều hay ít.
+
+Máy học cũng y như thế. Bên trong máy có rất nhiều con số. Khi máy đoán sai, nó phải biết *con số nào* góp vào cái sai, và *góp bao nhiêu*. Rồi nó sửa từng con số một chút.
+
+Cách dò ngược ấy tên là **backpropagation**, gọi tắt là *backprop*. Mọi chiếc máy biết trò chuyện, biết vẽ tranh hôm nay đều học bằng cách này.
+
+Ta sẽ làm bằng tay với một chiếc máy bé xíu, chỉ có ba con số. Bạn cần biết cộng, trừ, nhân. Chậm thôi, không vội.
+
 ## Cái bánh bị mặn, lỗi tại ai?
 
-Ba bạn làm bánh theo dây chuyền. Bạn đầu trộn bột, bạn giữa thêm muối, bạn cuối nướng. Bánh ra lò mặn quá.
+Ba bạn làm bánh theo dây chuyền. **Tí** trộn bột, **Na** thêm muối, **Bo** nướng. Bánh ra lò mặn quá.
 
-Muốn lần sau ngon hơn, ta đi **ngược** từ cái bánh về: hỏi bạn nướng, rồi bạn thêm muối, rồi bạn trộn bột. Mỗi bạn chỉ cần trả lời một câu: *nếu tôi làm khác đi một chút thì bánh mặn hơn hay nhạt hơn, bao nhiêu?*
+Mắng cả ba thì chẳng ích gì. Ta đi ngược từ cái bánh về, hỏi từng bạn một. Mỗi bạn chỉ trả lời đúng một câu:
 
-Máy cũng làm vậy với những con số bên trong nó. Việc lần ngược đó tên là **backpropagation**, gọi tắt là *backprop*.
+*“Nếu tôi làm khác đi một chút, bánh mặn hơn hay nhạt hơn, và bao nhiêu?”*
 
-## Đi tới: cho số chạy qua dây chuyền
+- Bo bảo: “Tôi nướng lâu hơn thì bánh mặn hơn một tí.”
+- Na bảo: “Tôi thêm muối thì bánh mặn hơn *rất nhiều*.”
+- Tí bảo: “Tôi thêm bột thì bánh nhạt đi.”
 
-Mạng của ta bé xíu, chỉ có hai **trọng số** là $w_1 = 1$ và $w_2 = 2$, thêm một số cộng thêm $b = 1$. Trọng số là con số dùng để nhân.
+Thế là biết phải làm gì: Na bớt muối nhiều, Bo nướng bớt một chút, Tí thêm ít bột.
 
-Đưa vào số $x = 2$. Đáp án đúng là 4.
+<Recap>không hỏi “ai có lỗi”, mà hỏi “bạn đổi một chút thì kết quả đổi bao nhiêu”.</Recap>
 
-1. Nhân rồi cộng: 1 × 2 + 1 = **3**
-2. Qua cửa **ReLU**: số dương thì cho qua, số âm thì thành 0. Số 3 dương nên vẫn là **3**
-3. Nhân tiếp: 2 × 3 = **6**
+## Dây chuyền phát nhãn dán
 
-Máy đoán 6, đáp án là 4, lệch 2. Điểm phạt là nửa của 2 × 2, tức **2**: <Try step={1}>xem số chạy từ trái sang phải</Try>.
+Giờ ta làm với con số. Lớp học có một dây chuyền phát nhãn dán.
 
-## Đi ngược: hỏi từng người một
+1. Có **2 hộp**. Ta gọi số này là $x = 2$.
+2. **An** bỏ vào mỗi hộp **1 viên kẹo**, rồi cho thêm **1 viên lẻ**. Tổng số kẹo là 2 × 1 + 1 = **3 viên**.
+3. **Bảo** đổi mỗi viên kẹo lấy **2 nhãn dán**. Được 3 × 2 = **6 nhãn**.
 
-Bắt đầu từ cuối. Số đoán đang là 6. Nhích nó lên 6,1 thì điểm phạt thành nửa của 2,1 × 2,1, khoảng 2,2. Nhích 0,1 mà phạt tăng 0,2, vậy là **gấp 2 lần**. Ta ghi: *độ dốc ở số đoán là 2*.
+Nhưng cô chỉ muốn **4 nhãn** thôi. Thừa mất 2.
 
-Giờ lùi một bước. Số đoán do 2 × 3 mà ra.
+Ba con số có thể chỉnh được là:
 
-- Nếu $w_2$ tăng 1, số đoán tăng 3 (vì nó được nhân với 3). Mỗi đơn vị của số đoán làm phạt tăng 2. Vậy $w_2$ chịu 3 × 2 = **6**.
-- Nếu số 3 kia tăng 1, số đoán tăng 2. Vậy nó chịu 2 × 2 = **4**.
+- Số kẹo An bỏ mỗi hộp. Gọi là $w_1 = 1$.
+- Số kẹo lẻ An cho thêm. Gọi là $b = 1$.
+- Số nhãn Bảo đổi cho mỗi viên. Gọi là $w_2 = 2$.
 
-Lùi qua cửa ReLU: cửa đang mở, nên số **4** đi qua nguyên vẹn.
+Ba con số ấy gọi là **trọng số**. Học nghĩa là chỉnh chúng sao cho cuối dây chuyền ra đúng 4. Hãy <Try step={1}>xem số chạy từ trái sang phải</Try>.
 
-Lùi tới phép 1 × 2 + 1:
+<Recap>hai hộp đi vào, sáu nhãn đi ra, mà cô cần bốn. Có ba con số để chỉnh.</Recap>
 
-- $w_1$ được nhân với 2, nên chịu 2 × 4 = **8**.
-- $b$ được cộng thẳng vào, nên chịu đúng **4**.
+## Cái cửa giữa đường
 
-Xong! Mỗi con số đều biết phần của mình. Bí quyết là mỗi bước chỉ nhân thêm *một* con số vào cái đã có. Người ta gọi đó là **quy tắc dây chuyền**: <Try cell="w1,1,0">xem đường đi của số 8</Try>.
+Giữa An và Bảo có một **cái cửa** nhỏ. Cửa có luật rất đơn giản:
 
-## Thử lại xem đúng không
+- Số dương thì cho qua nguyên vẹn.
+- Số âm thì biến thành 0.
 
-$w_1$ chịu 8 nghĩa là: tăng $w_1$ một chút thì phạt tăng gấp 8 lần chút đó. Tăng $w_1$ từ 1 lên 1,01 rồi tính lại từ đầu, phạt từ 2 lên 2,08. Nhích 0,01, tăng 0,08. Đúng là gấp 8.
+An đưa 3 viên, số 3 dương, nên Bảo nhận đủ 3. Hôm nay cái cửa chẳng làm gì cả.
 
-Tăng thì tệ đi, vậy phải **giảm**. Mỗi con số lùi một đoạn bằng 0,02 lần độ dốc của nó:
+Nhưng nếu An *nợ* kẹo, tính ra −3, thì cửa đóng lại. Bảo nhận 0 viên. Cửa này tên là **ReLU**. Nghe buồn cười, nhưng nhờ những cái cửa như vậy mà máy học được những thứ phức tạp. Lát nữa ta sẽ thấy cửa đóng gây rắc rối thế nào khi đi ngược.
 
-| Con số | Đang là | Độ dốc | Sửa thành |
-| --- | --- | --- | --- |
-| $w_1$ | 1 | 8 | 0,84 |
-| $b$ | 1 | 4 | 0,92 |
-| $w_2$ | 2 | 6 | 1,88 |
+<Recap>cửa ReLU cho số dương đi qua, còn số âm thì thành 0.</Recap>
 
-Chạy lại: máy đoán 4,89, điểm phạt chỉ còn **0,39**. Một lần sửa mà đỡ hẳn: <Try step={5}>tự bấm sửa trong hình</Try>.
+## Chấm điểm phạt
 
-## Bốn luật chơi
+Muốn sửa thì phải biết sai bao nhiêu. Ta chấm **điểm phạt**: lấy số nhãn bị lệch, nhân với chính nó, rồi chia đôi.
 
-Mạng to đến mấy cũng chỉ ghép từ vài phép tính nhỏ. Khi đi ngược, mỗi phép có một luật:
+| Ra mấy nhãn | Lệch | Điểm phạt |
+| --- | --- | --- |
+| 4 | 0 | 0 |
+| 5 | 1 | 0,5 |
+| 6 | 2 | **2** |
+| 7 | 3 | 4,5 |
 
-- **Phép cộng** chia đều: ai cộng vào cũng nhận nguyên số lỗi.
-- **Phép nhân** đổi chéo: số này nhận lỗi nhân với số kia.
-- **Cửa ReLU** như cái van: đang mở thì cho qua, đang đóng thì chặn hết, phía trước nhận số 0.
-- **Một số được dùng ở hai nơi** thì nhận lỗi từ cả hai nơi rồi cộng lại.
+Lệch ít thì phạt nhẹ, lệch nhiều thì phạt nặng hẳn. Dây chuyền của ta đang bị phạt **2 điểm**. Mục tiêu là kéo nó về gần 0.
+
+Người ta gọi điểm phạt là **loss**.
+
+<Recap>điểm phạt càng nhỏ thì máy càng đúng. Bây giờ đang là 2.</Recap>
+
+## Câu hỏi đầu tiên: hỏi người đứng cuối
+
+Ta bắt đầu từ cuối dây chuyền, chỗ sát điểm phạt nhất: số nhãn, đang là 6.
+
+Nếu số nhãn nhích lên một tẹo, từ 6 thành 6,1, thì sao? Lệch 2,1. Phạt là 2,1 × 2,1 ÷ 2, khoảng 2,2. Tức là phạt tăng 0,2.
+
+Nhãn tăng 0,1 mà phạt tăng 0,2. Vậy phạt tăng **gấp 2 lần** mức nhích. Ta ghi lại:
+
+> Độ dốc ở số nhãn là **2**.
+
+**Độ dốc** chỉ có nghĩa vậy thôi: *nhích chỗ này một chút, điểm phạt đổi gấp mấy lần chút đó*. Tên tiếng Anh là *gradient*.
+
+Để ý một điều hay: số 2 này đúng bằng mức lệch. Lệch bao nhiêu thì độ dốc bấy nhiêu. Chia đôi lúc chấm phạt chính là để được đẹp như vậy.
+
+<Recap>độ dốc trả lời câu “nhích một chút thì phạt đổi gấp mấy lần”. Ở số nhãn, nó bằng 2.</Recap>
+
+## Lùi một bước: hỏi Bảo
+
+Số nhãn từ đâu ra? Từ 3 viên kẹo nhân với 2 nhãn mỗi viên. Có hai con số, ta hỏi cả hai.
+
+**Hỏi số nhãn mỗi viên.** Nếu Bảo đổi hào phóng hơn, mỗi viên thêm 1 nhãn, thì 3 viên thành thêm 3 nhãn. Mà mỗi nhãn thêm làm phạt tăng gấp 2. Vậy tổng cộng là 3 × 2 = **6**.
+
+**Hỏi số kẹo.** Nếu có thêm 1 viên kẹo, thì thêm 2 nhãn. Mỗi nhãn lại làm phạt tăng gấp 2. Vậy là 2 × 2 = **4**.
+
+Bạn có thấy không? Ta *không* tính lại từ đầu. Ta lấy con số 2 đã có ở cuối, rồi nhân thêm **một** số nữa là xong.
+
+Và còn một điều ngộ nghĩnh: số này nhận phần lỗi bằng *số kia* nhân vào. Số nhãn mỗi viên thì nhân với 3 viên kẹo. Số kẹo thì nhân với 2 nhãn. Đổi chéo cho nhau.
+
+<Recap>lùi một bước thì nhân thêm một con số. Ở phép nhân, hai bên đổi chéo cho nhau.</Recap>
+
+## Đi ngược qua cái cửa
+
+Tiếp theo là cửa ReLU. Lúc nãy 3 viên kẹo đi qua, cửa đang **mở**.
+
+Cửa mở thì tin nhắn đi ngược cũng qua được, không mất mát gì. Con số **4** đi qua, vẫn là **4**.
+
+Nếu cửa đang **đóng** thì sao? Khi đó An có nhích thêm một chút, Bảo vẫn nhận 0. Số nhãn vẫn vậy, phạt vẫn vậy. Phía trước cửa có làm gì cũng vô ích. Độ dốc gửi về là **0**.
+
+<Recap>cửa mở thì tin nhắn đi qua nguyên vẹn. Cửa đóng thì chỉ có số 0 về tới phía trước.</Recap>
+
+## Lùi bước cuối: hỏi An
+
+Số kẹo từ đâu ra? Từ 2 hộp, mỗi hộp 1 viên, cộng 1 viên lẻ.
+
+**Hỏi số kẹo mỗi hộp.** Nếu An bỏ thêm 1 viên vào *mỗi* hộp, có 2 hộp nên thêm 2 viên. Mỗi viên làm phạt tăng gấp 4. Vậy là 2 × 4 = **8**.
+
+**Hỏi số kẹo lẻ.** Thêm 1 viên lẻ thì đúng là thêm 1 viên thôi. Vậy là **4**.
+
+Xong rồi! Cả ba con số đều biết phần của mình:
+
+| Con số | Độ dốc |
+| --- | --- |
+| Kẹo mỗi hộp $w_1$ | 8 |
+| Kẹo lẻ $b$ | 4 |
+| Nhãn mỗi viên $w_2$ | 6 |
+
+Con số 8 đi một quãng đường dài: bắt đầu là 2, nhân 2 ở chỗ Bảo, qua cửa, rồi nhân 2 ở chỗ An. Tức là 2 × 2 × 2 = 8. Nhân dọc theo đường đi như vậy gọi là **quy tắc dây chuyền**: <Try cell="w1,1,0">xem đường đi của số 8</Try>.
+
+<Recap>ảnh hưởng đi qua nhiều bước thì bằng ảnh hưởng của từng bước nhân lại với nhau.</Recap>
+
+## Thử lại xem có đúng không
+
+Đừng tin ngay. Ta thử kiểm tra con số 8.
+
+Nó nói rằng: nhích $w_1$ lên một chút thì phạt tăng gấp 8 lần chút đó. Vậy tăng từ 1 lên 1,01 rồi chạy lại từ đầu:
+
+- Số kẹo: 2 × 1,01 + 1 = 3,02
+- Số nhãn: 3,02 × 2 = 6,04
+- Lệch 2,04. Phạt: 2,04 × 2,04 ÷ 2, khoảng 2,08
+
+Nhích 0,01, phạt tăng 0,08. Đúng là gấp 8!
+
+Cách thử này chậm nhưng chắc chắn. Thợ làm máy học ngày nay vẫn dùng nó để kiểm tra xem mình có tính nhầm không.
+
+<Recap>muốn kiểm tra độ dốc thì nhích thử một chút rồi chạy lại từ đầu.</Recap>
+
+## Sửa một chút
+
+Cả ba độ dốc đều dương. Nghĩa là *tăng* thì phạt nặng thêm. Vậy ta phải **giảm** cả ba.
+
+Giảm bao nhiêu? Ai có độ dốc lớn thì sửa nhiều, ai có độ dốc nhỏ thì sửa ít. Ta lấy độ dốc nhân với 0,02:
+
+| Con số | Đang là | Độ dốc | Bớt đi | Thành |
+| --- | --- | --- | --- | --- |
+| $w_1$ | 1 | 8 | 0,16 | **0,84** |
+| $b$ | 1 | 4 | 0,08 | **0,92** |
+| $w_2$ | 2 | 6 | 0,12 | **1,88** |
+
+Chạy lại dây chuyền: kẹo là 2 × 0,84 + 0,92 = 2,6 viên. Nhãn là 2,6 × 1,88, khoảng 4,89.
+
+Cô cần 4. Lúc trước ra 6, giờ ra 4,89. Điểm phạt từ 2 xuống còn khoảng **0,39**. Một lần sửa mà đỡ hẳn: <Try step={5}>tự bấm sửa trong hình</Try>.
+
+<Recap>đi ngược chiều của độ dốc, mỗi lần một chút. Điểm phạt sẽ nhỏ đi.</Recap>
+
+## Làm đi làm lại
+
+Một lần chưa đủ thì làm tiếp. Mỗi vòng gồm ba việc: đi tới để đoán, đi ngược để hỏi lỗi, rồi sửa. Kết quả sau mỗi lần sửa:
+
+| Đã sửa mấy lần | Ra mấy nhãn | Điểm phạt |
+| --- | --- | --- |
+| 0 | 6 | 2 |
+| 1 | 4,89 | 0,39 |
+| 2 | 4,46 | 0,11 |
+| 3 | 4,25 | 0,03 |
+| 4 | 4,14 | 0,01 |
+
+Càng gần đúng thì độ dốc càng nhỏ, nên bước sửa cũng tự ngắn lại. Máy không cần ai nhắc “gần tới rồi, đi chậm thôi”.
+
+Nếu nôn nóng, sửa mạnh tay gấp mười lần thì sao? Lấy độ dốc nhân 0,2: $w_1$ bị kéo từ 1 xuống −0,6. An nợ kẹo, cửa đóng sập, ra 0 nhãn. Điểm phạt vọt lên **8**, tệ hơn lúc đầu!
+
+<Recap>mỗi lần sửa một ít, làm nhiều lần. Sửa quá mạnh tay thì hỏng.</Recap>
+
+## Đố bạn: nếu cô cần nhiều hơn thì sao?
+
+Quay lại lúc đầu: kẹo 3 viên, nhãn 6 cái. Lần này cô đổi ý, cô cần **7 nhãn**. Dây chuyền ra *thiếu* 1.
+
+Bạn thử tự đi ngược trước khi đọc tiếp nhé.
+
+- Ở số nhãn: 6 trừ 7 là **−1**. Dấu trừ nghĩa là tăng lên thì phạt giảm.
+- Nhãn mỗi viên: 3 × (−1) = **−3**.
+- Số kẹo: 2 × (−1) = **−2**. Qua cửa mở, vẫn là −2.
+- Kẹo mỗi hộp: 2 × (−2) = **−4**. Kẹo lẻ: **−2**.
+
+Mọi độ dốc đều âm, nên lần này ta *tăng* cả ba. Vẫn nhân với 0,02: $w_1$ thành 1,08, $b$ thành 1,04, $w_2$ thành 2,06. Chạy lại được 3,2 viên kẹo và khoảng 6,59 nhãn. Gần 7 hơn rồi!
+
+Để ý nhé: ta không cần luật mới nào cho trường hợp thiếu. Dấu trừ tự lo hết.
+
+<Recap>thừa thì độ dốc dương, thiếu thì độ dốc âm. Cứ đi ngược chiều độ dốc là đúng hướng.</Recap>
+
+## Bốn luật nhỏ đủ dùng cho mọi chiếc máy
+
+Máy to tới mấy cũng ghép từ vài phép tính nhỏ. Khi đi ngược, mỗi phép có một luật:
+
+- **Phép cộng** thì *phát đều*: ai cộng vào cũng nhận nguyên tin nhắn.
+- **Phép nhân** thì *đổi chéo*: bên này nhận tin nhắn nhân với bên kia.
+- **Cửa ReLU** thì *mở hoặc đóng*: cho qua hết, hoặc chặn hết.
+- **Một con số được dùng ở hai nơi** thì *gom lại*: nhận tin nhắn từ cả hai nơi rồi cộng vào nhau.
+
+Luật cuối dễ quên nhất. Giả sử kẹo của An vừa đổi được nhãn, vừa đổi được bút chì. Nếu nhãn nhắn về 4 và bút chì nhắn về 3, thì số kẹo chịu 4 + 3 = 7.
+
+<Recap>cộng thì phát đều, nhân thì đổi chéo, cửa thì mở hay đóng, dùng nhiều nơi thì gom lại.</Recap>
 
 ## Sao không nhích thử từng con số?
 
-Nhích một con số rồi chạy lại cả mạng thì cũng biết độ dốc của nó. Với mạng ba con số, chạy thêm ba lần là xong. Nhưng máy lớn có hàng trăm triệu con số. Phải chạy hàng trăm triệu lần chỉ để sửa **một** lượt!
+Lúc nãy ta kiểm tra bằng cách nhích thử. Cách ấy dễ hiểu, sao không dùng luôn cho tiện?
 
-Đi ngược thì chỉ cần **một chuyến**, vì mọi con số dùng chung đoạn đường phía sau. Một chuyến về tốn công cỡ hai ba chuyến đi. Rẻ hơn hàng triệu lần.
+Vì phải chạy lại cả dây chuyền cho *từng* con số. Máy của ta có 3 con số, chạy thêm 3 lần, không sao. Nhưng một chiếc máy thật có thể có **một tỉ** con số. Chạy lại một tỉ lần, mới sửa được *một* bước!
 
-## Cái giá: phải nhớ
+Giả sử mỗi lần chạy mất một giây. Một tỉ giây là gần **32 năm**.
 
-Để biết $w_2$ chịu bao nhiêu, ta cần số 3 đã tính lúc đi tới. Vậy lúc đi tới, máy phải **ghi lại mọi con số ở giữa đường**. Mạng càng sâu, giấy nháp càng dày. Đó là lý do lúc học máy tốn bộ nhớ hơn nhiều so với lúc dùng.
+Đi ngược thì chỉ cần **một chuyến**. Vì sao? Vì các con số ở đầu dây chuyền dùng chung đoạn đường phía sau. Con số 4 ở chỗ kẹo, ta tính một lần rồi dùng cho cả $w_1$ lẫn $b$. Một chuyến về chỉ tốn cỡ hai chuyến đi.
 
-Có một mẹo: chỉ ghi vài mốc, đoạn giữa quên đi, khi nào cần thì tính lại từ mốc gần nhất. Tốn thêm chút công nhưng đỡ được rất nhiều giấy. Mẹo này tên là *checkpointing*.
+<Recap>nhích thử thì mỗi con số tốn một lần chạy. Đi ngược thì một chuyến là đủ cho tất cả.</Recap>
 
-## Khi tin nhắn bị nhỏ dần
+## Cái giá phải trả: giấy nháp
 
-Đi ngược qua một trăm lớp là nhân một trăm lần. Nếu mỗi lần nhân với 0,25 thì chỉ sau hai mươi lớp tin nhắn đã nhỏ hơn một phần nghìn tỉ, lớp đầu chẳng nghe thấy gì. Nếu mỗi lần nhân với 2 thì nó phình to khủng khiếp.
+Để biết $w_2$ chịu bao nhiêu, ta cần biết có *3 viên kẹo*. Con số 3 ấy được tính lúc đi tới. Nếu lúc đó không ghi lại thì giờ lấy đâu ra?
 
-Người ta chữa bằng nhiều cách: chọn số ban đầu cho khéo, giữ các số ở giữa có cỡ vừa phải, và mở **đường tắt** để tin nhắn đi thẳng về đầu.
+Vậy khi đi tới, máy phải **ghi mọi con số ở giữa đường ra giấy nháp**. Dây chuyền càng dài, giấy nháp càng dày. Đó là lý do lúc *học* máy tốn bộ nhớ hơn hẳn lúc *dùng*.
+
+Hết giấy thì có mẹo. Dây chuyền dài 100 chặng, ta chỉ ghi ở mỗi 10 chặng một lần. Lúc đi ngược, cần đoạn nào thì từ mốc gần nhất tính lại đoạn đó. Lúc nào cũng chỉ cần cỡ 20 tờ thay vì 100 tờ. Đổi lại phải tính thêm gần một lượt nữa.
+
+<Recap>muốn đi ngược thì phải nhớ đường đã đi. Nhớ ít thì phải tính lại nhiều hơn.</Recap>
+
+## Trò chơi truyền tin và lời nhắn nhỏ dần
+
+Bạn chơi trò truyền tin chưa? Người cuối hàng nói thầm, mỗi người nhắc lại nhỏ hơn một chút. Tới đầu hàng thì chẳng còn nghe thấy gì.
+
+Đi ngược qua nhiều lớp cũng vậy, vì mỗi lớp *nhân* thêm một con số:
+
+- Mỗi lần nhân với **một nửa**, sau 10 lớp còn chưa tới một phần nghìn.
+- Mỗi lần nhân với **2**, sau 10 lớp thành 1.024 lần.
+
+Nhỏ quá thì lớp đầu không biết phải sửa gì. To quá thì sửa loạn cả lên. Người ta chữa bằng cách chọn số ban đầu cho khéo, giữ các số ở giữa vừa cỡ, và mở **đường tắt** để lời nhắn đi thẳng về đầu.
+
+<Recap>nhân nhiều lần thì lời nhắn dễ biến mất hoặc phình to. Phải giữ cho mỗi lần nhân gần với 1.</Recap>
+
+## Nhìn lại cả bài
+
+Một vòng học của máy gồm ba việc:
+
+1. **Đi tới:** cho số chạy qua dây chuyền, đoán, rồi chấm điểm phạt. Nhớ ghi nháp.
+2. **Đi ngược:** từ điểm phạt lùi về, mỗi bước nhân thêm một con số.
+3. **Sửa:** mỗi con số lùi một chút theo độ dốc của nó.
+
+Với con số ở xa nhất, đường về dài nhất, nên nhân nhiều lần nhất:
+
+$$
+8 = \underbrace{2}_{\text{lệch}} \times \underbrace{2}_{\text{nhãn mỗi viên}} \times \underbrace{1}_{\text{cửa mở}} \times \underbrace{2}_{\text{số hộp}}
+$$
 
 <mark>Đi tới để biết sai bao nhiêu. Đi ngược để biết ai góp bao nhiêu vào cái sai.</mark>
 
 ## Hỏi thêm một chút
 
 <AskMore items={[
-  ['Phải hỏi ai trước?', 'Hỏi từ người cuối dây chuyền ngược về người đầu. Chỉ hỏi một người khi đã nghe xong mọi người đứng sau người ấy, vì lời của họ gộp lại mới ra phần lỗi của người này.'],
-  ['Nhớ nhiều quá, hết giấy thì sao?', 'Chỉ ghi vài mốc trên đường. Lúc quay về, cần đoạn nào thì từ mốc gần nhất tính lại đoạn đó. Tốn thêm công, đỡ tốn giấy.'],
-  ['Sao phải lau bảng trước mỗi lượt mới?', 'Vì máy <em>cộng dồn</em> lời nhắn. Không lau thì lỗi hôm qua cộng vào lỗi hôm nay, máy sửa quá tay.'],
+  ['Phải hỏi ai trước?', 'Hỏi từ người cuối ngược về người đầu. Chỉ hỏi một người khi đã nghe xong mọi người đứng sau người ấy, vì lời của họ gộp lại mới ra phần lỗi của người này.'],
+  ['Con số đầu vào, như 2 hộp, có bị sửa không?', 'Không. Đó là đề bài, không phải thứ để học. Máy vẫn tính được độ dốc của nó, bằng 4, nhưng chỉ dùng để hỏi “đổi đề bài một chút thì kết quả đổi ra sao”.'],
+  ['Sao phải lau bảng trước mỗi vòng mới?', 'Vì máy <em>cộng dồn</em> lời nhắn. Không lau thì lỗi của vòng trước cộng vào lỗi của vòng này, máy sửa quá tay.'],
+  ['Cửa đóng mãi thì con số phía trước có học được không?', 'Với đề bài ấy thì không. Nhưng đề bài khác có thể làm cửa mở. Chỉ khi mọi đề bài đều làm cửa đóng thì con số ấy mới “chết” hẳn.'],
   ['Giữa đường có nút “bật hoặc tắt” thì sao?', 'Nút bật tắt không có độ dốc nên lời nhắn đứt ở đó. Người ta đành giả vờ như nó là một con dốc thoải. Không đúng hẳn, nhưng thường vẫn chạy được.'],
-  ['Bộ não có học như vậy không?', 'Có lẽ không. Dây thần kinh dẫn tin một chiều, và chưa ai tìm thấy chuyến tin nhắn nào quay về đúng con đường cũ. Các nhà khoa học vẫn đang tìm hiểu.'],
+  ['Bộ não có học như vậy không?', 'Có lẽ không. Dây thần kinh dẫn tin một chiều, và chưa ai tìm thấy lời nhắn nào quay về đúng con đường cũ. Các nhà khoa học vẫn đang tìm hiểu.'],
 ]} />
 
 <Vocab words={[
-  ['Trọng số', 'Con số dùng để nhân bên trong mạng. Việc học chính là sửa chúng.'],
+  ['Trọng số', 'Con số bên trong máy, dùng để nhân hoặc cộng. Việc học chính là sửa chúng.'],
   ['ReLU', 'Cái cửa: số dương cho qua, số âm biến thành 0.'],
+  ['Loss', 'Điểm phạt. Càng nhỏ thì máy càng đoán đúng.'],
   ['Độ dốc (gradient)', 'Nhích con số này lên một chút thì điểm phạt đổi gấp mấy lần chút đó.'],
   ['Quy tắc dây chuyền', 'Muốn biết ảnh hưởng qua nhiều bước, nhân ảnh hưởng của từng bước lại.'],
   ['Forward, backward', 'Lượt đi tới để đoán, và lượt đi ngược để chia lỗi.'],
 ]} />
 
 <QuizCheck
-  question="Nếu b = −5 thì phép nhân rồi cộng cho ra −3, cửa ReLU đóng lại. Độ dốc của w₁ lúc đó là bao nhiêu?"
+  question="Nếu kẹo lẻ b = −5 thì số kẹo tính ra −3, cửa ReLU đóng lại. Độ dốc của w₁ lúc đó là bao nhiêu?"
   options={[
-    { label: 'Vẫn là 8, vì w₁ không đổi.', feedback: 'Lỗi phải đi qua cửa ReLU mới về tới w₁. Cửa đóng thì không có gì đi qua.' },
-    { label: 'Bằng 0: tin nhắn bị chặn ở cửa.', correct: true, feedback: 'Với đầu vào này w₁ không học được gì. Sửa b thành −5 trong hình để thấy cả hàng phía trước thành 0.' },
+    { label: 'Vẫn là 8, vì w₁ không đổi.', feedback: 'Lời nhắn phải đi qua cửa ReLU mới về tới w₁. Cửa đóng thì không có gì đi qua.' },
+    { label: 'Bằng 0: lời nhắn bị chặn ở cửa.', correct: true, feedback: 'Với đầu vào này w₁ không học được gì. Sửa b thành −5 trong hình để thấy cả hàng phía trước thành 0.' },
     { label: 'Là −8, vì số âm đổi dấu.', feedback: 'ReLU không đổi dấu. Nó hoặc cho qua nguyên vẹn, hoặc chặn hoàn toàn.' },
   ]}
 />
@@ -164,6 +354,18 @@ Cột đạo hàm cục bộ toàn là *giá trị của lượt xuôi*. Đó l�
 
 Với ma trận, $Y = XW$ thì $\bar X = \bar Y W^\top$ và $\bar W = X^\top \bar Y$, trong đó $\bar A$ là $\partial L / \partial A$. Quên chuyển vị ở đâu thì kích thước sẽ báo lỗi ngay.
 
+## Gộp softmax với cross-entropy
+
+Gần như mọi mô hình phân loại và mô hình ngôn ngữ kết thúc bằng cặp này, nên đáng biết lượt ngược của nó. Với logit $z$, $p = \text{softmax}(z)$ và nhãn đúng $y$ dạng one-hot:
+
+$$
+\frac{\partial L}{\partial z} = p - y
+$$
+
+Ví dụ $z = (2, 1, 0)$ và lớp đúng là lớp đầu. Softmax cho $p = (0{,}665;\ 0{,}245;\ 0{,}090)$. Gradient là $(-0{,}335;\ 0{,}245;\ 0{,}090)$: kéo lớp đúng lên, đẩy hai lớp sai xuống, đúng theo phần xác suất mỗi lớp đang chiếm nhầm. Tổng luôn bằng 0.
+
+Vì sao nên *gộp* hai bước thay vì để autograd đi qua từng bước? Đi riêng thì có phép chia cho $p$. Khi $p$ của lớp đúng nhỏ tới mức làm tròn về 0, phép chia ấy cho ra vô cùng, rồi nhân với 0 thành NaN. Công thức gộp không chia cho gì cả. Đó là lý do `cross_entropy` của PyTorch nhận logit, và là lý do đừng tự viết `-log(softmax(z))`.
+
 ## Vì sao đi ngược mà không đi xuôi
 
 Jacobian của cả mạng là tích $J_K J_{K-1} \cdots J_1$, với $J_K$ chỉ có một hàng vì $L$ là số thực. Nhân từ trái qua phải thì luôn giữ một *vector hàng*; nhân từ phải qua trái thì phải mang theo một *ma trận* $N$ cột.
@@ -176,6 +378,52 @@ Jacobian của cả mạng là tích $J_K J_{K-1} \cdots J_1$, với $J_K$ chỉ
 | Hợp với | ít đầu vào, nhiều đầu ra | nhiều tham số, một loss |
 
 Chi phí tính toán của chế độ ngược bị chặn bởi một hằng số nhỏ nhân với lượt xuôi (định lý Baur–Strassen). Thực tế với mạng nơ-ron, lượt ngược tốn khoảng gấp đôi lượt xuôi.
+
+## Làm với ma trận, không dùng thư viện
+
+Mạng một số thì dễ. Lỗi thật nằm ở chuyển vị và kích thước. Đây là mạng hai lớp với batch 5 mẫu, lượt ngược viết tay, đối chiếu với sai phân trung tâm:
+
+```python
+import numpy as np
+rng = np.random.default_rng(0)
+X, Y = rng.normal(size=(5, 3)), rng.normal(size=(5, 2))
+W1, W2 = rng.normal(size=(3, 4)), rng.normal(size=(4, 2))
+
+def forward(W1, W2):
+    U = X @ W1; A = np.maximum(U, 0); P = A @ W2
+    return U, A, P, 0.5 * np.mean(np.sum((P - Y) ** 2, axis=1))
+
+U, A, P, loss = forward(W1, W2)
+dP = (P - Y) / len(X)            # (5, 2)
+dW2 = A.T @ dP                   # (4, 5) @ (5, 2) = (4, 2)
+dA = dP @ W2.T                   # (5, 2) @ (2, 4) = (5, 4)
+dU = dA * (U > 0)                # van ReLU
+dW1 = X.T @ dU                   # (3, 5) @ (5, 4) = (3, 4)
+
+def numeric(W, other, eps=1e-6):
+    G = np.zeros_like(W)
+    for i in np.ndindex(W.shape):
+        up, down = W.copy(), W.copy(); up[i] += eps; down[i] -= eps
+        G[i] = (other(up) - other(down)) / (2 * eps)
+    return G
+
+print(np.abs(dW1 - numeric(W1, lambda W: forward(W, W2)[3])).max() < 1e-8)   # True
+print(np.abs(dW2 - numeric(W2, lambda W: forward(W1, W)[3])).max() < 1e-8)   # True
+```
+
+Quy tắc nhớ nhanh: gradient của một ma trận *luôn cùng kích thước* với ma trận ấy. Biết kích thước của tín hiệu về và của đầu vào thì chỉ có một cách đặt chuyển vị khớp được. Chiều batch bị cộng dồn đi trong phép nhân, nên phải chia cho số mẫu đúng một lần, ở `dP`.
+
+Sai phân trung tâm có sai số cỡ $\epsilon^2$, còn sai phân một phía cỡ $\epsilon$. Nhưng $\epsilon$ nhỏ quá thì sai số làm tròn lấn át. Với số thực 64 bit, $10^{-6}$ là lựa chọn an toàn; với 32 bit thì phép kiểm tra này gần như vô dụng. Cũng đừng kiểm tra ngay tại chỗ gãy của ReLU: hai bên có hai độ dốc khác nhau.
+
+## Một ví dụ dùng biến hai lần
+
+Chỗ hay sai nhất khi tự viết là biến rẽ nhánh. Lấy $z = x\cdot x + 3x$ tại $x = 2$. Biến $x$ xuất hiện ba lần: hai lần trong phép nhân, một lần trong $3x$.
+
+- Từ $x \cdot x$: nhánh trái nhận thừa số còn lại là 2, nhánh phải cũng nhận 2.
+- Từ $3x$: nhận 3.
+- Cộng lại: $2 + 2 + 3 = 7$.
+
+Kiểm tra bằng giải tích: $2x + 3 = 7$. Nếu viết `=` thay cho `+=`, kết quả sẽ là 2 hoặc 3 tuỳ thứ tự duyệt, và *không có lỗi nào được báo*. Trọng số dùng chung, như embedding gắn với lớp đầu ra hay một ô RNN trải theo thời gian, đều là trường hợp này.
 
 ## Tự viết autograd
 
@@ -233,9 +481,73 @@ print([v.grad.item() for v in t])                  # [8.0, 4.0, 6.0]
 
 Ba chi tiết đáng nhớ: phải **sắp tô-pô** trước khi đi ngược; dùng `+=` chứ không phải `=` (trong đoạn trên `err` được dùng hai lần); và mỗi hàm `back` giữ lại giá trị xuôi mà nó cần.
 
+## Tín hiệu còn lại bao nhiêu khi về tới lớp đầu
+
+Tích của nhiều Jacobian tắt hay nổ tuỳ vào cỡ của mỗi thừa số. Đo thẳng trên mạng ngẫu nhiên 20 lớp, rộng 256:
+
+```python
+import numpy as np
+
+def first_layer_signal(depth, gain, act, width=256, seed=0):
+    """Chuẩn tín hiệu ngược ở lớp đầu chia cho ở lớp cuối."""
+    rng = np.random.default_rng(seed)
+    Ws = [rng.normal(size=(width, width)) * gain / np.sqrt(width) for _ in range(depth)]
+    x, slopes = rng.normal(size=width), []
+    for W in Ws:
+        u = W @ x
+        if act == "relu": x, d = np.maximum(u, 0), (u > 0) * 1.0
+        else: x = 1 / (1 + np.exp(-u)); d = x * (1 - x)
+        slopes.append(d)
+    g = rng.normal(size=width); start = np.linalg.norm(g)
+    for W, d in zip(reversed(Ws), reversed(slopes)): g = W.T @ (d * g)
+    return np.linalg.norm(g) / start
+
+for act, gain in [("sigmoid", 1.0), ("relu", 1.0), ("relu", 2 ** 0.5), ("relu", 2.0)]:
+    print(act, round(gain, 2), f"{first_layer_signal(20, gain, act):.0e}")
+# sigmoid 1.0 3e-13
+# relu 1.0 9e-04
+# relu 1.41 1e+00
+# relu 2.0 1e+03
+```
+
+Mỗi trọng số được rút với độ lệch chuẩn $g/\sqrt{n}$, với $g$ là `gain`. ReLU giữ lại khoảng một nửa số đường, nên bình phương chuẩn của tín hiệu nhân với $g^2/2$ ở mỗi lớp. Muốn giữ nguyên thì $g = \sqrt 2$: đó chính là khởi tạo He. Lệch đi một chút, $g = 1$ hay $g = 2$, thì sau 20 lớp đã kém nhau một triệu lần. Với sigmoid thì khó cứu bằng khởi tạo, vì đạo hàm của nó không bao giờ vượt quá 0,25.
+
 ## Bộ nhớ và checkpointing
 
 Lưu mọi kích hoạt tốn $O(L)$ theo số lớp. Chỉ lưu $\sqrt L$ mốc rồi tính lại từng đoạn khi đi ngược thì bộ nhớ còn $O(\sqrt L)$, đổi lấy tối đa một lượt xuôi nữa ([Chen và cộng sự](https://arxiv.org/abs/1604.06174)). Trong PyTorch là `torch.utils.checkpoint.checkpoint(fn, x, use_reentrant=False)`.
+
+Ước lượng nhanh bộ nhớ cho một khối Transformer: batch 8, chuỗi 2.048, chiều ẩn 4.096, số thực 16 bit. Một kích hoạt nặng $8 \times 2048 \times 4096 \times 2 \approx 134$ MB. Một khối cất khoảng mười tensor cỡ ấy hoặc lớn hơn, nên 32 khối là hơn 40 GB. Checkpoint theo khối chỉ giữ một tensor mỗi khối: 32 × 134 MB, chừng 4,3 GB, cộng phần của *một* khối đang được tính lại.
+
+## Cộng dồn gradient để giả lập batch lớn
+
+`.grad` cộng dồn là phiền toái khi quên xoá, nhưng cũng là một công cụ. Muốn batch 64 mà bộ nhớ chỉ chứa 16, hãy chạy bốn lượt xuôi ngược rồi mới gọi `optimizer.step()` một lần. Lượt ngược sau cộng thêm vào `.grad` của lượt trước, còn kích hoạt thì giải phóng sau mỗi lượt.
+
+Hai điều kiện để kết quả trùng khớp với batch 64 thật:
+
+- **Chia loss cho 4.** Mỗi lượt đã lấy trung bình trên 16 mẫu, cộng bốn trung bình lại thì lớn gấp bốn.
+- **Không có lớp nào trộn các mẫu với nhau.** LayerNorm thì được. BatchNorm thì không, vì nó tính thống kê trên 16 mẫu chứ không phải 64.
+
+Với mô hình ngôn ngữ còn một bẫy nữa: các lượt có số token khác nhau. Trung bình của bốn trung bình khác với trung bình trên toàn bộ token. Hãy cộng *tổng* loss rồi chia cho tổng số token của cả bốn lượt.
+
+## Nhìn từ nhiều phía
+
+**Quy hoạch động.** Gradient của $L$ theo một nút là tổng trên mọi đường đi từ nút ấy tới $L$. Số đường đi có thể tăng theo hàm mũ. Backprop gộp chúng ở mỗi nút nên chỉ tốn theo số *cạnh*.
+
+**Trình biên dịch.** Vi phân tự động là một phép biến đổi chương trình: cho vào một hàm, trả ra hàm tính đạo hàm. JAX làm theo lối này. PyTorch thì ghi lại băng lúc chạy, nên vòng lặp và rẽ nhánh của Python đi qua tự nhiên.
+
+**Hệ thống.** Lượt ngược cần dữ liệu theo thứ tự *ngược* với lúc tạo ra, như một ngăn xếp. Vì vậy đỉnh bộ nhớ nằm đúng ở cuối lượt xuôi.
+
+**Tối ưu.** Backprop chỉ cho gradient. Nó không quyết định bước dài bao nhiêu, và không bảo đảm gradient ấy có ích.
+
+## Khi gradient ra `None` hoặc toàn 0
+
+Lần theo thứ tự này, thường chưa tới năm phút:
+
+1. `p.requires_grad` có bật không? Lớp bị đóng băng khi nạp trọng số là lý do hay gặp nhất.
+2. `p.grad is None` nghĩa là *không có đường đi* từ loss tới tham số. Tìm `.detach()`, `.item()`, `torch.no_grad()`, hoặc một phép đi qua NumPy.
+3. `p.grad` toàn số 0 nghĩa là *có đường đi nhưng bị chặn*: ReLU chết, mask che hết, hoặc `argmax` ở giữa.
+4. In `loss.grad_fn` rồi lần theo `next_functions` để thấy đồ thị thật, không phải đồ thị bạn nghĩ.
+5. Gắn `register_hook` vào tensor ở giữa để biết tín hiệu mất ở đâu.
 
 ## Lỗi hay gặp
 
@@ -299,6 +611,51 @@ Backprop không có gì bí ẩn: nó là quy hoạch động trên đồ thị 
 
 **4. Đi qua chỗ rời rạc bằng niềm tin.** Lượng tử hoá, chọn chuyên gia, lấy mẫu token đều không có đạo hàm. [Straight-through estimator](https://arxiv.org/abs/1308.3432) giả vờ đạo hàm bằng 1. Nó chạy được trong nhiều trường hợp, còn lý thuyết cho biết khi nào nó hỏng thì rất ít, chẳng hạn mới chứng minh được [cho mạng hai lớp](https://arxiv.org/abs/1903.05662).
 
+**5. Tính lại và lưu lại không phải hai lựa chọn duy nhất.** [Mạng khả nghịch](https://arxiv.org/abs/1707.04585) dựng lại đầu vào của mỗi lớp từ đầu ra, nên không phải cất gì cả. Ý tưởng đẹp, nhưng bắt kiến trúc phải theo một khuôn, và sai số làm tròn tích dần theo độ sâu. Checkpointing thắng vì nó *không đòi hỏi gì ở mô hình*. Bài học lặp lại nhiều lần trong ngành: kỹ thuật không xâm lấn thường sống lâu hơn kỹ thuật tốt hơn mà xâm lấn.
+
+## Thấy tận mắt: gradient đúng mà vô dụng
+
+Lấy hệ động lực đơn giản nhất có hỗn loạn: $x_{t+1} = 4x_t(1 - x_t)$, bắt đầu từ $x_0 = 0{,}3$. Đạo hàm của $x_T$ theo $x_0$ là tích của $T$ thừa số $4 - 8x_t$. Tính thẳng ra:
+
+| Số bước $T$ | Đạo hàm của $x_T$ theo $x_0$ |
+| --- | --- |
+| 10 | khoảng $-4{,}6 \times 10^{2}$ |
+| 50 | khoảng $-2{,}2 \times 10^{14}$ |
+| 100 | khoảng $10^{30}$ |
+
+Không có lỗi số học nào ở đây. Nhích $x_0$ một phần $10^{30}$ thì $x_{100}$ quả thật đổi hẳn. Nhưng $x_{100}$ luôn nằm giữa 0 và 1, nên một bước theo gradient ấy chẳng nói gì về nơi tốt hơn. Cắt ngưỡng gradient chỉ giữ lại *hướng*, mà hướng thì đổi dấu loạn xạ giữa các điểm gần nhau.
+
+Điều tôi rút ra: trước khi hỏi “làm sao tính được gradient?”, hãy hỏi “loss có đủ trơn ở tỉ lệ bước đi của tôi không?”. Agent chạy hàng trăm bước rồi mới nhận điểm cuối là một hệ rất dài. Việc người ta chọn học tăng cường ở đó thay vì cố làm mọi thứ khả vi không chỉ vì công cụ không khả vi.
+
+## Khoá cập nhật tốn bao nhiêu
+
+Chia mạng thành $S$ tầng trên $S$ máy, mỗi batch cắt thành $M$ phần nhỏ. Lượt xuôi chiếm $M + S - 1$ nhịp, trong khi mỗi máy chỉ làm việc $M$ nhịp. Hiệu suất là $M/(M+S-1)$:
+
+| Tầng | Số phần nhỏ | Hiệu suất |
+| --- | --- | --- |
+| 8 | 1 | 12% |
+| 8 | 8 | 53% |
+| 8 | 32 | 82% |
+| 8 | 64 | 90% |
+
+Muốn hiệu suất cao phải cắt batch rất nhỏ, mà mỗi phần nhỏ đều phải cất kích hoạt của mình cho tới khi tín hiệu quay về. Vậy khoá cập nhật và bộ nhớ là *cùng một* vấn đề nhìn từ hai phía. Xếp xen kẽ lượt xuôi và lượt ngược giảm được phần cất giữ, nhưng không xoá được khoảng trống ở hai đầu.
+
+Đây là lý do tôi coi học cục bộ là hướng đáng theo dõi, dù kết quả đến nay còn khiêm tốn. Nếu mỗi khối có mục tiêu riêng và không phải chờ, hiệu suất là 100% với mọi $S$. Câu hỏi chưa có lời đáp là mục tiêu cục bộ nào *cộng lại* thành mục tiêu chung. Ghép tham lam từng khối thì khối đầu thường vứt mất thông tin mà khối sau cần.
+
+## Backprop chia công thế nào, và vì sao đừng đọc nó như lời giải thích
+
+Gradient trả lời: *nhích con số này thì loss đổi bao nhiêu, khi mọi thứ khác đứng yên*. Nó không trả lời: *con số này gây ra bao nhiêu phần của loss*. Hai câu khác nhau khi có tương tác.
+
+Ví dụ $L = ab$ tại $a = 0$, $b = 5$. Gradient theo $b$ bằng 0, như thể $b$ vô can. Nhưng chỉ cần $a$ khác 0 là $b$ quyết định tất cả. Bản đồ nổi bật dựa trên gradient mắc đúng lỗi này: vùng bão hoà có gradient gần 0 dù đang giữ vai trò chính. Ai dùng gradient để giải thích mô hình nên coi nó là độ nhạy cục bộ, không phải nguyên nhân.
+
+## Thuật toán học đã chọn kiến trúc thay ta
+
+Hãy nhìn lại những thành phần quen thuộc nhất của một mô hình hiện đại: đường tắt, chuẩn hoá, hàm kích hoạt không bão hoà, cổng nhân. Gần như cái nào cũng ra đời, hoặc sống sót, vì *gradient đi qua nó dễ dàng*. Ta hay kể rằng chúng giúp mô hình biểu diễn tốt hơn. Thường thì mạng không có chúng cũng biểu diễn được hàm ấy. Chỉ là backprop không tìm ra.
+
+Điều này kéo theo một hệ quả ít ai nói. Khi ai đó thử một luật học khác rồi báo cáo “kém backprop 10 điểm”, họ thường đo trên kiến trúc đã được tuyển chọn suốt nhiều năm *cho* backprop, với siêu tham số cũng chỉnh cho backprop. So sánh ấy không sai, nhưng nó trả lời câu hỏi “có thay được ngay hôm nay không”, không phải “có tiềm năng không”.
+
+Ngược lại cũng đúng. Lợi thế đồng tiến hoá này là thật, và rất đắt để dựng lại từ đầu. Một luật học mới muốn được dùng phải thắng ở nơi backprop *không thể* có mặt: thiết bị thiếu bộ nhớ, phần cứng tương tự không có lượt ngược chính xác, hoặc dữ liệu chảy liên tục không dừng lại để học.
+
 ## Nên tối ưu ở đâu
 
 | Đề xuất | Vì sao | Đo bằng gì |
@@ -307,6 +664,14 @@ Backprop không có gì bí ẩn: nó là quy hoạch động trên đồ thị 
 | Ghi chuẩn gradient theo từng lớp, chia cho chuẩn trọng số | Một con số gộp che mất lớp đang chết | Tỉ lệ này giữa lớp đầu và lớp cuối theo thời gian |
 | Dùng chế độ xuôi chồng lên chế độ ngược để lấy tích Hessian–vector | Có độ cong với giá khoảng hai lần gradient, không cần dựng Hessian | $\lambda_{\max}$ ước lượng, so với $2/\eta$ |
 | Học cục bộ theo khối cho mô hình chạy trên thiết bị | Không đủ chỗ giữ kích hoạt của cả mạng | Chất lượng mất đi trên mỗi MB tiết kiệm được |
+
+Nếu chỉ làm một việc, tôi chọn dòng thứ hai. Tỉ lệ giữa chuẩn gradient và chuẩn trọng số ở từng lớp gần như miễn phí, và nó bắt được phần lớn sự cố trước khi loss kịp nói gì. Ba dòng còn lại đáng làm khi bạn đã biết chắc nút cổ chai của mình nằm ở bộ nhớ, ở độ cong, hay ở thiết bị.
+
+## Những điều tôi chưa thấy ai trả lời thoả đáng
+
+- **Có cần gradient chính xác không?** Lượng tử hoá gradient còn vài bit, bỏ bớt mẫu, hay dùng gradient trễ vài bước đều thường vẫn học được. Ta chưa có lý thuyết nói *bao nhiêu* sai số là quá nhiều cho một kiến trúc cho trước.
+- **Vì sao mạng rất sâu lại tối ưu được dễ đến vậy?** Backprop chỉ bảo đảm giảm loss ở lân cận. Việc nó hiếm khi mắc kẹt là một sự thật thực nghiệm, và các lời giải thích hiện có phần lớn cho mạng rất rộng.
+- **Học trong lúc dùng sẽ trông thế nào?** Mỗi lần cập nhật đòi cất kích hoạt của cả mạng thì thiết bị nhỏ không kham nổi. Ai tìm ra một luật cập nhật rẻ, đủ tốt cho việc *tinh chỉnh* chứ chưa cần cho huấn luyện từ đầu, sẽ thay đổi cách ta triển khai mô hình.
 
 ## Câu hỏi để tự kiểm tra
 
