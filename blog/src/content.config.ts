@@ -40,4 +40,17 @@ const posts = defineCollection({
       .refine(data => validToolName(data.category, data.viz), { message: 'Công cụ kiến thức mới phải có hậu tố -explainer.', path: ['viz'] }),
 });
 
-export const collections = { posts };
+const quizItem = z.object({
+  q: nonEmpty(),
+  right: nonEmpty(),
+  why: nonEmpty(),
+  wrong: z.array(z.tuple([nonEmpty(), nonEmpty()])).min(2).max(3),
+  see: nonEmpty(),
+}).strict();
+/** Phiếu kiểm tra cuối bài: một tệp cho một bài, ba bộ câu hỏi cho ba cách đọc. */
+const quizzes = defineCollection({
+  loader: glob({ pattern: '*.json', base: './src/content/quizzes', generateId: ({ entry }) => basename(entry, '.json') }),
+  schema: z.object({ beginner: z.array(quizItem), engineer: z.array(quizItem), expert: z.array(quizItem) }).strict(),
+});
+
+export const collections = { posts, quizzes };
