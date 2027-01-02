@@ -21,6 +21,7 @@ export const nativeTools = {
   'behavior-dictionary-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/behavior-dictionary-explainer', article: 'tu-dien-hanh-vi-llm' },
   'label-selection-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/label-selection-explainer', article: 'chon-su-kien-gan-nhan-lu' },
   'team-score-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/team-score-explainer', article: 'diem-ca-nhan-va-hop-tac' },
+  'prefix-cache-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/prefix-cache-explainer', article: 'prefix-cache-cho-agent' },
   'reward-hacking-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/reward-hacking-explainer', article: 'reward-hacking-pha-nguoi-cham' },
   'pass-at-k-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/pass-at-k-explainer', article: 'thu-nhieu-lan-pass-at-k' },
   'reranker-threshold-explainer': { category: 'kien-thuc', source: 'tools/kien-thuc/reranker-threshold-explainer', article: 'reranker-nguong-tu-choi' },

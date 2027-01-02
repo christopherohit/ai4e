@@ -1,0 +1,711 @@
+---
+title: "Bộ nhớ đệm cho agent: đọc cuốn sổ một lần, rồi giữ nó mở bao lâu?"
+short: "Prefix cache cho agent"
+description: "Agent hỏi máy hàng chục lượt, mỗi lượt gửi lại cả lịch sử. Tính tay xem giữ bộ nhớ đệm đỡ được bao nhiêu, khi nào nên nhả, và vì sao chia đều cho nhiều máy lại chậm."
+category: kien-thuc
+topic: toi-uu-llm
+tags: ['KV cache', 'Prefix caching', 'Agent', 'vLLM', 'Lập lịch']
+viz: prefix-cache-explainer
+cover: ../../../../assets/covers/prefix-cache-cho-agent.webp
+order: 216
+date: 2027-01-02
+---
+
+<Beginner>
+
+## Bài này kể chuyện gì?
+
+Bạn kể cho bà nghe một câu chuyện rất dài. Kể tới trang 100, bạn chạy đi uống nước. Quay lại, bà nói: “Bà quên rồi, con kể lại từ đầu đi.”
+
+Lần nào bạn rời đi bà cũng quên. Mệt chưa?
+
+Những chiếc máy biết trò chuyện cũng gặp đúng chuyện này. Nhất là khi chúng làm việc giúp ta nhiều bước liền. Cứ mỗi bước, chúng phải đọc lại *toàn bộ* những gì đã xảy ra từ đầu.
+
+Bài này kể về một mẹo rất đáng tiền: đừng đọc lại, hãy **giữ cuốn sổ mở sẵn**. Rồi ta sẽ thấy mẹo ấy kéo theo ba câu hỏi khó. Giữ cuốn nào? Giữ bao lâu? Và nếu có nhiều người đọc thì chia việc thế nào?
+
+Bạn chỉ cần biết cộng, trừ và nhân.
+
+## Cô Lan và cuốn sổ thám tử
+
+**An** chơi trò thám tử. An có một cuốn sổ dày 100 trang, ghi lại mọi manh mối. **Cô Lan** đọc sổ rồi mách An nên làm gì tiếp theo.
+
+Mỗi lượt chơi diễn ra thế này:
+
+1. Cô Lan đọc sổ, rồi bảo: “Con ra vườn xem dấu chân đi.”
+2. An chạy ra vườn.
+3. An quay lại, viết thêm **2 trang** vào cuối sổ.
+4. Cô Lan đọc sổ, rồi mách bước tiếp.
+
+Máy làm việc nhiều bước cũng vậy. Nó nghĩ một chút, nhờ một công cụ làm gì đó, ghi kết quả vào lịch sử, rồi nghĩ tiếp. Loại máy này gọi là **agent**, tức là “người làm giúp”.
+
+<Recap>lịch sử chỉ dài thêm ở cuối. Phần đầu thì y nguyên như lượt trước.</Recap>
+
+## Đọc lại từ đầu thì mất bao lâu?
+
+Giả sử cô Lan đọc mỗi giây một trang, và *lần nào cũng quên*.
+
+- Lượt 1: đọc 100 trang.
+- Lượt 2: sổ dày 102 trang, đọc 102 trang.
+- Lượt 3: đọc 104 trang.
+- Cứ thế tới lượt 10: đọc 118 trang.
+
+Cộng cả mười lượt: 100 + 102 + 104 + … + 118 = **1.090 trang**. Hơn 18 phút chỉ để đọc!
+
+Mà nghĩ kỹ xem. Ở lượt 10, trong 118 trang thì 116 trang cô đã đọc ở lượt trước rồi. Chỉ có 2 trang là mới.
+
+<Recap>gần như toàn bộ công sức là đọc lại thứ đã đọc.</Recap>
+
+## Giữ cuốn sổ mở sẵn
+
+Giờ cô Lan đổi cách. Khi An chạy đi, cô không gấp sổ lại. Cô để sổ **mở trên bàn**, ngón tay đặt ngay chỗ vừa đọc tới. An quay lại, viết thêm 2 trang, cô đọc tiếp đúng 2 trang ấy.
+
+- Lượt 1: đọc 100 trang.
+- Từ lượt 2 tới lượt 10: mỗi lượt 2 trang, chín lượt là 18 trang.
+- Tổng cộng: 100 + 18 = **118 trang**.
+
+Từ 1.090 xuống 118. Nhanh hơn 9 lần: <Try step={1}>xem từng lượt trong hình</Try>.
+
+Với máy, “cuốn sổ mở” là những ghi chú nó tạo ra khi đọc từng chữ. Người ta gọi là **bộ nhớ đệm**, tiếng Anh là *cache*. Vì nó dùng lại phần *đầu* của lịch sử nên có tên đầy đủ là **prefix cache**. “Prefix” nghĩa là phần đứng trước.
+
+<Recap>nhớ phần đã đọc thì mỗi lượt chỉ phải đọc phần mới.</Recap>
+
+## Sửa một trang, mất cả cuốn
+
+Một hôm An nghịch, sửa vài chữ ở **trang 3**. Cô Lan có phải đọc lại không?
+
+Trang 1 và trang 2 không đổi, khỏi đọc. Trang 3 đã khác, phải đọc. Còn trang 4, trang 5, tới trang 100 thì sao? Chúng đâu có đổi chữ nào?
+
+Vẫn phải đọc lại hết. Vì sao?
+
+Vì hiểu trang sau thì phải nhớ trang trước. Nếu trang 3 đổi từ “hung thủ đi giày” thành “hung thủ đi dép”, thì câu “nhìn dấu chân là biết ngay” ở trang 50 có nghĩa khác hẳn.
+
+Máy cũng thế. Ghi chú của chữ thứ 50 được làm ra từ *mọi chữ đứng trước nó*. Một chữ ở đầu đổi thì mọi ghi chú phía sau đều hỏng: <Try step={2}>sửa thử một trang trong hình</Try>.
+
+<Recap>chỉ dùng lại được từ trang đầu tới ngay trước chỗ bị sửa đầu tiên. Sau đó phải đọc lại hết.</Recap>
+
+## Cái bẫy của dòng đầu tiên
+
+Có một bạn làm máy trợ lý rất cẩn thận. Bạn ấy viết ngay dòng đầu cuốn sổ: *“Bây giờ là 8 giờ 15 phút 32 giây.”*
+
+Nghe có ích quá mà? Nhưng lượt sau thì dòng ấy thành “8 giờ 15 phút 47 giây”. Trang 1 đã đổi!
+
+Vậy là lượt nào cũng phải đọc lại từ trang 1. Bộ nhớ đệm vẫn bật, vẫn tốn chỗ, mà không giúp được gì.
+
+Sửa rất dễ: dời cái đồng hồ xuống **cuối sổ**. Phần đầu đứng yên, phần cuối thay đổi.
+
+Nhớ luật này nhé: *thứ gì không đổi thì để lên trước, thứ gì hay đổi thì để ra sau*.
+
+<Recap>một dòng hay đổi nằm ở đầu sổ có thể làm mất sạch bộ nhớ đệm.</Recap>
+
+## Mọi cuốn sổ cùng một lời mở đầu
+
+Trò thám tử có một bản **nội quy** dài 20 trang. Cuốn sổ nào cũng mở đầu bằng đúng 20 trang ấy, chữ nào chữ nấy y hệt nhau.
+
+Hôm nay có 5 bạn tới chơi. Mỗi bạn có 20 trang nội quy và 30 trang của riêng mình.
+
+- **Đọc riêng từng cuốn:** 5 × 50 = 250 trang.
+- **Đọc nội quy một lần rồi dùng chung:** 20 + 5 × 30 = 170 trang.
+
+Đỡ được 80 trang, mà chẳng bạn nào bị thiệt.
+
+Nhưng phải *y hệt* mới được. Giả sử bạn Bình viết tên mình lên đầu trang 1: “Nội quy của Bình”. Thế là sổ của Bình khác ngay từ dòng đầu. Cô phải đọc lại cả 20 trang nội quy cho riêng Bình.
+
+Muốn ghi tên thì ghi sau phần nội quy. Chỉ đổi chỗ một dòng mà đỡ được 20 trang.
+
+<Recap>phần đầu giống hệt nhau thì nhiều người dùng chung được. Chỉ cần lệch một chữ là hết chung.</Recap>
+
+## Đố bạn: ai viết sổ khéo hơn?
+
+Ba bạn cùng ghi những điều giống nhau, nhưng xếp khác thứ tự. Sang lượt sau, giờ đã đổi và có thêm câu hỏi mới. Ai đỡ cho cô Lan được nhiều nhất?
+
+- **Chi:** giờ hiện tại → nội quy → manh mối → câu hỏi mới.
+- **Dũng:** nội quy → giờ hiện tại → manh mối → câu hỏi mới.
+- **Hà:** nội quy → manh mối → giờ hiện tại → câu hỏi mới.
+
+Bạn đoán thử trước khi đọc tiếp nhé.
+
+*Chi* đổi ngay ở dòng đầu, nên cô phải đọc lại tất cả. *Dũng* khá hơn: nội quy dùng lại được, nhưng manh mối nằm sau giờ nên phải đọc lại. *Hà* giỏi nhất: cả nội quy lẫn manh mối đều nằm trước chỗ thay đổi đầu tiên.
+
+Cách kiểm tra rất đơn giản. Đặt hai lượt cạnh nhau, dò từ trên xuống. Gặp chữ khác nhau đầu tiên thì dừng lại. Phần phía trên là phần được dùng lại.
+
+<Recap>dò từ trên xuống tới chữ khác nhau đầu tiên. Trên đó là lời, dưới đó phải làm lại.</Recap>
+
+## Mặt bàn thì có hạn
+
+Giữ sổ mở thích thật. Vậy sao không giữ hết sổ của mọi người?
+
+Vì bàn của cô Lan nhỏ. Mỗi cuốn sổ mở chiếm một chỗ. Bàn chỉ để vừa **16 cuốn**, mà có tới **40 bạn** đang chơi.
+
+Với máy, mặt bàn là bộ nhớ của con chip. Ghi chú của một cuốn sổ dài có thể nặng tới 16 GB. Để dễ hình dung: nhiều chiếc điện thoại còn chưa có nổi từng ấy bộ nhớ làm việc.
+
+Vậy khi bàn đầy mà có bạn mới tới, cô phải gấp bớt một cuốn. Gấp cuốn nào? Cách thường dùng là gấp cuốn *lâu nhất chưa ai đụng tới*. Nghe hợp lý, và nhiều khi nó chạy tốt.
+
+<Recap>giữ sổ mở thì nhanh, nhưng tốn chỗ. Chỗ thì có hạn nên phải chọn.</Recap>
+
+## Giữ chỗ bao lâu thì lời?
+
+An chạy ra ngoài. Cô Lan nên giữ sổ mở trong bao lâu? Ta ghi lại mười lần An ra ngoài:
+
+- **8 lần** An về sau 3 giây.
+- **1 lần** An về sau 60 giây.
+- **1 lần** An đi tới 600 giây, tức là 10 phút.
+
+Nếu An về khi sổ còn mở, cô đỡ được 98 giây đọc lại. Nhưng giữ sổ thì tốn chỗ của bạn khác, cứ giữ 1 giây là tốn 1 giây.
+
+**Thử giữ 3 giây.** Kịp 8 lần, đỡ 8 × 98 = 784 giây. Mười lần giữ, mỗi lần 3 giây, tốn 30 giây. Lời 784 − 30 = **754 giây**.
+
+**Thử giữ 600 giây.** Kịp cả 10 lần, đỡ 980 giây. Nhưng tốn chỗ: 8 lần 3 giây là 24, thêm 60, thêm 600, tổng 684 giây. Lời 980 − 684 = **296 giây**.
+
+| Giữ tối đa | Kịp mấy lần | Đỡ được | Tốn chỗ | Lời |
+| --- | --- | --- | --- | --- |
+| 3 giây | 8 | 784 | 30 | **754** |
+| 60 giây | 9 | 882 | 144 | 738 |
+| 600 giây | 10 | 980 | 684 | 296 |
+
+Lạ chưa? Giữ lâu hơn, bắt được nhiều lần hơn, mà lời lại ít đi: <Try step={3}>kéo thanh thời gian giữ</Try>.
+
+<Recap>phần lớn các lần đi đều rất ngắn. Cố chờ một lần đi thật lâu thì lỗ.</Recap>
+
+## Một lần đi lâu ăn hết thời gian
+
+Nhìn lại mười lần ấy. Cộng thời gian An ở ngoài: 8 lần 3 giây là 24 giây, cộng 60, cộng 600, được 684 giây.
+
+Riêng *một* lần đi 10 phút đã chiếm 600 trong 684 giây. Tức là gần 9 phần 10!
+
+Chuyện này không phải bịa. Người ta đo hơn 28.000 lần nghỉ của agent thật. Cứ 100 lần thì 79 lần kéo dài không quá 10 giây. Chỉ 12 lần kéo dài hơn một phút, nhưng mười hai lần ấy chiếm tới **89%** tổng thời gian nghỉ.
+
+Vì sao lại vậy? Có lúc agent chỉ mở một tập tin, chớp mắt là xong. Có lúc nó chạy cả một bộ kiểm tra, hoặc chờ một người đi ăn trưa về bấm nút đồng ý.
+
+<Recap>nhìn số lần thì toàn lần ngắn. Nhìn thời gian thì vài lần dài chiếm gần hết.</Recap>
+
+## Không để trên bàn, cũng không vứt đi
+
+Từ nãy tới giờ cô Lan chỉ có hai lựa chọn: giữ sổ mở trên bàn, hoặc gấp lại và quên. Còn cách thứ ba không?
+
+Có chứ. Cô có một cái **tủ** ở góc phòng. Trước khi dọn bàn, cô chép lại mọi điều đã nhớ vào một tờ giấy rồi cất vào tủ. Khi An về, cô ra tủ lấy tờ giấy.
+
+Ra tủ lấy mất **15 giây**. Ta so ba cách khi An quay lại:
+
+| Cách làm | Mất bao lâu để bắt đầu | Có chiếm bàn không |
+| --- | --- | --- |
+| Giữ trên bàn | 0 giây | Có |
+| Cất tủ rồi lấy ra | 15 giây | Không |
+| Quên rồi đọc lại | 98 giây | Không |
+
+Vậy An đi 3 giây thì cứ để trên bàn. An đi ăn trưa thì cất tủ. Cách đọc lại từ đầu chỉ nên dùng khi sổ rất mỏng, đọc còn nhanh hơn ra tủ. Ví dụ sổ chỉ có 10 trang thì đọc lại mất 10 giây, ra tủ làm gì cho mệt.
+
+Với máy, cái tủ là bộ nhớ thường hoặc ổ đĩa. Rộng hơn nhiều, rẻ hơn nhiều, nhưng chậm hơn.
+
+<Recap>đi lâu thì cất tủ. Chậm hơn để trên bàn, nhưng vẫn nhanh hơn đọc lại từ đầu.</Recap>
+
+## Nhiều cô cùng đọc thì sao?
+
+Đông quá, trường thuê thêm một cô nữa. Giờ có cô Lan và cô Mai. Chia việc thế nào?
+
+Cách nghe công bằng nhất: thay phiên. Lượt này cô Lan, lượt sau cô Mai.
+
+Thử đếm xem:
+
+- Lượt 1, cô Lan đọc 100 trang.
+- Lượt 2, tới cô Mai. Cô chưa đọc cuốn này bao giờ, phải đọc cả 102 trang.
+- Lượt 3, lại cô Lan. Cô nhớ tới trang 100, giờ phải đọc 4 trang: 2 trang của lượt trước mà cô không thấy, và 2 trang mới.
+- Từ đó mỗi lượt đọc 4 trang.
+
+Mười lượt cộng lại **234 trang**, gần gấp đôi 118. Nếu có bốn cô thay phiên thì tới **460 trang**: <Try step={4}>đổi số cô trong hình</Try>.
+
+Thêm người mà lại chậm đi! Vì mỗi cô đều phải đọc lại thứ cô kia đã đọc.
+
+Cách tốt hơn: An *luôn quay về đúng cô đã đọc sổ của An*.
+
+<Recap>chia đều cho công bằng thì mất trí nhớ. Về đúng người cũ mới nhanh.</Recap>
+
+## Nhưng lỡ cô ấy đang bận?
+
+Cuốn sổ của An nằm ở bàn cô Lan. Mà hôm nay trước bàn cô Lan có 10 bạn xếp hàng. Bàn cô Mai thì trống trơn.
+
+An nên đi đâu? Ta so thử:
+
+- **Sang cô Mai:** không phải chờ, nhưng cô phải đọc lại 100 trang. Mất 100 giây.
+- **Chờ cô Lan:** chỉ đọc 2 trang, nhưng phải chờ 10 bạn. Nếu mỗi bạn mất 5 giây thì mất 50 + 2 = 52 giây.
+
+Chờ cô Lan vẫn nhanh hơn. Nhưng nếu hàng dài 30 bạn thì sao? 150 + 2 = 152 giây. Lúc này sang cô Mai lại nhanh hơn.
+
+Vậy không có luật “luôn về chỗ cũ” hay “luôn tìm chỗ trống”. Phải cộng cả hai thứ lại: *thời gian chờ* và *thời gian đọc lại*. Bên nào tổng nhỏ hơn thì đi.
+
+<Recap>chọn chỗ nào có thời gian chờ cộng thời gian đọc lại là nhỏ nhất.</Recap>
+
+## Mời ít người lại thì nhanh hơn
+
+Quay về chiếc bàn 16 chỗ và 40 bạn. Nếu cho cả 40 bạn chơi cùng lúc thì chuyện gì xảy ra?
+
+Bạn nào quay lại cũng thấy sổ của mình đã bị gấp để nhường chỗ. Cô đọc lại từ đầu, và để có chỗ thì gấp sổ của bạn khác. Bạn khác quay lại, lại thấy sổ bị gấp…
+
+Cô Lan đọc suốt ngày mà chẳng giúp được ai. Người ta mô phỏng thử trò này trên máy tính:
+
+| Số bạn chơi cùng lúc | Phần sổ không phải đọc lại |
+| --- | --- |
+| 16 | 95% |
+| 20 | 88% |
+| 24 | 81% |
+| 40 | 45% |
+
+Cho **16 bạn** vào trước, 24 bạn còn lại chờ ngoài cửa. Ai chơi xong thì bạn khác vào. Nghe thì có vẻ bắt người ta chờ. Nhưng tổng số trang phải đọc ít hơn hẳn, nên *mọi người* đều xong sớm hơn.
+
+<Recap>mời vừa đủ số ghế. Mời quá tay thì ai cũng mất chỗ và ai cũng chậm.</Recap>
+
+## Chuyện thật: chờ 21 giây còn 16 giây
+
+Cuối năm 2026, nhóm làm phần mềm vLLM đem những mẹo này ra thử trên 16 con chip, với 128 việc chạy cùng lúc. Kết quả có chỗ hay, và cũng có chỗ không:
+
+- Thời gian chờ tới khi máy nói chữ đầu tiên: từ **21 giây** xuống **16 giây**.
+- Tốc độ viết từng chữ sau đó: *chậm hơn* một chút.
+- Tổng lượng chữ viết ra trong một giờ: *gần như không đổi*.
+
+Ở một loại chip khác, cũng mẹo ấy lại làm tổng lượng chữ tăng thêm một phần tư.
+
+Vậy mẹo này có tốt không? Tuỳ bạn cần gì. Nếu người dùng ghét phải chờ chữ đầu tiên thì rất đáng. Nếu chỉ cần viết cho nhiều thì có khi chẳng khác mấy.
+
+<Recap>mẹo nào cũng có chỗ được, chỗ mất. Phải đo đúng thứ mình cần.</Recap>
+
+## Nhìn lại cả bài
+
+Ta đi qua cả câu chuyện của cô Lan:
+
+- Lịch sử chỉ dài thêm ở cuối, nên phần đầu dùng lại được.
+- Sửa ở đầu là mất hết. Thứ hay đổi phải để ra sau.
+- Chỗ trên bàn có hạn. Giữ vừa đủ lâu cho những lần đi ngắn.
+- Về đúng người đã đọc, trừ khi hàng chờ ở đó quá dài.
+- Mời vừa số ghế.
+
+Khi nào thì nên giữ sổ mở? Khi phép trừ này lớn hơn 0:
+
+$$
+\text{khả năng quay lại kịp} \times \text{thời gian đọc lại} \;-\; \text{thời gian giữ chỗ}
+$$
+
+Thử với “giữ 3 giây”: 8 phần 10, nhân 98 giây, được 78,4. Trừ 3 giây giữ chỗ, còn lời 75,4 giây cho mỗi lần.
+
+<mark>Đừng đọc lại thứ đã đọc, nhưng cũng đừng giữ chỗ cho người không quay lại.</mark>
+
+## Hỏi thêm một chút
+
+<AskMore items={[
+  ['Làm sao máy biết hai phần đầu giống hệt nhau?', 'Nó cắt lịch sử thành từng khúc, rồi tính cho mỗi khúc một mã số từ các chữ bên trong và mã của khúc trước. Hai mã giống nhau thì coi như cả đoạn đầu giống nhau. So mã nhanh hơn so từng chữ rất nhiều.'],
+  ['Tôi dùng máy trợ lý hằng ngày thì có hưởng lợi không?', 'Có, thường là bạn không thấy gì cả. Trong một cuộc trò chuyện dài, câu trả lời bắt đầu hiện ra nhanh hơn. Nhiều nơi còn tính rẻ hơn cho phần đã đọc rồi.'],
+  ['Máy dùng ghi chú cũ thì có trả lời kém đi không?', 'Không. Ghi chú cũ giống hệt thứ máy sẽ tạo ra nếu đọc lại, nên câu trả lời không đổi, chỉ nhanh hơn. Khác với việc tóm tắt cho ngắn, vốn có thể làm mất ý.'],
+  ['Viết câu hỏi thế nào để được dùng lại nhiều nhất?', 'Phần cố định như nội quy, hướng dẫn, danh sách công cụ thì để lên đầu và đừng sửa. Giờ giấc, tên người dùng, câu hỏi mới thì để ở cuối.'],
+  ['Sao không mua bàn thật to cho khoẻ?', 'Bộ nhớ nhanh của chip rất đắt. Mà bàn to hơn thì người ta lại mời thêm khách, rồi cũng đầy. Vì vậy mẹo xếp chỗ vẫn cần.'],
+  ['Xoá bớt phần cũ trong lịch sử thì có nhanh hơn không?', 'Sổ mỏng đi, nhưng xoá ở giữa cũng là sửa. Mọi thứ phía sau chỗ xoá phải đọc lại một lần. Nên dồn lại rồi xoá một lượt, đừng xoá lắt nhắt mỗi lượt một ít.'],
+]} />
+
+<Vocab words={[
+  ['Agent', 'Máy làm việc nhiều bước: nghĩ, nhờ công cụ, xem kết quả, rồi nghĩ tiếp.'],
+  ['Bộ nhớ đệm (cache)', 'Chỗ giữ lại kết quả đã làm để khỏi làm lại.'],
+  ['Prefix', 'Phần đứng trước, giống hệt giữa lượt này và lượt trước.'],
+  ['Trúng cache (hit)', 'Phần đã có sẵn ghi chú, không phải đọc lại.'],
+  ['Khoảng nghỉ', 'Thời gian agent đi làm việc khác giữa hai lượt hỏi máy.'],
+  ['Bộ định tuyến (router)', 'Người đứng cửa, chỉ mỗi yêu cầu nên sang máy nào.'],
+  ['Thời gian tới chữ đầu tiên', 'Từ lúc hỏi tới lúc máy bắt đầu trả lời. Viết tắt là TTFT.'],
+]} />
+
+<QuizCheck
+  question="Cuốn sổ 100 trang đang mở sẵn. An thêm 2 trang vào cuối và sửa một chữ ở trang 1. Cô phải đọc mấy trang?"
+  options={[
+    { label: '2 trang, vì chỉ có 2 trang mới.', feedback: 'Đúng nếu An không đụng tới trang 1. Nhưng trang 1 đã đổi.' },
+    { label: '3 trang: trang 1 và 2 trang mới.', feedback: 'Các trang sau trang 1 cũng phải đọc lại, vì hiểu chúng cần nhớ trang 1.' },
+    { label: 'Cả 102 trang.', correct: true, feedback: 'Chỗ sửa nằm ngay trang đầu nên không dùng lại được trang nào.' },
+  ]}
+/>
+
+</Beginner>
+
+<Engineer>
+
+## Vì sao tải của agent khác tải trò chuyện
+
+Một phiên agent lặp vòng: sinh một lời gọi công cụ, chờ công cụ chạy, nối kết quả vào cuối ngữ cảnh, gửi lại *toàn bộ*. Hai con số từ [bài phân tích của vLLM](https://vllm.ai/blog/2026-12-28-vllm-router-agent-aware-scheduling) cho thấy hình dạng của nó, đo trên 393 phiên AgentX có cửa sổ 256K:
+
+- Ở lượt 40 của một phiên, 129.408 trong 131.264 token đầu vào trùng với lượt trước: **98,6%**.
+- Hơn nửa số cặp lượt liền nhau (52,5%) có chung hơn 128K token. Trong nhóm này, phần mới có trung vị chỉ 1.600 token.
+
+Nếu không dùng lại, tổng token prefill của một phiên $n$ lượt, bắt đầu từ $L_0$ và mỗi lượt thêm $a$, tăng theo bình phương số lượt:
+
+$$
+\sum_{t=0}^{n-1}(L_0 + a t) = nL_0 + a\,\frac{n(n-1)}{2}
+$$
+
+Dùng lại hoàn toàn thì chỉ còn $L_0 + a(n-1)$. Ví dụ tính tay với $L_0 = 100$, $a = 2$, $n = 10$: 1.090 so với 118.
+
+## Dùng lại được tới đâu: so khớp prefix
+
+K và V tại vị trí $i$ là hàm của mọi token $1..i$. Vì vậy chỉ phần đầu *liền mạch và giống hệt* mới dùng lại được. Cách làm phổ biến là chia chuỗi thành khối cố định và băm nối tiếp:
+
+$$
+h_j = \text{hash}(h_{j-1},\ \text{token của khối } j)
+$$
+
+Băm nối tiếp bảo đảm hai khối có cùng mã thì *toàn bộ phần trước* cũng giống nhau. Tra từ khối đầu, dừng ở khối đầu tiên không có. Khối cuối chưa đầy thì không đưa vào cache.
+
+```python
+from hashlib import sha256
+
+def block_hashes(tokens, size=4):
+    """Mã băm nối tiếp cho từng khối đầy."""
+    out, prev = [], b""
+    for i in range(0, len(tokens) - size + 1, size):
+        prev = sha256(prev + repr(tokens[i:i + size]).encode()).digest()
+        out.append(prev)
+    return out
+
+def reusable(cached, tokens, size=4):
+    """Số token đầu dùng lại được."""
+    hits = 0
+    for h in block_hashes(tokens, size):
+        if h not in cached: break
+        hits += 1
+    return hits * size
+
+history = list(range(100, 140))                       # 40 token đã prefill
+cache = set(block_hashes(history))
+
+print(reusable(cache, history + [1, 2, 3]))           # 40
+print(reusable(cache, [999] + history[1:] + [1, 2]))  # 0
+changed = history.copy(); changed[21] = 999
+print(reusable(cache, changed + [1, 2]))              # 20
+```
+
+Dòng cuối: sửa token thứ 22, thuộc khối thứ sáu, nên năm khối đầu (20 token) còn dùng được. Phần trùng ở *sau* chỗ sửa không cứu được gì: <Try step={2}>thử trong hình</Try>.
+
+Kiến trúc mới làm luật này rắc rối thêm. Attention đầy đủ cần prefix liền mạch. Cửa sổ trượt chỉ cần phần cửa sổ ngay trước chỗ nối lại. Attention tuyến tính cần trạng thái tại những điểm đã lưu. Mô hình lai phải lấy prefix dài nhất mà *mọi* nhóm lớp đều khôi phục được.
+
+## Viết prompt để trúng cache
+
+Thứ tự đúng là từ ổn định tới hay đổi:
+
+1. Chỉ dẫn hệ thống, không chứa giờ giấc hay mã phiên.
+2. Mô tả công cụ, *luôn cùng một thứ tự*.
+3. Ví dụ mẫu, tài liệu dùng chung.
+4. Lịch sử, chỉ nối thêm ở cuối.
+5. Phần hay đổi: giờ hiện tại, trạng thái, câu hỏi mới.
+
+Những chỗ làm vỡ prefix mà ít ai để ý:
+
+| Việc làm | Vì sao vỡ | Cách sửa |
+| --- | --- | --- |
+| In giờ tới từng giây ở đầu prompt | Khối đầu tiên luôn khác | Đưa xuống cuối, hoặc làm tròn theo ngày |
+| Tuần tự hoá JSON không sắp khoá | Cùng dữ liệu, khác thứ tự chữ | `sort_keys=True` |
+| Bật tắt công cụ theo lượt | Danh sách công cụ nằm ở đầu | Giữ nguyên danh sách, ghi chú ở cuối công cụ nào đang được phép |
+| Cắt bớt lịch sử cũ ở mỗi lượt | Phần sau dịch lên | Để dành, cắt một lần thật nhiều |
+| Mã hoá lại văn bản đã sinh | Cách tách token có thể khác lúc sinh | Lưu và gửi lại chính các token ID |
+
+Đo hiệu quả bằng tỉ lệ token trúng cache, tính theo *token* chứ không theo yêu cầu.
+
+## Cache nặng bao nhiêu
+
+Với Llama‑3.1‑8B: 32 lớp, 8 đầu KV, 128 chiều mỗi đầu, hai tensor K và V, 2 byte mỗi số:
+
+$$
+32 \times 2 \times 8 \times 128 \times 2 = 131.072 \text{ byte} = 128 \text{ KB mỗi token}
+$$
+
+Một phiên 128K token chiếm 16 GB. Một GPU 80 GB, sau khi trừ trọng số, giữ được khoảng ba bốn phiên như vậy. Đó là “mặt bàn” của cô Lan, và là lý do chính sách nhả chỗ quan trọng.
+
+## Thiếu chỗ thì rơi xuống vực
+
+LRU hoạt động tốt khi mọi phiên đang chạy vừa trong bộ nhớ. Vượt một chút là hiệu quả sụp: phiên quay lại thấy chỗ của mình vừa bị lấy, rồi lại đi lấy chỗ của phiên sắp quay lại.
+
+```python
+import heapq, random
+
+def simulate(slots, active, sessions=40, turns=30, seed=0):
+    """Một máy có `slots` chỗ giữ cache (LRU), tối đa `active` phiên được chạy xen kẽ nhau."""
+    rng = random.Random(seed)
+    waiting, size = list(range(sessions)), {i: 20_000 for i in range(sessions)}
+    events, cache, read, total = [], {}, 0, 0
+    for _ in range(active):
+        heapq.heappush(events, (rng.uniform(0, 5), waiting.pop(0), 0))
+    while events:
+        now, who, turn = heapq.heappop(events)
+        new = rng.randint(200, 3_000)                       # lời gọi công cụ và kết quả vừa thêm vào
+        size[who] += new; total += size[who]
+        if who in cache: read += new                        # chỉ đọc phần mới
+        else:
+            read += size[who]                               # đọc lại từ đầu
+            if len(cache) == slots: del cache[min(cache, key=cache.get)]
+        cache[who] = now
+        if turn + 1 < turns:
+            heapq.heappush(events, (now + 5 + rng.lognormvariate(0.9, 1.7), who, turn + 1))
+        else:
+            del cache[who]
+            if waiting: heapq.heappush(events, (now, waiting.pop(0), 0))
+    return round(1 - read / total, 2)
+
+print([simulate(slots, active=40) for slots in (4, 8, 16, 32, 40)])   # [0.06, 0.15, 0.45, 0.9, 0.95]
+print([simulate(16, active) for active in (8, 16, 20, 24, 40)])       # [0.95, 0.95, 0.88, 0.81, 0.45]
+```
+
+Dòng thứ nhất: 40 phiên cùng chạy. Với 32 chỗ vẫn trúng 90%, xuống 16 chỗ còn 45%, xuống 8 chỗ chỉ còn 15%.
+
+Dòng thứ hai là lối thoát: giữ nguyên 16 chỗ nhưng chỉ cho 16 phiên chạy xen kẽ, tỉ lệ trúng trở lại 95%. Cùng phần cứng, cùng khối lượng việc.
+
+Đó là **admission control theo phiên**. Hàng chờ không xếp theo yêu cầu lẻ mà theo cả phiên. Một phiên được nhận thì giữ chỗ qua nhiều lượt. Trong vLLM-Router, các lượt được nối với nhau bằng một Program ID. Bộ định tuyến ước lượng chỗ cần bằng độ dài đầu vào cộng đầu ra dự kiến, và chừa thêm phần *sẽ dài ra*: số lượt còn lại dự kiến nhân số token trung bình mỗi lượt.
+
+## Giữ chỗ trong lúc công cụ chạy
+
+Phiên vừa gọi công cụ. Giữ KV hay nhả? Gọi $G$ là khoảng nghỉ, $T$ là thời gian giữ tối đa, $C$ là thời gian tính lại. Lợi ròng kỳ vọng:
+
+$$
+P(G \le T)\cdot C \;-\; \mathbb{E}[\min(G, T)]
+$$
+
+vLLM-Router khớp phân phối log-normal cho các khoảng nghỉ gần đây, rồi chọn $T$ làm biểu thức này lớn nhất, với trần mặc định 10 giây. Lịch sử còn mỏng thì nhả ngay.
+
+```python
+from math import erf, exp, log, sqrt
+
+def net_gain(hold, recompute, median=2.4, sigma=1.75):
+    """P(quay lại trước khi hết hạn) × thời gian tính lại − thời gian giữ chỗ trung bình."""
+    cdf = lambda x: 0.5 * (1 + erf(x / sqrt(2)))
+    mu, z = log(median), (log(hold) - log(median)) / sigma
+    back = cdf(z)
+    kept = exp(mu + sigma ** 2 / 2) * cdf(z - sigma) + hold * (1 - back)
+    return back * recompute - kept
+
+for recompute in (5, 20, 60):
+    best = max((t / 10 for t in range(1, 6_001)), key=lambda t: net_gain(t, recompute))
+    print(recompute, best, round(net_gain(best, recompute), 1), round(net_gain(600, recompute), 1))
+# 5 2.2 0.9 -5.7
+# 20 19.2 12.2 9.3
+# 60 81.9 50.2 49.3
+```
+
+Ở đây tôi lấy trung vị 2,4 giây và chọn $\sigma$ sao cho 79% khoảng nghỉ không quá 10 giây, đúng như dữ liệu thật. Đọc ba dòng kết quả:
+
+- Tính lại mất 5 giây: chỉ nên giữ hơn 2 giây. Giữ 10 phút thì lỗ.
+- Tính lại mất 20 giây: giữ khoảng 19 giây.
+- Tính lại mất 60 giây: giữ hơn một phút, và giữ lâu hơn nữa cũng gần như không sao.
+
+Ngữ cảnh càng dài thì $C$ càng lớn, nên càng đáng giữ. Một con số TTL chung cho mọi phiên là bỏ phí.
+
+Bảng tính tay ở bản dễ hiểu dùng đúng công thức này với mười khoảng nghỉ rời rạc: <Try step={3}>giữ 3 giây lời 75,4, giữ 600 giây lời 29,6</Try>.
+
+## Giữ, chép ra ngoài, hay bỏ
+
+Giữa “giữ trên GPU” và “bỏ” còn một lựa chọn: chép KV sang RAM máy chủ hoặc ổ đĩa rồi nạp lại. So sánh chỉ cần hai phép chia.
+
+Phiên 128K token, 128 KB mỗi token, tức 16 GiB. Giả sử băng thông nạp lại thực tế là 20 GB/s từ RAM và 5 GB/s từ ổ đĩa, còn tốc độ prefill là 10.000 token/s. Đây là ba con số giả định để tính; hãy thay bằng số đo trên máy của bạn.
+
+| Cách | Phép tính | Thời gian để chạy tiếp |
+| --- | --- | --- |
+| Còn trên GPU | | 0 giây |
+| Nạp từ RAM | 17,2 GB chia 20 GB/s | 0,9 giây |
+| Nạp từ ổ đĩa | 17,2 GB chia 5 GB/s | 3,4 giây |
+| Prefill lại | 131.072 token chia 10.000 | 13,1 giây |
+
+Cả hai vế đều tỉ lệ với số token, nên *độ dài phiên không quyết định* bên nào thắng khi chỉ xét đường truyền. Điều kiện để chép có lợi là:
+
+$$
+\frac{\text{byte mỗi token}}{\text{băng thông}} < \frac{1}{\text{tốc độ prefill}}
+$$
+
+Với các số trên: 6,6 micro giây mỗi token từ RAM, so với 100 micro giây để prefill. Mô hình có KV càng nhỏ trên mỗi token thì chép càng lời. Mô hình prefill càng nhanh thì chép càng bớt đáng.
+
+Hai điều phép chia này bỏ qua. Nhiều phiên nạp cùng lúc thì chia nhau băng thông. Và khi có chỗ chép, chi phí tính lại $C$ trong công thức giữ chỗ phải thay bằng thời gian *nạp lại*, nên thời gian giữ tối ưu trên GPU ngắn đi nhiều.
+
+## Chọn máy: cân phần tính lại với hàng chờ
+
+Chia vòng (round-robin) qua $m$ bản sao làm mỗi bản sao phải prefill toàn bộ một lần, rồi mỗi lượt đọc $m$ phần mới. Mô phỏng của vLLM trên dữ liệu thật: qua bốn bản sao, 11,2% token đầu vào nằm ngoài prefix có sẵn, so với 3,1% khi phiên ở yên một chỗ. Nghe nhỏ, nhưng đó là số token phải prefill tăng **3,6 lần**.
+
+Ghim cứng theo mã phiên thì giữ được cache, nhưng một máy có thể nghẽn khi vài phiên nặng rơi vào cùng chỗ. vLLM-Router chấm điểm từng bản sao khi nhận phiên mới đã có prefix ở đâu đó:
+
+$$
+\text{điểm} = (\text{prefill đang chờ} + \text{token chưa có cache}) \times \text{số yêu cầu sau khi đặt vào}
+$$
+
+Điểm thấp nhất thắng. Ví dụ với hai máy:
+
+| | Prefill đang chờ | Token chưa có cache | Số yêu cầu | Điểm |
+| --- | --- | --- | --- | --- |
+| Máy A, có cache | 40.000 | 2.000 | 10 | 420.000 |
+| Máy B, trống | 0 | 100.000 | 3 | **300.000** |
+
+Máy A giữ sẵn 98% ngữ cảnh mà vẫn thua, vì hàng chờ của nó dài. Nếu hàng chờ của A chỉ còn 20.000 token thì điểm là 220.000 và A thắng.
+
+Muốn biết máy nào đang giữ gì, bộ định tuyến nghe sự kiện thêm, bớt khối từ các worker và dựng chỉ mục gần thời gian thực. Mất một sự kiện thì phải coi chỉ mục ấy là không đáng tin cho tới khi đồng bộ lại.
+
+## Đọc kết quả đo
+
+Cụm H20-3e, 16 GPU, DeepSeek-V4.1-Flash, 128 phiên đồng thời, so với bản trước của chính vLLM-Router:
+
+| Chỉ số | Trước | Sau | Nhận xét |
+| --- | --- | --- | --- |
+| Tỉ lệ trúng prefix | ~95% | ~95% | Không đổi |
+| Hàng chờ trong engine | 19,58 s | 8,52 s | Một phần dời ra cổng: 5,63 s |
+| TTFT trung bình | 21,23 s | **15,65 s** | Giảm 26% |
+| TPOT trung bình | 57,86 ms | 65,31 ms | Xấu đi 13% |
+| Thông lượng đầu ra | 1.851,55 | 1.854,10 tok/s | Coi như hoà |
+
+Tỉ lệ trúng không đổi mà TTFT giảm mạnh. Vậy lợi ích ở đây đến từ *xếp hàng thông minh hơn*, không từ cache nhiều hơn. Trên Ascend 910C ở 64 phiên, kết quả khác hẳn: thông lượng tăng 25,47%, thời gian trọn yêu cầu từ 52,09 xuống 38,31 giây.
+
+## Nhìn từ nhiều phía
+
+**Hệ điều hành.** Đây là bài toán bộ nhớ ảo cũ. Tập làm việc (working set) lớn hơn RAM thì máy vật vã tráo trang. Thuốc cũng như cũ: giảm số tiến trình chạy cùng lúc.
+
+**Kinh tế.** Giữ chỗ là trả tiền thuê để đổi lấy khả năng khỏi phải mua lại. Giống bài toán thuê hay mua ván trượt: chờ tới khi tiền thuê bằng giá mua thì không bao giờ tệ quá hai lần phương án tốt nhất. Với KV cache, quy tắc ấy là giữ tối đa $T = C$, không cần biết gì về phân phối.
+
+**Người viết ứng dụng.** Bộ định tuyến không thấy được công cụ sắp chạy bao lâu, còn ứng dụng thì thường biết. Gửi kèm một gợi ý “lượt này chờ người duyệt” đáng giá hơn mọi mô hình dự đoán.
+
+**Hạ tầng.** Phiên càng dính vào máy thì bảo trì càng khó. Muốn tắt một máy để nâng cấp, phải ngừng nhận phiên mới và chờ phiên cũ xong, hoặc chấp nhận trả một lần prefill lại cho mỗi phiên.
+
+## Lỗi hay gặp
+
+- **Đo tỉ lệ trúng theo yêu cầu.** Một yêu cầu trúng 1% token vẫn tính là “trúng”. Hãy đo theo token.
+- **Chạy thử với prompt ngẫu nhiên.** Không có prefix chung thì cache vô dụng, mà thực tế lại có rất nhiều. Hãy phát lại nhật ký thật, giữ đúng khoảng nghỉ.
+- **Bỏ khoảng nghỉ khi phát lại.** Bỏ nó là bỏ mất toàn bộ bài toán giữ chỗ.
+- **Chia sẻ cache giữa các khách hàng.** Thời gian trả lời nhanh bất thường tiết lộ rằng ai đó đã gửi cùng prefix. Hãy trộn mã khách hàng vào mã băm.
+- **Tối ưu TTFT rồi tuyên bố nhanh hơn.** Xem cả TPOT, thời gian trọn yêu cầu và P99.
+- **Để số phiên đồng thời không giới hạn.** Tỉ lệ trúng trông ổn cho tới đúng ngày vượt dung lượng, rồi sụp.
+
+## Tên gọi chuẩn để tra tiếp
+
+<Terms items={[
+  ['prefix caching', 'Dùng lại KV của phần đầu giống hệt giữa các yêu cầu.'],
+  ['TTFT', 'Thời gian tới token đầu tiên; gồm chờ, prefill và một bước sinh.'],
+  ['TPOT', 'Thời gian trung bình cho mỗi token sau token đầu.'],
+  ['admission control', 'Giới hạn số phiên được chạy xen kẽ để bộ nhớ không bị tráo liên tục.'],
+  ['session affinity', 'Đưa các lượt của cùng một phiên về cùng một máy.'],
+  ['thrashing', 'Phiên này đẩy phiên kia ra khỏi bộ nhớ liên tục, máy bận mà không tiến.'],
+  ['TTL', 'Thời gian giữ tối đa trước khi nhả chỗ.'],
+  ['working set', 'Tập dữ liệu thật sự cần trong một khoảng thời gian.'],
+  ['prefill-decode disaggregation', 'Tách máy đọc đầu vào khỏi máy sinh đầu ra.'],
+  ['KV offload', 'Chép KV sang bộ nhớ rẻ hơn thay vì vứt bỏ.'],
+]} />
+
+<SeeAlso items={[
+  { id: 'paged-attention', why: 'Cắt KV cache thành trang, nền tảng để nhiều yêu cầu dùng chung prefix.' },
+  { id: 'inference-engineering', why: 'Prefill, decode, và vì sao hai pha cần phần cứng khác nhau.' },
+  { id: 'nen-kv-cache-xuyen-lop-healing', why: 'Thay vì giữ ít phiên, hãy làm mỗi phiên nhẹ đi.' },
+  { id: 'mcp-va-kien-truc-multi-agent', why: 'Lời gọi công cụ và nhiều agent tạo ra những khoảng nghỉ này.' },
+]} />
+
+**Nguồn gốc:** [vLLM, 28/12/2026: lập lịch cho tải agent](https://vllm.ai/blog/2026-12-28-vllm-router-agent-aware-scheduling) · [Kwon và cộng sự, 2023: PagedAttention và vLLM](https://arxiv.org/abs/2309.06180)
+
+</Engineer>
+
+<Expert>
+
+## Luận điểm
+
+Với agent, đơn vị để phục vụ không còn là *yêu cầu* mà là *phiên*. Phần lớn hạ tầng suy luận vẫn được thiết kế, đo đạc và tính tiền theo yêu cầu. Khoảng lệch ấy là nơi phần lớn lãng phí đang nằm.
+
+Một khi chấp nhận phiên là đơn vị, bài toán thôi là bài toán của mô hình ngôn ngữ. Nó trở thành bài toán quản lý bộ nhớ và hàng đợi, những thứ ngành hệ điều hành đã nghĩ kỹ từ nhiều thập niên trước. Chính [PagedAttention](https://arxiv.org/abs/2309.06180), nền móng của vLLM, cũng mượn ý tưởng bộ nhớ ảo. Điều mới chỉ là hai hằng số: một “trang” nặng hàng gigabyte, và lỗi trang tốn hàng chục giây.
+
+<Verdict
+  good={[
+    'Dùng lại prefix là tối ưu hiếm hoi không đánh đổi chất lượng: kết quả giống hệt.',
+    'Lợi ích lớn đúng ở chỗ tải đang tăng: phiên dài, nhiều lượt, phần mới nhỏ.',
+    'Điều khiển được từ bên ngoài engine, nên thử nghiệm và quay lui dễ.',
+  ]}
+  bad={[
+    'Giòn: một thay đổi vô hại ở đầu prompt xoá sạch lợi ích mà không báo lỗi.',
+    'Trói phiên vào máy, làm cân bằng tải, nâng cấp và chịu lỗi khó hơn.',
+    'Dễ dồn chi phí từ chỉ số này sang chỉ số khác rồi báo cáo chỉ số đẹp.',
+  ]}
+  use="phiên nhiều lượt, ngữ cảnh dài, lịch sử chỉ nối thêm."
+  avoid="yêu cầu đơn lẻ không có phần chung, hoặc khi ứng dụng viết lại ngữ cảnh ở mỗi lượt."
+/>
+
+## Đọc lại kết quả của vLLM-Router
+
+[Bài đo](https://vllm.ai/blog/2026-12-28-vllm-router-agent-aware-scheduling) trình bày đàng hoàng, gồm cả những chỗ thua. Ba điều tôi rút ra khác với tiêu đề.
+
+**Tỉ lệ trúng cache không phải chiến trường nữa.** Cả bản cũ và bản mới đều trúng khoảng 95%. Ở mức này, TTFT vẫn là 21 giây. Nghĩa là thời gian chờ chủ yếu do *hàng đợi*, không do tính lại. Nhóm nào đang ở 95% mà vẫn đổ công sức để lên 97% là đang sửa nhầm chỗ.
+
+**Chi phí được dời đi, không biến mất.** Hàng chờ trong engine giảm 11,06 giây, nhưng 5,63 giây hiện ra ở cổng. TTFT giảm 26%, trong khi mỗi token sau đó chậm đi 13%, và thông lượng đứng yên. Đây là một điểm khác trên cùng đường đánh đổi, không hẳn là một đường tốt hơn. Trên Ascend thì ngược lại, mọi chỉ số ở 64 phiên cùng tốt lên. Tôi đọc sự khác biệt ấy là: ở đó hệ thống đang tráo bộ nhớ, và việc giới hạn số phiên kéo nó ra khỏi vùng ấy. Bài gốc không tách được đóng góp của từng tính năng nên đây chỉ là suy đoán của tôi.
+
+**Vực thẳm vẫn còn đó.** Ở 96 phiên trên Ascend, TPOT của cả bốn hệ thống được thử tăng lên 2,5 tới 3,4 lần. Với vLLM-Router là từ 63,72 lên 216,49 ms. Lập lịch tốt dời mép vực ra xa, không lấp được nó.
+
+Hạn chế do chính tác giả nêu: mỗi cấu hình chỉ chạy một lần, dùng bản thử nghiệm, và không có thí nghiệm nào về chép KV ra ngoài GPU.
+
+## Những chỗ chưa ổn
+
+### Log-normal không biết tới giờ ăn trưa
+
+Chính sách giữ chỗ khớp một phân phối log-normal cho khoảng nghỉ. Ta thử bằng số họ công bố: trung vị 2,40 giây, 79,3% không quá 10 giây. Hai con số ấy xác định $\sigma \approx 1{,}75$. Khi đó mô hình dự đoán 3,3% khoảng nghỉ dài hơn một phút. Dữ liệu thật là **12,3%**, gần gấp bốn.
+
+Lý do dễ đoán: khoảng nghỉ là *hỗn hợp* của nhiều cơ chế. Đọc tập tin, chạy kiểm thử, chờ con người. Một phân phối trơn không thể khớp cả ba. Với trần 10 giây thì sai lệch này ít gây hại, vì phần đuôi bị cắt đi. Nhưng nó báo trước rằng nới trần lên mà giữ nguyên mô hình thì sẽ giữ sai.
+
+Cách sửa rẻ nhất không phải là phân phối tốt hơn. Đó là hỏi: *công cụ nào vừa được gọi?* Một phân phối riêng cho từng loại công cụ gần như chắc chắn thắng mọi phân phối chung.
+
+### Một mốc so sánh không cần học gì cả
+
+Trước khi khen chính sách học từ dữ liệu, hãy so nó với một luật một dòng: *giữ đúng bằng thời gian tính lại rồi nhả*. Luật này không bao giờ tốn quá hai lần phương án biết trước tương lai. Thử trên mười khoảng nghỉ của bài, tính chi phí bằng thời gian giữ chỗ cộng thời gian tính lại:
+
+| Chính sách | Tổng chi phí | So với biết trước tương lai |
+| --- | --- | --- |
+| Biết trước tương lai | 182 giây | 1,00 |
+| Giữ 3 giây, đã xem dữ liệu | 226 giây | 1,24 |
+| Giữ 98 giây, không cần dữ liệu | 280 giây | 1,54 |
+| Giữ 600 giây | 684 giây | 3,76 |
+| Nhả ngay | 980 giây | 5,38 |
+
+Chính sách có học thắng luật một dòng, nhưng khoảng cách nhỏ hơn nhiều so với khoảng cách tới hai cách làm cẩu thả ở cuối bảng. Một bài báo về chính sách giữ chỗ mà thiếu dòng thứ ba thì chưa cho thấy phần học đáng giá bao nhiêu.
+
+### Giá thuê chỗ không phải hằng số
+
+Công thức lợi ròng trừ đi thời gian giữ, ngầm coi mỗi giây giữ chỗ đều đáng giá như nhau. Thực ra, lúc vắng thì chỗ trống chẳng ai cần, giữ bao lâu cũng miễn phí. Lúc đông thì một giây giữ chỗ làm chậm cả hàng chờ. Giá đúng phải nhân với *áp lực bộ nhớ hiện tại*, và phải theo cả số gigabyte đang giữ: phiên 200K token thuê đắt gấp mười phiên 20K.
+
+### Cache dùng chung là một kênh rò rỉ
+
+Nếu hai khách hàng dùng chung prefix cache, người này có thể dò xem người kia đã gửi gì bằng cách đo thời gian trả lời. Trộn mã khách hàng vào mã băm thì an toàn, nhưng mất phần dùng chung giữa các khách. Lối giữa là chỉ chia sẻ những prefix do *nhà cung cấp* công bố, như chỉ dẫn hệ thống và mô tả công cụ.
+
+### Nén ngữ cảnh và cache đang chống nhau
+
+Các khung agent thích tóm tắt lịch sử để tiết kiệm token. Mỗi lần tóm tắt là một lần viết lại phần giữa, xoá sạch cache phía sau. Điểm hoà vốn tính được bằng tay. Giả sử một token đã có cache tốn bằng một phần mười token phải tính lại, và lịch sử đang dài 130K token:
+
+| Cắt ở đầu lịch sử | Trả một lần | Đỡ mỗi lượt sau | Hoà vốn sau |
+| --- | --- | --- | --- |
+| 20K token | 110K × 0,9 = 99K | 20K × 0,1 = 2K | gần 50 lượt |
+| 80K token | 50K × 0,9 = 45K | 80K × 0,1 = 8K | khoảng 6 lượt |
+
+Cắt nhiều một lần thì trả ít hơn *và* đỡ nhiều hơn. Cắt lắt nhắt thì khó mà hoà vốn, vì lần cắt sau đến trước khi lần trước kịp trả xong. Tôi hiếm khi thấy khung agent nào làm phép tính này trước khi cắt. Tất nhiên còn một lý do khác để cắt: ngữ cảnh quá dài có thể làm mô hình lạc ý. Khi ấy hãy nói rõ là đang trả tiền mua chất lượng, đừng gọi nó là tiết kiệm.
+
+### Đo bằng thông lượng thì bỏ mất người dùng
+
+Thông lượng token không phân biệt một token của phiên đang được người ta chờ với một token của việc chạy nền. Với agent, thứ đáng đo là *thời gian hoàn thành cả tác vụ*. Hai lịch có cùng thông lượng có thể khác nhau rất xa ở chỉ số này.
+
+## Nên tối ưu ở đâu
+
+| Đề xuất | Vì sao | Đo bằng gì |
+| --- | --- | --- |
+| Phân phối khoảng nghỉ riêng cho từng công cụ, và gợi ý từ ứng dụng | Khoảng nghỉ là hỗn hợp nhiều cơ chế, tên công cụ tách được chúng | Tỉ lệ giữ uổng: số giây giữ mà không có ai quay lại |
+| Giá thuê chỗ theo áp lực bộ nhớ và kích thước phiên | Giữ lúc vắng là miễn phí, giữ lúc đông là rất đắt | Thời gian hoàn thành tác vụ ở ba mức tải |
+| Ba tầng: GPU, RAM máy chủ, ổ đĩa; chọn theo khoảng nghỉ dự đoán | Khoảng nghỉ trải từ giây tới giờ, một tầng không phủ hết | Chi phí mỗi tác vụ, kể cả tiền bộ nhớ |
+| Kiểm tra prefix trong CI của ứng dụng | Lỗi vỡ prefix im lặng và đắt | So hai lượt liền nhau, báo lỗi nếu phần chung dưới 90% |
+| Nén ngữ cảnh theo điểm hoà vốn | Cắt lắt nhắt mỗi lượt là tệ nhất | Tổng token prefill cho tới khi phiên kết thúc |
+
+Dòng thứ tư rẻ nhất và tôi sẽ làm trước tiên. Một kiểm thử mười dòng có thể đáng giá hơn cả một bộ định tuyến mới.
+
+## Những câu hỏi còn để ngỏ
+
+- **Lập lịch công bằng cho phiên dài.** Phiên 200 lượt giữ chỗ hàng giờ. Ưu tiên nó thì phiên ngắn phải chờ, ngắt nó thì mất cache. Chưa có định nghĩa công bằng nào được đồng thuận cho đơn vị “phiên”.
+- **Agent con chia sẻ gì với agent mẹ?** Chúng có chung phần đầu rất dài rồi rẽ nhánh. Cây prefix mô tả được cấu trúc này, nhưng bộ lập lịch hiện nay thường coi chúng là những phiên rời nhau.
+- **Khi KV được nén hoặc attention trở nên thưa, bài toán còn lại gì?** Nếu mỗi phiên nhẹ đi 20 lần, mép vực lùi rất xa. Khi đó thứ khan hiếm có thể trở lại là tính toán, và mọi chính sách ở đây phải viết lại.
+
+## Khi đọc một tuyên bố “nhanh gấp N lần” cho agent
+
+1. Có phát lại khoảng nghỉ thật không, hay các lượt được gửi nối đuôi?
+2. Tỉ lệ trúng cache của *baseline* là bao nhiêu? So với một baseline không có cache thì ai cũng thắng lớn.
+3. TTFT, TPOT, thời gian trọn yêu cầu và P99 có được báo cùng nhau không?
+4. Số phiên đồng thời có vượt dung lượng bộ nhớ không? Kết quả ở hai bên mép vực không so được với nhau.
+5. Mỗi cấu hình chạy mấy lần?
+
+Một con số đẹp ở đúng mép vực của đối thủ không nói gì về những ngày bình thường.
+
+<SeeAlso title="Đào sâu" items={[
+  { id: 'paged-attention', why: 'Cơ chế cấp phát bên dưới, nơi các khối được dùng chung và thu hồi.' },
+  { id: 'nen-kv-cache-xuyen-lop-healing', why: 'Hướng ngược lại: đổi thời gian sinh lấy bộ nhớ.' },
+  { id: 'suy-luan-tiem-an-va-activation-contexts', why: 'Đưa thông tin vào mô hình mà không đi qua token văn bản.' },
+]} />
+
+</Expert>

@@ -43,7 +43,7 @@ describe('project structure', () => {
   it('stores every article under its category/topic with a unique public slug', () => {
     const directory = resolve('src/content/posts');
     const articles = readdirSync(directory, { recursive: true }).map(String).filter(path => path.endsWith('.mdx'));
-    expect(articles).toHaveLength(95);
+    expect(articles).toHaveLength(96);
     const slugs = new Set<string>();
     for (const file of articles) {
       const [category, topic, filename] = file.split('/');
