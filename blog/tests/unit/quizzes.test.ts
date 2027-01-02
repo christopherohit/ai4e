@@ -53,9 +53,9 @@ describe('phiếu kiểm tra cuối bài', () => {
   it.each(sets)('%s: bài có phiếu phải đạt độ dài mới, bản dễ hiểu có câu chốt và câu ngắn', (id) => {
     const source = posts.get(id)!;
     const prose = (tag: 'Beginner' | 'Engineer' | 'Expert') => words(modeSource(source, tag).replace(/```[\s\S]*?```/g, ' ').replace(/\$\$[\s\S]*?\$\$/g, ' ').replace(/<\/?[A-Za-z][^>]*>/g, ' '));
-    expect(prose('Beginner'), 'bản dễ hiểu quá ngắn').toBeGreaterThanOrEqual(2000);
-    expect(prose('Engineer'), 'bản kỹ thuật quá ngắn').toBeGreaterThanOrEqual(1400);
-    expect(prose('Expert'), 'bản chuyên gia quá ngắn').toBeGreaterThanOrEqual(1200);
+    expect(prose('Beginner'), 'bản dễ hiểu quá ngắn').toBeGreaterThanOrEqual(2800);
+    expect(prose('Engineer'), 'bản kỹ thuật quá ngắn').toBeGreaterThanOrEqual(2000);
+    expect(prose('Expert'), 'bản chuyên gia quá ngắn').toBeGreaterThanOrEqual(1700);
     const beginner = modeSource(source, 'Beginner');
     expect(beginner.match(/<Recap>/g)?.length ?? 0, 'bản dễ hiểu cần câu chốt sau mỗi phần').toBeGreaterThanOrEqual(8);
     // Câu dài làm người mới hụt hơi: trung bình dưới 14 chữ, không câu nào quá 40.

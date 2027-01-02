@@ -129,9 +129,9 @@ Bài mẫu: `gradient-descent.mdx` và `thu-nhieu-lan-pass-at-k.mdx`. Đọc hai
 
 | Bản | Ít nhất | Thường là |
 | --- | --- | --- |
-| Dễ hiểu | 2.000 chữ | 2.500 tới 3.500, chia 14 tới 20 phần ngắn |
-| Kỹ thuật | 1.400 chữ, chưa kể code và công thức | 1.800 tới 2.500, ít nhất hai khối code chạy được |
-| Chuyên gia | 1.200 chữ | 1.500 tới 2.200 |
+| Dễ hiểu | 2.800 chữ | 3.300 tới 4.500, chia 17 tới 22 phần ngắn |
+| Kỹ thuật | 2.000 chữ, chưa kể code và công thức | 2.300 tới 3.000, ít nhất hai khối code chạy được |
+| Chuyên gia | 1.700 chữ | 2.000 tới 2.800 |
 
 Dài ra bằng cách giải thích thêm một bước, thêm một ví dụ tính được, thêm một phép đo. Không dài ra bằng cách nói lại.
 
